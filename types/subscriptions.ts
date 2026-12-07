@@ -6,7 +6,7 @@
 export interface SubscriptionListItem {
   id: string;
   paymentId: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   gateway: string;
   userName: string;

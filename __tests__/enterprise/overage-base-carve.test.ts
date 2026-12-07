@@ -122,7 +122,7 @@ describe("restoreOverageBaseCarve", () => {
     // TOCTOU guard: the invoiced check rides the parent UPDATE's WHERE.
     expect(m.paymentUpdateMany).toHaveBeenCalledWith({
       where: { id: "parent1", billableToOrgInvoiceId: null },
-      data: { amount: { increment: 300 } },
+      data: { amountPaise: { increment: 300 } },
     });
     expect(m.legUpdate).toHaveBeenCalledWith({
       where: {
@@ -236,7 +236,7 @@ describe("recarveOverageBase", () => {
     ).resolves.toBe("recarved");
     expect(m.paymentUpdateMany).toHaveBeenCalledWith({
       where: { id: "parent1", billableToOrgInvoiceId: null },
-      data: { amount: { decrement: 300 } },
+      data: { amountPaise: { decrement: 300 } },
     });
     expect(m.legUpdateMany).toHaveBeenCalledWith({
       where: {

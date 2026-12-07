@@ -509,7 +509,7 @@ describe("the retroactive void", () => {
     const payment = (id: string, userId: string, paymentIntent: string) => ({
       id,
       userId,
-      amount: 400_000,
+      amountPaise: 400_000,
       createdAt: at(-120),
       paymentIntent,
       refunds: [],

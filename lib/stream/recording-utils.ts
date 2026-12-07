@@ -219,7 +219,7 @@ export async function getEventAttendeeIds(
     select: {
       userId: true,
       appointmentId: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },

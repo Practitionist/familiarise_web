@@ -175,7 +175,7 @@ async function handleMockPaymentCaptured(
     await handlePaymentSuccess(
       payment.paymentIntent,
       metadata,
-      payment.amount,
+      payment.amountPaise,
     );
 
     // If release flag is set, immediately mark earnings as READY

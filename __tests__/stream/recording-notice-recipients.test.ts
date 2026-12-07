@@ -29,11 +29,11 @@ const refund = (amountPaise: number, source: string | null = null) => ({
 const payment = (
   userId: string,
   refunds: ReturnType<typeof refund>[],
-  over: { amount?: number; paymentIntent?: string } = {},
+  over: { amountPaise?: number; paymentIntent?: string } = {},
 ) => ({
   userId,
   appointmentId: "a-1",
-  amount: 50_000,
+  amountPaise: 50_000,
   paymentIntent: "order_1",
   refunds,
   ...over,
@@ -52,7 +52,7 @@ describe("getEventAttendeeIds", () => {
       payment("u-repurchase", [refund(50_000)]),
       payment("u-repurchase", []),
       payment("u-credit", [refund(0, "free-credit-partial")], {
-        amount: 0,
+        amountPaise: 0,
         paymentIntent: "free_1",
       }),
     ]);

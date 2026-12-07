@@ -74,7 +74,7 @@ function wrapper(
       ? [
           {
             id: `${id}-p0`,
-            amount: 2400000,
+            amountPaise: 2400000,
             originalAmount: 2400000,
             taxAmount: 0,
             currency: "INR",

@@ -67,9 +67,9 @@ function world(balances: Record<string, number>) {
       }),
       updateMany: async (a: {
         where: { id: string };
-        data: { amount: { increment: number } };
+        data: { amountPaise: { increment: number } };
       }) => {
-        amount[a.where.id] += a.data.amount.increment;
+        amount[a.where.id] += a.data.amountPaise.increment;
         return { count: 1 };
       },
     },

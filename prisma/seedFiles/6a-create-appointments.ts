@@ -343,7 +343,7 @@ const checkoutHold = (
     create: [
       {
         user: { connect: { id: consultee.id } },
-        amount: plan.price,
+        amountPaise: plan.price,
         originalAmount: plan.price,
         currency: Currency.INR,
         description: `Checkout hold for ${plan.title}`,
@@ -675,7 +675,7 @@ const capturedPayment = (
     create: [
       {
         user: { connect: { id: consultee.id } },
-        amount: plan.price,
+        amountPaise: plan.price,
         originalAmount: plan.price,
         currency: Currency.INR,
         description: `Payment for ${plan.title}`,

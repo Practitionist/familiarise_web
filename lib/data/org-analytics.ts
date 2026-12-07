@@ -292,7 +292,7 @@ export async function getOrgAnalytics(
             paymentStatus: "SUCCEEDED",
             createdAt: { gte: thirtyDaysAgo },
           },
-          _sum: { amount: true },
+          _sum: { amountPaise: true },
           _count: { _all: true },
         })
       : Promise.resolve(null),
@@ -517,7 +517,7 @@ export async function getOrgAnalytics(
     reimbursements: reimbursementAgg
       ? {
           last30dCount: reimbursementAgg._count._all,
-          last30dPaise: sumPaise(reimbursementAgg._sum.amount),
+          last30dPaise: sumPaise(reimbursementAgg._sum.amountPaise),
         }
       : null,
     // Honesty gate (#687): mirror the query gate above — flag off ⇒ null, not

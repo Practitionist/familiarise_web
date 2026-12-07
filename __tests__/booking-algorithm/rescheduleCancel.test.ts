@@ -1822,7 +1822,7 @@ describe("Cancel Route Handler - POST", () => {
       }),
     );
     (prisma.payment.findMany as jest.Mock).mockResolvedValue([
-      { userId: "attendee-credit", paymentIntent: "free_1", amount: 0 },
+      { userId: "attendee-credit", paymentIntent: "free_1", amountPaise: 0 },
     ]);
     (prisma.appointmentParticipant.findMany as jest.Mock).mockResolvedValue([
       { userId: "attendee-credit" },

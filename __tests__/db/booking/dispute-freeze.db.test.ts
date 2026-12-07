@@ -198,9 +198,9 @@ async function recordUnfrozenDispute(plan: {
 async function refundableOf(appointmentId: string): Promise<number> {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return refundableBalancePaise(payment.amount, payment);
+  return refundableBalancePaise(payment.amountPaise, payment);
 }
 
 const pauseMarks = (appointmentId: string) =>
@@ -493,7 +493,7 @@ async function seedDisputableSeat() {
   const chargeId = `pay_dbtier_${randomUUID()}`;
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(SEAT_PRICE),
+      amountPaise: BigInt(SEAT_PRICE),
       originalAmount: BigInt(SEAT_PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -743,7 +743,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
           disputeId: plan.disputeId,
           amountPaise: Number(row.amountPaise),
           paymentId: row.paymentId,
-          payment: { amount: PRICE },
+          payment: { amountPaise: PRICE },
         },
         settledPaise,
       );

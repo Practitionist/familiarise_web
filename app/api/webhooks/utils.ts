@@ -1080,7 +1080,7 @@ export async function handleRefundCreated(
                 status,
                 existingRefund.id,
                 amount,
-                payment.amount,
+                payment.amountPaise,
               );
               const notification = await notifyRefundProcessed(
                 payment.userId,
@@ -1167,7 +1167,7 @@ export async function handleRefundCreated(
                   status,
                   reservation.id,
                   amount,
-                  payment.amount,
+                  payment.amountPaise,
                 );
                 const notification = await notifyRefundProcessed(
                   payment.userId,
@@ -1236,7 +1236,7 @@ export async function handleRefundCreated(
           status,
           createdRefund.id,
           amount,
-          payment.amount,
+          payment.amountPaise,
         );
 
         if (mappedNewStatus === "SUCCEEDED") {
@@ -1497,7 +1497,7 @@ export async function handleDisputeCreated(
               tx,
               {
                 ...existingDispute,
-                payment: { amount: payment.amount },
+                payment: { amountPaise: payment.amountPaise },
               },
               mapDisputeStatus(status),
               options?.amountDeductedPaise ?? null,
@@ -1575,7 +1575,7 @@ export async function handleDisputeCreated(
                 disputeId,
                 amountPaise: amount,
                 paymentId: payment.id,
-                payment: { amount: payment.amount },
+                payment: { amountPaise: payment.amountPaise },
               },
               created.status,
               deducted,
@@ -1846,7 +1846,7 @@ export async function recordDisputeDeductionTx(
 }> {
   const dispute = await tx.dispute.findUnique({
     where: { id: disputeRowId },
-    include: { payment: { select: { id: true, amount: true } } },
+    include: { payment: { select: { id: true, amountPaise: true } } },
   });
   if (!dispute) {
     throw new DisputeDeductionRefusal("NOT_FOUND", "Dispute not found", 404);
@@ -1972,7 +1972,7 @@ export interface DisputeSettlementInput {
   disputeId: string;
   amountPaise: number;
   paymentId: string;
-  payment: { amount: number };
+  payment: { amountPaise: number };
 }
 
 export interface LostDisputeSettlement {
@@ -2052,7 +2052,7 @@ export async function settleWonDispute(
 
 /**
  * LOST / CHARGE_REFUNDED: settle on the lost amount, never above the disputed
- * amount, reversing that fraction of `payment.amount` from every share on
+ * amount, reversing that fraction of `payment.amountPaise` from every share on
  * integers, then release this dispute's hold, so a partial loss leaves the rest
  * payable. A share goes REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.
@@ -2081,11 +2081,11 @@ export async function settleLostDispute(
 
   // Floored per share on integers; a loss of the whole payment takes the whole share.
   const lostShareOf = (sharePaise: number): number =>
-    dispute.payment.amount > 0
+    dispute.payment.amountPaise > 0
       ? prorate(
           sharePaise,
-          Math.min(lostPaise, dispute.payment.amount),
-          dispute.payment.amount,
+          Math.min(lostPaise, dispute.payment.amountPaise),
+          dispute.payment.amountPaise,
         )
       : sharePaise;
 
@@ -2139,7 +2139,7 @@ export async function settleLostDispute(
         consultantProfileId: earning.consultantProfileId,
         earningsId: earning.id,
         refundAmountPaise: lostPaise,
-        paymentAmountPaise: dispute.payment.amount,
+        paymentAmountPaise: dispute.payment.amountPaise,
       });
     }
 
@@ -2272,7 +2272,7 @@ export async function settleLostDispute(
       id: true,
       organizationId: true,
       billingAccountId: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       appointmentId: true,
     },
@@ -2290,7 +2290,7 @@ export async function settleLostDispute(
       paymentId: disputedPayment.id,
       disputeId,
       amountPaise: lostPaise,
-      paymentAmountPaise: disputedPayment.amount,
+      paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
 
@@ -2567,7 +2567,7 @@ export async function handleDisputeUpdated(
       async (tx) => {
         const dispute = await tx.dispute.findUnique({
           where: { disputeId },
-          include: { payment: { select: { id: true, amount: true } } },
+          include: { payment: { select: { id: true, amountPaise: true } } },
         });
 
         if (!dispute) {

@@ -203,7 +203,7 @@ function Section({
 }
 
 type MoneyRow = PaymentDisplayLike & {
-  amount: number | string;
+  amountPaise: number | string;
   currency: string | null;
   createdAt: string | Date;
 };
@@ -218,7 +218,7 @@ function MoneyLine({ payment }: { payment: MoneyRow }) {
       <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
       <span className="font-medium text-foreground tabular-nums">
         {formatCurrencyAmount(
-          Number(payment.amount),
+          Number(payment.amountPaise),
           payment.currency ?? "INR",
         )}
       </span>
@@ -1083,7 +1083,7 @@ export function AppointmentDetailClient({
       return status === "SUCCEEDED" || status === "PARTIALLY_REFUNDED";
     });
   const freeSeats = settledLiveSeats.filter(
-    (row) => Number(row.amount) === 0,
+    (row) => Number(row.amountPaise) === 0,
   ).length;
   const paidSeats = settledLiveSeats.length - freeSeats;
   const seatRows: Array<[string, number]> = [

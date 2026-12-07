@@ -67,7 +67,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             id: true,
             paymentIntent: true,
             paymentStatus: true,
-            amount: true,
+            amountPaise: true,
             currency: true,
             paymentMethod: true,
             createdAt: true,

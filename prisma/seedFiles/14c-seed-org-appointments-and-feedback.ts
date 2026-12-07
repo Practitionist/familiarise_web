@@ -92,7 +92,7 @@ async function seedCompletedOrgConsultation(
   const shortAppointmentId = appointment.id.slice(0, 8);
   const payment = await prisma.payment.create({
     data: {
-      amount: args.totalPricePaise,
+      amountPaise: args.totalPricePaise,
       originalAmount: args.totalPricePaise,
       taxAmount: 0,
       currency: Currency.INR,

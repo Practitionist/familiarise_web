@@ -233,7 +233,7 @@ export async function recordSeatShareRowsTx(
 
 /** A payment's live refunds, the bank's recorded figure and its refundable balance, from one read of it. */
 export function paymentMoney(payment: {
-  amount: number | bigint;
+  amountPaise: number | bigint;
   refunds: readonly {
     dedupeKey: string | null;
     amountPaise: number | bigint;
@@ -267,7 +267,7 @@ export function paymentMoney(payment: {
     bankFigurePaise: disputes
       .filter((d) => !disputeAwaitsFigure(d))
       .reduce((sum, d) => sum + disputeReturnedPaise(d), 0),
-    balancePaise: refundableBalancePaise(Number(payment.amount), {
+    balancePaise: refundableBalancePaise(Number(payment.amountPaise), {
       refunds,
       disputes,
     }),
@@ -276,7 +276,7 @@ export function paymentMoney(payment: {
 
 /** The payment's columns {@link paymentMoney} reads, with its live refunds oldest first. */
 export const PAYMENT_MONEY_SELECT = {
-  amount: true,
+  amountPaise: true,
   refunds: {
     where: { status: { in: LIVE_REFUND_STATUS_LIST } },
     orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],

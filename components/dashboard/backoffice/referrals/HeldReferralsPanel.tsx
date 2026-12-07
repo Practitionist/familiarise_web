@@ -48,7 +48,7 @@ export interface HeldReferralItem {
   referralCode: { code: string; user: Party };
   qualifyingPayment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     capturedAt: string | null;
   } | null;
 }
@@ -135,7 +135,7 @@ const COLUMNS: ResponsiveColumn<HeldReferralItem>[] = [
     header: "Qualifying payment",
     cell: (r) =>
       r.qualifyingPayment
-        ? formatCurrencyAmount(r.qualifyingPayment.amount, "INR")
+        ? formatCurrencyAmount(r.qualifyingPayment.amountPaise, "INR")
         : "—",
   },
   {

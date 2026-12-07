@@ -53,6 +53,17 @@ it("names the admin who dispatched it, so the worker's row is not recorded as cr
   });
 });
 
+it("does not dispatch with only the removed VERCEL_CRON_SECRET configured", async () => {
+  delete process.env.CRON_SECRET;
+  process.env.VERCEL_CRON_SECRET = "legacy-secret";
+  const fetchMock = jest.fn();
+  global.fetch = fetchMock;
+  await expect(dispatchBackgroundJob("transfer-recordings")).rejects.toThrow(
+    "authentication is unconfigured",
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it.each([200, 301, 401, 404, 500, 503])(
   "rejects HTTP %s instead of claiming a copy completed",
   async (status) => {

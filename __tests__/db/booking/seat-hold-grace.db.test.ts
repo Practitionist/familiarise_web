@@ -66,7 +66,7 @@ async function lastSeatHeldUntil(expiresAt: Date) {
 const captureFor = (
   webinar: SeededWebinar,
   userId: string,
-  payment: { paymentIntent: string; amount: number | bigint },
+  payment: { paymentIntent: string; amountPaise: number | bigint },
 ) =>
   handlePaymentSuccess(
     payment.paymentIntent,
@@ -77,7 +77,7 @@ const captureFor = (
       planId: webinar.planId,
       eventId: webinar.webinarId,
     },
-    Number(payment.amount),
+    Number(payment.amountPaise),
   );
 
 const seatOf = (appointmentId: string, userId: string) =>

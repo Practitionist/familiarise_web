@@ -408,7 +408,7 @@ describe("discount use on an unpaid end", () => {
     await handlePaymentSuccess(
       payment.paymentIntent,
       booking.captureMetadata,
-      Number(payment.amount),
+      Number(payment.amountPaise),
     );
 
     const res = await cancelRequest(booking.appointmentId, {

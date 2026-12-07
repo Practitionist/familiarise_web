@@ -673,7 +673,7 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       reversedAt: true,
       payment: {
         select: {
-          amount: true,
+          amountPaise: true,
           refunds: { select: { amountPaise: true, status: true } },
         },
       },
@@ -685,15 +685,15 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
       .filter((r) => r.status === "SUCCEEDED")
       .reduce((s, r) => s + r.amountPaise, 0);
     const fullyRefunded =
-      u.payment.amount > 0 && settledRefunds >= u.payment.amount;
+      u.payment.amountPaise > 0 && settledRefunds >= u.payment.amountPaise;
     const isReversed = u.reversedAt !== null;
     if (fullyRefunded && !isReversed) {
       ctx.findings.push({
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
-        expectedPaise: u.payment.amount,
+        expectedPaise: u.payment.amountPaise,
         actualPaise: settledRefunds,
-        deltaPaise: settledRefunds - u.payment.amount,
+        deltaPaise: settledRefunds - u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",
@@ -705,8 +705,8 @@ async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
         kind: "REFUND_BOOKING_COHERENCE",
         paymentId: u.paymentId,
         expectedPaise: 0,
-        actualPaise: u.payment.amount,
-        deltaPaise: u.payment.amount,
+        actualPaise: u.payment.amountPaise,
+        deltaPaise: u.payment.amountPaise,
         details: {
           bookingUtilizationId: u.id,
           unit: "paise",
@@ -840,7 +840,7 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   const earningsPaymentRows = await ctx.db.consultantEarnings.groupBy({
     by: ["paymentId"],
     where: {
-      OR: [{ grossAmount: { gt: 0 } }, { payment: { amount: { gt: 0 } } }],
+      OR: [{ grossAmount: { gt: 0 } }, { payment: { amountPaise: { gt: 0 } } }],
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
       ...(ctx.opts.organizationId
         ? { payment: { organizationId: ctx.opts.organizationId } }
@@ -1139,7 +1139,7 @@ type MemberOverageEventRow = {
   settledAt: Date | null;
   payment: {
     paymentStatus: string;
-    amount: number;
+    amountPaise: number;
     parentPaymentId: string | null;
     organizationId: string | null;
   } | null;
@@ -1160,7 +1160,7 @@ function inspectOverageEventLedgerState(
   const flag = (
     note: string,
     expected = ev.marginalPaise,
-    actual = ev.payment?.amount ?? 0,
+    actual = ev.payment?.amountPaise ?? 0,
   ) =>
     findings.push({
       kind: "OVERAGE_SETTLEMENT_MISMATCH",
@@ -1184,7 +1184,7 @@ function inspectOverageEventLedgerState(
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amount !== ev.marginalPaise) {
+    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
       flag("Side-payment amount diverges from the event's marginalPaise.");
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
@@ -1291,7 +1291,7 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
       payment: {
         select: {
           paymentStatus: true,
-          amount: true,
+          amountPaise: true,
           parentPaymentId: true,
           organizationId: true,
         },

@@ -104,8 +104,8 @@ export async function buildSupportContext(
         },
       },
       payment: {
-        where: { paymentStatus: "SUCCEEDED", amount: { gt: 0 } },
-        select: { id: true, amount: true },
+        where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
+        select: { id: true, amountPaise: true },
         take: 1,
       },
       // The caller's own live learner seat: it decides which ended sessions they may report on.
@@ -306,7 +306,7 @@ export async function buildSupportContext(
     refundPctIfCancelledNow,
     paymentId: appt.payment[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payment[0]?.amount ?? null,
+    paymentAmountPaise: appt.payment[0]?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??

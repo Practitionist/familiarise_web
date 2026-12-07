@@ -81,7 +81,7 @@ LICENSE case is hypothetical (no LICENSE org is seeded — it's a
 `LICENSED_SEAT` program with `coveredEngagementsPerCycle = null`).
 
 - **`PERSONAL` — a learner pays their own card.** A student outside any
-  sponsored program books a ₹2,000 consultation. `Payment.amount = 2_00_000`
+  sponsored program books a ₹2,000 consultation. `Payment.amountPaise = 2_00_000`
   paise; the single leg is `CARD` (`sourceRef` = gateway `pay_…`); the org,
   if tagged at all, is attribution-only. Booking posts `Dr CASH`. No wallet,
   no invoice, no cron. (Arjun, the seeded solo consultant, sells into exactly

@@ -159,11 +159,11 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 2. `discountPaise` (10% of `200,000`) = **₹200.00** (`20,000` paise) → `discountedAmount` = **₹1,800.00** (`180,000` paise)
 3. `taxAmount` (18% GST on `180,000` = 9% CGST ₹162 + 9% SGST ₹162) = **₹324.00** (`32,400` paise) → `taxedAmount` = **₹2,124.00** (`212,400` paise ≥ ₹500 floor ✅)
 4. `creditsApplied` (FIFO `ReferralCredit`) = **₹200.00** (`20,000` paise)
-5. `Payment.amount` (Charged to Razorpay Card) = `212,400 - 20,000` = **₹1,924.00** (`192,400` paise)
+5. `Payment.amountPaise` (Charged to Razorpay Card) = `212,400 - 20,000` = **₹1,924.00** (`192,400` paise)
 
 #### `PaymentLeg` Rows Written at Checkout
 
-- `PaymentLeg(source = CARD, amountPaise = 192,400)` — satisfies trigger: `∑(non-reversal, non-REFERRAL_CREDIT legs) = 192,400 == Payment.amount`.
+- `PaymentLeg(source = CARD, amountPaise = 192,400)` — satisfies trigger: `∑(non-reversal, non-REFERRAL_CREDIT legs) = 192,400 == Payment.amountPaise`.
 - `PaymentLeg(source = REFERRAL_CREDIT, amountPaise = 20,000)`
 
 #### Earnings & Double-Entry Ledger Posting (`booking:<paymentId>`)

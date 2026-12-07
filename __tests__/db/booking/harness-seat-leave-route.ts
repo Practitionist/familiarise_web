@@ -277,7 +277,7 @@ export async function seatPaidWith(
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const row = await prisma.payment.create({
     data: {
-      amount: BigInt(payment.amount),
+      amountPaise: BigInt(payment.amount),
       originalAmount: BigInt(payment.originalAmount),
       paymentMethod: payment.amount === 0 ? "credits" : "card",
       paymentIntent: payment.paymentIntent,

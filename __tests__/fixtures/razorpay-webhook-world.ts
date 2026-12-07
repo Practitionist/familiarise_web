@@ -100,7 +100,7 @@ export const disputeApi = {
     return hit
       ? {
           ...hit,
-          payment: { id: hit.paymentId, amount: 50_000 },
+          payment: { id: hit.paymentId, amountPaise: 50_000 },
         }
       : null;
   }),

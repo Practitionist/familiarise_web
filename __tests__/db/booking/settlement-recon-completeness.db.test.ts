@@ -191,7 +191,7 @@ describe("the capture fee: the first booking stands and the report line flags a 
     const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
     await prisma.payment.create({
       data: {
-        amount: BigInt(CAPTURED_PAISE),
+        amountPaise: BigInt(CAPTURED_PAISE),
         originalAmount: BigInt(CAPTURED_PAISE),
         paymentMethod: "card",
         paymentIntent: `order_dbtier_${randomUUID()}`,

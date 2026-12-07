@@ -25,7 +25,7 @@ const m = prisma as unknown as {
 };
 
 type Row = {
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentMethod: string;
   organizationId: string | null;
@@ -35,7 +35,7 @@ type Row = {
 const ROWS: Row[] = [
   // The member's own card, tagged with their organization at checkout.
   {
-    amount: 150_000,
+    amountPaise: 150_000,
     currency: "INR",
     paymentMethod: "CARD",
     organizationId: "org-1",
@@ -43,7 +43,7 @@ const ROWS: Row[] = [
   },
   // An untagged personal card payment, half refunded.
   {
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     paymentMethod: "CARD",
     organizationId: null,
@@ -51,7 +51,7 @@ const ROWS: Row[] = [
   },
   // Organization money on each rail: never personal spend.
   ...["WALLET", "INVOICE", "LICENSE"].map((paymentMethod) => ({
-    amount: 99_000,
+    amountPaise: 99_000,
     currency: "INR",
     paymentMethod,
     organizationId: "org-1",

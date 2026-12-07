@@ -168,7 +168,7 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
     id: "pay-1",
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
-    amount: 150000,
+    amountPaise: 150000,
     currency: "INR",
     paymentMethod: "CARD",
     createdAt: new Date("2026-10-01T09:00:00Z"),

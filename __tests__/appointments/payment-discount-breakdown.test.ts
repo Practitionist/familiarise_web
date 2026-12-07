@@ -6,13 +6,17 @@ describe("paymentDiscountBreakdown", () => {
   it("reads a 10% code off a taxed order", () => {
     // 100000 - 10000 = 90000; GST 16200; the buyer paid 106200.
     expect(
-      paymentDiscountBreakdown({ ...base, taxAmount: 16_200, amount: 106_200 }),
+      paymentDiscountBreakdown({
+        ...base,
+        taxAmount: 16_200,
+        amountPaise: 106_200,
+      }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 0 });
   });
 
   it("reads a code off an order with no GST", () => {
     expect(
-      paymentDiscountBreakdown({ ...base, taxAmount: 0, amount: 90_000 }),
+      paymentDiscountBreakdown({ ...base, taxAmount: 0, amountPaise: 90_000 }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 0 });
   });
 
@@ -22,7 +26,7 @@ describe("paymentDiscountBreakdown", () => {
       paymentDiscountBreakdown({
         ...base,
         taxAmount: 16_200,
-        amount: 86_200,
+        amountPaise: 86_200,
         legs: [
           { source: "CARD", amountPaise: 86_200 },
           { source: "REFERRAL_CREDIT", amountPaise: 20_000 },
@@ -37,7 +41,7 @@ describe("paymentDiscountBreakdown", () => {
       paymentDiscountBreakdown({
         originalAmount: 100_000,
         taxAmount: 14_904,
-        amount: 97_704,
+        amountPaise: 97_704,
         welcomeDiscountPaise: 17_200,
         hasDiscountCode: false,
       }),
@@ -50,7 +54,7 @@ describe("paymentDiscountBreakdown", () => {
         ...base,
         welcomeDiscountPaise: 5_000,
         taxAmount: 15_300,
-        amount: 100_300,
+        amountPaise: 100_300,
       }),
     ).toEqual({ codeDiscountPaise: 10_000, welcomeDiscountPaise: 5_000 });
   });
@@ -60,13 +64,13 @@ describe("paymentDiscountBreakdown", () => {
       paymentDiscountBreakdown({
         originalAmount: BigInt(100_000),
         taxAmount: "18000",
-        amount: 118_000,
+        amountPaise: 118_000,
         welcomeDiscountPaise: null,
         hasDiscountCode: true,
       }),
     ).toEqual({ codeDiscountPaise: 0, welcomeDiscountPaise: 0 });
     expect(
-      paymentDiscountBreakdown({ ...base, taxAmount: 0, amount: 120_000 }),
+      paymentDiscountBreakdown({ ...base, taxAmount: 0, amountPaise: 120_000 }),
     ).toEqual({ codeDiscountPaise: 0, welcomeDiscountPaise: 0 });
   });
 });

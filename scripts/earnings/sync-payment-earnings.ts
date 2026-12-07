@@ -485,7 +485,7 @@ async function syncPaymentEarningsUnlocked(
             id: payment.id,
             appointmentId: payment.appointmentId,
             organizationId: payment.organizationId,
-            amountPaise: payment.amount.toString(),
+            amountPaise: payment.amountPaise.toString(),
             createdAt: payment.createdAt,
             description: payment.description,
           });
@@ -603,11 +603,4 @@ async function syncPaymentEarningsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

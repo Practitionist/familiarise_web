@@ -304,7 +304,7 @@ function makeSplitPayment(opts: {
     ...(opts.billingAccountId
       ? { billingAccountId: opts.billingAccountId }
       : {}),
-    amount: opts.amount,
+    amountPaise: opts.amount,
     originalAmount: opts.amount,
     taxAmount: 0,
     currency: "INR",
@@ -615,7 +615,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         updateMany: partialUpdate,
       },
       payment: {
-        findUnique: jest.fn(async () => ({ amount: 100_000 })),
+        findUnique: jest.fn(async () => ({ amountPaise: 100_000 })),
       },
     } as never;
 

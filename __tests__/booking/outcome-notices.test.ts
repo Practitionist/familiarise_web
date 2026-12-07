@@ -106,7 +106,7 @@ function cardPayment(
     id: `pay-${userId}`,
     userId,
     createdAt,
-    amount,
+    amountPaise: amount,
     currency: "INR" as const,
     refunds: [] as {
       amountPaise: number;

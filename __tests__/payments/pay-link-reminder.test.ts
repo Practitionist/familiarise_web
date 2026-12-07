@@ -113,7 +113,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
       payment: [
         {
           id: `pay_${id}`,
-          amount: 5000,
+          amountPaise: 5000,
           currency: "INR",
           expiresAt: inSixHours,
         },

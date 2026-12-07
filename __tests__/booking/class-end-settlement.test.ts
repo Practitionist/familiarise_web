@@ -158,7 +158,7 @@ describe("occurrenceRefundsPaise counts a class-end refund", () => {
 function classDb(count: number) {
   const payments = Array.from({ length: count }, (_, i) => ({
     id: `pay-${i}`,
-    amount: 10_000 + i * 37,
+    amountPaise: 10_000 + i * 37,
     userId: `u-${i}`,
     createdAt: new Date(JOINED.getTime() + (i % 3) * DAY),
     appointmentId: `appt-${i % 2}`,
@@ -230,7 +230,7 @@ it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1
       sessionsPurchased: i % 4 === 0 ? null : 10,
     };
     expect(ledgers.get(p.id)).toEqual(
-      await seatLedger(fifty.db, seat, p.amount),
+      await seatLedger(fifty.db, seat, p.amountPaise),
     );
   }
 });
@@ -238,7 +238,7 @@ it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1
 type SeatRow = {
   id: string;
   userId: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refunds: { amountPaise: number; status: string }[];
   sessionsPurchased: number;
@@ -335,7 +335,7 @@ describe("stampClassEndRefundsOwed on the completing transaction", () => {
   const card = (id: string, amount: number, extra?: Partial<SeatRow>) => ({
     id,
     userId: `u-${id}`,
-    amount,
+    amountPaise: amount,
     paymentIntent: `order_${id}`,
     refunds: [],
     sessionsPurchased: 10,

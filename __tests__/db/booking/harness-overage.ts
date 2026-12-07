@@ -105,7 +105,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
 
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
-  parent: { id: string; amount: number },
+  parent: { id: string; amountPaise: number },
   userId: string,
 ) {
   const { assignmentId } = await seedLicensedMember(userId, 0);
@@ -113,13 +113,13 @@ export async function seedUnpaidMemberOverage(
     data: {
       programAssignmentId: assignmentId,
       paymentId: parent.id,
-      priceAtBookingPaise: parent.amount,
+      priceAtBookingPaise: parent.amountPaise,
       wasOverage: true,
     },
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(23_600),
+      amountPaise: BigInt(23_600),
       originalAmount: BigInt(20_000),
       taxAmount: BigInt(3_600),
       paymentMethod: "CARD",

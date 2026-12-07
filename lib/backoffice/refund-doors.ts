@@ -142,7 +142,7 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
     select: {
       appointmentId: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -211,9 +211,11 @@ export async function refundablePaymentPaise(
 ): Promise<number> {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return payment ? refundableBalancePaise(Number(payment.amount), payment) : 0;
+  return payment
+    ? refundableBalancePaise(Number(payment.amountPaise), payment)
+    : 0;
 }
 
 /** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */
@@ -228,10 +230,10 @@ export async function refundableEventPaise(
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
     },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   return payments.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
+    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
 }

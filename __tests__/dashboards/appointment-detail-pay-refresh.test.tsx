@@ -49,7 +49,7 @@ function trialDetail(paid: boolean): TScopedAppointmentDetail {
           id: "pay-1",
           userId: "u-buyer",
           paymentStatus: paid ? "SUCCEEDED" : "PENDING",
-          amount: 11_300,
+          amountPaise: 11_300,
           taxAmount: 1_724,
           currency: "INR",
           createdAt: new Date(NOW - 600_000),

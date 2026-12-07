@@ -81,40 +81,40 @@ flowchart LR
 
 ## 3. The sum identity
 
-For every payment, the sum of the non-reversal legs, excluding `REFERRAL_CREDIT` and `LICENSE`, equals `Payment.amount`. `Payment.amount` is the figure funded after discounts, tax and referral credits, so on the personal card rail it is the gateway charge, and on organisation rails it is the funded amount with no gateway call. A `REFERRAL_CREDIT` leg records value that was already taken out of `amount`, and adding it back would demand the same credit twice, so it is excluded. A `LICENSE` leg is 0 by design.
+For every payment, the sum of the non-reversal legs, excluding `REFERRAL_CREDIT` and `LICENSE`, equals `Payment.amountPaise`. `Payment.amountPaise` is the figure funded after discounts, tax and referral credits, so on the personal card rail it is the gateway charge, and on organisation rails it is the funded amount with no gateway call. A `REFERRAL_CREDIT` leg records value that was already taken out of `amount`, and adding it back would demand the same credit twice, so it is excluded. A `LICENSE` leg is 0 by design.
 
-A payment whose only non-reversal legs are zero-value `LICENSE` legs skips the sum comparison, because `Payment.amount` stays at the full list price while the leg is deliberately 0. That carve removes the sum check and nothing else: the reversal-pair rule still applies.
+A payment whose only non-reversal legs are zero-value `LICENSE` legs skips the sum comparison, because `Payment.amountPaise` stays at the full list price while the leg is deliberately 0. That carve removes the sum check and nothing else: the reversal-pair rule still applies.
 
-**Reversal legs.** A refund never edits an original leg. It adds or grows a negative `*_REVERSAL` sibling, so the original legs always still sum to `Payment.amount`. A reversal leg must be negative, and its magnitude may never exceed the sum of its original sibling.
+**Reversal legs.** A refund never edits an original leg. It adds or grows a negative `*_REVERSAL` sibling, so the original legs always still sum to `Payment.amountPaise`. A reversal leg must be negative, and its magnitude may never exceed the sum of its original sibling.
 
-| Rule                                                      | Enforcer                                                                                                                         | Test                                                                | Repair              |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
-| Legs sum to `Payment.amount` (with the carve-outs)        | `payment_legs_sum_to_amount` constraint trigger, deferred to `COMMIT`; also `payment_amount_vs_legs` on `Payment.amount` updates | `__tests__/payments/dispute-payout-block.test.ts` (source contract) | None; uncommittable |
-| A reversal leg is negative and no larger than its sibling | The same trigger (`assert_payment_legs_ok`)                                                                                      | `__tests__/payments/dispute-payout-block.test.ts` (source contract) | None; uncommittable |
-| A non-reversal leg is not negative                        | `payment_leg_nonreversal_nonnegative` CHECK                                                                                      | none (database)                                                     | None                |
-| One leg per source per payment                            | `@@unique([paymentId, source])`                                                                                                  | none (database)                                                     | None                |
+| Rule                                                      | Enforcer                                                                                                                              | Test                                                                | Repair              |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
+| Legs sum to `Payment.amountPaise` (with the carve-outs)   | `payment_legs_sum_to_amount` constraint trigger, deferred to `COMMIT`; also `payment_amount_vs_legs` on `Payment.amountPaise` updates | `__tests__/payments/dispute-payout-block.test.ts` (source contract) | None; uncommittable |
+| A reversal leg is negative and no larger than its sibling | The same trigger (`assert_payment_legs_ok`)                                                                                           | `__tests__/payments/dispute-payout-block.test.ts` (source contract) | None; uncommittable |
+| A non-reversal leg is not negative                        | `payment_leg_nonreversal_nonnegative` CHECK                                                                                           | none (database)                                                     | None                |
+| One leg per source per payment                            | `@@unique([paymentId, source])`                                                                                                       | none (database)                                                     | None                |
 
-The trigger fires on `PaymentLeg` writes and on `Payment.amount` updates, validates both payments when a leg is re-parented, and re-checks the whole payment each time, which is idempotent when several rows commit together. Because it is a database guarantee, no application sweep re-verifies the identity and the ledger auditor carries no leg-sum check. Checkout does not re-read the legs after writing them; the trigger is the only check.
+The trigger fires on `PaymentLeg` writes and on `Payment.amountPaise` updates, validates both payments when a leg is re-parented, and re-checks the whole payment each time, which is idempotent when several rows commit together. Because it is a database guarantee, no application sweep re-verifies the identity and the ledger auditor carries no leg-sum check. Checkout does not re-read the legs after writing them; the trigger is the only check.
 
 ## 4. Worked examples
 
 ### A card payment with a referral credit
 
-Charlotte Brown books Hannah Anderson's ₹2,000 consultation with a 10 % code and ₹400 of credit, as in [checkout and pricing](../10-money-in/01-checkout-and-pricing.md). `Payment.amount` is 172,400 paise.
+Charlotte Brown books Hannah Anderson's ₹2,000 consultation with a 10 % code and ₹400 of credit, as in [checkout and pricing](../10-money-in/01-checkout-and-pricing.md). `Payment.amountPaise` is 172,400 paise.
 
 ```
-CARD             172,400   counts toward the sum  → 172,400 = Payment.amount
+CARD             172,400   counts toward the sum  → 172,400 = Payment.amountPaise
 REFERRAL_CREDIT   40,000   excluded from the sum
 ```
 
-The booking journal debits `GATEWAY_CLEARING` 172,400 and `PLATFORM_PROMO` 40,000, and a `DISCOUNT` line of 20,000 closes the gap to list price plus tax (232,400). If the discount plug were based on `Payment.amount` instead of the funding debits, the credit would be counted twice and the booking transaction would fail to balance; basing it on the funding-leg debits is what keeps a credit-funded booking posting at all.
+The booking journal debits `GATEWAY_CLEARING` 172,400 and `PLATFORM_PROMO` 40,000, and a `DISCOUNT` line of 20,000 closes the gap to list price plus tax (232,400). If the discount plug were based on `Payment.amountPaise` instead of the funding debits, the credit would be counted twice and the booking transaction would fail to balance; basing it on the funding-leg debits is what keeps a credit-funded booking posting at all.
 
 ### A wallet-funded booking
 
 A learner at IIT Madras books a ₹5,000 session on the organisation's wallet. With 18 % GST the funded amount is 590,000 paise, so one leg is written and the wallet cache decrements by the same figure in the same transaction:
 
 ```
-WALLET   590,000   → Payment.amount = 590,000, no gateway call
+WALLET   590,000   → Payment.amountPaise = 590,000, no gateway call
 ```
 
 ### A licensed seat
@@ -122,7 +122,7 @@ WALLET   590,000   → Payment.amount = 590,000, no gateway call
 Olivia Anderson, a Wipro learner, books under Wipro's licensed-seat programme. The programme absorbed the cost at contract time, so:
 
 ```
-LICENSE   0   → the sum comparison is skipped; Payment.amount is the full price
+LICENSE   0   → the sum comparison is skipped; Payment.amountPaise is the full price
 ```
 
 If the booking passes the programme's cap and the programme charges the member for overage, the extra is a separate parent-linked side payment with its own `CARD` leg, not a second leg on the booking. See [rate cards and overage](../50-b2b/03-rate-cards-and-overage.md).
@@ -164,4 +164,4 @@ In the example in section 4, Charlotte Brown's payment reads "₹1,724 card / UP
 
 ## Deprecated & Superseded Approaches
 
-An earlier definition of the identity summed every non-reversal leg including `REFERRAL_CREDIT`. Because `Payment.amount` already excludes the credit, the trigger rejected every checkout that spent credit, so the identity was narrowed and the credit leg kept for the journal; delete any checker or doc that adds the credit leg back into the sum. A refund once edited the original accrual leg; it now nets through a negative sibling. `WalletEntry` no longer records wallet movement: the authoritative movement is the journal's `Dr WALLET` line, and the cache write is `walletDebit`. `lib/payments/payment-legs.ts` describes the `CARD` `sourceRef` as a gateway payment id and mentions Stripe and a `WalletEntry` row; the code stores the order id and neither of those exists. A TypeScript twin of the trigger (`checkPaymentLegsSumToAmount` and its throwing sibling) once logged drift warn-only after checkout; it was deleted because the trigger already makes drift uncommittable, so recreate neither. A separate map of leg wording (the former payment-leg-labels module) and a `legs` field on the consultee payment detail read were deleted; the display has one vocabulary, in `payment-display.ts`.
+An earlier definition of the identity summed every non-reversal leg including `REFERRAL_CREDIT`. Because `Payment.amountPaise` already excludes the credit, the trigger rejected every checkout that spent credit, so the identity was narrowed and the credit leg kept for the journal; delete any checker or doc that adds the credit leg back into the sum. A refund once edited the original accrual leg; it now nets through a negative sibling. `WalletEntry` no longer records wallet movement: the authoritative movement is the journal's `Dr WALLET` line, and the cache write is `walletDebit`. `lib/payments/payment-legs.ts` describes the `CARD` `sourceRef` as a gateway payment id and mentions Stripe and a `WalletEntry` row; the code stores the order id and neither of those exists. A TypeScript twin of the trigger (`checkPaymentLegsSumToAmount` and its throwing sibling) once logged drift warn-only after checkout; it was deleted because the trigger already makes drift uncommittable, so recreate neither. A separate map of leg wording (the former payment-leg-labels module) and a `legs` field on the consultee payment detail read were deleted; the display has one vocabulary, in `payment-display.ts`.

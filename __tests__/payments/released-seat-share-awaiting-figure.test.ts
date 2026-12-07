@@ -203,7 +203,7 @@ function paymentRow(args: PaymentSelect = {}) {
   return {
     id: "pay-1",
     userId: "u-seat",
-    amount: 800_000,
+    amountPaise: 800_000,
     paymentIntent: "order_seat",
     createdAt: new Date("2026-10-01T00:00:00Z"),
     refundOwedKey: world.marker?.key ?? null,

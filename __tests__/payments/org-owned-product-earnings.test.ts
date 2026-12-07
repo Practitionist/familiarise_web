@@ -135,7 +135,7 @@ function productSale(
     id: PAYMENT_ID,
     userId: "buyer-1",
     appointmentId: null,
-    amount: 59_000,
+    amountPaise: 59_000,
     originalAmount: 50_000,
     taxAmount: 9_000,
     organizationId: null,

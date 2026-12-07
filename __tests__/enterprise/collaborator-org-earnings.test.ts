@@ -210,7 +210,7 @@ const mockedResolveRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function makePayment(overrides: Partial<{ id: string; amount: number }> = {}) {
   return {
     id: overrides.id ?? PAYMENT_ID,
-    amount: overrides.amount ?? 100_000,
+    amountPaise: overrides.amount ?? 100_000,
     originalAmount: overrides.amount ?? 100_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {

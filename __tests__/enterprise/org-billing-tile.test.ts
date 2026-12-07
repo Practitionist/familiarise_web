@@ -39,7 +39,7 @@ import prisma from "@/lib/prisma";
 
 it("counts only org-rail payments and reports them net of refunds", async () => {
   (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-    _sum: { amount: 100_000 },
+    _sum: { amountPaise: 100_000 },
     _count: { _all: 2 },
   });
   (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
@@ -77,7 +77,7 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
     creditLimitPaise: null,
   });
   (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-    _sum: { amount: 0 },
+    _sum: { amountPaise: 0 },
     _count: { _all: 3 },
   });
   (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
@@ -113,7 +113,7 @@ it.each([null, 0])(
       creditLimitPaise: null,
     });
     (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { amount: 0 },
+      _sum: { amountPaise: 0 },
       _count: { _all: 0 },
     });
     (prisma.refund.aggregate as jest.Mock).mockResolvedValue({

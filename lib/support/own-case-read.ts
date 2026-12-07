@@ -67,7 +67,7 @@ export async function readOwnSupportCase(
     // The customer view carries the payment without its funding rail.
     payment: payment && {
       id: payment.id,
-      amount: payment.amount,
+      amountPaise: payment.amountPaise,
       currency: payment.currency,
       status: payment.status,
       createdAt: payment.createdAt,

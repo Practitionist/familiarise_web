@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
     payment: {
       findUnique: jest.fn(async () => ({
         id: "pay_1",
-        amount: 150_000,
+        amountPaise: 150_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentGateway: "DODO_PAYMENTS",

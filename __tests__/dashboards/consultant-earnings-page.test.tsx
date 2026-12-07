@@ -55,7 +55,7 @@ const earning = (
   sponsorOrgName: null,
   payment: {
     id: `pay_${id}`,
-    amount: 118_000,
+    amountPaise: 118_000,
     originalAmount: 100_000,
     currency: "INR",
     createdAt: AT,

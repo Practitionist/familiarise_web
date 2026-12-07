@@ -182,7 +182,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
             take: MAINTENANCE_REMEDIATION_CAPACITY.payments + 1,
             select: {
               id: true,
-              amount: true,
+              amountPaise: true,
               currency: true,
               paymentIntent: true,
               paymentGateway: true,

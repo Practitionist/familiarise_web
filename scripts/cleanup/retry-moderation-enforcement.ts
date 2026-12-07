@@ -1034,7 +1034,3 @@ function appendNote(errors: string[] | undefined, note: string): string[] {
 function captureRetryError(error: unknown): void {
   runFailures.add("write-summary", error);
 }
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-}

@@ -27,7 +27,7 @@ function succeeded(over: Record<string, unknown> = {}) {
     paymentIntent: "order_x",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     appointmentId: "appt-1",
     isMockPayment: false,
@@ -144,13 +144,13 @@ it.each([
   ],
   [
     "a free seat its holder has left",
-    { amount: 0, ...endedBooking },
+    { amountPaise: 0, ...endedBooking },
     "ended",
     "CHECKOUT_BOOKING_ENDED",
   ],
   [
     "a free booking that was removed",
-    { amount: 0, ...noBooking },
+    { amountPaise: 0, ...noBooking },
     "ended",
     "CHECKOUT_BOOKING_ENDED",
   ],
@@ -181,7 +181,7 @@ it("a live booking with a partial refund is still booked", async () => {
 
 it("says a charge was taken only when one was", async () => {
   const charged = await replay(succeeded(noBooking));
-  const free = await replay(succeeded({ amount: 0, ...endedBooking }));
+  const free = await replay(succeeded({ amountPaise: 0, ...endedBooking }));
 
   expect(charged.body.error).toMatch(/You were charged/);
   expect(free.body.error).toBe(
@@ -190,7 +190,7 @@ it("says a charge was taken only when one was", async () => {
 });
 
 it("a free seat that is still live is booked", async () => {
-  const { status, body } = await replay(succeeded({ amount: 0 }));
+  const { status, body } = await replay(succeeded({ amountPaise: 0 }));
 
   expect(status).toBe(200);
   expect(body).toMatchObject({ outcome: "booked", skipPayment: true });

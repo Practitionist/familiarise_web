@@ -124,7 +124,7 @@ const PAYMENT_ROW = {
   paymentStatus: "SUCCEEDED" as PaymentStatus,
   userId: "user_1",
   organizationId: null,
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   billingAccountId: null,
 };
@@ -246,7 +246,7 @@ function txStub() {
             ? {
                 ...row,
                 payment: {
-                  amount: PAYMENT_ROW.amount,
+                  amountPaise: PAYMENT_ROW.amountPaise,
                   userId: PAYMENT_ROW.userId,
                   refunds: store.refunds.map((r) => ({
                     amountPaise: r.amountPaise ?? 0,

@@ -79,7 +79,7 @@ function callerPaymentsInclude(userId: string) {
       // The pay window of a held booking or seat, so the list can tell a live hold from a lapsed one.
       expiresAt: true,
       // Landed refunds, so the list says "Refunded" where the detail page does.
-      amount: true,
+      amountPaise: true,
       currency: true,
       refunds: {
         where: { status: "SUCCEEDED", deletedAt: null },

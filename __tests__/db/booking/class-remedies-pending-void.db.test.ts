@@ -58,7 +58,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(0),
+      amountPaise: BigInt(0),
       originalAmount: BigInt(0),
       paymentMethod: "free",
       paymentIntent: `free_dbtier_${randomUUID()}`,

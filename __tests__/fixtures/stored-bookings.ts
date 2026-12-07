@@ -33,7 +33,7 @@ export const payment = (pay: Pay) => ({
   paymentMethod: "CARD",
   organizationId: null,
   expiresAt: pay === "lapsed" ? later(-60_000) : later(15 * 60_000),
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   createdAt: later(-60_000),
   deletedAt: null,
