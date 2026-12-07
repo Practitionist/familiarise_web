@@ -92,7 +92,7 @@ describe("related-party bookings", () => {
     const strangerPlan = await prisma.consultationPlan.create({
       data: {
         title: "Not related",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: stranger.consultantProfileId,
       },
     });

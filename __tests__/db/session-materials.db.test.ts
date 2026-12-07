@@ -142,7 +142,7 @@ async function seedMatrix() {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       totalSessions: 4,
       consultantProfileId: host.consultantProfileId,
       organizationId: org.id,

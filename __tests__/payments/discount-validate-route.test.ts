@@ -68,7 +68,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
       ...base,
       discountType: "PERCENTAGE",
       discountValue: 25,
-      maxDiscount: 20_000,
+      maxDiscountPaise: 20_000,
     };
     findUnique.mockResolvedValue(code);
 
@@ -87,7 +87,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
       computeDiscountPaise(118_000, {
         discountType: "PERCENTAGE",
         discountValue: 25,
-        maxDiscount: 20_000,
+        maxDiscountPaise: 20_000,
       }),
     ).toBe(20_000);
     expect(body.discountAmount).toBe(
@@ -105,7 +105,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
       ...base,
       discountType: "FIXED_AMOUNT",
       discountValue: 5_000,
-      maxDiscount: null,
+      maxDiscountPaise: null,
       currency: "USD",
     });
 

@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
         occurrences: [],
         _count: { occurrences: 0 },
         payment: [],
-        webinar: { webinarPlan: { price: mockConduct.price } },
+        webinar: { webinarPlan: { pricePaise: mockConduct.price } },
         class: null,
         participants: [
           ...(mockConduct.freeRemoved
@@ -120,7 +120,7 @@ it("offers a free seat on an event since priced the support path, as checkout wo
     standing: false,
     type: "WEBINAR",
     freeRemoved: true,
-    price: 50_000,
+    pricePaise: 50_000,
   });
   const view = await readBookingOps("appt-1");
   expect(view?.removedSeats).toEqual([

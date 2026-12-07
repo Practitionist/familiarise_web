@@ -64,7 +64,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
   prisma.subscriptionPlan.create({
     data: {
       title,
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -167,7 +167,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Free consultation",
-      price: BigInt(0),
+      pricePaise: BigInt(0),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },

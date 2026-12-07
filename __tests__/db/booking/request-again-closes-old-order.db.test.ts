@@ -461,7 +461,7 @@ describe("Request again closes the old order first", () => {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Request again trial plan",
-        price: BigInt(400_000),
+        pricePaise: BigInt(400_000),
         consultantProfileId: host.consultantProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
@@ -469,7 +469,7 @@ describe("Request again closes the old order first", () => {
         totalSessions: 4,
         trialEnabled: true,
         trialDurationMinutes: 30,
-        trialPriceInPaise: BigInt(20_000),
+        trialPricePaise: BigInt(20_000),
       },
     });
     const { buyer, trial, payment, startsAt } = await seedPaidTrialHold(

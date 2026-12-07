@@ -27,7 +27,7 @@ async function seedPair() {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Trial history plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
@@ -35,7 +35,7 @@ async function seedPair() {
       totalSessions: 4,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(0),
+      trialPricePaise: BigInt(0),
     },
   });
   return { host, buyer, plan };

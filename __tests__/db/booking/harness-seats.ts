@@ -21,7 +21,7 @@ export async function seedWebinar(
   const plan = await prisma.webinarPlan.create({
     data: {
       title: `Database tier webinar ${randomUUID().slice(0, 8)}`,
-      price: BigInt(args.price ?? 50_000),
+      pricePaise: BigInt(args.price ?? 50_000),
       maxParticipants: args.capacity,
       consultantProfileId: host.consultantProfileId,
     },

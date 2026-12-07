@@ -463,7 +463,7 @@ async function seedDisputableSeat() {
   const classPlan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(SEAT_PRICE),
+      pricePaise: BigInt(SEAT_PRICE),
       totalSessions: 8,
       consultantProfileId: host.consultantProfileId,
     },

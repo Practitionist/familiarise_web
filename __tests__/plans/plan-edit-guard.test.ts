@@ -10,16 +10,16 @@ import {
 } from "@/lib/api/plans/plan-edit-guard";
 import { PlanPriceBelowFloorError } from "@/lib/payments/pricing/price-bounds";
 
-const stored = { price: 20_000, durationInWeeks: 4 as number | null };
+const stored = { pricePaise: 20_000, durationInWeeks: 4 as number | null };
 
 describe("plan edit guard", () => {
   it("keeps stored terms for omitted fields and flags only a real change", () => {
-    expect(editedTerms(stored, { price: 20_000 })).toEqual({
+    expect(editedTerms(stored, { pricePaise: 20_000 })).toEqual({
       terms: stored,
       changed: false,
     });
     expect(editedTerms(stored, { durationInWeeks: null })).toEqual({
-      terms: { price: 20_000, durationInWeeks: null },
+      terms: { pricePaise: 20_000, durationInWeeks: null },
       changed: true,
     });
   });

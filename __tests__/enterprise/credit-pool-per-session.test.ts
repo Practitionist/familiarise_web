@@ -131,7 +131,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
         id: "sub-1",
         subscriptionPlanId: "plan-1",
         sessionsTotal: 12,
-        subscriptionPlan: { totalSessions: 12, price: 1_200_000 },
+        subscriptionPlan: { totalSessions: 12, pricePaise: 1_200_000 },
         appointment: {
           payment: [orgPayment],
           occurrences: s.live.map((id) => ({ id })),

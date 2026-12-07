@@ -258,7 +258,7 @@ describe("rejoining a free webinar seat its holder left", () => {
   it("answers with the earlier payment and its own stored intent, writing no new payment", async () => {
     const freeWebinar = {
       ...webinar,
-      webinarPlan: { ...webinar.webinarPlan, price: 0 },
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
     };
     overrides["webinar.findUnique"] = () => freeWebinar;
     payments = [
@@ -296,7 +296,7 @@ describe("rejoining a free webinar seat its holder left", () => {
   it("hands the booked notice the join this commit wrote, read in the commit", async () => {
     overrides["webinar.findUnique"] = () => ({
       ...webinar,
-      webinarPlan: { ...webinar.webinarPlan, price: 0 },
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
     });
     payments = [
       {
@@ -429,7 +429,7 @@ describe("a rejoin reads the event's price under the checkout lock", () => {
       ...webinar,
       webinarPlan: {
         ...webinar.webinarPlan,
-        price: reads++ === 0 ? 0 : 50_000,
+        pricePaise: reads++ === 0 ? 0 : 50_000,
       },
     });
     payments = [

@@ -325,7 +325,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Database tier plan",
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       totalSessions: 3,
       sessionsPerWeek: 1,
       durationInMonths: 1,

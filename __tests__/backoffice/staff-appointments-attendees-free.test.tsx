@@ -75,7 +75,7 @@ const freeConsultation = {
     consultationPlan: {
       id: "plan-1",
       title: "qa-S-08 free consultation",
-      price: 0,
+      pricePaise: 0,
       priceCurrency: "INR",
       durationInHours: 0.5,
       consultantProfile: { userId: "u-host" },

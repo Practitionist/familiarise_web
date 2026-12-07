@@ -149,10 +149,10 @@ jest.mock("../../lib/prisma", () => ({
         agreedPricePaise: null,
         subscriptionPlan: {
           title: "Trial Plan",
-          price: 500_000,
+          pricePaise: 500_000,
           priceCurrency: Currency.INR,
           trialEnabled: true,
-          trialPriceInPaise: 250_000,
+          trialPricePaise: 250_000,
           consultantProfile: {
             id: "cp-1",
             verificationStatus: "VERIFIED",
@@ -253,7 +253,7 @@ function freshState(): State {
     user: { id: CUID, consulteeProfile: { id: "consultee-1" } },
     consultationPlan: {
       title: "Career Clarity",
-      price: 500_000,
+      pricePaise: 500_000,
       priceCurrency: Currency.INR,
       consultantProfile: {
         id: "cp-1",
@@ -878,7 +878,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
   beforeEach(() => {
     state.consultationPlan = {
       title: "Career Clarity",
-      price: 100_000,
+      pricePaise: 100_000,
       priceCurrency: Currency.INR,
       consultantProfile: {
         id: "cp-1",
@@ -971,7 +971,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
   it("refuses a plan price outside the safe-integer range", async () => {
     state.consultationPlan = {
       title: "Career Clarity",
-      price: BigInt("9007199254740993"),
+      pricePaise: BigInt("9007199254740993"),
       priceCurrency: Currency.INR,
       consultantProfile: {
         id: "cp-1",

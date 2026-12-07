@@ -47,7 +47,7 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
   return prisma.consultationPlan.create({
     data: {
       title,
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },
@@ -143,7 +143,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: planTitle,
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,

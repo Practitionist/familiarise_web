@@ -227,7 +227,7 @@ function makeCancelledClass() {
     schedulingPeriodEndsAt: new Date("2026-03-01"),
     classPlan: {
       id: "plan-1",
-      price: 10000,
+      pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
       consultantProfile: { userId: "consultant-1" },

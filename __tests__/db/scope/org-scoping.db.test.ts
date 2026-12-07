@@ -53,7 +53,7 @@ async function seedRequest(
   const plan = await prisma.consultationPlan.create({
     data: {
       title: `Scope ${randomUUID().slice(0, 6)}`,
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       consultantProfileId: host.consultantProfileId,
       organizationId: args.hostOrgId,
       durationInHours: 1,
@@ -252,7 +252,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       const plan = await prisma.subscriptionPlan.create({
         data: {
           title: `Trial ${randomUUID().slice(0, 6)}`,
-          price: BigInt(100_000),
+          pricePaise: BigInt(100_000),
           consultantProfileId: expert.consultantProfileId,
           organizationId: hostOrgId,
         },
@@ -278,7 +278,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       const plan = await prisma.subscriptionPlan.create({
         data: {
           title: "Hosted trial",
-          price: BigInt(100_000),
+          pricePaise: BigInt(100_000),
           consultantProfileId: expert.consultantProfileId,
           organizationId: hostOrg.id,
         },

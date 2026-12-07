@@ -101,7 +101,7 @@ describe("what the overturn notice promises", () => {
           removedByUserId: opts.markedNow ? "host-1" : null,
           payment: { paymentIntent: "free_1", amount: 0, originalAmount: 0 },
           appointment: {
-            webinar: { webinarPlan: { price: opts.eventPricePaise ?? 0 } },
+            webinar: { webinarPlan: { pricePaise: opts.eventPricePaise ?? 0 } },
             class: null,
           },
         }),

@@ -6,7 +6,7 @@
  * Paid-trial money path.
  *
  * Covers the invariants that would cost real money or corrupt state if broken:
- *  - the trial is charged its plan's trialPriceInPaise, never the plan price
+ *  - the trial is charged its plan's trialPricePaise, never the plan price
  *  - a free trial never mints a payment intent
  *  - a TRIAL intent without a trialId is rejected before it reaches the gateway
  *  - webhook metadata validates for TRIAL (an unhandled type routes to

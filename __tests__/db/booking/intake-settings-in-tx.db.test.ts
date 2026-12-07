@@ -88,7 +88,7 @@ async function requestableHost() {
   const plan = await prisma.consultationPlan.create({
     data: {
       title: "Requestable consultation",
-      price: BigInt(150_000),
+      pricePaise: BigInt(150_000),
       consultantProfileId: host.consultantProfileId,
       durationInHours: 1,
     },
@@ -222,7 +222,7 @@ describe("a trial", () => {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Trial plan",
-        price: BigInt(400_000),
+        pricePaise: BigInt(400_000),
         consultantProfileId: host.consultantProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
@@ -230,7 +230,7 @@ describe("a trial", () => {
         totalSessions: 4,
         trialEnabled: true,
         trialDurationMinutes: 30,
-        trialPriceInPaise: BigInt(trialPricePaise),
+        trialPricePaise: BigInt(trialPricePaise),
       },
     });
     return { host, planId: plan.id };

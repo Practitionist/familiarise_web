@@ -80,21 +80,21 @@ async function seedPlans(host: SeededHost) {
   const classPlan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       consultantProfileId: host.consultantProfileId,
     },
   });
   const webinarPlan = await prisma.webinarPlan.create({
     data: {
       title: "Database tier webinar",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       consultantProfileId: host.consultantProfileId,
     },
   });
   const consultationPlan = await prisma.consultationPlan.create({
     data: {
       title: "Database tier consultation",
-      price: BigInt(100_000),
+      pricePaise: BigInt(100_000),
       consultantProfileId: host.consultantProfileId,
     },
   });

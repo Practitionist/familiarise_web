@@ -35,7 +35,7 @@ async function seedMissedClass(host: SeededHost) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(200_000),
+      pricePaise: BigInt(200_000),
       consultantProfileId: host.consultantProfileId,
     },
   });

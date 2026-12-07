@@ -74,7 +74,7 @@ const pricedTrial = {
     agreedPricePaise: 17_800,
     subscriptionPlan: {
       title: "Guitar basics",
-      trialPriceInPaise: 0,
+      trialPricePaise: 0,
       trialDurationMinutes: 30,
       consultantProfile: { userId: "u-expert" },
     },

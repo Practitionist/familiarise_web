@@ -38,7 +38,7 @@ function arrange(seatStatus: string) {
         id: "web-1",
         status: "SCHEDULED",
         webinarPlan: {
-          price: 0,
+          pricePaise: 0,
           maxParticipants: 50,
           refundWindowHours: 24,
           consultantProfile: { userId: "host-1" },

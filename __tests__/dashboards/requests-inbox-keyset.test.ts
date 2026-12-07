@@ -52,7 +52,7 @@ const cohort = (prefix: string, status: string) =>
       id: "plan-c",
       title: "Career call",
       durationInHours: 1,
-      price: 100000,
+      pricePaise: 100000,
       priceCurrency: "INR",
       consultantProfile: person(CP),
     },
