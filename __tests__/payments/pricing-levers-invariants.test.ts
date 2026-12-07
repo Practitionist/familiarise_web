@@ -134,25 +134,25 @@ describe("pricing levers invariants", () => {
   it.each([
     [
       "a code that took something off",
-      { discountCodeId: "dc_1", amount: 99_330 },
+      { discountCodeId: "dc_1", amountPaise: 99_330 },
       false,
     ],
     [
       "a code that took nothing off",
-      { discountCodeId: "dc_1", amount: 118_000 },
+      { discountCodeId: "dc_1", amountPaise: 118_000 },
       true,
     ],
     [
       "a welcome discount",
-      { welcomeDiscountPaise: 15_822, amount: 99_330 },
+      { welcomeDiscountPaise: 15_822, amountPaise: 99_330 },
       false,
     ],
     [
       "a referral credit leg",
-      { legs: [{ amountPaise: 5_000 }], amount: 113_000 },
+      { legs: [{ amountPaise: 5_000 }], amountPaise: 113_000 },
       false,
     ],
-    ["no promo", { amount: 118_000 }, true],
+    ["no promo", { amountPaise: 118_000 }, true],
   ])(
     "spends a fee waiver at capture only without promo: %s",
     async (_name, row, spends) => {

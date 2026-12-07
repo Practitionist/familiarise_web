@@ -207,7 +207,7 @@ describe("refundRejectedRequest", () => {
       id: "pay-1",
       refundOwedKey: "cancel:appt-1:pay-1",
       refundOwedPaise: 40_000,
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [],
       disputes: [],
     };

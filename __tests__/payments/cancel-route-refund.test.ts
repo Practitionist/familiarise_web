@@ -333,7 +333,7 @@ function bookingRows(opts: {
         : [
             {
               id: "pay-1",
-              amount: opts.paymentAmount ?? GROSS,
+              amountPaise: opts.paymentAmount ?? GROSS,
               originalAmount: opts.listPricePaise ?? GROSS,
               paymentIntent: opts.paymentIntent ?? "pi_gateway_1",
               refunds: opts.paymentRefunds ?? [],

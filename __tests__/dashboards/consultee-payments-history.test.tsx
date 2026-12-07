@@ -46,14 +46,14 @@ function row(
     consumerInvoice: null,
     legs,
     refunds,
-    amount: 150_000,
+    amountPaise: 150_000,
     currency: "INR",
     createdAt: AT,
     expiresAt: null,
   };
   return {
     id,
-    amount: 150_000,
+    amountPaise: 150_000,
     originalAmount: 150_000,
     taxAmount: 0,
     currency: "INR",

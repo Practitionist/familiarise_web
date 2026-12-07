@@ -57,7 +57,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 
 interface PaymentRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   gatewayPaymentId: string | null;
   paymentIntent: string;
 }
@@ -114,7 +114,7 @@ const STALE = new Date(Date.now() - 48 * 60 * 60 * 1000);
 function seedLinkedDispute(overrides?: Partial<DisputeRow>): DisputeRow {
   const payment: PaymentRow = {
     id: "pay_1",
-    amount: 10_000,
+    amountPaise: 10_000,
     gatewayPaymentId: "pay_rzp_1",
     paymentIntent: "order_1",
   };
@@ -307,7 +307,7 @@ describe("razorpay dispute reconcile", () => {
   it("an id-less row resolves through the order join", async () => {
     const payment: PaymentRow = {
       id: "pay_9",
-      amount: 5_000,
+      amountPaise: 5_000,
       gatewayPaymentId: null,
       paymentIntent: "order_9",
     };
@@ -354,7 +354,7 @@ describe("razorpay dispute reconcile", () => {
   it("a gateway throw counts toward manual review without crashing the loop", async () => {
     const paymentB: PaymentRow = {
       id: "pay_b",
-      amount: 7_000,
+      amountPaise: 7_000,
       gatewayPaymentId: "pay_rzp_b",
       paymentIntent: "order_b",
     };

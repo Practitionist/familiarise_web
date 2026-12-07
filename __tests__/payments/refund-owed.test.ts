@@ -9,7 +9,7 @@
 
 type Row = {
   id: string;
-  amount: number;
+  amountPaise: number;
   paymentIntent: string;
   refundOwedKey: string | null;
   refundOwedPaise: number | null;
@@ -49,7 +49,7 @@ const elapse = (id: string) => {
 function seat(id: string, amount: number, paymentIntent = `order_${id}`): Row {
   const row: Row = {
     id,
-    amount,
+    amountPaise: amount,
     paymentIntent,
     refundOwedKey: null,
     refundOwedPaise: null,
@@ -377,7 +377,7 @@ function settles() {
         if (row.refundOwedPaise !== held.amountPaise)
           throw new RefundValidationError("changed", "OWED_MARKER_CHANGED");
       }
-      const amountPaise = input.amountPaise ?? row.amount;
+      const amountPaise = input.amountPaise ?? row.amountPaise;
       const refund = {
         id: `rf_${mockRefunds.length + 1}`,
         paymentId: row.id,

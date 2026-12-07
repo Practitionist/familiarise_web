@@ -404,7 +404,7 @@ describe("joinEventWaitlist", () => {
     [
       "removed",
       {
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         paymentIntent: "free_1",
         appointmentParticipants: [
@@ -421,7 +421,7 @@ describe("joinEventWaitlist", () => {
         {
           userId: "u-1",
           paymentStatus: "SUCCEEDED",
-          amount: 500,
+          amountPaise: 500,
           refunds: [],
           appointmentParticipants: [],
           ...prior,
@@ -441,7 +441,7 @@ describe("joinEventWaitlist", () => {
         userId: "u-1",
         paymentStatus: "SUCCEEDED",
         paymentIntent: "free_1",
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         refunds: [],
         appointmentParticipants: [
@@ -475,7 +475,7 @@ describe("the shared seat rule", () => {
   const prior = (over: Partial<PriorSeatPayment>) =>
     ({
       paymentStatus: "SUCCEEDED",
-      amount: 500,
+      amountPaise: 500,
       refunds: [],
       appointmentParticipants: [{ status: "CONFIRMED" }],
       ...over,
@@ -489,7 +489,7 @@ describe("the shared seat rule", () => {
     [{ appointmentParticipants: [{ status: "CANCELLED" }] }, "LEFT"],
     [
       {
-        amount: 0,
+        amountPaise: 0,
         originalAmount: 0,
         paymentIntent: "free_1",
         appointmentParticipants: [
@@ -507,7 +507,7 @@ describe("the shared seat rule", () => {
 
   it("offers a seat to a learner who left a price-free seat, never to a removed one", () => {
     const free = {
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 0,
       paymentIntent: "free_1",
       lastSeatReason: "self_leave",

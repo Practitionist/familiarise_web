@@ -182,7 +182,7 @@ function failedHandRefund(opts: {
     } as Record<string, unknown>,
   };
   const payment = {
-    amount: 10_000,
+    amountPaise: 10_000,
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
     refundOwedKey: opts.marker?.key ?? null,

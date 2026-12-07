@@ -92,7 +92,7 @@ export const FUNDING_LEG_SUMMARY_SELECT = {
  *  Shared by the history row and its CHARGE_MEMBER co-pay children. */
 export const BUYER_PAYMENT_DISPLAY_SELECT = {
   id: true,
-  amount: true,
+  amountPaise: true,
   originalAmount: true,
   taxAmount: true,
   welcomeDiscountPaise: true,

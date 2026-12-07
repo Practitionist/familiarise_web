@@ -37,7 +37,7 @@ const live = () =>
 const paymentRow = () => ({
   id: "pay-1",
   userId: "buyer-1",
-  amount: 50_000,
+  amountPaise: 50_000,
   currency: "INR",
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",

@@ -73,7 +73,7 @@ export async function GET(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
         expiresAt: true,
       },
@@ -192,7 +192,7 @@ export async function GET(
         // must not travel through a join-loaded read.
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           expiresAt: true,
           createdAt: true,
@@ -251,7 +251,7 @@ export async function GET(
           // A paid trial owns its Payment directly (Trial.paymentId);
           // it holds the frozen charge the same way (#1182). Free trials
           // have none and keep quoting the plan's trial price.
-          payment: { select: { amount: true, currency: true } },
+          payment: { select: { amountPaise: true, currency: true } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -297,7 +297,8 @@ export async function GET(
           consultantName:
             consultation.consultationPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (consultation.consultationPlan?.price || 0),
+          amount:
+            frozen?.amountPaise ?? (consultation.consultationPlan?.price || 0),
           currency:
             (frozen?.currency ??
               consultation.consultationPlan?.priceCurrency) ||
@@ -333,7 +334,8 @@ export async function GET(
           consultantName:
             subscription.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (subscription.subscriptionPlan?.price || 0),
+          amount:
+            frozen?.amountPaise ?? (subscription.subscriptionPlan?.price || 0),
           currency:
             (frozen?.currency ??
               subscription.subscriptionPlan?.priceCurrency) ||
@@ -369,7 +371,7 @@ export async function GET(
             trial.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
           amount:
-            frozen?.amount ??
+            frozen?.amountPaise ??
             Number(trial.subscriptionPlan?.trialPriceInPaise ?? 0),
           currency:
             (frozen?.currency ?? trial.subscriptionPlan?.priceCurrency) ||
@@ -415,7 +417,7 @@ export async function GET(
         type,
         title: planTitle,
         consultantName,
-        amount: payment.amount,
+        amount: payment.amountPaise,
         currency: payment.currency,
         referralCreditPaise: payment.creditUsages
           .filter((u) => returnsToBalanceOnBuyerCancel(u.credit, readAt))

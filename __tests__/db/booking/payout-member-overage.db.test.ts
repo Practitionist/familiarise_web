@@ -160,7 +160,7 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
   });
   const parent = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
+      amountPaise: BigInt(PRICE),
       originalAmount: BigInt(PRICE),
       paymentMethod: "wallet",
       paymentIntent: `wallet_dbtier_${randomUUID()}`,
@@ -186,7 +186,7 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
   });
   const side = await prisma.payment.create({
     data: {
-      amount: BigInt(200_000),
+      amountPaise: BigInt(200_000),
       originalAmount: BigInt(193_898),
       taxAmount: BigInt(6_102),
       paymentMethod: "CARD",
@@ -700,7 +700,7 @@ describe("the organisation rail", () => {
     });
     const accrualPayment = await prisma.payment.create({
       data: {
-        amount: BigInt(50_000),
+        amountPaise: BigInt(50_000),
         originalAmount: BigInt(50_000),
         paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
         paymentIntent: `overage_accrual_${randomUUID()}`,

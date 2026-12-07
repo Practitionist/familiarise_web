@@ -65,7 +65,7 @@ const APPOINTMENT_ROW = {
 const PAYMENT = {
   id: "pay-1",
   userId: "booker-1",
-  amount: 150_000,
+  amountPaise: 150_000,
   currency: "INR",
   user: { id: "booker-1", name: "Riya", consulteeProfile: null },
 } as unknown as PaymentWithUser;

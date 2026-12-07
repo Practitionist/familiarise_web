@@ -60,7 +60,7 @@ const freeConsultation = {
   payment: [
     {
       id: "p1",
-      amount: 0,
+      amountPaise: 0,
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       paymentGateway: "RAZORPAY",

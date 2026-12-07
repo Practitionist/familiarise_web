@@ -1088,7 +1088,7 @@ writeCheckoutPayment() in `lib/payments/checkout/commit/payment-row.ts` sets the
 
 The three org-funded choices skip Razorpay/Stripe order creation. Their Payment and appointment commit synchronously, then earnings and booking journal commit in the same transaction. The finance doctrine states that synchronous rails have no post-capture fallback: either all booking money facts commit, or checkout refuses.
 
-A LICENSE booking does not mean Payment.amount is zero. The payment can retain the booking price and original price for earnings/tax attribution while its only funding leg has zero amount. The PaymentLeg database rule explicitly exempts an all-zero LICENSE-only leg set from the usual leg sum check because the contract absorbed the price elsewhere.
+A LICENSE booking does not mean Payment.amountPaise is zero. The payment can retain the booking price and original price for earnings/tax attribution while its only funding leg has zero amount. The PaymentLeg database rule explicitly exempts an all-zero LICENSE-only leg set from the usual leg sum check because the contract absorbed the price elsewhere.
 
 PERSONAL still means the member's card bears the standard booking price. An organization tag can support reporting and an allowance program without funding the booking.
 
@@ -1161,13 +1161,13 @@ A CHARGE_MEMBER booking does not split one booking Payment into organization and
 
 recordMemberOverageCharge() first carves the base from the org-funded parent when the parent has not already been invoiced:
 
-| Parent funding source   | Parent adjustment                                                     | Member side Payment                      |
-| ----------------------- | --------------------------------------------------------------------- | ---------------------------------------- |
-| INVOICE_ACCRUAL         | Decrement accrual leg and Payment.amount by carved base               | Carved base + surcharge + surcharge GST  |
-| WALLET                  | Decrement WALLET leg and Payment.amount; walletCredit the carved base | Carved base + surcharge + surcharge GST  |
-| LICENSE                 | Keep zero-valued LICENSE leg                                          | Full base + surcharge + surcharge GST    |
-| PERSONAL CARD           | Base already paid on booking                                          | Surcharge + surcharge GST only in helper |
-| Parent already invoiced | Preserve issued parent and its legs                                   | Do not charge already-billed base again  |
+| Parent funding source   | Parent adjustment                                                          | Member side Payment                      |
+| ----------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
+| INVOICE_ACCRUAL         | Decrement accrual leg and Payment.amountPaise by carved base               | Carved base + surcharge + surcharge GST  |
+| WALLET                  | Decrement WALLET leg and Payment.amountPaise; walletCredit the carved base | Carved base + surcharge + surcharge GST  |
+| LICENSE                 | Keep zero-valued LICENSE leg                                               | Full base + surcharge + surcharge GST    |
+| PERSONAL CARD           | Base already paid on booking                                               | Surcharge + surcharge GST only in helper |
+| Parent already invoiced | Preserve issued parent and its legs                                        | Do not charge already-billed base again  |
 
 For the WALLET branch, walletCredit reverses the part of the initial full wallet debit that has become member responsibility. If the member pays, the side charge posts the cash and org payable relief through OVERAGE_MEMBER. If they do not pay, failure processing restores the carve where possible.
 
@@ -1214,7 +1214,7 @@ If a parent Payment has already been billed, do not edit its legs or amount. Bas
 
 #### 4.8.2. WALLET parent
 
-The initial wallet debit already collected the whole booking price, including the over-cap pass-through. With no surcharge, the event is recorded CHARGED immediately and has no invoice line. If a surcharge exists, the org receives a second wallet debit for surcharge plus GST, and the WALLET leg, Payment.amount and Payment.taxAmount increase by that amount.
+The initial wallet debit already collected the whole booking price, including the over-cap pass-through. With no surcharge, the event is recorded CHARGED immediately and has no invoice line. If a surcharge exists, the org receives a second wallet debit for surcharge plus GST, and the WALLET leg, Payment.amountPaise and Payment.taxAmount increase by that amount.
 
 When a wallet-funded booking is allocated lazily, the path also posts a separate BOOKING journal for the surcharge/GST because the original booking journal may already exist. `__tests__/payments/org-invoice-journal.test.ts` and `__tests__/enterprise/overage-settlement-legsum.test.ts` pin these details.
 
@@ -1253,7 +1253,7 @@ Assume an invoice-funded LICENSED_SEAT booking costs ₹5,000; the member has us
     surcharge GST = floor(50000 × 18 / 100) = 9000
     overage charged = 500000 + 50000 + 9000 = 559000 paise = ₹5,590
 
-If the parent accrual is not yet billed, it is reduced by ₹5,00,000 and a new overage accrual of ₹5,59,000 is added. The total invoice exposure becomes the original covered part plus the tax-inclusive overage, and the Payment legs still sum to Payment.amount.
+If the parent accrual is not yet billed, it is reduced by ₹5,00,000 and a new overage accrual of ₹5,59,000 is added. The total invoice exposure becomes the original covered part plus the tax-inclusive overage, and the Payment legs still sum to Payment.amountPaise.
 
 For a partial cap example, booking value is ₹5,000 and remaining credit pool allowance is ₹3,000. The covered part is ₹3,000, base overage is ₹2,000, and at 10% surcharge the new surcharge is ₹200. Domestic GST on surcharge is ₹36. The member/org collection is ₹2,236. The base was already taxed on the booking; only the ₹200 surcharge has new GST.
 
@@ -1282,7 +1282,7 @@ The side Payment's marker key is `overage-credit-back:<parentPaymentId>:<sidePay
 
 The authoritative money values are BigInt paise. The credit pool's cycle budget is Int whole rupees, and its conversion boundary is ×100. Currency is captured on Payment and OverageEvent; currently all settlement rails are INR.
 
-`prisma/sql/payment-legs-triggers.sql` has deferrable commit-time triggers for PaymentLeg writes and Payment.amount updates. Non-reversal funding legs, excluding REFERRAL_CREDIT and LICENSE, sum to Payment.amount. An all-zero LICENSE-only payment is exempt from that equality, but reversal pair validation still applies. A reversal must be negative and no larger than its source sibling.
+`prisma/sql/payment-legs-triggers.sql` has deferrable commit-time triggers for PaymentLeg writes and Payment.amountPaise updates. Non-reversal funding legs, excluding REFERRAL_CREDIT and LICENSE, sum to Payment.amountPaise. An all-zero LICENSE-only payment is exempt from that equality, but reversal pair validation still applies. A reversal must be negative and no larger than its source sibling.
 
 `prisma/sql/check-constraints.sql` bounds OverageEvent base/surcharge to nonnegative and requires marginalPaise ≥ basePaise + surchargePaise. That allows marginal to include positive GST. Config constraints bound surcharge bps; wallet balance permits NULL or nonnegative; assignment time exclusion prevents overlapping active entitlements for the same program/member.
 
@@ -1343,11 +1343,11 @@ A Payment may have zero or more PaymentLeg rows. Current source types include CA
 
 When source legs exist, the commit-time identity is:
 
-    sum(non-reversal legs except REFERRAL_CREDIT and LICENSE) = Payment.amount
+    sum(non-reversal legs except REFERRAL_CREDIT and LICENSE) = Payment.amountPaise
 
-REFERRAL_CREDIT is excluded because Payment.amount already represents the remaining amount after referral credits. LICENSE is excluded because a flat-fee contract covers booking price while the LICENSE leg is zero. The all-zero LICENSE-only leg set skips the usual sum comparison. Reversal legs are negative and limited to the original leg value.
+REFERRAL_CREDIT is excluded because Payment.amountPaise already represents the remaining amount after referral credits. LICENSE is excluded because a flat-fee contract covers booking price while the LICENSE leg is zero. The all-zero LICENSE-only leg set skips the usual sum comparison. Reversal legs are negative and limited to the original leg value.
 
-The sidecar trigger applies this check both when PaymentLeg rows change and when Payment.amount changes. It is deferred until transaction commit so a multi-statement write can create Payment and its legs before validation. Do not add a second reconciliation sweep to repeat this database-enforced sum.
+The sidecar trigger applies this check both when PaymentLeg rows change and when Payment.amountPaise changes. It is deferred until transaction commit so a multi-statement write can create Payment and its legs before validation. Do not add a second reconciliation sweep to repeat this database-enforced sum.
 
 The unique key on paymentId and source means there is at most one leg from each source per payment. INVOICE_ACCRUAL and OVERAGE_INVOICE_ACCRUAL can coexist because they have different source names. PaymentLeg sourceRef is polymorphic by convention, so application writers and docs must explain what it points to for each source.
 
@@ -1562,18 +1562,18 @@ The compliance reference says that statutory forms and section codes were renumb
 
 ### 5.15. Ledger and constraint ownership
 
-| Invariant                                      | Enforcement                                                       | What code should do                                                    |
-| ---------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Payment leg sum and refund reversal pair       | Deferred SQL constraint triggers on PaymentLeg and Payment.amount | Write the correct legs in one transaction; don't add a duplicate sweep |
-| Ledger rows immutable                          | BEFORE UPDATE/DELETE triggers in `prisma/sql/ledger-triggers.sql` | Reverse with a balancing journal                                       |
-| RateCard bps sum = 10000                       | SQL CHECK                                                         | Validate at configuration entry; never silently redistribute           |
-| OrganizationEarnings split uniqueness          | NULLS NOT DISTINCT unique sidecar index                           | Include consultant, role and cycleOrdinal identity                     |
-| TDS deductee XOR / payout rail                 | SQL CHECK                                                         | Create a row for exactly one payee rail                                |
-| Wallet cache nonnegative                       | SQL CHECK plus conditional debit                                  | Seed NULL first and update cache in the same tx as journal             |
-| PO remaining range                             | SQL CHECK plus CAS draw                                           | Use draw helper and restore only on valid invoice void                 |
-| Wallet balance equals WALLET journal aggregate | Nightly reconcile                                                 | Treat journal as truth and repair/report cache drift                   |
-| Assignment usage equals usage ledger aggregate | Nightly reconcile                                                 | Append reversal rows; don't rewrite history                            |
-| Earnings amounts equal booking journal split   | Reconcile-ledger findings                                         | Create earnings and BOOKING journal atomically                         |
+| Invariant                                      | Enforcement                                                            | What code should do                                                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Payment leg sum and refund reversal pair       | Deferred SQL constraint triggers on PaymentLeg and Payment.amountPaise | Write the correct legs in one transaction; don't add a duplicate sweep |
+| Ledger rows immutable                          | BEFORE UPDATE/DELETE triggers in `prisma/sql/ledger-triggers.sql`      | Reverse with a balancing journal                                       |
+| RateCard bps sum = 10000                       | SQL CHECK                                                              | Validate at configuration entry; never silently redistribute           |
+| OrganizationEarnings split uniqueness          | NULLS NOT DISTINCT unique sidecar index                                | Include consultant, role and cycleOrdinal identity                     |
+| TDS deductee XOR / payout rail                 | SQL CHECK                                                              | Create a row for exactly one payee rail                                |
+| Wallet cache nonnegative                       | SQL CHECK plus conditional debit                                       | Seed NULL first and update cache in the same tx as journal             |
+| PO remaining range                             | SQL CHECK plus CAS draw                                                | Use draw helper and restore only on valid invoice void                 |
+| Wallet balance equals WALLET journal aggregate | Nightly reconcile                                                      | Treat journal as truth and repair/report cache drift                   |
+| Assignment usage equals usage ledger aggregate | Nightly reconcile                                                      | Append reversal rows; don't rewrite history                            |
+| Earnings amounts equal booking journal split   | Reconcile-ledger findings                                              | Create earnings and BOOKING journal atomically                         |
 
 `prisma/sql/payment-legs-triggers.sql` checks the full payment after either leg or amount changes. `prisma/sql/ledger-triggers.sql` makes posted ledger transactions and entries immutable. `prisma/sql/check-constraints.sql` holds the field and cross-field checks. Do not treat all reconciliation as redundant: the database enforces row-level identities, but it cannot make a cache equal the aggregate of another table.
 

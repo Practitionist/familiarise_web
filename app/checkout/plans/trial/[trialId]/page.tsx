@@ -96,7 +96,7 @@ export default async function TrialCheckoutPage({
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: { id: true, amount: true, currency: true },
+              select: { id: true, amountPaise: true, currency: true },
             },
           },
         },
@@ -128,7 +128,7 @@ export default async function TrialCheckoutPage({
             deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, amount: true, currency: true },
+          select: { id: true, amountPaise: true, currency: true },
         })) ?? chargedPayment;
     }
   }
@@ -143,7 +143,7 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amount ?? trial.subscriptionPlan.trialPriceInPaise,
+    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPriceInPaise,
   );
   const amountCurrency =
     chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;

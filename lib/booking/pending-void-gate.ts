@@ -18,7 +18,7 @@ import {
 
 type SeatMoney = {
   paymentIntent: string;
-  amount: bigint | number;
+  amountPaise: bigint | number;
   originalAmount: bigint | number | null;
 };
 
@@ -28,7 +28,7 @@ export function seatCarriesMoney(payment: SeatMoney | null): boolean {
     !!payment &&
     !isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       listPricePaise: Number(payment.originalAmount ?? 0),
     })
   );
@@ -41,7 +41,7 @@ export async function anySeatCarriesMoney(
 ): Promise<boolean> {
   const payments = await db.payment.findMany({
     where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-    select: { paymentIntent: true, amount: true, originalAmount: true },
+    select: { paymentIntent: true, amountPaise: true, originalAmount: true },
   });
   return payments.some(seatCarriesMoney);
 }

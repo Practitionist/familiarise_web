@@ -66,7 +66,7 @@ const appointment = {
   issueType: null,
   payment: {
     id: "p1",
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     status: "SUCCEEDED",
     gateway: "DODO_PAYMENTS",

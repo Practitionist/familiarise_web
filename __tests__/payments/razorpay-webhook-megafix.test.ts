@@ -344,7 +344,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           id: "pay_done_1",
           paymentIntent: "order_done_1",
           paymentStatus: "SUCCEEDED",
-          amount: 50000,
+          amountPaise: 50000,
           gatewayPaymentId: null,
         })),
         updateMany: jest.fn(async () => ({ count: 1 })),
@@ -373,7 +373,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         id: "pay_done_2",
         paymentIntent: "order_done_2",
         paymentStatus: "SUCCEEDED",
-        amount: 50000,
+        amountPaise: 50000,
         gatewayPaymentId: "pay_first_1",
       };
       db.payment = {
@@ -473,7 +473,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           amountPaise: 50000,
           currency: "INR",
           reason: "duplicate",
-          payment: { id: "pay_shared", amount: 50000 },
+          payment: { id: "pay_shared", amountPaise: 50000 },
         })),
         updateMany: jest.fn(async () => ({ count: 1 })),
       };

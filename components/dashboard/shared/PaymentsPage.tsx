@@ -149,7 +149,7 @@ export function PaymentsPage({
       cell: (payment) => (
         <div>
           <p className="text-sm text-foreground">
-            {formatCurrencyAmount(payment.amount, payment.currency)}
+            {formatCurrencyAmount(payment.amountPaise, payment.currency)}
           </p>
           <p className="text-xs text-muted-foreground">
             {gatewayLabel(payment.paymentGateway)}

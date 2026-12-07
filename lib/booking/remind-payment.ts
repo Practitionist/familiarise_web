@@ -49,7 +49,7 @@ const REMIND_SELECT = {
         take: 1,
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           expiresAt: true,
           createdAt: true,
@@ -168,7 +168,7 @@ export async function remindApprovedPayment(args: {
       name: consultee.name ?? "User",
       consultantName,
       appointmentType: "consultation",
-      amount: payment.amount,
+      amount: payment.amountPaise,
       currency: payment.currency,
       // #1775 P-1 — the stored link is an order id on Razorpay.
       paymentUrl,
@@ -197,7 +197,7 @@ export async function remindApprovedPayment(args: {
           ),
           paymentId: payment.id,
           appointmentId: row.appointment.id,
-          amount: payment.amount,
+          amount: payment.amountPaise,
           currency: payment.currency,
           consultantName,
           appointmentType: "CONSULTATION",

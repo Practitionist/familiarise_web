@@ -110,12 +110,12 @@ const INLINE_BUDGET_MS = 10_000;
 
 function isPriceFreeSeat(p: {
   paymentIntent: string;
-  amount: number | bigint;
+  amountPaise: number | bigint;
   originalAmount: number | bigint;
 }): boolean {
   return isPriceFreePayment({
     paymentIntent: p.paymentIntent,
-    amountPaise: Number(p.amount),
+    amountPaise: Number(p.amountPaise),
     listPricePaise: Number(p.originalAmount),
   });
 }
@@ -158,7 +158,7 @@ type EventSeatPayment = {
   userId: string;
   appointmentId: string | null;
   createdAt: Date;
-  amount: number | bigint;
+  amountPaise: number | bigint;
   paymentIntent: string;
 } & Pick<ReleasedSeatArgs["payment"], "refunds" | "disputes">;
 
@@ -212,7 +212,7 @@ async function planEventSeats(
       userId: true,
       appointmentId: true,
       createdAt: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       currency: true,
       paymentIntent: true,
@@ -310,7 +310,7 @@ async function planEventSeats(
       plans.set(p.id, { kind: "settled" });
       continue;
     }
-    const owed = owedBalancePaise(Number(p.amount), p);
+    const owed = owedBalancePaise(Number(p.amountPaise), p);
     plans.set(
       p.id,
       owed > 0
@@ -682,7 +682,7 @@ export async function classSeriesLedgers(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       userId: true,
       createdAt: true,
       appointmentId: true,
@@ -719,7 +719,7 @@ export async function classSeriesLedgers(
       p.id,
       seatLedgerFrom({
         N,
-        amountPaise: p.amount,
+        amountPaise: p.amountPaise,
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
@@ -753,7 +753,7 @@ type ReleasedSeatArgs = {
   userId: string;
   payment: {
     id: string;
-    amount: bigint | number;
+    amountPaise: bigint | number;
     paymentIntent: string;
     createdAt: Date;
     refunds: { amountPaise: number; status: string }[];
@@ -1054,7 +1054,7 @@ function sizeReleasedSeatFrom(
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
   const { refundPaise: unitsPaise, deliveredHeld } = releasedSeatRefundPaise({
     ...sessions,
-    amountPaise: payment.amount,
+    amountPaise: payment.amountPaise,
     joinedAt,
     sessionsPurchased: seat?.sessionsPurchased,
     releasedAt: args.releasedAt,
@@ -1076,12 +1076,15 @@ function sizeReleasedSeatFrom(
       metadata,
       status,
     }));
-  const balancePaise = refundableBalancePaise(Number(payment.amount), payment);
+  const balancePaise = refundableBalancePaise(
+    Number(payment.amountPaise),
+    payment,
+  );
   // With nothing delivered the share is the balance, whatever an earlier refund paid for.
   const nothingDelivered = delivered === 0;
   // The same balance the share is stamped on, so a dispute still waiting for its figure does not hide the question.
   if (
-    owedBalancePaise(Number(payment.amount), payment) > 0 &&
+    owedBalancePaise(Number(payment.amountPaise), payment) > 0 &&
     !nothingDelivered &&
     !refunds.every(purposeRecorded)
   ) {
@@ -1191,8 +1194,8 @@ async function classEndSharesTx(
       0,
     );
     const owedPaise = Math.min(
-      Number(classEndRefundPaise(ledger, payment.amount)) - paid,
-      owedBalancePaise(Number(payment.amount), balances),
+      Number(classEndRefundPaise(ledger, payment.amountPaise)) - paid,
+      owedBalancePaise(Number(payment.amountPaise), balances),
     );
     if (owedPaise <= 0) {
       shares.set(payment.id, { kind: "none" });
@@ -1202,7 +1205,10 @@ async function classEndSharesTx(
         ...seat,
         owedPaise,
         live,
-        balancePaise: refundableBalancePaise(Number(payment.amount), balances),
+        balancePaise: refundableBalancePaise(
+          Number(payment.amountPaise),
+          balances,
+        ),
       });
     } else {
       shares.set(payment.id, { kind: "owe", amountPaise: owedPaise });
@@ -1419,7 +1425,7 @@ export async function refundRemovedAttendeeSeat(args: {
       },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         originalAmount: true,
         paymentIntent: true,
         currency: true,
@@ -1456,7 +1462,7 @@ export async function refundRemovedAttendeeSeat(args: {
       hoursUntilStart = await hoursUntilNextLive(eventFilter);
     }
 
-    const grossPaise = Number(payment.amount);
+    const grossPaise = Number(payment.amountPaise);
     const refundPct = seatRefundPct(args, grossPaise, () =>
       computeRefundPct(
         termsFromPolicyRow(payment.appointment?.cancellationPolicy),

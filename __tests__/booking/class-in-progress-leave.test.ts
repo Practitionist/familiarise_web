@@ -62,7 +62,7 @@ function fakeTx(occurrences: LedgerOccurrence[], retimeBy: Date | null = null) {
 /** The seat's order as `seatPayment` selects it, read once by the leave. */
 const payment = {
   id: "pay-seat",
-  amount: SEAT_PAISE,
+  amountPaise: SEAT_PAISE,
   originalAmount: SEAT_PAISE,
   paymentIntent: "order_seat",
   currency: "INR" as const,

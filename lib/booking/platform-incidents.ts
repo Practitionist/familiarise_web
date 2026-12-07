@@ -325,7 +325,7 @@ async function stampSettledParentRefunds(
     select: {
       id: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -388,9 +388,10 @@ async function stampSettledParentRefunds(
   const owedOf = ({ payment, seat }: Held) =>
     Math.min(
       Math.floor(
-        payment.amount / settledParentSessions(occ, seat.sessionsPurchased),
+        payment.amountPaise /
+          settledParentSessions(occ, seat.sessionsPurchased),
       ),
-      owedBalancePaise(payment.amount, payment),
+      owedBalancePaise(payment.amountPaise, payment),
     );
   for (const undatedSeat of undated) {
     await reportUndatedSeat(

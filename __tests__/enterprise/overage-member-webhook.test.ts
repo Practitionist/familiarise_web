@@ -87,7 +87,7 @@ const mockSystemError = recordSystemError as jest.Mock;
 
 const side = {
   id: "side1",
-  amount: 129_500,
+  amountPaise: 129_500,
   taxAmount: 4_500,
   organizationId: "org1",
   paymentStatus: "PENDING",

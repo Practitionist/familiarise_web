@@ -87,7 +87,7 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
       {
         id: "pay-1",
         paymentId: "pay-1",
-        amount: 500_000,
+        amountPaise: 500_000,
         currency: "INR",
         gateway: "RAZORPAY",
         userName: "Priya Anderson",
@@ -136,7 +136,7 @@ function disputeDetail(overrides: Record<string, unknown> = {}) {
       id: "pay-1",
       paymentIntent: "order_1",
       paymentStatus: "SUCCEEDED",
-      amount: 150_000,
+      amountPaise: 150_000,
       currency: "INR",
       paymentMethod: "CARD",
       createdAt: "2026-11-01T00:00:00Z",

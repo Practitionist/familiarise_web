@@ -365,7 +365,7 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
 
   const payments = await prisma.payment.findMany({
     where: { gatewayPaymentId: { in: paymentIds } },
-    select: { id: true, gatewayPaymentId: true, amount: true },
+    select: { id: true, gatewayPaymentId: true, amountPaise: true },
   });
   const topUps = await prisma.walletTopUp.findMany({
     where: { providerPaymentId: { in: providerPaymentIds } },
@@ -415,7 +415,7 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     payments: new Map(
       payments.flatMap((p) =>
         p.gatewayPaymentId
-          ? [[p.gatewayPaymentId, { id: p.id, amount: p.amount }] as const]
+          ? [[p.gatewayPaymentId, { id: p.id, amount: p.amountPaise }] as const]
           : [],
       ),
     ),

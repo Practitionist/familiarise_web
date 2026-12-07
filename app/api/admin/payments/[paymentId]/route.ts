@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       where: { id: resolvedParams.paymentId },
       select: {
         id: true,
-        amount: true,
+        amountPaise: true,
         originalAmount: true,
         taxAmount: true,
         welcomeDiscountPaise: true,

@@ -64,11 +64,11 @@ export async function getPlatformTotals(
     }),
     prisma.consultation.count({ where: { status: "CANCELLED" } }),
     prisma.payment.aggregate({
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED" },
     }),
     prisma.payment.aggregate({
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
       where: { paymentStatus: "SUCCEEDED", createdAt: { gte: monthStart } },
     }),
     prisma.refund.aggregate({
@@ -90,8 +90,8 @@ export async function getPlatformTotals(
       cancelled: cancelledSessions,
     },
     revenue: {
-      totalPaise: sumPaise(revenueTotal._sum.amount),
-      thisMonthPaise: sumPaise(revenueThisMonth._sum.amount),
+      totalPaise: sumPaise(revenueTotal._sum.amountPaise),
+      thisMonthPaise: sumPaise(revenueThisMonth._sum.amountPaise),
     },
     refunds: { totalPaise: sumPaise(refundTotal._sum?.amountPaise) },
   };

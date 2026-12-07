@@ -382,7 +382,7 @@ export function DisputeDetailPage({
                   <p className="text-sm text-zinc-500">Amount</p>
                   <p className="font-medium">
                     {formatCurrencyAmount(
-                      dispute.payment.amount,
+                      dispute.payment.amountPaise,
                       dispute.payment.currency,
                     )}
                   </p>

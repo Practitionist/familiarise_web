@@ -423,7 +423,7 @@ async function casePlanRefund(
       deletedAt: null,
       appointment: { subscriptionId: { not: null } },
     },
-    select: { id: true, amount: true, paymentIntent: true },
+    select: { id: true, amountPaise: true, paymentIntent: true },
   });
   if (!payment || payment.paymentIntent.startsWith("free_")) return null;
   const basis = await planRefundBasis(prisma, payment.id);
@@ -433,7 +433,7 @@ async function casePlanRefund(
   );
   return {
     paymentId: payment.id,
-    amountPaise: Number(payment.amount),
+    amountPaise: Number(payment.amountPaise),
     refundablePaise: quote.refundablePaise,
     sessionsTotal: basis.sessionsTotal,
     sessionsRefunded: basis.sessionsRefunded,
@@ -652,7 +652,8 @@ export async function quoteCaseRefund(
   return {
     refundablePaise: Math.max(
       0,
-      refundableBalancePaise(Number(payment.amount), payment) - unrefundedPaise,
+      refundableBalancePaise(Number(payment.amountPaise), payment) -
+        unrefundedPaise,
     ),
     committedPaise,
     rail: fundingRailForIntent(payment.paymentIntent),
@@ -1374,7 +1375,7 @@ async function recommendRefundTx(
 async function assertSessionShare(
   tx: Tx,
   caseId: string,
-  payment: { id: string; amount: number | bigint; paymentIntent: string },
+  payment: { id: string; amountPaise: number | bigint; paymentIntent: string },
   amountPaise: number,
   sessions: number,
 ) {
@@ -1402,7 +1403,7 @@ async function assertSessionShare(
     paymentId: payment.id,
   });
   const share = Math.min(
-    sessionShareOf(Number(payment.amount), sessions, basis.sessionsTotal),
+    sessionShareOf(Number(payment.amountPaise), sessions, basis.sessionsTotal),
     quote.refundablePaise,
   );
   if (amountPaise !== share)

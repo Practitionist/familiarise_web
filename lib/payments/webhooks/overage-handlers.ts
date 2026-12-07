@@ -112,7 +112,7 @@ async function checkFastPathSettledOverage(
     select: {
       id: true,
       paymentStatus: true,
-      amount: true,
+      amountPaise: true,
       gatewayPaymentId: true,
       overageEvents: { select: { chargeStatus: true } },
     },
@@ -120,7 +120,8 @@ async function checkFastPathSettledOverage(
   if (
     !existingSide ||
     existingSide.paymentStatus !== PaymentStatus.SUCCEEDED ||
-    (capturedPaise !== undefined && capturedPaise !== existingSide.amount) ||
+    (capturedPaise !== undefined &&
+      capturedPaise !== existingSide.amountPaise) ||
     !overageCharged(existingSide.overageEvents)
   ) {
     return false;
@@ -182,15 +183,18 @@ async function resolveInvoicedBaseAfterRecarve(
 
 async function postOverageMemberLedgerEntries(
   tx: Tx,
-  side: { id: string; amount: number; taxAmount: number },
+  side: { id: string; amountPaise: number; taxAmount: number },
 ): Promise<void> {
-  if (side.amount <= 0) return;
-  const taxPaise = Math.min(side.taxAmount, side.amount);
+  if (side.amountPaise <= 0) return;
+  const taxPaise = Math.min(side.taxAmount, side.amountPaise);
   const event = await tx.overageEvent.findFirst({
     where: { paymentId: side.id },
     select: { basePaise: true },
   });
-  const basePaise = Math.min(event?.basePaise ?? 0, side.amount - taxPaise);
+  const basePaise = Math.min(
+    event?.basePaise ?? 0,
+    side.amountPaise - taxPaise,
+  );
   const credits: Posting[] = [
     {
       account: { kind: "DISCOUNT" },
@@ -200,7 +204,7 @@ async function postOverageMemberLedgerEntries(
     {
       account: { kind: "PLATFORM_FEE" },
       direction: "CREDIT",
-      amountPaise: side.amount - taxPaise - basePaise,
+      amountPaise: side.amountPaise - taxPaise - basePaise,
     },
     {
       account: { kind: "GST_PAYABLE" },
@@ -216,7 +220,7 @@ async function postOverageMemberLedgerEntries(
       {
         account: gatewayCashAccount(),
         direction: "DEBIT",
-        amountPaise: side.amount,
+        amountPaise: side.amountPaise,
       },
       ...credits.filter((c) => c.amountPaise > 0),
     ],
@@ -233,7 +237,7 @@ async function settleOverageSidePaymentInTx(
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       taxAmount: true,
       organizationId: true,
       paymentStatus: true,
@@ -278,7 +282,7 @@ async function settleOverageSidePaymentInTx(
     }
     return null;
   }
-  if (capturedPaise !== side.amount) {
+  if (capturedPaise !== side.amountPaise) {
     const stamped = await tx.payment.updateMany({
       where: {
         id: side.id,
@@ -290,7 +294,7 @@ async function settleOverageSidePaymentInTx(
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
         description: autoRefundPendingDescription(
-          `capture amount ${capturedPaise}p != expected ${side.amount}p`,
+          `capture amount ${capturedPaise}p != expected ${side.amountPaise}p`,
         ),
       },
     });
@@ -341,7 +345,7 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentId: side.id,
         source: "CARD",
-        amountPaise: side.amount,
+        amountPaise: side.amountPaise,
         sourceRef: paymentIntentId,
       },
     });

@@ -92,7 +92,7 @@ describe("retireSupersededPlaceholderTx", () => {
           paymentId: "pay-1",
           metadata: { seatIntent: intent },
           payment: {
-            amount: 50_000,
+            amountPaise: 50_000,
             userId: "buyer-1",
             refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
             disputes: [],

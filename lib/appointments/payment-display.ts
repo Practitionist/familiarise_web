@@ -100,7 +100,7 @@ export function viewerWasCharged(
     childPayments: readonly (PaymentFundingLike & {
       userId: string | null;
       paymentStatus: string;
-      amount: number | string;
+      amountPaise: number | string;
     })[];
   })[],
   viewerId: string | null | undefined,
@@ -118,7 +118,7 @@ export function viewerWasCharged(
       (c) =>
         c.userId === viewerId &&
         c.paymentStatus === "SUCCEEDED" &&
-        Number(c.amount) > 0 &&
+        Number(c.amountPaise) > 0 &&
         !isSponsoredPayment(c),
     ),
   );
@@ -170,7 +170,7 @@ export interface FundingBreakdownEntry {
 /**
  * What each rail carried, merged by wording and in a fixed order. Reversal
  * legs are left to the refund lines. Every entry but REFERRAL_CREDIT and a
- * 0-value LICENSE sums to `Payment.amount` (the payment_legs_sum_to_amount trigger).
+ * 0-value LICENSE sums to `Payment.amountPaise` (the payment_legs_sum_to_amount trigger).
  */
 export function paymentFundingBreakdown(
   legs: ReadonlyArray<{ source: string; amountPaise: PaiseLike }>,
@@ -205,7 +205,7 @@ export interface PaymentDiscountBreakdown {
 export function paymentDiscountBreakdown(p: {
   originalAmount: PaiseLike;
   taxAmount: PaiseLike;
-  amount: PaiseLike;
+  amountPaise: PaiseLike;
   welcomeDiscountPaise?: PaiseLike | null;
   hasDiscountCode: boolean;
   legs?: ReadonlyArray<{ source: string; amountPaise: PaiseLike }>;
@@ -218,7 +218,10 @@ export function paymentDiscountBreakdown(p: {
     .filter((l) => l.source === "REFERRAL_CREDIT")
     .reduce((sum, l) => sum + Number(l.amountPaise), 0);
   const totalDiscount =
-    Number(p.originalAmount) + Number(p.taxAmount) - credits - Number(p.amount);
+    Number(p.originalAmount) +
+    Number(p.taxAmount) -
+    credits -
+    Number(p.amountPaise);
   return {
     codeDiscountPaise: Math.max(0, totalDiscount - welcome),
     welcomeDiscountPaise: welcome,
@@ -268,11 +271,12 @@ export const FREE_BOOKING_REFUND_LINE =
  * leg. A credit-funded booking also has amount 0 but carries a credit leg.
  */
 export function isFreePayment(p: {
-  amount: PaiseLike;
+  amountPaise: PaiseLike;
   paymentMethod: string;
   legs?: PaymentDisplayLike["legs"];
 }): boolean {
-  if (Number(p.amount) !== 0 || ORG_METHODS.has(p.paymentMethod)) return false;
+  if (Number(p.amountPaise) !== 0 || ORG_METHODS.has(p.paymentMethod))
+    return false;
   if (!p.legs) return false;
   return !p.legs.some(
     (l) =>
