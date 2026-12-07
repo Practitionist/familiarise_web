@@ -1961,6 +1961,8 @@ async function processSinglePayout(
         payoutForGateway,
         staged.account,
         markSubmitted,
+        undefined,
+        signal,
       );
     } else {
       throw new Error(`Unsupported provider: ${payout.provider}`);
@@ -1977,6 +1979,10 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
+    // The transport refused to start the request: nothing was sent, so nothing is marked.
+    if (signal?.aborted && error === signal.reason) {
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
     return handleProcessSinglePayoutError(
       payout.id,
       error,
@@ -2465,7 +2471,7 @@ export async function parkConsultantPayoutForOperator(
 export async function retryStagedConsultantPayout(
   payoutId: string,
   failures: RunFailureReporter,
-  opts: { deadlineAt?: number } = {},
+  opts: { deadlineAt?: number; signal?: AbortSignal } = {},
 ): Promise<StagedPayoutRetry> {
   const decision = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -2562,6 +2568,7 @@ export async function retryStagedConsultantPayout(
       account,
       () => {},
       opts.deadlineAt,
+      opts.signal,
     );
     await prisma.consultantPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
@@ -2578,6 +2585,10 @@ export async function retryStagedConsultantPayout(
         failures,
       );
       return { kind: "sent", providerPayoutId };
+    }
+    // The transport refused to start the request after the lease was lost: nothing was sent.
+    if (opts.signal?.aborted && error === opts.signal.reason) {
+      return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);
     await prisma.consultantPayout.updateMany({
@@ -2608,6 +2619,7 @@ async function processRazorpayPayout(
   },
   onSubmit: () => void,
   deadlineAt?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
@@ -2647,6 +2659,7 @@ async function processRazorpayPayout(
       source: "familiarise_platform",
     },
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
+    signal,
   });
 
   return result.id;

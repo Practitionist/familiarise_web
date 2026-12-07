@@ -56,10 +56,15 @@ jest.mock("../../lib/auth-helpers", () => ({
     org: { slug: "acme" },
   })),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // The job has recorded the debit account configured now.
   readJobCheckpoint: jest.fn(async () => "debit-account:test"),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/redis", () => ({
@@ -419,4 +424,28 @@ it("retries a stuck org payout in place only when the gateway confirms it holds 
   expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s", expect.anything());
   expect(payout.status).toBe("PROCESSING");
   expect(second.retriedCount).toBe(1);
+});
+
+it("a stuck org payout whose lease is lost during the reference lookup is not retried, and stays as it was", async () => {
+  payout = {
+    id: "op_s",
+    status: "PROCESSING",
+    gatewayPayoutId: null,
+    retryCount: 0,
+    debitAccountHash: "debit-account:test",
+    updatedAt: new Date(0),
+  };
+  const before = { ...payout };
+  mockLease.controller = new AbortController();
+  findByReference.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { kind: "none" };
+  });
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(retryStagedOrgPayout).not.toHaveBeenCalled();
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout).toEqual(before);
 });

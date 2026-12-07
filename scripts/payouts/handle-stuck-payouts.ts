@@ -417,6 +417,7 @@ async function handleStuckPayoutsUnlocked(
       pastDeadline,
       runEndsAt,
       failures,
+      signal,
     );
   const orgWentFirst = orgFirst ? await orgRail(firstRail) : null;
 
@@ -467,6 +468,11 @@ async function handleStuckPayoutsUnlocked(
         const ref = await findRazorpayPayoutByReference(payout, {
           neverSent: payout.netAmount === null,
         });
+        // Whatever the lookup answered, the run that took the lease over decides this row.
+        if (signal.aborted) {
+          skippedCount++;
+          return;
+        }
         if (ref.kind === "other_debit_account") {
           const out = await parkConsultantPayoutForOperator(
             payout.id,
@@ -512,6 +518,7 @@ async function handleStuckPayoutsUnlocked(
           // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
           const retry = await retryStagedConsultantPayout(payout.id, failures, {
             deadlineAt: runEndsAt,
+            signal,
           });
           console.log(`   Retry in place: ${retry.kind}`);
           const outcome = noteRetry(retry, payout, failures);
@@ -704,6 +711,7 @@ async function handleStuckOrgPayouts(
   pastDeadline: RunDeadline,
   runEndsAt: number,
   failures: RunFailureReporter,
+  signal: AbortSignal,
 ): Promise<StuckOrgPayoutsRun> {
   const run: StuckOrgPayoutsRun = {
     processed: 0,
@@ -742,7 +750,7 @@ async function handleStuckOrgPayouts(
       ),
     async (payout) => {
       try {
-        await reconcileStuckOrgPayout(payout, run, runEndsAt, failures);
+        await reconcileStuckOrgPayout(payout, run, runEndsAt, failures, signal);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         run.errors.push(`OrgPayout ${payout.id}: ${message}`);
@@ -762,6 +770,7 @@ async function reconcileStuckOrgPayout(
   run: StuckOrgPayoutsRun,
   runEndsAt: number,
   failures: RunFailureReporter,
+  signal: AbortSignal,
 ): Promise<void> {
   const parkOnOtherAccount = async (other: OtherDebitAccount) => {
     const out = await parkOrgPayoutForOperator(
@@ -775,6 +784,11 @@ async function reconcileStuckOrgPayout(
   let gatewayPayoutId = payout.gatewayPayoutId;
   if (!gatewayPayoutId) {
     const ref = await findRazorpayPayoutByReference(payout);
+    // Whatever the lookup answered, the run that took the lease over decides this row.
+    if (signal.aborted) {
+      run.skipped++;
+      return;
+    }
     if (ref.kind === "other_debit_account") return parkOnOtherAccount(ref);
     if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
       run.errors.push(
@@ -786,6 +800,7 @@ async function reconcileStuckOrgPayout(
       // The same retry in place, ceiling and key window as the consultant rail.
       const retry = await retryStagedOrgPayout(payout.id, {
         deadlineAt: runEndsAt,
+        signal,
       });
       const outcome = noteRetry(retry, payout, failures);
       if (outcome === "retried") run.retried++;

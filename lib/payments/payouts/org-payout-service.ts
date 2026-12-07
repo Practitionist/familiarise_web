@@ -1323,6 +1323,7 @@ async function submitOrgPayoutToGateway(
   payoutId: string,
   destination: OrgPayoutDestination,
   deadlineAt?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
   const mode = sdk.determinePayoutMode(destination.amountPaise, "bank_account");
@@ -1338,6 +1339,7 @@ async function submitOrgPayoutToGateway(
     queueIfLowBalance: true,
     idempotencyKey,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
+    signal,
   });
 
   await prisma.organizationPayout.update({
@@ -1523,7 +1525,7 @@ export async function parkOrgPayoutForOperator(
  */
 export async function retryStagedOrgPayout(
   payoutId: string,
-  opts: { deadlineAt?: number } = {},
+  opts: { deadlineAt?: number; signal?: AbortSignal } = {},
 ): Promise<StagedPayoutRetry> {
   const livePayoutsEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
   const moved = { kind: "moved" as const };
@@ -1626,9 +1628,14 @@ export async function retryStagedOrgPayout(
       payoutId,
       decision.destination,
       opts.deadlineAt,
+      opts.signal,
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
+    // The transport refused to start the request after the lease was lost: nothing was sent.
+    if (opts.signal?.aborted && error === opts.signal.reason) {
+      return { kind: "moved" };
+    }
     const message = error instanceof Error ? error.message : String(error);
     await prisma.organizationPayout.updateMany({
       where: { id: payoutId, ...ORG_PROCESSING_UNSENT },

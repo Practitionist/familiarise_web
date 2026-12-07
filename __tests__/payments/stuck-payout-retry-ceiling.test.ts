@@ -205,9 +205,14 @@ jest.mock("../../lib/redis", () => ({
   checkRedisHealth: async () => true,
 }));
 const mockReadCheckpoint = jest.fn();
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
@@ -482,6 +487,21 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
     netAmount: 1_190_000,
   });
   expect(run.retriedCount).toBe(1);
+});
+
+it("a staged payout whose lease is lost during the reference lookup is not re-sent, and stays as it was", async () => {
+  const before = mockCopy(mockPayout);
+  mockLease.controller = new AbortController();
+  listPayouts.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { entity: "collection", items: [] };
+  });
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(mockPayout).toEqual(before);
 });
 
 describe("the retry passes the send gate", () => {
