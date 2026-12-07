@@ -70,7 +70,7 @@ The four sections below expand each row; §5 lists the crons, and §6 is the eve
 
 ## 1. GST (output tax on bookings and invoices)
 
-Every booking credits `GST_PAYABLE` with `Payment.taxAmount` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
+Every booking credits `GST_PAYABLE` with `Payment.taxAmountPaise` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
 
 On the invoice side, `OrganizationInvoice` carries `igstPaise`, `cgstPaise`, `sgstPaise`, and `placeOfSupply`, derived by `deriveGstBreakdown()` (`lib/compliance/gst.ts`) from the place-of-supply comparison: an intra-state supply splits into CGST plus SGST, while an inter-state supply is a single IGST line. The organization's GST identity lives on the `OrganizationTaxInfo` carve-out (`gstin`, `gstStateCode`, `gstRegStatus`, `hsnDefault`), which #768 moved off the `Organization` God-Model.
 

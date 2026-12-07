@@ -275,8 +275,8 @@ function taxedRow(extra: Record<string, unknown> = {}) {
     paymentStatus: PaymentStatus.PENDING,
     paymentIntent: "order_existing",
     amountPaise: TAXED_PLAN_PAISE,
-    originalAmount: 500_000,
-    taxAmount: 90_000,
+    originalAmountPaise: 500_000,
+    taxAmountPaise: 90_000,
     isInternational: false,
     buyerCountry: "IN",
     currency: Currency.INR,
@@ -591,8 +591,8 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     });
     expect(data).toMatchObject({
       amountPaise: TAXED_PLAN_PAISE,
-      originalAmount: 500_000,
-      taxAmount: 90_000,
+      originalAmountPaise: 500_000,
+      taxAmountPaise: 90_000,
     });
     // The replaced order keeps a row: an EXPIRED, appointment-less tombstone.
     const tombstone = mockTx.paymentCreate.mock.calls[0][0].data;
@@ -640,8 +640,8 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
     state.appointmentPayments = [
       taxedRow({
         id: "pay-igst",
-        originalAmount: 500_000,
-        taxAmount: 90_000,
+        originalAmountPaise: 500_000,
+        taxAmountPaise: 90_000,
         isInternational: true, // a fail-closed export at the same 18%
         expiresAt: new Date(Date.now() + 60_000),
       }),
@@ -851,8 +851,8 @@ describe("duplicate-payment guard sees approval payments (#1181)", () => {
       paymentStatus: PaymentStatus.PENDING,
       paymentIntent: "order_trial_live",
       amountPaise: 295_000, // ₹2,500 trial plus 18% GST
-      originalAmount: 250_000,
-      taxAmount: 45_000,
+      originalAmountPaise: 250_000,
+      taxAmountPaise: 45_000,
       isInternational: false,
       buyerCountry: "IN",
       currency: Currency.INR,
@@ -901,8 +901,8 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     const created = mockedPaymentCreate.mock.calls[0][0].data;
     expect(created).toMatchObject({
       amountPaise: 118_000,
-      originalAmount: 100_000,
-      taxAmount: 18_000,
+      originalAmountPaise: 100_000,
+      taxAmountPaise: 18_000,
       isInternational: false,
       buyerCountry: "IN",
     });
@@ -925,8 +925,8 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
 
     expect(mockedPaymentCreate.mock.calls[0][0].data).toMatchObject({
       amountPaise: 100_000,
-      originalAmount: 100_000,
-      taxAmount: 0,
+      originalAmountPaise: 100_000,
+      taxAmountPaise: 0,
       isInternational: true,
       buyerCountry: "GB",
     });

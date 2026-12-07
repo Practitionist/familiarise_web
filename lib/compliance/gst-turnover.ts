@@ -64,7 +64,7 @@ export async function checkGstRegistrationTurnover(
   // PG_POOL_MAX=1: one statement at a time.
   const charged = await db.payment.aggregate({
     where: paymentWhere,
-    _sum: { amountPaise: true, taxAmount: true },
+    _sum: { amountPaise: true, taxAmountPaise: true },
   });
   // Usage rows shrink, or go, as a refund restores credit; the credit leg does not.
   const credits = await db.referralCreditUsage.aggregate({
@@ -77,7 +77,7 @@ export async function checkGstRegistrationTurnover(
   });
   const turnoverPaise =
     sumPaise(charged._sum.amountPaise) -
-    sumPaise(charged._sum.taxAmount) +
+    sumPaise(charged._sum.taxAmountPaise) +
     sumPaise(credits._sum.amountPaise) -
     sumPaise(refunded._sum.amountPaise);
   const alarmed = turnoverPaise >= GST_TURNOVER_ALARM_PAISE;

@@ -96,7 +96,7 @@ async function zeroPaidSeatPayment(webinar: SeededWebinar) {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(0),
-      originalAmount: BigInt(50_000),
+      originalAmountPaise: BigInt(50_000),
       paymentMethod: "credits",
       paymentIntent: `free_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

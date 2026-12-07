@@ -183,10 +183,10 @@ async function resolveInvoicedBaseAfterRecarve(
 
 async function postOverageMemberLedgerEntries(
   tx: Tx,
-  side: { id: string; amountPaise: number; taxAmount: number },
+  side: { id: string; amountPaise: number; taxAmountPaise: number },
 ): Promise<void> {
   if (side.amountPaise <= 0) return;
-  const taxPaise = Math.min(side.taxAmount, side.amountPaise);
+  const taxPaise = Math.min(side.taxAmountPaise, side.amountPaise);
   const event = await tx.overageEvent.findFirst({
     where: { paymentId: side.id },
     select: { basePaise: true },
@@ -238,7 +238,7 @@ async function settleOverageSidePaymentInTx(
     select: {
       id: true,
       amountPaise: true,
-      taxAmount: true,
+      taxAmountPaise: true,
       organizationId: true,
       paymentStatus: true,
       parentPaymentId: true,

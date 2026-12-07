@@ -348,7 +348,7 @@ function bookingRows(c: Case) {
           id: "pay-1",
           amountPaise: c.grossPaise,
           ...(c.listPricePaise !== undefined && {
-            originalAmount: c.listPricePaise,
+            originalAmountPaise: c.listPricePaise,
           }),
           paymentIntent: c.paymentIntent ?? "pi_gateway_1",
           refunds: c.priorRefundPaise

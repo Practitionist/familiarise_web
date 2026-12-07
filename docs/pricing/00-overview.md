@@ -26,9 +26,9 @@ The display is computed by `buyerDisplayPricePaise()` in `lib/payments/pricing/d
 
 `deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` is the single order of operations, used by checkout, the price preview, digital products and replays. It is a pure function of its inputs apart from one callback that resolves the credit balance. The order is fixed:
 
-1. Start from `basePaise`, the list price (stored as `Payment.originalAmount`).
+1. Start from `basePaise`, the list price (stored as `Payment.originalAmountPaise`).
 2. Subtract the discount: the code discount (`computeDiscountPaise()`) plus the welcome discount. A welcome discount is dropped whenever a code is present, so at most one pre-tax modifier applies.
-3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmount`.
+3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmountPaise`.
 4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amountPaise`, the gateway charge.
 
 ### Discount codes
@@ -41,7 +41,7 @@ The `DiscountCode` model (`prisma/schema.prisma`) holds `code`, `discountType` (
 - Nothing in the application creates a code; rows come from the seed or from SQL the owner approves.
 - Codes apply to consultations, subscriptions, webinars and classes. Digital products and replays call `deriveCheckoutAmount()` with no discount, so a code cannot be used on them.
 - The code is validated twice: the preview route `POST /api/payments/discounts/validate` and again, authoritatively, inside `calculateAmountAndValidate()` (`lib/payments/checkout/pricing.ts`).
-- The discount is platform-funded: the expert's earnings base is `originalAmount`, the undiscounted list price, so the expert is paid as if no code were used.
+- The discount is platform-funded: the expert's earnings base is `Payment.originalAmountPaise`, the undiscounted list price, so the expert is paid as if no code were used.
 
 ### The referral welcome discount
 

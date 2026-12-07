@@ -26,7 +26,7 @@ export const REFUND_DOOR_SELECT = {
   paymentStatus: true,
   paymentIntent: true,
   amountPaise: true,
-  originalAmount: true,
+  originalAmountPaise: true,
   ...REFUNDABLE_BALANCE_SELECT,
   creditUsages: { select: { amountPaise: true } },
 } as const;
@@ -37,7 +37,7 @@ export interface RefundDoorPayment {
   paymentStatus: PaymentStatus;
   paymentIntent: string;
   amountPaise: number | bigint;
-  originalAmount: number | bigint;
+  originalAmountPaise: number | bigint;
   refunds: AmountWithStatus[];
   disputes: AmountWithStatus[];
   creditUsages: { amountPaise: number | bigint }[];
@@ -60,13 +60,13 @@ const INACTIVE_DISPUTES: ReadonlySet<string> = new Set(
 export function isDiscountFreeBooking(
   p: Pick<
     RefundDoorPayment,
-    "paymentIntent" | "amountPaise" | "originalAmount" | "creditUsages"
+    "paymentIntent" | "amountPaise" | "originalAmountPaise" | "creditUsages"
   >,
 ): boolean {
   return (
     fundingRailForIntent(p.paymentIntent) === "CREDITS" &&
     Number(p.amountPaise) === 0 &&
-    Number(p.originalAmount) > 0 &&
+    Number(p.originalAmountPaise) > 0 &&
     p.creditUsages.length === 0
   );
 }
@@ -88,7 +88,7 @@ export function refundDoorRefusal(
       isPriceFreePayment({
         paymentIntent: p.paymentIntent,
         amountPaise: Number(p.amountPaise),
-        listPricePaise: Number(p.originalAmount),
+        listPricePaise: Number(p.originalAmountPaise),
       })
     ) {
       return {

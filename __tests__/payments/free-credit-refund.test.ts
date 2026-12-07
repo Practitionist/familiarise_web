@@ -184,8 +184,8 @@ const PAYMENT_ID = "pay-free-1";
 /** ₹1,000 + ₹180 GST booking, fully covered by referral credits. */
 function freeCreditSettlement() {
   return {
-    originalAmount: 100_000,
-    taxAmount: 18_000,
+    originalAmountPaise: 100_000,
+    taxAmountPaise: 18_000,
     createdAt: new Date(),
     legs: [{ source: "REFERRAL_CREDIT", amountPaise: 118_000 }],
     earnings: [
@@ -415,7 +415,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       });
 
   it("refuses a price-free seat: no ₹0 refund row and the seat stays live", async () => {
-    creditPayment({ originalAmount: 0 });
+    creditPayment({ originalAmountPaise: 0 });
 
     await expect(
       refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),

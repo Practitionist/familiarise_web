@@ -89,7 +89,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => ({
         id: "pay-1",
         amountPaise: 100_000,
-        originalAmount: 100_000,
+        originalAmountPaise: 100_000,
         paymentIntent: "order_1",
         currency: "INR",
         createdAt: joinedAt,
@@ -315,7 +315,7 @@ it("tells an attendee removed from a free seat, who gets no refund notice", asyn
   tx.payment.findFirst.mockResolvedValueOnce({
     id: "pay-free",
     amountPaise: 0,
-    originalAmount: 0,
+    originalAmountPaise: 0,
     paymentIntent: "free_1",
     currency: "INR",
     createdAt: joinedAt,
@@ -467,7 +467,7 @@ describe("a learner's leave commits only the refund the dialog showed", () => {
       {
         id: "pay-free",
         amountPaise: 0,
-        originalAmount: 0,
+        originalAmountPaise: 0,
         paymentIntent: "free_1",
         currency: "INR",
         createdAt: joinedAt,

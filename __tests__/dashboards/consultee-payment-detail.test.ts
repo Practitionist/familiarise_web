@@ -70,8 +70,8 @@ it("never selects or returns the gateway's raw refund failure text", async () =>
   (prisma.payment.findFirst as jest.Mock).mockResolvedValue({
     id: "pay-1",
     amountPaise: 50000,
-    originalAmount: 50000,
-    taxAmount: 0,
+    originalAmountPaise: 50000,
+    taxAmountPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentMethod: "card",
@@ -124,8 +124,8 @@ describe("the detail page when nothing was charged", () => {
   const record = (over: Record<string, unknown>) => ({
     id: "pay-1",
     amountPaise: 50000,
-    originalAmount: 50000,
-    taxAmount: 0,
+    originalAmountPaise: 50000,
+    taxAmountPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentMethod: "card",
@@ -168,7 +168,10 @@ describe("the detail page when nothing was charged", () => {
   };
 
   it("a ₹0 payment says Free once and offers no charge dispute", async () => {
-    const { detail, html } = await page({ amountPaise: 0, originalAmount: 0 });
+    const { detail, html } = await page({
+      amountPaise: 0,
+      originalAmountPaise: 0,
+    });
     expect(detail.moneyState.label).toBe("Free");
     expect(html.split(">Free<")).toHaveLength(2);
     expect(html).not.toContain("Problem with this charge");
@@ -179,7 +182,7 @@ describe("the detail page when nothing was charged", () => {
       paymentStatus: "EXPIRED",
       paymentIntent: "premint_9f2c",
       amountPaise: 161_444,
-      originalAmount: 161_444,
+      originalAmountPaise: 161_444,
     });
     expect(detail.moneyState.line).toBe(
       "Nothing was charged for this booking.",
@@ -194,7 +197,7 @@ describe("the detail page when nothing was charged", () => {
       paymentStatus: "EXPIRED",
       paymentIntent: "order_Nx81",
       amountPaise: 161_444,
-      originalAmount: 161_444,
+      originalAmountPaise: 161_444,
     });
     expect(html).toContain(">Amount<");
     expect(html).not.toContain("Would have been");

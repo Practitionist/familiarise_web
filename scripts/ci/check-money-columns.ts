@@ -17,7 +17,7 @@ const ALLOWLIST = new Set<string>([
 ]);
 
 const MONEY_NAME =
-  /(Paise|paise)$|^(amount|originalAmount|taxAmount|netAmount|grossAmount|tdsDeducted|cumulativeAmountCredited)$/;
+  /(Paise|paise)$|^(amount|netAmount|grossAmount|tdsDeducted|cumulativeAmountCredited)$/;
 
 const offenders: string[] = [];
 const modelRe = /^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm;

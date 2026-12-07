@@ -70,7 +70,7 @@ const response = {
       payment: {
         id: "pay_1",
         amountPaise: 1200,
-        originalAmount: 1200,
+        originalAmountPaise: 1200,
         currency: "INR",
         createdAt: AT,
         paymentMethod: "CARD",

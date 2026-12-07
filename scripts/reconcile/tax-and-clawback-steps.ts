@@ -257,7 +257,7 @@ export async function walletOverageGstFindings(
     }),
     db.payment.findMany({
       where: { id: { in: paymentIds } },
-      select: { id: true, taxAmount: true },
+      select: { id: true, taxAmountPaise: true },
     }),
   ]);
   const gstByPayment = new Map<string, number>();
@@ -271,7 +271,7 @@ export async function walletOverageGstFindings(
     gstByPayment.set(pid, (gstByPayment.get(pid) ?? 0) + signed);
   }
   const taxAmountByPayment = new Map(
-    payments.map((p) => [p.id, sumPaise(p.taxAmount)]),
+    payments.map((p) => [p.id, sumPaise(p.taxAmountPaise)]),
   );
 
   for (const [paymentId, meta] of expectedByPayment) {

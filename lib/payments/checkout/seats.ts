@@ -71,8 +71,8 @@ const PRIOR_SEAT_PAYMENT_SELECT = {
   paymentIntent: true,
   gatewayPaymentId: true,
   amountPaise: true,
-  originalAmount: true,
-  taxAmount: true,
+  originalAmountPaise: true,
+  taxAmountPaise: true,
   gstRegime: true,
   currency: true,
   paymentGateway: true,
@@ -130,7 +130,7 @@ function mayRejoin(row: PriorSeatRow): boolean {
     isPriceFreePayment({
       paymentIntent: row.paymentIntent,
       amountPaise: row.amountPaise,
-      listPricePaise: row.originalAmount,
+      listPricePaise: row.originalAmountPaise,
     }) &&
     seats.length > 0 &&
     seats.every((seat) => seat.status === "CANCELLED" && !seat.removedByUserId)
@@ -228,7 +228,7 @@ export function priorSeatStanding(prior: PriorSeatPayment): PriorSeatStanding {
     isPriceFreePayment({
       paymentIntent: prior.paymentIntent,
       amountPaise: prior.amountPaise,
-      listPricePaise: prior.originalAmount,
+      listPricePaise: prior.originalAmountPaise,
     });
   // A seat with no SEAT history left before history was kept, so it waits for a staff lift.
   const opened =

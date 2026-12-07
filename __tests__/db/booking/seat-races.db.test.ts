@@ -492,7 +492,7 @@ describe("rejoining a free seat", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(0),
-        originalAmount: BigInt(0),
+        originalAmountPaise: BigInt(0),
         paymentMethod: "CREDITS",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",

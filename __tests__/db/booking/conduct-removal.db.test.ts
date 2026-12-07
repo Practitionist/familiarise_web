@@ -130,7 +130,7 @@ async function seatBuyer(
     ? await prisma.payment.create({
         data: {
           amountPaise: BigInt(pay.amount),
-          originalAmount: BigInt(pay.listPaise ?? SEAT),
+          originalAmountPaise: BigInt(pay.listPaise ?? SEAT),
           paymentMethod: pay.intent ? "credits" : "card",
           paymentIntent: pay.intent ?? `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
@@ -1172,7 +1172,7 @@ describe("a removal's refund belongs to the order it ended", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(SEAT),
-        originalAmount: BigInt(SEAT),
+        originalAmountPaise: BigInt(SEAT),
         paymentMethod: "card",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",

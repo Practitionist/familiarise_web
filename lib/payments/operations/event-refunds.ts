@@ -111,12 +111,12 @@ const INLINE_BUDGET_MS = 10_000;
 function isPriceFreeSeat(p: {
   paymentIntent: string;
   amountPaise: number | bigint;
-  originalAmount: number | bigint;
+  originalAmountPaise: number | bigint;
 }): boolean {
   return isPriceFreePayment({
     paymentIntent: p.paymentIntent,
     amountPaise: Number(p.amountPaise),
-    listPricePaise: Number(p.originalAmount),
+    listPricePaise: Number(p.originalAmountPaise),
   });
 }
 
@@ -213,7 +213,7 @@ async function planEventSeats(
       appointmentId: true,
       createdAt: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
       currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -1426,7 +1426,7 @@ export async function refundRemovedAttendeeSeat(args: {
       select: {
         id: true,
         amountPaise: true,
-        originalAmount: true,
+        originalAmountPaise: true,
         paymentIntent: true,
         currency: true,
         organizationId: true,

@@ -49,7 +49,7 @@ async function seedTrustParkedParent() {
   const parent = await prisma.payment.create({
     data: {
       amountPaise: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
       paymentMethod: "invoice",
       paymentIntent: `invoice_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
