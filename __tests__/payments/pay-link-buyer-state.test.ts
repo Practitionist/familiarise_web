@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         payment: { updateMany: paymentUpdateMany, findUnique: txFindPayment },
-        consulteeProfile: { updateMany: profileUpdateMany },
+        learnerProfile: { updateMany: profileUpdateMany },
       }),
     ),
   },

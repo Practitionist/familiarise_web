@@ -66,7 +66,7 @@ jest.mock("../../lib/prisma", () => ({
     user: { findUnique: jest.fn() },
     // #729/#819 who-is-acting rule: direct-add requires a pre-existing
     // profile for LEARNER/EXPERT, probed before the transaction opens.
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     consultantProfile: { findUnique: jest.fn() },
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
     $transaction: jest.fn(),

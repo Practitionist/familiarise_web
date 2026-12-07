@@ -296,7 +296,7 @@ export async function validateSlotAvailability(
   // 2. Check for duplicate tentative bookings by the same user FOR THIS CONSULTANT
   // FIX Bug #05: Use canonical overlap predicate
   //
-  // #1463 — this step took the caller's ConsulteeProfile id and compared it to
+  // This step once took the caller's LearnerProfile id and compared it to
   // `Payment.userId`, which is a User id, so it could never match and the step
   // never fired. The parameter is the buyer's User id now, which is also the
   // identity the self-hold exclusion needs.
@@ -418,7 +418,7 @@ export async function consulteeHasOverlappingSession(
           ? [{ NOT: { id: { in: window.selfHoldAppointmentIds } } }]
           : []),
         // userId (User.id) is the right scope — the roster keys on User, not
-        // ConsulteeProfile, so this catches conflicts from any org and from
+        // LearnerProfile, so this catches conflicts from any org and from
         // marketplace bookings with no org at all.
         ...(buyerProfile
           ? []

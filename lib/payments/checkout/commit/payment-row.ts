@@ -267,7 +267,7 @@ export async function writeCheckoutPayment(
     validatedData.consumerStateCode &&
     validatedData.consumerStateCode !== consulteeBillingStateCode
   ) {
-    await tx.consulteeProfile.updateMany({
+    await tx.learnerProfile.updateMany({
       where: { userId },
       data: { billingStateCode: validatedData.consumerStateCode },
     });

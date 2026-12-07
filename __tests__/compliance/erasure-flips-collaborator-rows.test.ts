@@ -85,7 +85,7 @@ const tx = {
     findFirst: jest.fn(async () => null),
   },
   // The consultee free-text scrub runs in the same tx.
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  learnerProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
   trial: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 0),

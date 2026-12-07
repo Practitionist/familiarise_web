@@ -50,7 +50,7 @@ The master money-flow diagram, from checkout through settlement, payout, refund 
 
 ```mermaid
 erDiagram
-  User ||--o| ConsulteeProfile : "consumer facet"
+  User ||--o| LearnerProfile : "consumer facet"
   User ||--o| ConsultantProfile : "expert facet"
   User ||--o| OrgWorkspaceProfile : "org operator facet"
   User ||--o{ Membership : "1 role per (user, org)"

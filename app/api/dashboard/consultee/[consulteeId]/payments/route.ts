@@ -52,7 +52,7 @@ export async function GET(
       );
     }
 
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const consulteeProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     });

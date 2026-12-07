@@ -62,7 +62,7 @@ export async function GET(
         user: {
           select: { id: true, name: true, email: true, image: true },
         },
-        // ConsultantProfile + ConsulteeProfile are 1:1 optionals. Always
+        // ConsultantProfile + LearnerProfile are 1:1 optionals. Always
         // including them here means the consultants page gets
         // `headline / rating / isVerified` in one round-trip without
         // needing a separate /consultants endpoint.

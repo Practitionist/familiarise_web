@@ -38,7 +38,7 @@ export const ORG_ERROR_COPY: Record<string, string> = {
   NOT_A_CONSULTANT:
     "This account has no expert profile yet. Set one up first, which takes a few minutes, then accept the invitation again.",
   // Symmetric to NOT_A_CONSULTANT — the org dashboard refuses to
-  // lazy-create a ConsulteeProfile for a stranger being added as
+  // lazy-create a LearnerProfile for a stranger being added as
   // Learner. The target must already have a consumer-side identity on
   // Familiarise (most users do by default, but consultant-only or SSO-
   // provisioned accounts may not).

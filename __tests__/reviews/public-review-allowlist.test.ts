@@ -62,7 +62,7 @@ describe("the public review projection", () => {
 
   it("does not select the reviewer's profile row, only their name and avatar", () => {
     // The leak was here: `consulteeProfile: { include: { user: ... } }` returns
-    // every ConsulteeProfile scalar, which is where the reviewer's career goals
+    // every LearnerProfile scalar, which is where the reviewer's career goals
     // live. A review card needs a name and a picture.
     const consultee = publicReviewSelect.consulteeProfile.select;
     expect(Object.keys(consultee)).toEqual(["user"]);
@@ -132,7 +132,7 @@ describe("sanitisePublicReview", () => {
  * loaders, because the projection is what leaks and the projection is at the call
  * site. A pin on `publicReviewSelect` alone cannot see that, and the three loaders
  * had gone on returning every review scalar and the reviewer's whole
- * ConsulteeProfile row.
+ * LearnerProfile row.
  *
  * Globbed over `lib/data/` rather than listing the three files: a fourth public
  * review loader is the same defect, and naming paths would let it ship untested and

@@ -110,7 +110,7 @@ async function ban(userId: string) {
       where: { userId },
       select: { id: true },
     }),
-    prisma.consulteeProfile.findFirst({
+    prisma.learnerProfile.findFirst({
       where: { userId },
       select: { id: true },
     }),
