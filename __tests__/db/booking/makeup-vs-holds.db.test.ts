@@ -197,7 +197,7 @@ describe("make-up × the attendee's free leave", () => {
     const price = BigInt(200_000);
     const payment = await prisma.payment.create({
       data: {
-        amount: price,
+        amountPaise: price,
         originalAmount: price,
         paymentMethod: "card",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,

@@ -85,7 +85,7 @@ function cardPayment(earnings: unknown[]) {
   return {
     id: "pay-1",
     appointmentId: "appt-1",
-    amount: AMOUNT,
+    amountPaise: AMOUNT,
     originalAmount: AMOUNT - TAX,
     taxAmount: TAX,
     createdAt: new Date(),

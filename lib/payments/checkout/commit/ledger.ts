@@ -14,7 +14,7 @@ export async function recordSynchronousEarnings(
   tx: Tx,
   input: CheckoutCommitInput,
   carried: {
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     skipPayment: boolean;
   },
 ) {

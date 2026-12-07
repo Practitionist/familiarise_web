@@ -351,7 +351,7 @@ function openSibling(overrides: Partial<ReuseRow> = {}): ReuseRow {
     deletedAt: null,
     isMockPayment: false,
     // #780 — extended-client reads surface bigint money as Number.
-    amount: 100000,
+    amountPaise: 100000,
     currency: "INR",
     appointmentId: "appt-w",
     appointment: {
@@ -419,10 +419,10 @@ beforeEach(() => {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {
-      create: jest.fn(async ({ data }: { data: { amount: number } }) => ({
+      create: jest.fn(async ({ data }: { data: { amountPaise: number } }) => ({
         id: "pay-new",
         // #780 — the extended client reads bigint money back as Number.
-        amount: data.amount,
+        amountPaise: data.amountPaise,
       })),
       updateManyAndReturn: jest.fn(async () => []),
       // The buyer's prior seat payment on this event; none here.
@@ -757,7 +757,7 @@ describe("#1220-triage — reuse gates", () => {
   });
 
   test("amount parity gate: a stale frozen total is superseded, not resumed", async () => {
-    const row = openSibling({ amount: 80_000 }); // coupon changed since mint
+    const row = openSibling({ amountPaise: 80_000 }); // coupon changed since mint
     const { reusable, supersede } = await findReusablePendingOrderPayment(
       gateDb([row]) as never,
       {

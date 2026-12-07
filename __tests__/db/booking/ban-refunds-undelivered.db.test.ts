@@ -368,7 +368,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     // The same learner also holds a seat on the webinar that already ended.
     const overPayment = await prisma.payment.create({
       data: {
-        amount: BigInt(100_000),
+        amountPaise: BigInt(100_000),
         originalAmount: BigInt(100_000),
         paymentMethod: "card",
         paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -394,7 +394,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     await ban(liveSeat.buyer.userId);
 
     expect(await refundedPaise(liveSeat.payment.id)).toBe(
-      Number(liveSeat.payment.amount),
+      Number(liveSeat.payment.amountPaise),
     );
     expect(await refundedPaise(overPayment.id)).toBe(0);
   });
@@ -404,7 +404,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     const buyer = await seedSeatBuyer();
     const payment = await prisma.payment.create({
       data: {
-        amount: BigInt(0),
+        amountPaise: BigInt(0),
         originalAmount: BigInt(100_000),
         paymentMethod: "credits",
         paymentIntent: `free_${randomUUID()}`,

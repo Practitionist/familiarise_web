@@ -50,7 +50,7 @@ async function creditPayment(
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(0),
+      amountPaise: BigInt(0),
       originalAmount: BigInt(credit - taxPaise),
       taxAmount: BigInt(taxPaise),
       paymentMethod: "credits",
@@ -171,7 +171,7 @@ async function accessOf(s: Seeded) {
   const payment = await prisma.payment.findUniqueOrThrow({
     where: { id: s.paymentId },
     select: {
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
@@ -379,7 +379,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
   const payment = await prisma.payment.findUniqueOrThrow({
     where: { id: paymentId },
     select: {
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },

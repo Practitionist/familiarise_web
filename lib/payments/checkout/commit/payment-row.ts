@@ -24,7 +24,7 @@ import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-r
 /** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
 export type CheckoutPaymentRow = {
   id: string;
-  amount: number;
+  amountPaise: number;
   expiresAt: Date | null;
 } & (
   | { rejoined: false }
@@ -120,7 +120,7 @@ export async function writeCheckoutPayment(
   }
 
   const paymentData = {
-    amount,
+    amountPaise: amount,
     originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmount: isOrgLicensedPayment ? 0 : taxAmount,
@@ -188,7 +188,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount: priorSeatPayment.amount,
+      amountPaise: priorSeatPayment.amountPaise,
       expiresAt: null,
       rejoined: true,
       reusedPaymentIntent: priorSeatPayment.paymentIntent,
@@ -247,7 +247,7 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount,
+      amountPaise: amount,
       expiresAt: paymentData.expiresAt,
       rejoined: false,
     };
@@ -258,7 +258,7 @@ export async function writeCheckoutPayment(
         userId: userId,
         appointmentId: createdAppointment?.id || null,
       },
-      select: { id: true, amount: true, expiresAt: true },
+      select: { id: true, amountPaise: true, expiresAt: true },
     });
     payment = { ...created, rejoined: false };
   }

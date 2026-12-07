@@ -130,7 +130,7 @@ const capture = (request: Awaited<ReturnType<typeof seedOneToOne>>) =>
   handlePaymentSuccess(
     request.payment!.paymentIntent,
     request.captureMetadata,
-    Number(request.payment!.amount),
+    Number(request.payment!.amountPaise),
   );
 
 const consultationStatus = async (id: string) =>

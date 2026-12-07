@@ -193,7 +193,7 @@ beforeEach(() => {
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "u1",
     currency: "INR",
@@ -305,7 +305,7 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
@@ -345,7 +345,7 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
@@ -405,7 +405,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: "appt1",
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -436,7 +436,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: null,
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -454,7 +454,7 @@ describe("#1582 B-P1-02 — in-tx system events ride the transaction client", ()
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
@@ -489,7 +489,7 @@ describe("a capture rejected for its amount opens no group room", () => {
     const payment: Row = {
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "u1",
       currency: "INR",

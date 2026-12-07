@@ -72,7 +72,7 @@ const capture = (
   handlePaymentSuccess(
     booking.payment!.paymentIntent,
     booking.captureMetadata,
-    Number(booking.payment!.amount),
+    Number(booking.payment!.amountPaise),
   );
 
 /** Resolves once some backend waits on an advisory lock. */

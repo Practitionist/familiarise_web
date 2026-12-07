@@ -79,7 +79,7 @@ it("a pay-first hold whose link lapsed reads Cancelled, as the lists do", async 
       {
         paymentStatus: "EXPIRED",
         expiresAt: new Date(Date.now() - HOUR),
-        amount: 50_000,
+        amountPaise: 50_000,
         currency: "INR",
         deletedAt: null,
         userId: "u-lee",
@@ -108,7 +108,7 @@ describe("without payments.read", () => {
         {
           paymentStatus: "EXPIRED",
           expiresAt: new Date(Date.now() - HOUR),
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",
@@ -175,7 +175,7 @@ describe("a whole-booking move that lapsed before cleanup", () => {
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",
@@ -213,7 +213,7 @@ describe("a cancelled booking whose refund landed", () => {
         {
           paymentStatus: "SUCCEEDED",
           expiresAt: null,
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           deletedAt: null,
           userId: "u-lee",

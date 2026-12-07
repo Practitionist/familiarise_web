@@ -43,7 +43,7 @@ function wrapper(
     })),
     payment: (opts.payment ?? []).map((p, i) => ({
       id: `${id}-p${i}`,
-      amount: p.amount,
+      amountPaise: p.amount,
       originalAmount: p.amount,
       taxAmount: 0,
       currency: "INR",

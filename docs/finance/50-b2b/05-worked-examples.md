@@ -46,7 +46,7 @@ This page follows real money through four organisation-sponsored flows, step by 
    - marginal = min(1,416,000, price cap) = 1,000,000, so `basePaise = 1,000,000`;
    - `surchargePaise = floor(1,000,000 x 1500 / 10000) = 150,000`;
    - the cycle's overage so far is 0, and 1,150,000 is within the 2,000,000 ceiling, so the booking proceeds.
-3. **The carve.** `recordOrgOverageCharge` takes 1,000,000 out of the `INVOICE_ACCRUAL` leg (leaving 416,000), computes the GST on the surcharge (18 % of 150,000 = 27,000), and writes an `OVERAGE_INVOICE_ACCRUAL` leg of 1,000,000 + 150,000 + 27,000 = 1,177,000. `Payment.amount` grows by 177,000 to 1,593,000, `taxAmount` to 243,000, and the legs sum to 416,000 + 1,177,000 = 1,593,000, which the `payment_legs_sum_to_amount` trigger checks at commit. The `OverageEvent` is `PENDING` with `basePaise` 1,000,000, `surchargePaise` 150,000 and `marginalPaise` 1,177,000.
+3. **The carve.** `recordOrgOverageCharge` takes 1,000,000 out of the `INVOICE_ACCRUAL` leg (leaving 416,000), computes the GST on the surcharge (18 % of 150,000 = 27,000), and writes an `OVERAGE_INVOICE_ACCRUAL` leg of 1,000,000 + 150,000 + 27,000 = 1,177,000. `Payment.amountPaise` grows by 177,000 to 1,593,000, `taxAmount` to 243,000, and the legs sum to 416,000 + 1,177,000 = 1,593,000, which the `payment_legs_sum_to_amount` trigger checks at commit. The `OverageEvent` is `PENDING` with `basePaise` 1,000,000, `surchargePaise` 150,000 and `marginalPaise` 1,177,000.
 
 | Journal `booking:<paymentId>` | Dr        | Cr        |
 | ----------------------------- | --------- | --------- |
@@ -66,7 +66,7 @@ Acmeware is the reference sponsor used in the architecture documents; it is not 
 
 1. The engineer books a ₹5,000 session with Grace Anderson: GST is 90,000, so the price is 590,000.
 2. The pool covers 100,000. The rest, 490,000, is the marginal: `basePaise = 490,000`, `surchargePaise = floor(490,000 x 1000 / 10000) = 49,000`, GST on the surcharge 18 % of 49,000 = 8,820, charged 490,000 + 49,000 + 8,820 = 547,820. The overage so far plus this base and surcharge (539,000) is within the 1,000,000 ceiling.
-3. Legs: `INVOICE_ACCRUAL` 590,000 - 490,000 = 100,000 and `OVERAGE_INVOICE_ACCRUAL` 547,820, so `Payment.amount` is 647,820 and `taxAmount` 98,820.
+3. Legs: `INVOICE_ACCRUAL` 590,000 - 490,000 = 100,000 and `OVERAGE_INVOICE_ACCRUAL` 547,820, so `Payment.amountPaise` is 647,820 and `taxAmount` 98,820.
 
 | Journal `booking:<paymentId>`                              | Dr      | Cr      |
 | ---------------------------------------------------------- | ------- | ------- |

@@ -83,7 +83,7 @@ Mock payments exist only under `next dev` (`shouldEnableMockPayments` in `lib/pa
 - **Client calls are bounded.** Every SDK call goes through `withRazorpaySdkTimeout` (30 seconds) and a circuit breaker held in Redis. Client errors (4xx other than 429) never trip the breaker; 5xx, 429 and timeouts do. Refunds use raw HTTP with an `AbortSignal` timeout and a required `X-Refund-Idempotency` header, rejected unless it is a valid key, because a repaired key could collide with another refund.
 - **Orders** carry a generated `receipt`, the sanitised notes, `customer_id` when a saved-card customer exists, and a capture window sized to the hold. A stale `customer_id` after a switch from test to live keys is cleared and the order retried without it.
 - **Saved cards** (`ENABLE_SAVED_CARDS`): `ensureRazorpayCustomer` creates the Customer once with `fail_existing: 0` so Razorpay returns the existing one for the same contact, and stores the id by CAS on the null column. Razorpay shows its own tokenisation consent, so the platform keeps no consent table.
-- **EMI** (`ENABLE_CHECKOUT_EMI`): while off, the checkout sheet hides the EMI block; while on, it is offered for gateway-paid totals of at least ₹3,000. The merchant receives the full amount either way, so `Payment.amount` does not change.
+- **EMI** (`ENABLE_CHECKOUT_EMI`): while off, the checkout sheet hides the EMI block; while on, it is offered for gateway-paid totals of at least ₹3,000. The merchant receives the full amount either way, so `Payment.amountPaise` does not change.
 
 ## 6. Vendor facts to confirm
 

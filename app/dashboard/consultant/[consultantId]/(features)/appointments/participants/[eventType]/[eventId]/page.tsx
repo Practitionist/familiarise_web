@@ -71,7 +71,7 @@ type EventKind = keyof typeof EVENT_KINDS;
 type SeatPayment = {
   userId: string;
   paymentStatus: string;
-  amount: string;
+  amountPaise: string;
   currency: string;
   priceFree: boolean;
 };
@@ -466,9 +466,9 @@ export default function EventParticipantsPage() {
           <span className="inline-flex items-center gap-2">
             <StatusBadge {...seatPaymentBadge(seat)} size="sm" />
             {/* A free seat says "Free" alone, never an amount of nothing. */}
-            {Number(seat.amount) > 0 && (
+            {Number(seat.amountPaise) > 0 && (
               <span className="text-xs tabular-nums text-muted-foreground">
-                {formatCurrencyAmount(Number(seat.amount), seat.currency)}
+                {formatCurrencyAmount(Number(seat.amountPaise), seat.currency)}
               </span>
             )}
           </span>

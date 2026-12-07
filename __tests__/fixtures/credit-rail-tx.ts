@@ -6,7 +6,7 @@
 /** A ₹1,000 list price paid wholly in credit, as the writer reads the payment. */
 export const CREDIT_FUNDED = {
   paymentIntent: "free_1730000000_abc",
-  amount: 0,
+  amountPaise: 0,
   originalAmount: 100_000,
 };
 

@@ -134,7 +134,7 @@ jest.mock("../../lib/prisma", () => ({
           ? [
               {
                 id: "pay-1",
-                amount: store.amount,
+                amountPaise: store.amount,
                 refundOwedKey: store.marker?.key ?? null,
                 refundOwedPaise: store.marker?.paise ?? null,
                 refunds: store.refunds,
@@ -192,7 +192,7 @@ function txWith(opts: {
         id: "pay-1",
         refundOwedKey: opts.heldKey,
         refundOwedPaise: opts.heldPaise === undefined ? 1_000 : opts.heldPaise,
-        amount: opts.amount ?? 100_000,
+        amountPaise: opts.amount ?? 100_000,
         refunds: opts.refunds ?? [],
         disputes: [],
       })),

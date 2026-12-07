@@ -50,7 +50,7 @@ export async function POST(
           // Needed to reuse an already-minted order instead of stamping a second one.
           paymentIntent: true,
           gatewayPaymentId: true,
-          amount: true,
+          amountPaise: true,
           originalAmount: true,
           taxAmount: true,
           gstRegime: true,
@@ -255,7 +255,7 @@ export async function POST(
         data: {
           paymentId: sidePayment.id,
           source: "CARD",
-          amountPaise: sidePayment.amount,
+          amountPaise: sidePayment.amountPaise,
           sourceRef: order.id,
         },
       });

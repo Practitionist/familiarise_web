@@ -106,7 +106,7 @@ const REVERSAL_KEY = "overage-recarve-invoice:side1";
 
 const side = {
   id: "side1",
-  amount: MARGINAL,
+  amountPaise: MARGINAL,
   taxAmount: 0,
   organizationId: "org1",
   // The abandoned sweep FAILed it, so the recarve edge (FAILED→CHARGED) fires.

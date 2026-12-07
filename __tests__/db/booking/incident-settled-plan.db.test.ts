@@ -209,7 +209,7 @@ describe("an incident after the plan was settled", () => {
       const buyer = await seedSeatBuyer();
       const payment = await prisma.payment.create({
         data: {
-          amount: BigInt(10_000),
+          amountPaise: BigInt(10_000),
           originalAmount: BigInt(10_000),
           paymentMethod: "card",
           paymentIntent: `order_dbtier_${randomUUID()}`,

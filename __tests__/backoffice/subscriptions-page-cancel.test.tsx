@@ -31,7 +31,7 @@ function row(appointmentId: string | null) {
   return {
     id: "pay-1",
     paymentId: "pay-1",
-    amount: 500_000,
+    amountPaise: 500_000,
     currency: "INR",
     gateway: "RAZORPAY",
     userName: "Learner",

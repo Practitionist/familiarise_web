@@ -55,7 +55,7 @@ const openedAt = new Date(Date.now() - 10 * 60_000);
 const openOrder = (amount: number, discountCodeId: string | null = null) => ({
   id: "pay-open",
   paymentIntent: "order_open",
-  amount,
+  amountPaise: amount,
   currency: "INR",
   isMockPayment: false,
   expiresAt: new Date(Date.now() + 20 * 60_000),

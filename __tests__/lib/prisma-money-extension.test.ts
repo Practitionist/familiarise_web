@@ -74,4 +74,11 @@ describe("#780 money-boundary extension drift", () => {
     );
     expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
   });
+
+  it("names Payment's charged amount amountPaise on the unchanged amount column", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(/^\s*amountPaise\s+BigInt\s+@map\("amount"\)/m);
+    expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
+    expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
+  });
 });

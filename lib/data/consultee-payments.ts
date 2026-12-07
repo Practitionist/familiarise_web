@@ -55,7 +55,7 @@ export interface ConsulteePaymentRefund {
 
 export interface ConsulteePaymentRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   currency: string;
@@ -107,7 +107,7 @@ export interface ConsulteeCreditUsageRow {
   credit: { source: string };
   payment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     currency: string;
     createdAt: Stamp;
   } | null;
@@ -365,7 +365,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     taxAmount: p.taxAmount,
     currency: p.currency,
     createdAt: p.createdAt,
@@ -419,7 +419,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   };
   return {
     id: p.id,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     originalAmount: p.originalAmount,
     taxAmount: p.taxAmount,
     currency: p.currency,
@@ -496,7 +496,12 @@ export async function readConsulteePayments(args: {
         include: {
           credit: { select: { source: true } },
           payment: {
-            select: { id: true, amount: true, currency: true, createdAt: true },
+            select: {
+              id: true,
+              amountPaise: true,
+              currency: true,
+              createdAt: true,
+            },
           },
         },
         orderBy: { createdAt: "desc" },
@@ -561,7 +566,7 @@ export async function readConsulteeMoneySummary(args: {
         paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
       },
       select: {
-        amount: true,
+        amountPaise: true,
         currency: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },
@@ -577,7 +582,7 @@ export async function readConsulteeMoneySummary(args: {
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
     const currency = p.currency || "INR";
-    const net = Number(p.amount) - refundedPaise(p);
+    const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
   return {

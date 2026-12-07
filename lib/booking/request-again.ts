@@ -304,7 +304,7 @@ async function holdsCapture(
       ...keptCaptureWhere,
     },
     select: {
-      amount: true,
+      amountPaise: true,
       refunds: {
         where: { status: { in: REFUND_STATUSES_RETURNING_MONEY } },
         select: { amountPaise: true },
@@ -314,7 +314,7 @@ async function holdsCapture(
   return paid.some(
     (p) =>
       p.refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0) <
-      Number(p.amount),
+      Number(p.amountPaise),
   );
 }
 

@@ -157,7 +157,7 @@ jest.mock("../../lib/prisma", () => ({
         state.paid
           ? {
               id: "pay-1",
-              amount: 50_000,
+              amountPaise: 50_000,
               currency: "INR",
               paymentIntent: "order_1",
               refunds: [],

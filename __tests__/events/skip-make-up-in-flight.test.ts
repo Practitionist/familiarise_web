@@ -83,7 +83,7 @@ jest.mock("../../lib/prisma", () => ({
     payment: {
       findFirst: async () => ({
         id: "pay-1",
-        amount: 40_000,
+        amountPaise: 40_000,
         createdAt: new Date(Date.now() - 30 * DAY),
         paymentIntent: "pay_rzp",
       }),

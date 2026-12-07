@@ -45,7 +45,7 @@ const SEAT_SELECT = {
   appointmentId: true,
   removedByUserId: true,
   payment: {
-    select: { paymentIntent: true, amount: true, originalAmount: true },
+    select: { paymentIntent: true, amountPaise: true, originalAmount: true },
   },
   appointment: {
     select: {
@@ -94,7 +94,7 @@ function rejoinPathOf(seat: RemovedSeat): RejoinPath {
   return p &&
     isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }) &&
     Number(plan?.pricePaise ?? 0) === 0

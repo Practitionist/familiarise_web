@@ -86,7 +86,7 @@ it("a 100% platform code is capped by the floor and the rest is charged through 
     platformFeeBps: (await readActiveFeeSchedule(prisma)).marketplaceBps,
     gstRegistered: currentGstRegime() === "REGISTERED",
   });
-  const charged = Number(payment.amount);
+  const charged = Number(payment.amountPaise);
   expect(cap).toBeGreaterThan(0);
   expect(
     Number(payment.originalAmount) - (charged - Number(payment.taxAmount)),
@@ -126,7 +126,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
     where: { userId: buyer.userId },
   });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
+  expect(Number(payment.amountPaise)).toBe(0);
   expect(payment.paymentIntent.startsWith("free_")).toBe(true);
 
   sessionUser.current = {

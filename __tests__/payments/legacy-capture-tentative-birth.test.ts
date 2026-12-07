@@ -263,7 +263,7 @@ beforeEach(() => {
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "user-1",
     currency: "INR",
@@ -419,7 +419,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "user-1",
       currency: "INR",
@@ -508,7 +508,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",
@@ -561,7 +561,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",

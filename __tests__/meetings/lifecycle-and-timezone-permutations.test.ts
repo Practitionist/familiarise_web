@@ -195,7 +195,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       };
       const basePayment = {
         id: "pay-1",
-        amount: 500000,
+        amountPaise: 500000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentMethod: "CARD",

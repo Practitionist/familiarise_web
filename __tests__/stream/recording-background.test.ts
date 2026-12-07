@@ -108,6 +108,15 @@ it("never starts work for an invalid bearer or a non-POST invocation", async () 
   expect(guard).not.toHaveBeenCalled();
 });
 
+it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepted", async () => {
+  delete process.env.CRON_SECRET;
+  process.env.VERCEL_CRON_SECRET = "legacy-secret";
+  await worker.run(request("legacy-secret"));
+  delete process.env.VERCEL_CRON_SECRET;
+  expect(runTransfer).not.toHaveBeenCalled();
+  expect(guard).not.toHaveBeenCalled();
+});
+
 it("records a failed run without throwing into Netlify's retries", async () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
   runTransfer.mockResolvedValueOnce({

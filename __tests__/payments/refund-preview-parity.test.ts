@@ -346,7 +346,7 @@ function bookingRows(c: Case) {
       payment: [
         {
           id: "pay-1",
-          amount: c.grossPaise,
+          amountPaise: c.grossPaise,
           ...(c.listPricePaise !== undefined && {
             originalAmount: c.listPricePaise,
           }),

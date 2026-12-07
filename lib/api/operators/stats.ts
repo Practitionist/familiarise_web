@@ -43,7 +43,7 @@ function fetchRecentPayments() {
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -92,7 +92,7 @@ export async function getOperatorDashboardStats(): Promise<OperatorDashboardStat
       by: ["paymentStatus"],
       where: { paymentStatus: { in: PAYMENT_TILE_STATUSES } },
       _count: { _all: true },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
     }),
     prisma.refund.aggregate({
       where: { status: RefundStatus.SUCCEEDED },
@@ -111,7 +111,10 @@ export async function getOperatorDashboardStats(): Promise<OperatorDashboardStat
 
   const tile = (status: PaymentStatus) => {
     const row = paymentTiles.find((r) => r.paymentStatus === status);
-    return { count: row?._count._all ?? 0, value: sumPaise(row?._sum.amount) };
+    return {
+      count: row?._count._all ?? 0,
+      value: sumPaise(row?._sum.amountPaise),
+    };
   };
   const succeeded = tile(PaymentStatus.SUCCEEDED);
   const pending = tile(PaymentStatus.PENDING);

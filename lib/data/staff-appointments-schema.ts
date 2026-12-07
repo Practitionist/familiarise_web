@@ -76,7 +76,7 @@ export const staffAppointmentSchema = z.object({
   payment: z
     .object({
       id: z.string(),
-      amount: z.number(),
+      amountPaise: z.number(),
       currency: z.nativeEnum(Currency),
       status: z.nativeEnum(PaymentStatus),
       gateway: z.nativeEnum(PaymentGateway),

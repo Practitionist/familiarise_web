@@ -165,7 +165,7 @@ function seed(s: Stored) {
   const payment = {
     id: "pay-1",
     userId: "u-l",
-    amount: 50_000,
+    amountPaise: 50_000,
     originalAmount: 50_000,
     taxAmount: 0,
     welcomeDiscountPaise: 0,
@@ -445,7 +445,7 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
       payment: [
         {
           id: "a-c-p0",
-          amount: 150_000,
+          amountPaise: 150_000,
           originalAmount: 150_000,
           taxAmount: 0,
           currency: "INR",

@@ -273,7 +273,7 @@ function pendingSeatPayment(over: Record<string, unknown> = {}) {
   return {
     id: "pay-1",
     paymentIntent: "order-1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: BUYER,
     currency: "INR",
@@ -1128,7 +1128,11 @@ describe("a capture whose order was never written onto its row", () => {
     );
     paymentFindUnique.mockImplementation(async ({ where }: FindArgs) => {
       if (where.id)
-        return { paymentIntent: intentById, amount: 10000, currency: "INR" };
+        return {
+          paymentIntent: intentById,
+          amountPaise: 10000,
+          currency: "INR",
+        };
       return adopted
         ? pendingSeatPayment({ id: "pay-premint", paymentIntent: ORDER })
         : null;
@@ -1150,7 +1154,7 @@ describe("a capture whose order was never written onto its row", () => {
     expect(outcome).toBe("confirmed");
     expect(fetchRazorpayOrder).toHaveBeenCalledWith(ORDER);
     expect(paymentUpdateMany).toHaveBeenCalledWith({
-      where: { id: "pay-premint", paymentIntent: PRE_MINT, amount: 10000 },
+      where: { id: "pay-premint", paymentIntent: PRE_MINT, amountPaise: 10000 },
       data: { paymentIntent: ORDER },
     });
   });

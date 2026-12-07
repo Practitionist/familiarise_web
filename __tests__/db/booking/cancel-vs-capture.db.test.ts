@@ -116,7 +116,7 @@ function paymentData(
   status: "SUCCEEDED" | "PENDING",
 ) {
   return {
-    amount: BigInt(100_000),
+    amountPaise: BigInt(100_000),
     originalAmount: BigInt(100_000),
     paymentMethod: "card",
     paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -148,10 +148,14 @@ const cancelRequest = (
   );
 
 const capture = (
-  payment: { paymentIntent: string; amount: number | bigint },
+  payment: { paymentIntent: string; amountPaise: number | bigint },
   metadata: Record<string, string>,
 ) =>
-  handlePaymentSuccess(payment.paymentIntent, metadata, Number(payment.amount));
+  handlePaymentSuccess(
+    payment.paymentIntent,
+    metadata,
+    Number(payment.amountPaise),
+  );
 
 async function finalState(consultationId: string, paymentId: string) {
   const [consultation, payment, refunds] = await Promise.all([

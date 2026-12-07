@@ -56,7 +56,7 @@ const mockTx = {
   payment: {
     findFirst: jest.fn(async () => ({
       id: "pay-1",
-      amount: mockSeat.amount,
+      amountPaise: mockSeat.amount,
       originalAmount: mockSeat.listPaise,
       paymentIntent: mockSeat.paymentIntent,
       refundOwedKey: null,

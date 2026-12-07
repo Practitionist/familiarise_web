@@ -126,7 +126,7 @@ export const moneyResultExtensions = {
   digitalProductAsset: { sizeBytes: f("sizeBytes") },
   digitalProductPurchase: { amountPaise: f("amountPaise") },
   payment: {
-    amount: f("amount"),
+    amountPaise: f("amountPaise"),
     originalAmount: f("originalAmount"),
     taxAmount: f("taxAmount"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),

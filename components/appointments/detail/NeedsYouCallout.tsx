@@ -92,7 +92,7 @@ export interface NeedsYouCalloutProps {
   awaitingPayment?: AwaitingPaymentActions;
   /** The live pay link's row, for the amount and its GST split. */
   pending: {
-    amount: number | string;
+    amountPaise: number | string;
     taxAmount: number | string | null;
     currency: string;
   } | null;
@@ -207,7 +207,7 @@ function gstSplit(
   pending: NonNullable<NeedsYouCalloutProps["pending"]>,
 ): string {
   const tax = Number(pending.taxAmount ?? 0);
-  const base = Number(pending.amount) - tax;
+  const base = Number(pending.amountPaise) - tax;
   if (tax <= 0 || base <= 0) return "";
   const pct = Math.round((tax / base) * 100);
   return ` (${formatCurrencyAmount(base, pending.currency)} + ${pct}% GST)`;
@@ -791,7 +791,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
       );
     case "PAY": {
       const amount = pending
-        ? `${formatCurrencyAmount(Number(pending.amount), pending.currency)}${gstSplit(pending)}`
+        ? `${formatCurrencyAmount(Number(pending.amountPaise), pending.currency)}${gstSplit(pending)}`
         : "";
       const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
       let line: string;

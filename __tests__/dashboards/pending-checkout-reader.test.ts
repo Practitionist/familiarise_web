@@ -20,7 +20,7 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   id: "pay-owner",
   userId: "user-owner",
   paymentStatus: "PENDING",
-  amount: 11800,
+  amountPaise: 11800,
   originalAmount: 10000,
   taxAmount: 1800,
   currency: "INR",
@@ -42,7 +42,7 @@ const ROWS: Array<Record<string, unknown>> = [
   makeRow({}),
   makeRow({
     id: "pay-single-use-coupon",
-    amount: 10620,
+    amountPaise: 10620,
     taxAmount: 1620,
     appointmentId: "apt-2",
     discountCode: {
@@ -58,7 +58,7 @@ const ROWS: Array<Record<string, unknown>> = [
   }),
   makeRow({
     id: "pay-exhausted-coupon",
-    amount: 10620,
+    amountPaise: 10620,
     taxAmount: 1620,
     appointmentId: "apt-3",
     discountCode: {

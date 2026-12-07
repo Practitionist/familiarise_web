@@ -42,7 +42,7 @@ Before proposing any schema change, inspect the existing models in `prisma/schem
 ## Rules When Modifying `prisma/schema.prisma`
 
 1. **Always use `BigInt` for paise**: Every new monetary column MUST be `BigInt` (or `BigInt?`), documented in paise. Never use `Int` or `Float` for money.
-2. **Preserve trigger invariants**: If touching `Payment` or `PaymentLeg`, review `prisma/sql/payment-legs-triggers.sql` first. The funding-leg sum trigger enforces that non-`REFERRAL_CREDIT` legs sum to `Payment.amount`.
+2. **Preserve trigger invariants**: If touching `Payment` or `PaymentLeg`, review `prisma/sql/payment-legs-triggers.sql` first. The funding-leg sum trigger enforces that non-`REFERRAL_CREDIT` legs sum to `Payment.amountPaise`.
 3. **Index every gateway identifier**: Any new `razorpay*Id` column queried by webhooks or reconciliation sweeps must have `@unique` or `@@index([...])`.
 4. **Format & validate**:
    - Run `npx prisma format` and `npx prisma validate` after editing `prisma/schema.prisma`.

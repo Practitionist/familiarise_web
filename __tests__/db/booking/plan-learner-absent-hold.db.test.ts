@@ -69,7 +69,7 @@ async function seedPlanWithLearnerAbsence() {
   }
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
+      amountPaise: BigInt(PRICE),
       originalAmount: BigInt(PRICE),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

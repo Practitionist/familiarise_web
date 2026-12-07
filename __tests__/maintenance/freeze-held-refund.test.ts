@@ -36,7 +36,7 @@ function txDouble(stamped: number) {
         { id: "pay-held", refundOwedKey: HELD_KEY, refundOwedPaise: 1_000 },
       ]),
       findUnique: jest.fn(async () => ({
-        amount: 50_000,
+        amountPaise: 50_000,
         refunds: [],
         disputes: [],
       })),

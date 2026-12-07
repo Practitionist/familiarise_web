@@ -67,7 +67,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: async () =>
         ["pay-a", "pay-b"].map((id) => ({
           id,
-          amount: 80_000,
+          amountPaise: 80_000,
           currency: "INR",
           userId: `u-${id}`,
           createdAt: new Date("2026-08-01T00:00:00Z"),

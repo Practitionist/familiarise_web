@@ -162,7 +162,7 @@ export async function createDisputes(): Promise<void> {
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentGateway: true,
     },
@@ -196,7 +196,7 @@ export async function createDisputes(): Promise<void> {
 
       await prisma.dispute.create({
         data: {
-          amountPaise: payment.amount,
+          amountPaise: payment.amountPaise,
           currency: payment.currency,
           reason,
           status,

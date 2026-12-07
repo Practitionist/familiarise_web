@@ -169,7 +169,7 @@ it("carries the refund a cancelled booking's own payment received, for the Resou
         id: "pay_1",
         userId: "u_daniel",
         paymentIntent: "order_1",
-        amount: 50_000,
+        amountPaise: 50_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         expiresAt: null,

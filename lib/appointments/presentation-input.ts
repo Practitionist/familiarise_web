@@ -37,7 +37,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: "legs" in p ? p.legs : undefined,
     refunds: p.refunds,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     taxAmount: p.taxAmount,
     currency: p.currency,
     createdAt: p.createdAt,

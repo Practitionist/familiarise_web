@@ -256,7 +256,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     payment: {
       findMany: jest.fn(async () => [
-        { id: "p1", gatewayPaymentId: "pay_1", amount: 100_000 },
+        { id: "p1", gatewayPaymentId: "pay_1", amountPaise: 100_000 },
       ]),
     },
     walletTopUp: {

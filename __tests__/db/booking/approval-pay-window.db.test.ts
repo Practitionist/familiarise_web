@@ -253,7 +253,7 @@ describe("unpaid approval pay window", () => {
     await handlePaymentSuccess(
       request.payment!.paymentIntent,
       request.captureMetadata,
-      Number(request.payment!.amount),
+      Number(request.payment!.amountPaise),
     );
 
     const row = await prisma.consultation.findUniqueOrThrow({
@@ -308,7 +308,7 @@ describe("unpaid approval pay window", () => {
     await handlePaymentSuccess(
       request.payment!.paymentIntent,
       request.captureMetadata,
-      Number(request.payment!.amount),
+      Number(request.payment!.amountPaise),
     );
 
     expect(mockRefundPayment).toHaveBeenCalledTimes(1);

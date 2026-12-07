@@ -172,7 +172,7 @@ import {
 
 export type RefundInput = {
   paymentId: string;
-  /** Defaults to full remaining (Payment.amount − sum(existing refunds)). */
+  /** Defaults to full remaining (Payment.amountPaise − sum(existing refunds)). */
   amountPaise?: number;
   reason: string;
   /** Optional customer-facing reason included in customer refund notifications. */
@@ -457,7 +457,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     select: {
       id: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentStatus: true,
       paymentGateway: true,
@@ -516,10 +516,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   const chargedBack = await disputesReturnedPaise(prisma, input.paymentId);
   const alreadyRefunded = refundedSoFar + chargedBack;
 
-  const refundable = payment.amount - alreadyRefunded;
+  const refundable = payment.amountPaise - alreadyRefunded;
   if (refundable <= 0) {
     const err = new RefundValidationError(
-      `Payment ${input.paymentId} has no refundable balance (amount=${payment.amount}, ` +
+      `Payment ${input.paymentId} has no refundable balance (amount=${payment.amountPaise}, ` +
         `refunded=${refundedSoFar}, chargeback-reversed=${chargedBack}); the customer was ` +
         `already made whole — a chargeback returns money via the bank, not an app refund`,
       "ALREADY_FULLY_REFUNDED",
@@ -622,7 +622,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             0,
           );
           const remainingNow =
-            payment.amount -
+            payment.amountPaise -
             refundedNow -
             (await disputesReturnedPaise(tx, input.paymentId));
           if (requested > remainingNow) {
@@ -1077,7 +1077,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             input.paymentId,
             tx,
             requested,
-            payment.amount,
+            payment.amountPaise,
             boundRefundRowId,
           );
           if (restoredCredits > 0) {
@@ -1307,7 +1307,7 @@ export async function applyRefundCascade(
   // window: every other returned refund and every LOST/CHARGE_REFUNDED dispute
   // bounds what this cascade may still reverse. Wallet credit, the *_REVERSAL
   // legs, the `refund:<id>` journal and the org CN all consume the clamped figure.
-  const remaining = refundableBalancePaise(payment.amount, {
+  const remaining = refundableBalancePaise(payment.amountPaise, {
     refunds: payment.refunds.filter((r) => r.id !== rawInput.refundId),
     disputes: payment.disputes,
   });
@@ -1351,14 +1351,14 @@ export async function applyRefundCascade(
     )
     .reduce((sum, r) => sum + r.amountPaise, 0);
   const completesFullRefund =
-    otherCascadedPaise + input.amountPaise >= payment.amount;
+    otherCascadedPaise + input.amountPaise >= payment.amountPaise;
 
   // A full refund of a standalone sale revokes its entitlement; a partial goodwill refund keeps access.
   if (payment.appointmentId === null && completesFullRefund) {
     await revokeStandaloneSaleEntitlement(tx, payment);
   }
 
-  if (payment.amount <= 0 || input.amountPaise <= 0) {
+  if (payment.amountPaise <= 0 || input.amountPaise <= 0) {
     // Zero-amount payments (LICENSE-only) have no money to refund, and a
     // cascade clamped to zero (#1582 C-P0-03: every rupee already returned or
     // charged back) must write nothing — a 0 reversal leg trips the
@@ -1406,7 +1406,7 @@ export async function applyRefundCascade(
   }
 
   const proportion = (original: number): number =>
-    prorate(original, input.amountPaise, payment.amount);
+    prorate(original, input.amountPaise, payment.amountPaise);
   // Floor share per refund; the refund that completes the payment takes the
   // whole remainder, so a split refund still ends every share at exactly zero.
   const shareReversal = (total: number, reversed: number): number =>
@@ -1428,7 +1428,7 @@ export async function applyRefundCascade(
     0,
   );
   const eligibleLegs =
-    totalPositivePaise > payment.amount
+    totalPositivePaise > payment.amountPaise
       ? positiveLegs.filter((l) => l.source !== "REFERRAL_CREDIT")
       : positiveLegs;
 
@@ -1589,7 +1589,7 @@ export async function applyRefundCascade(
       reason: input.reason,
       refundRatio: {
         refundAmountPaise: input.amountPaise,
-        paymentAmountPaise: payment.amount,
+        paymentAmountPaise: payment.amountPaise,
       },
     });
   }
@@ -1664,14 +1664,14 @@ export async function applyRefundCascade(
     // policy (pending CA sign-off).
     //
     // Skipped when the CAS applied 0. The basis stays booking-level
-    // (`input.amountPaise / payment.amount`): 26Q is filed per payout.
+    // (`input.amountPaise / payment.amountPaise`): 26Q is filed per payout.
     if (earnings.payoutId && reversal.reversedPaise > 0) {
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
         consultantProfileId: earnings.consultantProfileId,
         earningsId: earnings.id,
         refundAmountPaise: input.amountPaise,
-        paymentAmountPaise: payment.amount,
+        paymentAmountPaise: payment.amountPaise,
         refundId: input.refundId,
       });
     }
@@ -1976,7 +1976,7 @@ export async function applyRefundCascade(
     }
     // #1003 — a LICENSE-funded booking has exactly one leg and it is worth
     // zero (the contract absorbs the cost, so no money moves per booking), yet
-    // `Payment.amount` is the full price. So `legAmounts` comes back empty,
+    // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
     // Steps 6 and 7 above had already reversed the consultant's and the org's
     // share. The booking journal DID post for these: with no funding debit it
@@ -2317,7 +2317,7 @@ export async function mintRefundCreditNote(
     where: { id: params.paymentId },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       taxAmount: true,
       createdAt: true,
       organizationId: true,
@@ -2329,7 +2329,7 @@ export async function mintRefundCreditNote(
     !payment ||
     !payment.billableToOrgInvoiceId ||
     !payment.organizationId ||
-    payment.amount <= 0
+    payment.amountPaise <= 0
   ) {
     return { creditNoteId: null };
   }
@@ -2348,7 +2348,7 @@ export async function mintRefundCreditNote(
   // Proportional reversal of the invoice-accrual legs (no remainder-absorb —
   // a credit note is a tax document; strict proportion is correct).
   const proportion = (original: number): number =>
-    prorate(original, params.amountPaise, payment.amount);
+    prorate(original, params.amountPaise, payment.amountPaise);
   const invoicedReverse = payment.legs
     .filter(
       (l) =>
@@ -2387,10 +2387,10 @@ export async function mintRefundCreditNote(
     return { creditNoteId: null };
   }
 
-  // The accrual legs are tax-inclusive (they sum to Payment.amount), so the
+  // The accrual legs are tax-inclusive (they sum to Payment.amountPaise), so the
   // reversed slice carries the payment's own tax share.
   const taxShare = (paise: number): number =>
-    prorate(paise, payment.taxAmount ?? 0, payment.amount, "round");
+    prorate(paise, payment.taxAmount ?? 0, payment.amountPaise, "round");
   let cnTotal = invoicedReverse;
   let cnTax = taxShare(cnTotal);
   let cnSubtotal = cnTotal - cnTax;

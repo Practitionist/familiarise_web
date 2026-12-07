@@ -398,7 +398,7 @@ export async function restoreOverageBaseCarve(
     if (walletPaise > 0) {
       await tx.payment.updateMany({
         where: { id: ctx.parent.id },
-        data: { amount: { increment: walletPaise } },
+        data: { amountPaise: { increment: walletPaise } },
       });
       await tx.paymentLeg.update({
         where: {
@@ -421,7 +421,7 @@ export async function restoreOverageBaseCarve(
   // instead of silently diverging the leg from the issued document.
   const parentBumped = await tx.payment.updateMany({
     where: { id: ctx.parent.id, billableToOrgInvoiceId: null },
-    data: { amount: { increment: ctx.event.basePaise } },
+    data: { amountPaise: { increment: ctx.event.basePaise } },
   });
   if (parentBumped.count === 0) return "invoiced";
 
@@ -542,7 +542,7 @@ async function recarveDraftInvoiceBase(
 
   const draftParentCut = await tx.payment.updateMany({
     where: { id: parentId, billableToOrgInvoiceId: invoice.id },
-    data: { amount: { decrement: basePaise } },
+    data: { amountPaise: { decrement: basePaise } },
   });
   if (draftParentCut.count === 0) return "invoiced";
 
@@ -612,7 +612,7 @@ async function recarveWalletBase(
     }
     await tx.payment.updateMany({
       where: { id: parent.id },
-      data: { amount: { decrement: legPaise } },
+      data: { amountPaise: { decrement: legPaise } },
     });
   }
   if (!parent.billingAccountId) return "recarved";
@@ -709,7 +709,7 @@ export async function recarveOverageBase(
   // Guarded parent-first write — same TOCTOU shape as the restore above.
   const parentCut = await tx.payment.updateMany({
     where: { id: ctx.parent.id, billableToOrgInvoiceId: null },
-    data: { amount: { decrement: ctx.event.basePaise } },
+    data: { amountPaise: { decrement: ctx.event.basePaise } },
   });
   if (parentCut.count === 0) {
     // #1900: Check if the parent payment's linked invoice is still in DRAFT

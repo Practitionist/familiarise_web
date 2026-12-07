@@ -92,7 +92,7 @@ export const APPOINTMENT_LIST_SELECT = {
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         currency: true,
       },
     },

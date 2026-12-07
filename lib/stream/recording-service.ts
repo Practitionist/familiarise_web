@@ -634,7 +634,7 @@ export class RecordingService {
                 payment: {
                   where: paidByUser,
                   select: {
-                    amount: true,
+                    amountPaise: true,
                     refunds: { select: { amountPaise: true, status: true } },
                   },
                 },

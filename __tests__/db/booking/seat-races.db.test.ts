@@ -491,7 +491,7 @@ describe("rejoining a free seat", () => {
     // Seeded as the pre-history rows are: a ₹0 payment and a CANCELLED seat, no SEAT row.
     const payment = await prisma.payment.create({
       data: {
-        amount: BigInt(0),
+        amountPaise: BigInt(0),
         originalAmount: BigInt(0),
         paymentMethod: "CREDITS",
         paymentIntent: `free_${randomUUID()}`,

@@ -130,7 +130,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
               id: "p-a",
               userId: "u-a",
               paymentStatus: "SUCCEEDED",
-              amount: "30000",
+              amountPaise: "30000",
               currency: "INR",
               createdAt: new Date(NOW - DAY),
               expiresAt: null,

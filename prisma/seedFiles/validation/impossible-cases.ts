@@ -135,7 +135,7 @@ export const impossibleCases: ValidationTestCase[] = [
       await prisma.payment.create({
         data: {
           userId: user.id,
-          amount: -1000, // Negative amount - should fail
+          amountPaise: -1000, // Negative amount - should fail
           originalAmount: -1000,
           currency: "INR",
           paymentMethod: "card",
@@ -170,7 +170,7 @@ export const impossibleCases: ValidationTestCase[] = [
       const payment = await prisma.payment.create({
         data: {
           userId: user.id,
-          amount: 10000, // 100 INR
+          amountPaise: 10000, // 100 INR
           originalAmount: 10000,
           currency: "INR",
           paymentMethod: "card",

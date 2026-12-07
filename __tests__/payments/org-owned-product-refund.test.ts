@@ -69,7 +69,7 @@ function paymentRow() {
     id: PAYMENT_ID,
     appointmentId: null,
     paymentIntent: "order_dp_1",
-    amount: CHARGED,
+    amountPaise: CHARGED,
     originalAmount: GROSS,
     taxAmount: TAX,
     createdAt: new Date(),

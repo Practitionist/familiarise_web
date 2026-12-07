@@ -82,7 +82,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
   const amount = BigInt(paid ? 100_000 : 0);
   const payment = await prisma.payment.create({
     data: {
-      amount,
+      amountPaise: amount,
       originalAmount: amount,
       paymentMethod: paid ? "card" : "credits",
       paymentIntent: paid

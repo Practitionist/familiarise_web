@@ -81,7 +81,7 @@ const PAY_PAGE_SELECT = {
   paymentStatus: true,
   paymentGateway: true,
   paymentIntent: true,
-  amount: true,
+  amountPaise: true,
   originalAmount: true,
   taxAmount: true,
   currency: true,
@@ -289,12 +289,12 @@ function openState(row: PayPageRow): PayPageState {
     order: {
       orderId: row.paymentIntent,
       paymentId: row.id,
-      amount: row.amount,
+      amount: row.amountPaise,
       currency: row.currency,
       status: row.paymentStatus,
     },
     summary: {
-      amount: row.amount,
+      amount: row.amountPaise,
       taxAmount: row.taxAmount,
       originalAmount: row.originalAmount,
       currency: row.currency,

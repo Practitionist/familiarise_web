@@ -58,7 +58,7 @@ const detail = {
         id: "p-a",
         userId: A,
         paymentStatus: "SUCCEEDED",
-        amount: "324270",
+        amountPaise: "324270",
         currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
         expiresAt: null,
@@ -72,7 +72,7 @@ const detail = {
         id: "p-b",
         userId: B,
         paymentStatus: "EXPIRED",
-        amount: "274805",
+        amountPaise: "274805",
         currency: "INR",
         createdAt: "2026-09-10T00:00:00Z",
         expiresAt: null,
@@ -117,7 +117,7 @@ describe("scopeAppointmentDetail", () => {
             id: "p-sponsor",
             userId: "u-org-admin",
             paymentStatus: "SUCCEEDED",
-            amount: "840865",
+            amountPaise: "840865",
             currency: "INR",
             createdAt: "2026-09-12T00:00:00Z",
             expiresAt: null,
@@ -362,34 +362,34 @@ describe("seat payments", () => {
       {
         userId: A,
         paymentStatus: "EXPIRED",
-        amount: 1,
+        amountPaise: 1,
         currency: "INR",
         createdAt: "2026-09-12T00:00:00Z",
       },
       {
         userId: A,
         paymentStatus: "SUCCEEDED",
-        amount: 2,
+        amountPaise: 2,
         currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
-        amount: 3,
+        amountPaise: 3,
         currency: "INR",
         createdAt: "2026-09-01T00:00:00Z",
       },
       {
         userId: B,
         paymentStatus: "PENDING",
-        amount: 4,
+        amountPaise: 4,
         currency: "INR",
         createdAt: "2026-09-02T00:00:00Z",
       },
     ]);
-    expect(Number(byUser.get(A)?.amount)).toBe(2);
-    expect(Number(byUser.get(B)?.amount)).toBe(4);
+    expect(Number(byUser.get(A)?.amountPaise)).toBe(2);
+    expect(Number(byUser.get(B)?.amountPaise)).toBe(4);
     expect(summarizeSeatPayments(byUser)).toEqual({
       paid: 1,
       pending: 1,
@@ -405,14 +405,14 @@ describe("seat payments", () => {
     const inr = {
       userId: A,
       paymentStatus: "SUCCEEDED",
-      amount: 0,
+      amountPaise: 0,
       currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
     };
     const usd = {
       userId: B,
       paymentStatus: "SUCCEEDED",
-      amount: 500,
+      amountPaise: 500,
       currency: "USD",
       createdAt: "2026-09-01T00:00:00Z",
     };
@@ -439,7 +439,7 @@ describe("seat payments", () => {
     const full = {
       userId: A,
       paymentStatus: "SUCCEEDED",
-      amount: 1000,
+      amountPaise: 1000,
       currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 1000 }],
@@ -447,7 +447,7 @@ describe("seat payments", () => {
     const partial = {
       userId: B,
       paymentStatus: "SUCCEEDED",
-      amount: 1000,
+      amountPaise: 1000,
       currency: "INR",
       createdAt: "2026-09-01T00:00:00Z",
       refunds: [{ amountPaise: 250 }, { amountPaise: 100, status: "FAILED" }],

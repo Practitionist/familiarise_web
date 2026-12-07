@@ -50,7 +50,7 @@ const payment = (over: Partial<PaymentInput>): PaymentInput => ({
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
-  amount: 0,
+  amountPaise: 0,
   currency: "INR",
   createdAt: NOW,
   legs: [],
@@ -65,7 +65,7 @@ describe("isFreePayment", () => {
         payment({ legs: [{ source: "REFERRAL_CREDIT", amountPaise: 50_000 }] }),
       ),
     ).toBe(false);
-    expect(isFreePayment(payment({ amount: 50_000 }))).toBe(false);
+    expect(isFreePayment(payment({ amountPaise: 50_000 }))).toBe(false);
     expect(isFreePayment(payment({ legs: undefined }))).toBe(false);
     expect(isFreePayment(payment({ paymentMethod: "WALLET" }))).toBe(false);
   });

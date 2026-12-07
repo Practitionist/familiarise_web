@@ -340,7 +340,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
+    amountPaise: p.amountPaise,
     taxAmount: p.taxAmount,
     currency: p.currency,
     createdAt: p.createdAt,

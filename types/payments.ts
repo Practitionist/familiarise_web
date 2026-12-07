@@ -50,7 +50,7 @@ export interface PaymentDetailDispute {
 
 export interface PaymentDetail {
   id: string;
-  amount: number;
+  amountPaise: number;
   originalAmount: number;
   taxAmount: number;
   /** Pre-tax referral welcome discount; null when the order had none. */
@@ -100,7 +100,7 @@ export interface PaymentDigitalProductPurchase {
 // ─── Admin Dashboard Stats (admin/home) ────────────────────────────
 export interface RecentPayment {
   id: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentStatus: string;
   paymentGateway: string;

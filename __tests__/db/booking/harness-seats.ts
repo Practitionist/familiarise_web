@@ -83,7 +83,7 @@ export async function seedHeldSeat(
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

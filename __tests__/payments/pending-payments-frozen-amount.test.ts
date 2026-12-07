@@ -55,7 +55,7 @@ const approvedAt = new Date(Date.now() + 60 * 60 * 1000);
 const dueAt = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000);
 
 function frozenPayment(amount: number, currency = "INR") {
-  return [{ amount, currency }];
+  return [{ amountPaise: amount, currency }];
 }
 
 beforeEach(() => {
@@ -169,7 +169,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         paymentDueAt: dueAt,
         pendingPaymentUrl: "order_789",
         appointment: { id: "appt-t1" },
-        payment: { amount: 100_000, currency: "INR" },
+        payment: { amountPaise: 100_000, currency: "INR" },
         subscriptionPlan: {
           title: "Deep Dive",
           trialPricePaise: 200_000, // repriced after acceptance

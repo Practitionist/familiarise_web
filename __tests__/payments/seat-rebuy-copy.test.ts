@@ -20,13 +20,13 @@ import {
 // The row `findPriorSeatPayment` selects.
 const prior = (
   over: Partial<PriorSeatPayment> &
-    Pick<PriorSeatPayment, "amount" | "appointmentParticipants">,
+    Pick<PriorSeatPayment, "amountPaise" | "appointmentParticipants">,
 ): PriorSeatPayment => ({
   id: "pay-1",
   userId: "u-1",
-  paymentIntent: over.amount > 0 ? "order_1" : "free_1",
-  gatewayPaymentId: over.amount > 0 ? "pay_g" : null,
-  originalAmount: over.amount,
+  paymentIntent: over.amountPaise > 0 ? "order_1" : "free_1",
+  gatewayPaymentId: over.amountPaise > 0 ? "pay_g" : null,
+  originalAmount: over.amountPaise,
   taxAmount: 0,
   gstRegime: null,
   currency: "INR",
@@ -50,36 +50,39 @@ const removed = {
   removedByUserId: "host-1",
 };
 
-const priceFreeLeft = prior({ amount: 0, appointmentParticipants: [left] });
+const priceFreeLeft = prior({
+  amountPaise: 0,
+  appointmentParticipants: [left],
+});
 const priceFreeRefundedRow = prior({
-  amount: 0,
+  amountPaise: 0,
   appointmentParticipants: [
     { id: "part-1", status: "REFUNDED", removedByUserId: null },
   ],
 });
 // ₹0 at checkout because referral credit covered a ₹500 list price.
 const creditFundedLeft = prior({
-  amount: 0,
+  amountPaise: 0,
   originalAmount: 50_000,
   appointmentParticipants: [left],
 });
 const paidLeft = prior({
-  amount: 100_000,
+  amountPaise: 100_000,
   refunds: [{ amountPaise: 50_000 }],
   appointmentParticipants: [left],
 });
 // The organiser's removal and a conduct removal both mark the seat.
 const priceFreeRemoved = prior({
-  amount: 0,
+  amountPaise: 0,
   appointmentParticipants: [removed],
 });
 const paidRemovedRefunded = prior({
-  amount: 100_000,
+  amountPaise: 100_000,
   refunds: [{ amountPaise: 100_000 }],
   appointmentParticipants: [{ ...removed, status: "REFUNDED" }],
 });
 const held = prior({
-  amount: 0,
+  amountPaise: 0,
   appointmentParticipants: [
     { id: "part-1", status: "CONFIRMED", removedByUserId: null },
   ],

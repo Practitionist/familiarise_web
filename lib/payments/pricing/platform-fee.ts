@@ -77,7 +77,7 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
     select: {
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       taxAmount: true,
       discountCodeId: true,
@@ -94,7 +94,7 @@ async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
   }
   return (
     payment.discountCodeId !== null &&
-    payment.originalAmount + payment.taxAmount - payment.amount > 0
+    payment.originalAmount + payment.taxAmount - payment.amountPaise > 0
   );
 }
 

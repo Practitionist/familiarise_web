@@ -99,7 +99,11 @@ describe("what the overturn notice promises", () => {
         findUnique: async () => ({
           id: "part-1",
           removedByUserId: opts.markedNow ? "host-1" : null,
-          payment: { paymentIntent: "free_1", amount: 0, originalAmount: 0 },
+          payment: {
+            paymentIntent: "free_1",
+            amountPaise: 0,
+            originalAmount: 0,
+          },
           appointment: {
             webinar: { webinarPlan: { pricePaise: opts.eventPricePaise ?? 0 } },
             class: null,

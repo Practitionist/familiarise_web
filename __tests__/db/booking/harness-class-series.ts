@@ -72,7 +72,7 @@ export async function seatClassBuyer(
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(shape.price),
+      amountPaise: BigInt(shape.price),
       originalAmount: BigInt(shape.price),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

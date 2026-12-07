@@ -68,7 +68,7 @@ const user = {
 /** A whole row, as a database that ignored the select would return it. */
 const paymentRow = {
   id: "pay-1",
-  amount: 150_000,
+  amountPaise: 150_000,
   currency: "INR",
   paymentIntent: "order_1",
   paymentGateway: "RAZORPAY",

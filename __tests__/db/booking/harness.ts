@@ -169,7 +169,7 @@ export async function seedOneToOne(
   const payment = shape.payment
     ? await prisma.payment.create({
         data: {
-          amount: price,
+          amountPaise: price,
           originalAmount: price,
           paymentMethod: "card",
           paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -270,7 +270,7 @@ export async function seedPaidSubscription(
   });
   await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

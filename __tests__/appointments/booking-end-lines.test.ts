@@ -42,7 +42,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
           receiptUrl: null,
           consumerInvoice: null,
           createdAt: new Date("2026-11-10T13:35:00Z"),
-          amount: 50_000,
+          amountPaise: 50_000,
           currency: "INR",
           expiresAt: WINDOW_END,
           gatewayOrderMinted: true,
