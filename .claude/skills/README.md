@@ -38,8 +38,8 @@ The domains above absorbed several skills that previously stood alone. Each entr
 | `booking-verification`   | `booking/references/verification.md`                                                   |
 | `razorpay`               | `finance/references/razorpay/` (its `SKILL.md` is now `references/razorpay/README.md`) |
 | `stream-sdk`             | `stream/SKILL.md`                                                                      |
-| `netlify-env-sync`       | `jobs/references/netlify-env-sync.md`                                           |
-| `nextjs-netlify-caching` | `jobs/references/nextjs-netlify-caching.md`                                     |
-| `prisma-seed-sync`       | `jobs/references/prisma-seed-sync.md`                                           |
+| `netlify-env-sync`       | `.claude/skills/jobs/references/netlify-env-sync.md`                                   |
+| `nextjs-netlify-caching` | `.claude/skills/jobs/references/nextjs-netlify-caching.md`                             |
+| `prisma-seed-sync`       | `.claude/skills/jobs/references/prisma-seed-sync.md`                                   |
 | `pr-comment-triage`      | `workflow/references/pr-comment-triage.md`                                             |
 | `model-orchestration`    | `workflow/references/model-orchestration.md`                                           |
