@@ -238,7 +238,7 @@ describe("pending-payments names the referral credit a cancel gives back", () =>
     mockedGatewayPayments.mockResolvedValue([
       {
         id: "pay-1",
-        amount: 279_000,
+        amountPaise: 279_000,
         currency: "INR",
         expiresAt: later,
         createdAt: new Date(),

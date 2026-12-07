@@ -74,7 +74,7 @@ const ROWS: Array<Record<string, unknown>> = [
   }),
   makeRow({
     id: "pay-held-credits",
-    amount: 6800,
+    amountPaise: 6800,
     appointmentId: "apt-4",
     creditUsages: [
       { amount: 5000, credit: { state: "VESTED", expiresAt: null } },
@@ -83,7 +83,7 @@ const ROWS: Array<Record<string, unknown>> = [
   }),
   makeRow({
     id: "pay-expired-credits",
-    amount: 6800,
+    amountPaise: 6800,
     appointmentId: "apt-5",
     creditUsages: [
       {
