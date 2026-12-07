@@ -68,7 +68,7 @@ async function unsubscribeNewsletterRows(
   const now = new Date();
   const rows = await lockNewsletterRows(tx, { email: emailFilter }, now);
   if (rows.length === 0) return;
-  await tx.newsletterSubscriber.updateMany({
+  await tx.newsletterMailingListMember.updateMany({
     where: { email: emailFilter, status: { in: ["PENDING", "SUBSCRIBED"] } },
     data: { status: "UNSUBSCRIBED", unsubscribedAt: now },
   });
@@ -96,7 +96,7 @@ async function applyRecipientEffects(
 
   if (type === "email.bounced" && data?.bounce?.type === "Permanent") {
     await suppressRecipientsInTx(tx, recipients, "HARD_BOUNCE", eventRowId);
-    await tx.newsletterSubscriber.updateMany({
+    await tx.newsletterMailingListMember.updateMany({
       where: {
         email: emailFilter,
         status: { in: ["PENDING", "SUBSCRIBED"] },
@@ -114,7 +114,7 @@ async function applyRecipientEffects(
 
   if (type === "email.suppressed") {
     await suppressRecipientsInTx(tx, recipients, "MANUAL", eventRowId);
-    await tx.newsletterSubscriber.updateMany({
+    await tx.newsletterMailingListMember.updateMany({
       where: {
         email: emailFilter,
         status: { in: ["PENDING", "SUBSCRIBED"] },

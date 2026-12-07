@@ -32,7 +32,7 @@ import { createRescheduleProposals } from "./seedFiles/6c-create-reschedule-prop
 import { recomputeAllMenteesHelped } from "./seedFiles/6d-recompute-mentees-helped";
 
 // Phase 7: Engagement
-import { createNewsletterSubscribers } from "./seedFiles/7a-create-newsletter-subscribers";
+import { createNewsletterMailingListMembers } from "./seedFiles/7a-create-newsletter-mailing-list-members";
 import { createConsultantReviews } from "./seedFiles/7b-create-consultant-reviews";
 
 // Phase 8: Payments
@@ -177,8 +177,8 @@ async function seed() {
 
     // Phase 7: Engagement data
     console.log("\n[Phase 7] Creating engagement data...");
-    console.log("Creating newsletter subscribers...");
-    await createNewsletterSubscribers();
+    console.log("Creating newsletter mailing-list members...");
+    await createNewsletterMailingListMembers();
 
     console.log("Creating consultant reviews...");
     await createConsultantReviews(consultants);

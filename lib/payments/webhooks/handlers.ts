@@ -5,6 +5,7 @@
 
 import { convertCompletedTrial } from "@/lib/trials/conversion";
 import { casMiss } from "@/lib/cron/run-counters";
+import { addBreadcrumb } from "@sentry/core";
 import {
   reportSentryError,
   reportSentryMessage,
@@ -599,11 +600,10 @@ export async function handlePaymentSuccess(
             if (notInr) return null;
           }
           if (!payment) {
-            const err = new Error(
+            // Thrown unreported: the door pages it, once per event and failure kind.
+            throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
             );
-            reportSentryError(err, { subsystem: "payments" });
-            throw err;
           }
 
           // Settle only on gateway truth; without a captured amount stay PENDING.
@@ -2625,19 +2625,11 @@ export async function confirmExistingAppointment(
         select: { id: true, appointmentId: true },
       });
       if (conflict) {
-        reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
-          subsystem: "payments",
-          expected: true,
-          level: "warning",
-          tags: { expiredHold: String(holdExpired) },
-          contexts: {
-            booking: {
-              appointmentId,
-              conflictingAppointmentId: conflict.appointmentId,
-              slotId: slot.id,
-              expiredHold: holdExpired,
-            },
-          },
+        const correlationId = `double-booking-blocked:${appointmentId}`;
+        // The finding row is the once-only guard: a sweep re-drive of a blocked loser pages nothing new.
+        const alreadyRecorded = await tx.systemEvent.findFirst({
+          where: { correlationId, category: "PAYMENT" },
+          select: { id: true },
         });
         console.error(
           JSON.stringify({
@@ -2649,12 +2641,19 @@ export async function confirmExistingAppointment(
             timestamp: new Date().toISOString(),
           }),
         );
-        const correlationId = `double-booking-blocked:${appointmentId}`;
-        const alreadyRecorded = await tx.systemEvent.findFirst({
-          where: { correlationId, category: "PAYMENT" },
-          select: { id: true },
-        });
         if (!alreadyRecorded) {
+          // The finding's own error is the one event; the conflict rides on it as a breadcrumb.
+          addBreadcrumb({
+            category: "payments",
+            level: "warning",
+            message: "CONFIRMATION_BLOCKED_DOUBLE_BOOKING",
+            data: {
+              appointmentId,
+              conflictingAppointmentId: conflict.appointmentId,
+              slotId: slot.id,
+              expiredHold: holdExpired,
+            },
+          });
           await recordSystemErrorSafe({
             organizationId: null,
             category: "PAYMENT",

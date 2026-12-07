@@ -66,7 +66,7 @@ Inbound (practitionist.com):
 
 - Each booking triggers confirmation emails to active participants plus pre-session reminders.
 - Newsletter broadcasts count toward the daily limit and use `FailedEmailBatch` chunking with `EmailSuppression` pre-filtering.
-- Delivery events (`email.bounced`, `email.complained`, `email.suppressed`, `contact.*`, `domain.*`) stream continuously on the free tier via `POST /api/webhooks/resend` into `EmailEvent`, `EmailSuppression`, `NewsletterSubscriber`, and `SystemEvent`.
+- Delivery events (`email.bounced`, `email.complained`, `email.suppressed`, `contact.*`, `domain.*`) stream continuously on the free tier via `POST /api/webhooks/resend` into `EmailEvent`, `EmailSuppression`, `NewsletterMailingListMember`, and `SystemEvent`.
 
 ### Novu (In-App Feed Orchestration)
 

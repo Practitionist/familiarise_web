@@ -1,7 +1,7 @@
 import { NewsletterManagement } from "@/components/admin/NewsletterManagement";
 import { requireBackofficePage } from "@/lib/auth-guard";
 
-/** The newsletter subscriber list. */
+/** The newsletter mailing-list member list. */
 export default async function BackofficeNewsletterPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {

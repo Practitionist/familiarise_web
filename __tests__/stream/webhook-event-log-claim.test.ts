@@ -122,6 +122,38 @@ describe("the FAILED -> retry path", () => {
     expect(res.receivedAt).toBeUndefined();
   });
 
+  it("keeps the failure through the claim and hands it back as the prior failure", async () => {
+    mockFindUnique.mockResolvedValue({
+      id: "r1",
+      processed: false,
+      error: "boom",
+      receivedAt: SIX_MINUTES_AGO,
+      claimedAt: null,
+    });
+
+    const res = await logWebhookEvent("razorpay", "e1", "payment.captured", {});
+
+    expect(res).toMatchObject({ isNew: true, priorError: "boom" });
+    expect(mockUpdateMany.mock.calls[0][0].data.error).toBe(
+      "in flight after: boom",
+    );
+  });
+
+  it("leaves a row whose kept failure is in flight to its attempt until the lease runs out", async () => {
+    mockFindUnique.mockResolvedValue({
+      id: "r1",
+      processed: false,
+      error: "in flight after: boom",
+      receivedAt: SIX_MINUTES_AGO,
+      claimedAt: ONE_MINUTE_AGO,
+    });
+
+    const res = await logWebhookEvent("razorpay", "e1", "payment.captured", {});
+
+    expect(res.isNew).toBe(false);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("claims conditionally, so a racing worker loses", async () => {
     mockFindUnique.mockResolvedValue({
       id: "r1",
@@ -211,7 +243,7 @@ describe("the IN-PROGRESS staleness escape", () => {
 });
 
 describe("webhook receipt reclaim CAS", () => {
-  it("the fenced reclaim matches exact claimedAt (never OR claimedAt: null when prior stamp existed), requires processed: false, and resets error: null", async () => {
+  it("the fenced reclaim matches exact claimedAt (never OR claimedAt: null when prior stamp existed), requires processed: false, and keeps the last failure", async () => {
     const prior = new Date("2026-10-01T10:00:00Z");
     const res = await reclaimStaleProcessingWebhookEvent("ev_m1", prior);
 
@@ -224,7 +256,6 @@ describe("webhook receipt reclaim CAS", () => {
       },
       data: {
         claimedAt: expect.any(Date),
-        error: null,
         deferCount: { increment: 1 },
       },
     });

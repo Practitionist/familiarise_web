@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Backoffice newsletter subscriber management.
+ * Backoffice newsletter mailing-list member management.
  *
- * Lists every newsletter subscriber and is the one surface that sends a
+ * Lists every newsletter mailing-list member and is the one surface that sends a
  * broadcast: an audience filter with a count preview, a test send to the admin,
  * a warm-up send and a send to all matching. Gated by `newsletter.manage`.
  */
@@ -15,7 +15,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { NewsletterSource, NewsletterStatus } from "@prisma/client";
+import {
+  NewsletterMailingListMemberSource,
+  NewsletterMailingListMemberStatus,
+} from "@prisma/client";
 import { z } from "zod";
 import { Download, Mail, Send, Users } from "lucide-react";
 
@@ -42,13 +45,13 @@ import { useBackofficeCapability } from "@/components/dashboard/backoffice/Backo
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { newsletterStatusBadge } from "@/lib/labels/session-labels";
+import { mailingListMemberStatusBadge } from "@/lib/labels/session-labels";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   audiencePreviewSchema,
   broadcastResultSchema,
-  subscriberPageSchema,
-  type SubscriberPage,
+  mailingListMemberPageSchema,
+  type MailingListMemberPage,
 } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { useToast } from "@/components/ui/use-toast";
@@ -63,8 +66,8 @@ import { broadcastSendBody } from "@/lib/backoffice/people-door-bodies";
 const ALL = "all";
 const PER_PAGE = 50;
 
-type SubscribersResponse = SubscriberPage;
-type Subscriber = SubscriberPage["items"][number];
+type MailingListMembersResponse = MailingListMemberPage;
+type MailingListMember = MailingListMemberPage["items"][number];
 
 type Filters = {
   status: string;
@@ -83,13 +86,13 @@ function toQuery(filters: Filters): URLSearchParams {
   return params;
 }
 
-async function fetchSubscribers(
+async function fetchMailingListMembers(
   filters: Filters,
-): Promise<SubscribersResponse> {
+): Promise<MailingListMembersResponse> {
   const response = await fetch(`/api/admin/newsletter?${toQuery(filters)}`);
   return readListBody(
     response,
-    subscriberPageSchema,
+    mailingListMemberPageSchema,
     "Subscribers could not load.",
   );
 }
@@ -123,7 +126,7 @@ async function postBroadcast<S extends z.ZodTypeAny>(
 }
 
 function toAudience(
-  sources: NewsletterSource[],
+  sources: NewsletterMailingListMemberSource[],
   tags: string,
   role: string,
 ): BroadcastAudience {
@@ -154,7 +157,7 @@ const DEFAULT_FILTERS: Filters = {
 
 const STATUS_OPTIONS = [
   { value: ALL, label: "All statuses" },
-  ...Object.values(NewsletterStatus).map((status) => ({
+  ...Object.values(NewsletterMailingListMemberStatus).map((status) => ({
     value: status,
     label: humanize(status),
   })),
@@ -162,13 +165,13 @@ const STATUS_OPTIONS = [
 
 const SOURCE_OPTIONS = [
   { value: ALL, label: "All sources" },
-  ...Object.values(NewsletterSource).map((source) => ({
+  ...Object.values(NewsletterMailingListMemberSource).map((source) => ({
     value: source,
     label: humanize(source),
   })),
 ];
 
-const COLUMNS: ResponsiveColumn<Subscriber>[] = [
+const COLUMNS: ResponsiveColumn<MailingListMember>[] = [
   {
     key: "email",
     header: "Email",
@@ -186,7 +189,11 @@ const COLUMNS: ResponsiveColumn<Subscriber>[] = [
     key: "status",
     header: "Status",
     cell: (row) => (
-      <StatusBadge {...newsletterStatusBadge(row.status)} withDot size="sm" />
+      <StatusBadge
+        {...mailingListMemberStatusBadge(row.status)}
+        withDot
+        size="sm"
+      />
     ),
   },
   {
@@ -230,9 +237,9 @@ export function NewsletterManagement() {
 
   const [subject, setSubject] = useState("");
   const [htmlBody, setHtmlBody] = useState("");
-  const [audienceSources, setAudienceSources] = useState<NewsletterSource[]>(
-    [],
-  );
+  const [audienceSources, setAudienceSources] = useState<
+    NewsletterMailingListMemberSource[]
+  >([]);
   const [audienceTags, setAudienceTags] = useState("");
   // Applied on blur so the count preview does not refetch per keystroke.
   const [tagsDraft, setTagsDraft] = useState("");
@@ -244,7 +251,7 @@ export function NewsletterManagement() {
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-newsletter", filters],
-    queryFn: () => fetchSubscribers(filters),
+    queryFn: () => fetchMailingListMembers(filters),
     // Paging or filtering must not blank the stat cards while the next page loads.
     placeholderData: keepPreviousData,
   });
@@ -307,7 +314,7 @@ export function NewsletterManagement() {
       ]
     : [];
 
-  function renderSubscriberTable() {
+  function renderMailingListMemberTable() {
     if (error) {
       return (
         <p className="py-8 text-center text-muted-foreground">
@@ -319,7 +326,7 @@ export function NewsletterManagement() {
       return <Skeleton className="h-64 rounded-lg" />;
     }
     return (
-      <ResponsiveTable<Subscriber>
+      <ResponsiveTable<MailingListMember>
         columns={COLUMNS}
         rows={items}
         getRowId={(row) => row.id}
@@ -379,24 +386,26 @@ export function NewsletterManagement() {
                 <div className="space-y-2">
                   <Label>Sources</Label>
                   <div className="space-y-1.5">
-                    {Object.values(NewsletterSource).map((source) => (
-                      <label
-                        key={source}
-                        className="flex items-center gap-2 text-sm"
-                      >
-                        <Checkbox
-                          checked={audienceSources.includes(source)}
-                          onCheckedChange={(checked) =>
-                            setAudienceSources((prev) =>
-                              checked === true
-                                ? [...prev, source]
-                                : prev.filter((value) => value !== source),
-                            )
-                          }
-                        />
-                        {humanize(source)}
-                      </label>
-                    ))}
+                    {Object.values(NewsletterMailingListMemberSource).map(
+                      (source) => (
+                        <label
+                          key={source}
+                          className="flex items-center gap-2 text-sm"
+                        >
+                          <Checkbox
+                            checked={audienceSources.includes(source)}
+                            onCheckedChange={(checked) =>
+                              setAudienceSources((prev) =>
+                                checked === true
+                                  ? [...prev, source]
+                                  : prev.filter((value) => value !== source),
+                              )
+                            }
+                          />
+                          {humanize(source)}
+                        </label>
+                      ),
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     None ticked means every source.
@@ -618,7 +627,7 @@ export function NewsletterManagement() {
               }
             />
 
-            {renderSubscriberTable()}
+            {renderMailingListMemberTable()}
 
             {totalPages > 1 && (
               <div className="flex items-center justify-between">

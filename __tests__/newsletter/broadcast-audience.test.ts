@@ -21,7 +21,7 @@ const mockOpsLog = jest.fn(
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    newsletterSubscriber: {
+    newsletterMailingListMember: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
     },
     consentArtifact: {
@@ -97,7 +97,7 @@ function post(body: unknown) {
 }
 
 /** Even rows are accounts, odd rows guests with a pseudonymous consent subject. */
-function subscribers(count: number) {
+function members(count: number) {
   return Array.from({ length: count }, (_, i) => ({
     email: `s${i}@example.com`,
     userId: i % 2 === 0 ? `u${i}` : null,
@@ -168,7 +168,7 @@ describe("newsletter broadcast audience", () => {
   });
 
   it("previews the count after suppression and the pre-launch hold, sending nothing", async () => {
-    mockFindMany.mockResolvedValue(subscribers(5));
+    mockFindMany.mockResolvedValue(members(5));
 
     const res = await post({ mode: "preview", audience: { tags: ["beta"] } });
 
@@ -181,8 +181,8 @@ describe("newsletter broadcast audience", () => {
     expect(mockBatchSend).not.toHaveBeenCalled();
   });
 
-  it("excludes and counts subscribers without a live MARKETING_COMMS artifact", async () => {
-    mockFindMany.mockResolvedValue(subscribers(6));
+  it("excludes and counts members without a live MARKETING_COMMS artifact", async () => {
+    mockFindMany.mockResolvedValue(members(6));
     liveConsent(["u4", "subj5"]);
 
     const res = await post({ mode: "preview" });
@@ -199,7 +199,7 @@ describe("newsletter broadcast audience", () => {
   });
 
   it("sends a test only to the calling admin", async () => {
-    mockFindMany.mockResolvedValue(subscribers(5));
+    mockFindMany.mockResolvedValue(members(5));
 
     const res = await post({ mode: "test", ...message });
 
@@ -220,8 +220,8 @@ describe("newsletter broadcast audience", () => {
     expect(second).not.toBe(first);
   });
 
-  it("warms up with the most recently confirmed sendable subscribers", async () => {
-    mockFindMany.mockResolvedValue(subscribers(6));
+  it("warms up with the most recently confirmed sendable members", async () => {
+    mockFindMany.mockResolvedValue(members(6));
 
     await post({ mode: "warmup", limit: 2, ...message });
 
@@ -237,11 +237,11 @@ describe("newsletter broadcast audience", () => {
     const keys = () =>
       mockBatchUpsert.mock.calls.map(([args]) => args.where.idempotencyKey);
 
-    mockFindMany.mockResolvedValue(subscribers(150));
+    mockFindMany.mockResolvedValue(members(150));
     await post({ mode: "all", ...message });
     const first = keys();
     mockBatchUpsert.mockClear();
-    mockFindMany.mockResolvedValue(subscribers(151));
+    mockFindMany.mockResolvedValue(members(151));
     await post({ mode: "all", ...message });
 
     expect(mockFindMany.mock.calls[0][0].orderBy).toEqual([
@@ -254,7 +254,7 @@ describe("newsletter broadcast audience", () => {
   it("refuses an audience above the limit with a 422", async () => {
     mockFindSuppressed.mockResolvedValue(new Set());
     mockHeld.mockReturnValue(null);
-    mockFindMany.mockResolvedValue(subscribers(BROADCAST_AUDIENCE_LIMIT + 1));
+    mockFindMany.mockResolvedValue(members(BROADCAST_AUDIENCE_LIMIT + 1));
 
     const res = await post({ mode: "all", ...message });
 
@@ -274,7 +274,7 @@ describe("newsletter broadcast audience", () => {
   });
 
   it("audits a send with the admin, the reason and what went out; a preview writes no row", async () => {
-    mockFindMany.mockResolvedValue(subscribers(5));
+    mockFindMany.mockResolvedValue(members(5));
 
     await post({ mode: "preview" });
     expect(mockOpsLog).not.toHaveBeenCalled();
@@ -297,7 +297,7 @@ describe("newsletter broadcast audience", () => {
   it.each(["test", "warmup", "all"] as const)(
     "accepts the %s body the newsletter screen builds",
     async (mode) => {
-      mockFindMany.mockResolvedValue(subscribers(5));
+      mockFindMany.mockResolvedValue(members(5));
       const res = await post(
         broadcastSendBody({
           mode,
