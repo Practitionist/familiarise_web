@@ -22,19 +22,19 @@ Laptop numbers are best-case. They come from an Indian residential line about 40
 
 ### 1.1 Today's system
 
-The picture shows how the jobs run today: one scheduled function fans out HTTP calls to at most 12 job routes per tick, each route takes a lease, claims a few rows with a compare-and-swap, calls the vendor, and talks to Postgres in Mumbai. Long-running jobs are mostly not the problem. Measured p50 durations are 79–490 ms for typical jobs (for example 490 ms for `reconcile-payment-status` and 275 ms for `reconcile-orphaned-confirmations`), and the busiest tick measured 18.5 s. The real issues, in order, are database distance (about 62 ms per statement, so about 700 ms lock holds), one connection per function (`PG_POOL_MAX=1`), ticker capacity (`MAX_TARGETS_PER_TICK`, 12 per tick), and only then the time limits of a few jobs. Short sweep durations do not prove throughput, though. `transferRecordingsUnlocked` in `lib/stream/recording-transfer-service.ts` selects one recording per run (`take: 1`), and `transfer-recordings` runs every 15 minutes, so scheduled execution admits at most 96 recording attempts a day, with retries using the same slots. Faster SQL or a 900 s Background Function does not raise that bound, and 300 new recordings a day would outrun it with every tick green. Judge a worker pilot on arrival rate, copy duration and bytes, retry rate, the age of the oldest pending item against its source expiry, and recovery headroom, not on user count alone; the same holds for notification, email and export slices, where a fresh run and a successful admission do not prove that owed work is draining (#2492, "Job backlog starvation"). The enforcers are `withCronLock` in `lib/cron/with-cron-lock.ts` for the lease, CAS-in-WHERE status writes for ordering, and the constraints and triggers in `prisma/sql/` as the final referee.
+The picture shows how the jobs run today: one scheduled function fans out HTTP calls to the due job routes (the schedule keeps every tick under 12), each route takes a lease, claims a few rows with a compare-and-swap, calls the vendor, and talks to Postgres in Mumbai. Long-running jobs are mostly not the problem. Measured p50 durations are 79–490 ms for typical jobs (for example 490 ms for `reconcile-payment-status` and 275 ms for `reconcile-orphaned-confirmations`), and the busiest tick measured 18.5 s. The real issues, in order, are database distance (about 62 ms per statement, so about 700 ms lock holds), one connection per function (`PG_POOL_MAX=1`), ticker capacity (`MAX_TARGETS_PER_TICK`, a design bound of 12 per tick), and only then the time limits of a few jobs. Short sweep durations do not prove throughput, though. `transferRecordingsUnlocked` in `lib/stream/recording-transfer-service.ts` selects one recording per run (`take: 1`), and `transfer-recordings` runs every 15 minutes, so scheduled execution admits at most 96 recording attempts a day, with retries using the same slots. Faster SQL or a 900 s Background Function does not raise that bound, and 300 new recordings a day would outrun it with every tick green. Judge a worker pilot on arrival rate, copy duration and bytes, retry rate, the age of the oldest pending item against its source expiry, and recovery headroom, not on user count alone; the same holds for notification, email and export slices, where a fresh run and a successful admission do not prove that owed work is draining (#2492, "Job backlog starvation"). The enforcers are `withCronLock` in `lib/cron/with-cron-lock.ts` for the lease, CAS-in-WHERE status writes for ordering, and the constraints and triggers in `prisma/sql/` as the final referee.
 
 ```text
                       every 5 min
  ┌──────────────────────────────────────┐
  │ Netlify Scheduled Function           │  30 s hard limit for the ticker itself
  │ cron-tick.mts  (Singapore)           │
- │  1. which of the ~76 jobs are due?    │  ≤12 jobs per tick, spread by offsets
+ │  1. which of the ~80 jobs are due?    │  <12 jobs per tick, spread by offsets
  │  2. POST each one in parallel ───────┼──────────┐
  └──────────────────────────────────────┘          │
                                                    ▼
         ┌────────────────────┐  ┌────────────────────┐  ┌────────────────────┐
-        │ /api/cleanup/job-A │  │ /api/cleanup/job-B │  │ …up to 12 per tick │
+        │ /api/cleanup/job-A │  │ /api/cleanup/job-B │  │ …under 12 per tick │
         │ Netlify Function   │  │ Netlify Function   │  │                    │
         │ ~26–30 s limit     │  │ 1 DB connection    │  │                    │
         │ withCronLock ──────┼──┼─ lease row ────────┼──┼─► one lease holder │
@@ -187,7 +187,7 @@ sequenceDiagram
   participant JB as /api/cleanup/job (Singapore)
   participant PG as Postgres (Mumbai)
   NS->>TK: every 5 min
-  TK->>JB: HTTP + CRON_SECRET, up to 12 targets
+  TK->>JB: HTTP + CRON_SECRET, under 12 targets
   TK-->>NS: returns inside the 30 s scheduled limit
   JB->>PG: take lease (insert RUNNING row), 62-95 ms
   alt another RUNNING row is fresh
@@ -937,7 +937,7 @@ Yes, and it already is. Live RazorpayX answers only allowlisted IP addresses, up
 
 Because the function that runs the step is a Netlify function, and Netlify's edge cuts a request that has sent no data after about 26 s on production (about 30 s on a throwaway site, and Netlify support has confirmed a second ceiling near 37–38 s; see `.claude/skills/deployment/netlify/platform-limits.md`). Inngest can split a sequence of short steps across many requests, and a durable `step.sleep` costs no compute, but it cannot make one request outlive the edge. The 504 it sees is also the same 504 QStash sees (section 5.3). Inngest `connect` would avoid the HTTP timeout (DOCS: "Step execution is not bound by platform http timeouts"), but it requires a long-running server and does not support serverless runtimes, so it needs the same long-lived host that pg-boss and DBOS need.
 
-### 9.6 Can the ~76 jobs conflict with each other?
+### 9.6 Can the ~80 jobs conflict with each other?
 
 They can contend, but a conflict costs wasted work and waiting, not corruption. A lost compare-and-swap is a no-op: the loser updates zero rows and moves on. A lock wait lasts about as long as the other writer holds the lock, so it scales with lock-hold time (about 700 ms from Singapore, about 20 ms from Mumbai as an ESTIMATE, 10.6–19.6 ms measured on `bom1`). Serializable retries happen occasionally (`withSerializableRetry` in `lib/db/serializable-retry.ts`), and a deadlock is detected by Postgres, which aborts one side so the job retries next tick. Engine concurrency controls (Inngest concurrency keys, QStash flow control, DBOS global limits) are a convenience that reduces wasted work. Layers 2 to 4 below, all in Postgres and in the status writes, are the guarantee. The enforcers are CAS-in-WHERE status transitions and per-entity claims, provider idempotency keys with reconciliation for the vendor side, and the constraints and triggers in the `prisma/sql/` sidecars (`ledger_txn_balanced`, `payment_legs_sum_to_amount`, `occurrence_no_confirmed_overlap`).
 
@@ -1063,13 +1063,13 @@ The billing note is that the homepage monitor costs no function invocation, beca
 
 `withCronLock` is a per-job lease, not a global lock. A partial unique index allows one RUNNING row per job name. The lease renews every ttl/3, expires after its TTL (capped at 90 seconds on Netlify), and then the next tick takes over; meanwhile a second caller gets a 409. Different jobs run in parallel and meet only at the row level, through CAS, row locks and constraints. The ticker calls the six Background Functions directly, so `cron-tick.mts` fans out to `/api/cleanup/*` and to `/.netlify/functions/*-background`. The table lists the kinds of starvation.
 
-| Kind                      | Possible? | Mitigation                                                                                             |
-| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
-| Never getting a tick slot | Unlikely  | Offsets; the calendar test pins at most 12 per tick; `reconcile-ledgers` yields its slot with a cursor |
-| A dead lease              | Bounded   | The TTL                                                                                                |
-| Cross-job blocking        | No        | Row-level waits only                                                                                   |
-| A backlog inside a job    | Yes       | Issue #2492                                                                                            |
-| Poison rows               | Possible  | Dead-letter and attempt caps, audited in issue #2492                                                   |
+| Kind                      | Possible? | Mitigation                                                                                                                                   |
+| ------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Never getting a tick slot | Unlikely  | Offsets; the calendar test keeps every tick under 12, and above 12 `capToTick` drops only `reconcile-ledgers`, which resumes from its cursor |
+| A dead lease              | Bounded   | The TTL                                                                                                                                      |
+| Cross-job blocking        | No        | Row-level waits only                                                                                                                         |
+| A backlog inside a job    | Yes       | Issue #2492                                                                                                                                  |
+| Poison rows               | Possible  | Dead-letter and attempt caps, audited in issue #2492                                                                                         |
 
 ### 9.10 What about the three Postgres background-work patterns in issue #2493?
 
@@ -1226,7 +1226,7 @@ The table lists the repository locations that this page's claims rest on.
 
 The layered view of the same evidence, with the compatibility rules and eleven coherent stacks, is [the layer matrix](./15-job-runtime-layer-matrix.md), the target architecture proposal is [page 17](./17-target-architecture-and-roadmap.md), and the job machinery and portability analysis is [page 16](./16-job-machinery-and-portability.md).
 
-The longer research this page draws on is in [scale path research](../infrastructure/01-scale-path-research.md), [system-design pictures](../infrastructure/07-job-runtime-system-designs.md) and [runtime strategy review](../infrastructure/02-runtime-strategy-review.md). Agents read the short versions in `.claude/skills/maintenance/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
+The longer research this page draws on is in [scale path research](../infrastructure/01-scale-path-research.md), [system-design pictures](../infrastructure/07-job-runtime-system-designs.md) and [runtime strategy review](../infrastructure/02-runtime-strategy-review.md). Agents read the short versions in `.claude/skills/jobs/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
 
 ## Related issues
 

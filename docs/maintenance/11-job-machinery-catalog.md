@@ -53,7 +53,7 @@ sequenceDiagram
     T->>U: GET ops:active_cron_platform (1 s, fails open)
     T->>T: scheduledTargets(tick)
     T->>P: claim the slot and probe the due targets for work, INSERT cron-tick row with the idle list (5 s, fails open)
-    T->>T: capToTick(scheduled minus idle), at most 12
+    T->>T: capToTick(scheduled minus idle), drops only reconcile-ledgers above 12
     par one request per due target
         T->>R: POST ?limit=&windowStart= (Bearer, x-tick-id, 15 to 24 s abort, one retry)
         R->>R: bearer check, open run context, maintenance guard
@@ -282,7 +282,7 @@ The contract is at least once per attempt, with at most three attempts. A crash 
 
 ### 2.8 Capacity note: how full the ticker is
 
-The ticker fires 288 times a day (every five minutes) and each tick may dispatch at most 12 targets (`MAX_TARGETS_PER_TICK`), so the schedule has 288 × 12 = 3,456 target slots a day. Measured over 400 simulated days, the current schedule starts about 2,909 targets a day, roughly 84 % of the slots, and its busiest tick starts 11 targets. The cadence test pins the busiest tick at no more than 11, which leaves one free slot on every tick. Before the eleven Actions jobs moved onto the ticker, the schedule used about 2,816 of the 2,880 slots of the old cap of 10 (98 %), with every tick carrying 9 or 10 targets. `reconcile-ledgers` yields its slot only on a tick above the cap, and no tick reaches the cap now.
+The ticker fires 288 times a day (every five minutes) and the schedule is designed around 12 targets per tick (`MAX_TARGETS_PER_TICK`), so it has 288 × 12 = 3,456 target slots a day. The twelve is a design bound that a test checks, not a cap the ticker enforces: `capToTick` only drops `reconcile-ledgers` when more than 12 targets are due. Measured over 400 simulated days, the current schedule starts about 2,961 targets a day, roughly 86 % of the slots, and its busiest tick starts 11 targets. The cadence test pins the busiest tick at no more than 11, which leaves one free slot on every tick. Before the eleven Actions jobs moved onto the ticker, the schedule used about 2,816 of the 2,880 slots of the old cap of 10 (98 %), with every tick carrying 9 or 10 targets. `reconcile-ledgers` yields its slot only on a tick above the cap, and no tick reaches the cap now.
 
 The trigger for leaving the ticker is a tick that would need a 13th slot, or connection pressure from the parallel fan-out (each target is a separate function invocation with its own database connection). The planned destination is the always-on Mumbai worker: one process with a shared connection pool that executes the same registry functions, so no job is rewritten. Until then, a new target must either fit under the 11-per-tick pin or shift the offsets of existing ones so that it does.
 
@@ -290,7 +290,7 @@ New retention prunes add no target. Audit-class tables are pages of `prune-audit
 
 ## 3. Per-job catalog
 
-There are 81 ticker targets and no registered job outside the ticker: no GitHub Actions workflow schedules a registry job any more. Sections 3.1, 3.3 and 3.4 describe the ticker targets in the order of `TARGETS`, and section 3.2 explains where the former Actions-scheduled jobs went. A job's registry key is the slug in `/api/cleanup/[job]`. Its lease name is the key unless the table says otherwise.
+There are about 80 ticker targets (`TARGETS` is the exact list) and no registered job outside the ticker: no GitHub Actions workflow schedules a registry job any more. Sections 3.1, 3.3 and 3.4 describe the ticker targets in the order of `TARGETS`, and section 3.2 explains where the former Actions-scheduled jobs went. A job's registry key is the slug in `/api/cleanup/[job]`. Its lease name is the key unless the table says otherwise.
 
 ### 3.1 Ticker targets: schedule, slice, lease, budget, money and freshness
 

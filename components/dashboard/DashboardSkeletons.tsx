@@ -301,6 +301,7 @@ export function HomeSkeleton({
 }
 
 // Settings skeleton
+/** A settings page with no header drawn yet: a title placeholder above the form cards. */
 export function SettingsSkeleton() {
   return (
     <LoadingRegion>
@@ -309,28 +310,46 @@ export function SettingsSkeleton() {
           <Skeleton className="h-8 w-32" />
           <Skeleton className="h-4 w-64" />
         </div>
-
-        {[1, 2, 3].map((section) => (
-          <div
-            key={section}
-            className="space-y-4 rounded-xl border border-border bg-card p-6"
-          >
-            <Skeleton className="h-6 w-40" />
-            <div className="space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <div className="space-y-1">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-3 w-48" />
-                  </div>
-                  <Skeleton className="h-10 w-24" />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+        <SettingsCardsSkeleton />
       </div>
     </LoadingRegion>
+  );
+}
+
+/** The form cards only, for a settings page whose real header is already on screen. */
+export function SettingsBodySkeleton() {
+  return (
+    <LoadingRegion>
+      <div className="space-y-6 max-w-3xl">
+        <SettingsCardsSkeleton />
+      </div>
+    </LoadingRegion>
+  );
+}
+
+function SettingsCardsSkeleton() {
+  return (
+    <>
+      {[1, 2, 3].map((section) => (
+        <div
+          key={section}
+          className="space-y-4 rounded-xl border border-border bg-card p-6"
+        >
+          <Skeleton className="h-6 w-40" />
+          <div className="space-y-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between">
+                <div className="space-y-1">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-10 w-24" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
