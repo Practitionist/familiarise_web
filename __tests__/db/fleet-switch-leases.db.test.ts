@@ -83,7 +83,7 @@ it("drill (f): both hosts dispatching one five-minute slot, the tick claim admit
     const claim = () =>
       claimTickSlot(
         new NextRequest(
-          `http://localhost/api/health/jobs/tick?tickId=${tickId}&slot=${encodeURIComponent(slot)}&due=`,
+          `http://localhost/api/health/jobs/tick?tickId=${tickId}&slot=${encodeURIComponent(slot)}&attempt=${randomUUID()}&due=`,
           {
             method: "POST",
             headers: { authorization: "Bearer fleet-drill-secret" },
@@ -92,12 +92,12 @@ it("drill (f): both hosts dispatching one five-minute slot, the tick claim admit
       );
 
     const answers = await Promise.all([claim(), claim()]);
-    const claimed = await Promise.all(
-      answers.map(async (res) => (await res.json()).claimed),
+    const claims = await Promise.all(
+      answers.map(async (res) => (await res.json()).claim),
     );
 
     expect(answers.map((res) => res.status)).toEqual([200, 200]);
-    expect(claimed.sort()).toEqual([false, true]);
+    expect(claims.sort()).toEqual(["duplicate", "owned"]);
     await expect(
       prisma.systemJobExecution.count({ where: { id: tickId } }),
     ).resolves.toBe(1);
