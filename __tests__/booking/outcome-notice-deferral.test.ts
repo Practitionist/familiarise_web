@@ -71,7 +71,7 @@ jest.mock("../../lib/prisma", () => {
     },
     appointmentParticipant: { updateMany: jest.fn(async () => ({ count: 0 })) },
     notificationOutbox: { createManyAndReturn: jest.fn(async () => []) },
-    failedEmail: {
+    emailOutbox: {
       createManyAndReturn: (...a: unknown[]) =>
         emailRows(...(a as [{ data: { recipient: string }[] }])),
     },

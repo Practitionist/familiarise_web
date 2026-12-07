@@ -92,7 +92,7 @@ function openIntent(
   appointmentId: string,
   userId: string,
 ): Promise<BlockCursor | null> {
-  return prisma.streamRevocationRetry.findFirst({
+  return prisma.streamRevocationOutbox.findFirst({
     where: {
       erasureRequestId: null,
       kind: "CONDUCT_CALL_BLOCK",
@@ -110,7 +110,7 @@ async function saveProgress(
   resumeAfter: string | null,
 ): Promise<void> {
   if (!cursor || !resumeAfter || resumeAfter === cursor.resumeAfter) return;
-  await prisma.streamRevocationRetry
+  await prisma.streamRevocationOutbox
     .updateMany({
       where: { id: cursor.id, updatedAt: cursor.updatedAt },
       data: { resumeAfter },

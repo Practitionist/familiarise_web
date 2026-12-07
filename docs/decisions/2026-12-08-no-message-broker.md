@@ -34,15 +34,17 @@ flowchart LR
 
 **The outbox tables today.**
 
-| Table                     | What it holds                                          | Drained by                                     |
-| ------------------------- | ------------------------------------------------------ | ---------------------------------------------- |
-| `FailedEmail`             | Every email, staged first (the main email outbox)      | `retry-failed-emails`, every 15 minutes        |
-| `FailedEmailBatch`        | The newsletter broadcast outbox                        | `retry-failed-emails`                          |
-| `NotificationOutbox`      | The in-app bell (Novu)                                 | `drain-notification-outbox`, every 10 minutes  |
-| `OutboundWebhookDelivery` | Enterprise customer webhooks                           | `dispatch-outbound-webhooks`, every 15 min     |
-| `StreamRevocationRetry`   | Stream permission revocations                          | `retry-moderation-enforcement`                 |
-| `VendorErasureRetry`      | Data-protection erasure requests to vendors            | `retry-moderation-enforcement`                 |
-| `WebhookEvent`            | The inbound inbox (not an outbox, listed for symmetry) | `sweep-stuck-webhook-events`, every 15 minutes |
+| Table                    | What it holds                                          | Drained by                                     |
+| ------------------------ | ------------------------------------------------------ | ---------------------------------------------- |
+| `EmailOutbox`            | Every email, staged first (the main email outbox)      | `drain-email-outbox`, every 15 minutes         |
+| `EmailBatchOutbox`       | The newsletter broadcast outbox                        | `drain-email-outbox`                           |
+| `NotificationOutbox`     | The in-app bell (Novu)                                 | `drain-notification-outbox`, every 10 minutes  |
+| `WebhookOutbox`          | Enterprise customer webhooks                           | `drain-webhook-outbox`, every 15 min           |
+| `StreamRevocationOutbox` | Stream permission revocations                          | `drain-vendor-revocations`                     |
+| `VendorErasureOutbox`    | Data-protection erasure requests to vendors            | `drain-vendor-revocations`                     |
+| `WebhookEvent`           | The inbound inbox (not an outbox, listed for symmetry) | `sweep-stuck-webhook-events`, every 15 minutes |
+
+These names come from [rename D1](2026-12-08-outbox-and-drainer-renames.md). The database tables keep their older names (`FailedEmail`, `OutboundWebhookDelivery` and so on) until the cutover.
 
 A failed delivery waits on the schedule in `lib/retry/backoff.ts` (`BACKOFF_MS`: 1 minute, 5 minutes, 30 minutes, 2 hours, then 8 hours) and ends dead-lettered for a person to replay.
 
@@ -81,10 +83,10 @@ At such companies Kafka fans events out to many teams and analytics. It is not o
 
 ### Worked example
 
-Priya cancels Hannah's one-hour consultation (₹1,180, or 118,000 paise, paid) and is owed a ₹590 (59,000 paise) refund at the 50 % tier. In one transaction the refund moves from its prior status with a CAS `updateMany`, and the confirmation email and the bell are staged as a `FailedEmail` row and a `NotificationOutbox` row. The transaction commits at 10:02 IST. `after()` tries Resend at once.
+Priya cancels Hannah's one-hour consultation (₹1,180, or 118,000 paise, paid) and is owed a ₹590 (59,000 paise) refund at the 50 % tier. In one transaction the refund moves from its prior status with a CAS `updateMany`, and the confirmation email and the bell are staged as a `EmailOutbox` row and a `NotificationOutbox` row. The transaction commits at 10:02 IST. `after()` tries Resend at once.
 
 - **Resend is up.** The email is sent and its row is marked sent. Nothing waits for a ticker.
-- **Resend is down.** The row stays `RETRY` with `nextRetryAt` about a minute out. The `retry-failed-emails` run at 10:05 IST picks it up. If Resend is still down, the failure count is two, the row waits 5 minutes (`BACKOFF_MS`) and the 10:20 IST run tries again. After the last slot it is dead-lettered. At no point is Priya's refund or the booking state affected, because the email was never part of the transaction.
+- **Resend is down.** The row stays `RETRY` with `nextRetryAt` about a minute out. The `drain-email-outbox` run at 10:05 IST picks it up. If Resend is still down, the failure count is two, the row waits 5 minutes (`BACKOFF_MS`) and the 10:20 IST run tries again. After the last slot it is dead-lettered. At no point is Priya's refund or the booking state affected, because the email was never part of the transaction.
 
 A broker would add a publish step after that commit, and the unsent row would still need to exist to cover a failed publish.
 
@@ -112,7 +114,7 @@ The outbox tables stay in every row below. Re-measure before adopting anything.
 - Retries wait for the next relay run (10 to 15 minutes). That is acceptable for email and bells.
 - Two schedulers never coexist. A new job is one entry in `lib/cron/cleanup-registry.ts` and one in `lib/cron/schedule.ts`.
 - A proposal that cites "we need a queue" must name which trigger above has fired.
-- Related follow-ups owned elsewhere: renaming the outbox tables, statuses and drainer jobs to one scheme (issue #3114 part C), and failing fast when Razorpay order creation hangs (issue #3114 part A).
+- Related follow-ups owned elsewhere: the one status enum for every outbox (rename D2 in [the rename record](2026-12-08-outbox-and-drainer-renames.md)), and failing fast when Razorpay order creation hangs (issue #3114 part A).
 
 ## Deprecated & Superseded Approaches
 

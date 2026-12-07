@@ -287,7 +287,7 @@ async function upsertConsulteeProfile(
   tx: Tx,
 ) {
   const scalarData = buildConsulteeScalarData(profileData);
-  const profile = await tx.consulteeProfile.upsert({
+  const profile = await tx.learnerProfile.upsert({
     where: { userId },
     create: { userId, ...scalarData },
     update: scalarData,

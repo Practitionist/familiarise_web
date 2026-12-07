@@ -522,7 +522,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Get consultee info for activity log
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const consulteeProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeProfileId },
       include: {
         user: {

@@ -134,7 +134,7 @@ export default async function OrgAppointmentDetailPage({
 
   const [detail, profile, consultantProfile, viewerZone] = await Promise.all([
     readAppointmentDetail(appointmentId),
-    prisma.consulteeProfile.findUnique({
+    prisma.learnerProfile.findUnique({
       where: { userId },
       select: { id: true },
     }),

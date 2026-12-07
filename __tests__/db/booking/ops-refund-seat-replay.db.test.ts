@@ -206,7 +206,7 @@ const rowOf = (paymentId: string, amountPaise: number) =>
     select: { id: true, status: true, metadata: true, cascadedAt: true },
   });
 const revocationIntents = (refundRowId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: { kind: "REFUND_ACCESS_REVOKE", planId: refundRowId },
   });
 

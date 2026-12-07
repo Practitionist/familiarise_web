@@ -8,7 +8,7 @@
  *
  *   1. SELECT only ACTIVE endpoints whose `eventSubscriptions` array
  *      contains the eventType.
- *   2. INSERT one `OutboundWebhookDelivery` row per matching endpoint
+ *   2. INSERT one `WebhookOutbox` row per matching endpoint
  *      with status=PENDING and the supplied payload as JSONB.
  *
  * The route handlers fire-and-forget against this helper, so the
@@ -24,7 +24,7 @@ function makePrismaStub() {
   return {
     prisma: {
       webhookEndpoint: { findMany },
-      outboundWebhookDelivery: { createMany },
+      webhookOutbox: { createMany },
     },
     findMany,
     createMany,

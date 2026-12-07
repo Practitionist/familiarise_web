@@ -4,7 +4,7 @@
  *
  * #474 — operator surface for the transactional-email dead-letter queue.
  *
- *  - `GET` lists FailedEmail rows (most recent first), optionally filtered to
+ *  - `GET` lists EmailOutbox rows (most recent first), optionally filtered to
  *    a single `status` (e.g. DEAD_LETTER) for triage.
  *
  *  - `POST { ids: [...], reason }` requeues DEAD_LETTER rows through the
@@ -62,8 +62,8 @@ export async function GET(req: NextRequest) {
       ? DEAD_LETTER_EMAIL_WHERE
       : { status: status.data }
     : undefined;
-  const total = await prisma.failedEmail.count({ where });
-  const rows = await prisma.failedEmail.findMany({
+  const total = await prisma.emailOutbox.count({ where });
+  const rows = await prisma.emailOutbox.findMany({
     where,
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     skip,
@@ -107,7 +107,7 @@ export const POST = withOpsAction(
     mode: "tx",
     async run(tx, { body }) {
       const ids = [...new Set(body.ids)];
-      const rows = await tx.failedEmail.findMany({
+      const rows = await tx.emailOutbox.findMany({
         where: { id: { in: ids } },
         select: {
           id: true,
@@ -171,7 +171,7 @@ export const POST = withOpsAction(
       }
 
       // CAS on (status, updatedAt): skips a row anything touched since the read.
-      const requeued = await tx.failedEmail.updateMany({
+      const requeued = await tx.emailOutbox.updateMany({
         where: {
           status: "DEAD_LETTER",
           OR: rows.map((row) => ({ id: row.id, updatedAt: row.updatedAt })),
@@ -185,7 +185,7 @@ export const POST = withOpsAction(
         );
       }
       return {
-        target: { kind: "FailedEmail", id: ids[0] },
+        target: { kind: "EmailOutbox", id: ids[0] },
         response: { requeued: requeued.count },
         before: {
           status: "DEAD_LETTER",

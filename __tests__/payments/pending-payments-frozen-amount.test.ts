@@ -35,7 +35,7 @@ jest.mock("../../lib/data/lapsed-pay-links", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     consultation: { findMany: jest.fn() },
     subscription: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
@@ -69,7 +69,7 @@ beforeEach(() => {
   mockedSubscriptions.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
     id: "consultee-1",
     userId: "user-1",
   });

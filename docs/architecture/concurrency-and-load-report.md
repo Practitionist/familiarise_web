@@ -15,7 +15,7 @@ This report answers five questions: whether the stack can handle concurrent work
 1. **The core architecture is well-designed for concurrency.** Distributed Redis locks, idempotency keys on every money flow, conditional-UPDATE atomic guards, and Prisma serializable-retry are already in place. The platform will not silently corrupt data under concurrent load.
 2. **The primary bottleneck at scale is the Supabase connection pool (60 direct connections), not the application logic.** Every Netlify serverless function that opens a Prisma connection competes for a pool slot. This is the single most important thing to validate before launch.
 3. **You do not need Kafka, RabbitMQ, BullMQ, or Amazon SQS.** Their consumers are long-lived processes, and the platform has no always-on worker to host them. A broker would also still need the outbox tables, because Postgres and a broker cannot commit together.
-4. **No hosted queue (QStash, Inngest) is planned.** The decision of 31 October 2026 rejected both, and the 8 December 2026 record lists the triggers that would reopen it. (Email retry, the original QStash use case, was closed by the `FailedEmail` outbox without a queue; see Risk 5.)
+4. **No hosted queue (QStash, Inngest) is planned.** The decision of 31 October 2026 rejected both, and the 8 December 2026 record lists the triggers that would reopen it. (Email retry, the original QStash use case, was closed by the `EmailOutbox` without a queue; see Risk 5.)
 5. **Add k6 load tests now.** k6 runs as a single binary locally and in GitHub Actions with no Kubernetes required. A minimal smoke-test suite targeting the five endpoints the script below actually exercises (auth sign-in, slot availability, health, consultant search, checkout context) will expose the connection-pool ceiling before real users do.
 
 ---
@@ -176,7 +176,7 @@ No scenario under `tests/typescript/race-conditions/` exercises this path, so th
 
 **What can go wrong (historical).** At the time this report was written, email sending via Resend was implemented as direct `async` calls in `lib/email.ts`. If Resend returned a transient error (5xx, timeout, rate limit), the call threw, the error was logged, and the email was silently dropped. There was no dead-letter queue, no retry schedule, and no admin visibility into failed emails.
 
-**Current mitigation.** As of #474 and #1298 this risk is closed without QStash. `lib/email/deliver.ts` is now the single send core behind all eleven senders in `lib/email/index.ts`: a transient Resend failure, and a missing or invalid `RESEND_API_KEY`, are both captured to the `FailedEmail` table instead of dropped, and `jobs/email/retry-failed-emails.ts` replays a stored message on a one-minute/five-minute/thirty-minute/two-hour/eight-hour backoff, using a content-hash Idempotency-Key so a retry cannot double-send. A terminal failure (dead key, unverified domain) dead-letters on the first attempt and pages through Sentry rather than walking the ladder. See [docs/notifications/01-architecture.md](../notifications/01-architecture.md) for the current pipeline.
+**Current mitigation.** As of #474 and #1298 this risk is closed without QStash. `lib/email/deliver.ts` is now the single send core behind all eleven senders in `lib/email/index.ts`: a transient Resend failure, and a missing or invalid `RESEND_API_KEY`, are both captured to the `EmailOutbox` table instead of dropped, and `jobs/email/retry-failed-emails.ts` replays a stored message on a one-minute/five-minute/thirty-minute/two-hour/eight-hour backoff, using a content-hash Idempotency-Key so a retry cannot double-send. A terminal failure (dead key, unverified domain) dead-letters on the first attempt and pages through Sentry rather than walking the ladder. See [docs/notifications/01-architecture.md](../notifications/01-architecture.md) for the current pipeline.
 
 **Acceptable pre-launch?** Yes, now that the mitigation above is in place. Payment confirmation emails and org invitation emails are on this path, and a transient Resend outage at checkout time now delays the confirmation by the backoff schedule instead of losing it. The earlier recommendation to route email dispatch through Upstash QStash is superseded; the QStash evaluation in section 6.5 stands only for the other use cases listed there.
 
@@ -245,7 +245,7 @@ QStash is the one tool in this list that works without a long-lived process: a p
 - It would hold money-adjacent state with a vendor.
 - The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([evidence record](../decisions/2026-10-31-job-runtime-experiments.md), [experiment 06](../jobs/experiments/2026-10-31-job-runtime/06-netlify-real-qstash.md)).
 
-The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `dispatch-outbound-webhooks` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
+The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `drain-webhook-outbox` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
 
 ### 6.6 Inngest — Verdict: Do Not Adopt
 
@@ -646,7 +646,7 @@ The following improvements are not needed for launch but should be scheduled in 
 
 ### Sprint 1: Reliability Hardening
 
-No queue work is planned. Email retry is the `FailedEmail` outbox plus `retry-failed-emails`, and outbound webhooks are the `OutboundWebhookDelivery` outbox plus `dispatch-outbound-webhooks`.
+No queue work is planned. Email retry is the `EmailOutbox` plus `drain-email-outbox`, and outbound webhooks are the `WebhookOutbox` plus `drain-webhook-outbox`.
 
 ### Sprint 2: Batch Job Parallelisation
 

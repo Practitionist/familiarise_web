@@ -72,7 +72,7 @@ function makeTx() {
         },
       ),
     },
-    failedEmail: {
+    emailOutbox: {
       create: jest.fn(async (q: { data: Record<string, unknown> }) => {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };

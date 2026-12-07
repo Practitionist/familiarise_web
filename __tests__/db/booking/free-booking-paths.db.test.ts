@@ -241,7 +241,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
   );
   expect(bells.every((b) => b.kind === "SINGLE")).toBe(true);
   expect(
-    await prisma.failedEmail.count({
+    await prisma.emailOutbox.count({
       where: { entityRef: `trial:${data.id}` },
     }),
   ).toBe(2);

@@ -264,7 +264,7 @@ Issue 2157 (infrastructure and maintenance audit) and its sub-issues carry the r
 
 **An hourly GitHub Actions backstop for the booking sweeps.** The sub-hourly sweeps' duplicate Actions twins were removed once their handlers learned to loop within a time budget. Comments in the registry still refer to the old twin.
 
-**A generic `OutboundWebhook` polling daemon.** Replaced by `OutboundWebhookDelivery` rows drained by a single registered job.
+**A generic `OutboundWebhook` polling daemon.** Replaced by `WebhookOutbox` rows drained by a single registered job.
 
 **A keep-warm Netlify function.** Deleted once disabling Next.js entry preloading removed the cold-start stall it existed to fight. A test asserts the file stays absent.
 

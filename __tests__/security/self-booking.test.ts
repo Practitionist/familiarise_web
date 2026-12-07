@@ -5,7 +5,7 @@
 /**
  * Nothing in checkout compared the booking user against the plan's owner.
  *
- * That matters because `ConsultantProfile` and `ConsulteeProfile` are
+ * That matters because `ConsultantProfile` and `LearnerProfile` are
  * independent 1:1s off `User` and deliberately not mutually exclusive — the
  * roles doc says so outright, and ADR 18 keeps the B2B/B2C boundary open. So a
  * LEARNER in a sponsoring organization may also sell on the marketplace, and
@@ -14,7 +14,7 @@
  *
  * The same-org EXPERT+LEARNER block in `lib/enterprise/role-transitions.ts`
  * does not reach this. It governs one Membership row; this needs only a
- * ConsulteeProfile and a plan. `ProgramConsultantAllowlist` would have caught
+ * LearnerProfile and a plan. `ProgramConsultantAllowlist` would have caught
  * it, but under ADR 18's open network it is empty by default.
  *
  * The guard lives inside `revalidateInsideLock` — the same place ADR 18 chose

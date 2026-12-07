@@ -15,7 +15,7 @@ audit-log export.
 
 > **Outbound, not inbound.** This document is about the events
 > Familiarise _sends out_ to an integrator's endpoint (rows in
-> `OutboundWebhookDelivery`). It is not the same surface as the
+> `WebhookOutbox`). It is not the same surface as the
 > **inbound** Razorpay/RazorpayX gateway webhooks Familiarise _receives_
 > (rows in `WebhookEvent`), which back payment idempotency and money
 > side-effects; those are documented separately at
@@ -26,7 +26,7 @@ audit-log export.
 
 ## Delivery lifecycle at a glance
 
-A "webhook" here is one row in `OutboundWebhookDelivery` — that table
+A "webhook" here is one row in `WebhookOutbox` — that table
 **is** the queue (no SQS/RabbitMQ; the platform runs on Netlify/Vercel
 where a first-class queue is a paid tier — `worker.ts` header, `4b4ce31`).
 A domain event inserts a `PENDING` row inside the _same_ transaction as
@@ -39,7 +39,7 @@ ports its verifier mentally.
 sequenceDiagram
     autonumber
     participant Route as Domain event<br/>(e.g. invoice.issued)
-    participant DB as OutboundWebhookDelivery<br/>(the queue)
+    participant DB as WebhookOutbox<br/>(the queue)
     participant Worker as runDispatchTick<br/>(1-min cron)
     participant Rcv as Receiver endpoint
 
@@ -106,7 +106,7 @@ Every delivery is a `POST` with `Content-Type: application/json` and:
 
 ```
 X-Familiarise-Signature: t=<unix-seconds>,v1=<sha256-hex>
-X-Familiarise-Delivery-Id: <OutboundWebhookDelivery.id>
+X-Familiarise-Delivery-Id: <WebhookOutbox.id>
 X-Familiarise-Event: <event-type>
 User-Agent: Familiarise-Webhooks/1.0
 ```
@@ -115,7 +115,7 @@ Body shape:
 
 ```json
 {
-  "id": "del_xxxx",        // OutboundWebhookDelivery.id
+  "id": "del_xxxx",        // WebhookOutbox.id
   "type": "invoice.issued",
   "createdAt": "2026-05-15T10:00:00.000Z",
   "data": { ... event-specific payload ... }
@@ -295,7 +295,7 @@ If the endpoint was `PAUSED`/`DISABLED` after a delivery was queued,
 the worker marks that delivery `FAILED` with a descriptive error —
 the operator's explicit pause wins over the retry schedule.
 
-`OutboundWebhookDelivery.status` is the `DeliveryStatus` enum:
+`WebhookOutbox.status` is the `DeliveryStatus` enum:
 `PENDING` (first attempt due) → `IN_FLIGHT` (soft lock during the POST;
 a second tick observing IN_FLIGHT skips the row) → `SUCCESS` | `RETRY`
 | `FAILED`.
@@ -340,7 +340,7 @@ The fastest path to a green receiver:
 3. Note the returned `secret` — copy it into webhook.site's "Edit response" if you want to test signature verification, or keep it for the next step.
 4. Issue an invoice with `issueImmediately=true`.
 5. Wait for the next cron tick (≤1 min) or trigger it manually:
-   `curl -X POST $BASE/api/cleanup/dispatch-outbound-webhooks -H "Authorization: Bearer $CRON_SECRET"`
+   `curl -X POST $BASE/api/cleanup/drain-webhook-outbox -H "Authorization: Bearer $CRON_SECRET"`
 6. Verify webhook.site shows the delivery + the `X-Familiarise-Signature` header.
 
 ## Rate limits
@@ -354,11 +354,11 @@ Three registry jobs touch the webhook surface, all run by the Netlify
 ticker — and two of them are about a **different** table, which is a
 common source of confusion:
 
-| Job (registry target → `scripts/cleanup/*`)      | Table                         | What it does                                                                                                                                                                                                       | Cadence         |
-| ------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| `dispatch-outbound-webhooks` → `runDispatchTick` | **`OutboundWebhookDelivery`** | Drains the delivery queue: signs, POSTs, walks the backoff schedule. The delivery table IS the queue. Emits a `WEBHOOK` SystemEvent warning if the due-backlog exceeds 200.                                        | every 15 min    |
-| `sweep-stuck-webhook-events`                     | **`WebhookEvent`** (inbound)  | Re-drives **inbound** Razorpay gateway events left `processed=false` after an `after()`-callback crash, so money side-effects (invoice paid, wallet credited) actually land. Nothing to do with outbound delivery. | every 15 min    |
-| `archive-webhook-events`                         | **`WebhookEvent`** (inbound)  | Prunes processed and failed inbound gateway events after 1 year (calendar) (outbound deliveries after 30 days).                                                                                                    | weekly (Sunday) |
+| Job (registry target → `scripts/cleanup/*`) | Table                        | What it does                                                                                                                                                                                                       | Cadence         |
+| ------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `drain-webhook-outbox` → `runDispatchTick`  | **`WebhookOutbox`**          | Drains the delivery queue: signs, POSTs, walks the backoff schedule. The delivery table IS the queue. Emits a `WEBHOOK` SystemEvent warning if the due-backlog exceeds 200.                                        | every 15 min    |
+| `sweep-stuck-webhook-events`                | **`WebhookEvent`** (inbound) | Re-drives **inbound** Razorpay gateway events left `processed=false` after an `after()`-callback crash, so money side-effects (invoice paid, wallet credited) actually land. Nothing to do with outbound delivery. | every 15 min    |
+| `archive-webhook-events`                    | **`WebhookEvent`** (inbound) | Prunes processed and failed inbound gateway events after 1 year (calendar) (outbound deliveries after 30 days).                                                                                                    | weekly (Sunday) |
 
 So: **`dispatch` is the outbound delivery worker; `sweep`/`archive`
 operate on the inbound gateway-event ledger** (`WebhookEvent`), which

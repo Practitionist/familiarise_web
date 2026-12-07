@@ -195,7 +195,7 @@ export const getConsultantReviews = cache(
       // #1300 — the ALLOWLIST, not a bare `include`. `sanitisePublicReviews` only
       // strips the anonymous reviewer and a removed reply; swapping the sanitiser
       // while leaving the projection wide still shipped `removedBy`,
-      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole ConsulteeProfile
+      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole LearnerProfile
       // row into this page's client props.
       select: publicReviewSelect,
       // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.

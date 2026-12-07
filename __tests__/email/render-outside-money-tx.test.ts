@@ -11,7 +11,7 @@ const mockRender = jest.fn();
 const mockCreatedEmails: { data: Record<string, unknown> }[] = [];
 const mockDb = {
   user: { findMany: jest.fn() },
-  failedEmail: {
+  emailOutbox: {
     create: jest.fn(async (args: { data: Record<string, unknown> }) => {
       mockCreatedEmails.push(args);
       return { id: `fe_${mockCreatedEmails.length}` };
@@ -300,5 +300,5 @@ it("moderation: the takedown commits with a broken template, rendered before the
   expect(result).toMatchObject({ reviewRemoved: true });
   expect(mockDb.consultantReview.updateMany).toHaveBeenCalledTimes(1);
   expect(mockEvents).toEqual(["render", "render", "begin", "commit"]);
-  expect(mockDb.failedEmail.create).not.toHaveBeenCalled();
+  expect(mockDb.emailOutbox.create).not.toHaveBeenCalled();
 });

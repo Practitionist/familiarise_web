@@ -11,8 +11,8 @@ const rows: string[] = [];
 
 beforeAll(() => assertDisposableDatabase());
 afterEach(async () => {
-  await prisma.failedEmail.deleteMany({ where: { id: { in: rows } } });
-  await prisma.failedEmailBatch.deleteMany({ where: { id: { in: rows } } });
+  await prisma.emailOutbox.deleteMany({ where: { id: { in: rows } } });
+  await prisma.emailBatchOutbox.deleteMany({ where: { id: { in: rows } } });
   rows.length = 0;
 });
 
@@ -20,7 +20,7 @@ async function email(days: number, status: "SENT" | "DEAD_LETTER" = "SENT") {
   const id = `retention-${randomUUID()}`;
   rows.push(id);
   const age = new Date(NOW.getTime() - days * DAY);
-  return prisma.failedEmail.create({
+  return prisma.emailOutbox.create({
     data: {
       id,
       recipient: "retention@example.invalid",
@@ -71,7 +71,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
     await operator.query("COMMIT");
     expect((await sweep).failedEmailsPruned).toBe(0);
     expect(
-      await prisma.failedEmail.findUnique({ where: { id: row.id } }),
+      await prisma.emailOutbox.findUnique({ where: { id: row.id } }),
     ).toMatchObject({ status: "PENDING", htmlBody: "<p>Fixture</p>" });
   } finally {
     await operator.query("ROLLBACK");
@@ -84,7 +84,7 @@ it("scrubs legacy payloads without changing the timestamp used by 30-day retenti
   const mail = await email(8);
   const id = `retention-batch-${randomUUID()}`;
   rows.push(id);
-  const batch = await prisma.failedEmailBatch.create({
+  const batch = await prisma.emailBatchOutbox.create({
     data: {
       id,
       idempotencyKey: id,
@@ -100,7 +100,7 @@ it("scrubs legacy payloads without changing the timestamp used by 30-day retenti
     failedEmailBatchesScrubbed: 1,
   });
   expect(
-    await prisma.failedEmail.findUnique({ where: { id: mail.id } }),
+    await prisma.emailOutbox.findUnique({ where: { id: mail.id } }),
   ).toMatchObject({
     htmlBody: "",
     textBody: null,
@@ -108,7 +108,7 @@ it("scrubs legacy payloads without changing the timestamp used by 30-day retenti
     updatedAt: mail.updatedAt,
   });
   expect(
-    await prisma.failedEmailBatch.findUnique({ where: { id } }),
+    await prisma.emailBatchOutbox.findUnique({ where: { id } }),
   ).toMatchObject({ payload: [], updatedAt: batch.updatedAt });
   const later = new Date(NOW.getTime() + 23 * DAY);
   expect(await pruneMessagingRetentionTables(later)).toMatchObject({
@@ -121,7 +121,7 @@ it("resumes bounded pages and retains active or younger rows", async () => {
   for (let index = 0; index < 3; index++) await email(91, "DEAD_LETTER");
   const young = await email(89, "DEAD_LETTER");
   const active = await email(91, "DEAD_LETTER");
-  await prisma.failedEmail.updateMany({
+  await prisma.emailOutbox.updateMany({
     where: { id: active.id },
     data: { status: "RETRY" },
   });
@@ -134,7 +134,7 @@ it("resumes bounded pages and retains active or younger rows", async () => {
     hasMore: false,
   });
   expect(
-    await prisma.failedEmail.findMany({
+    await prisma.emailOutbox.findMany({
       where: { id: { in: rows } },
       select: { id: true },
     }),

@@ -747,7 +747,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { userId },
       select: { id: true },
     });
-    const consultee = await prisma.consulteeProfile.findFirst({
+    const consultee = await prisma.learnerProfile.findFirst({
       where: { userId },
       select: { id: true },
     });

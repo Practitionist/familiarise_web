@@ -29,7 +29,7 @@ async function run() {
     where: { status: "PUBLISHED" },
     select: { id: true, consultantProfileId: true },
   });
-  const consultee = await prisma.consulteeProfile.findFirst({
+  const consultee = await prisma.learnerProfile.findFirst({
     select: { id: true },
   });
   if (!plan || !consultee) {

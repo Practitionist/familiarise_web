@@ -54,7 +54,7 @@ const mockDb = {
         : { id: "c-1" };
     }),
   },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     createMany: jest.fn(async () => ({ count: 1 })),
   },

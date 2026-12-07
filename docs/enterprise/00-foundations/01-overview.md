@@ -736,7 +736,7 @@ Every doc below defers to the following files when the prose drifts:
   request-for-approval, and LEARNER invite accept.
 - `lib/auth.ts` (the `customSession` hook) — the live session payload;
   also the `databaseHooks.user.create.after` hook, which no longer
-  force-creates a `ConsulteeProfile` on signup.
+  force-creates a `LearnerProfile` on signup.
 - `lib/auth-helpers.ts` — `requireOrgAccess`, whose `permission` option
   names a key of the org permission matrix. `ORG_ROLE_RANK` lives in
   `lib/auth/role-ranks.ts` and is a display order, never an

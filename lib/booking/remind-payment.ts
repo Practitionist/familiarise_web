@@ -134,7 +134,7 @@ export async function remindApprovedPayment(args: {
   // day bucket, so it read "next in 4 h" right after a first send. The
   // limiter stays underneath as the same-second burst guard, keyed by
   // appointment; it fails open like `applyRateLimit`, but reported.
-  const lastManual = await prisma.failedEmail.findFirst({
+  const lastManual = await prisma.emailOutbox.findFirst({
     where: {
       emailType: PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE,
       entityRef: `payment:${payment.id}`,
