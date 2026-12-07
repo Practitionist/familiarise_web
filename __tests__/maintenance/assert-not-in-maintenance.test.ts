@@ -140,6 +140,22 @@ describe("assertNotInMaintenance", () => {
     });
   });
 
+  it("falls back to Postgres when a Redis read stalls past its one-second budget", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGet.mockReturnValue(new Promise(() => {}));
+      mockPostgresState.mockResolvedValue({ phase: "OFF" });
+
+      const admitted = assertNotInMaintenance(PLAIN_JOB);
+      await jest.advanceTimersByTimeAsync(1_000);
+
+      await expect(admitted).resolves.toBeUndefined();
+      expect(mockPostgresState).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("falls back to Postgres when the Redis key is absent", async () => {
     mockGet.mockResolvedValue(null);
     mockPostgresState.mockResolvedValue({ phase: "OFF" });

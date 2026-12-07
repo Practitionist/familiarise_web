@@ -38,6 +38,8 @@ export class MaintenanceUnavailableError extends Error {
   }
 }
 
+// The shared client retries with backoff and no per-request timeout, so a stalled Upstash is cut off here.
+const PHASE_REDIS_TIMEOUT_MS = 1_000;
 const PHASE_CACHE_MS = 60_000;
 const PHASE_FAILURE_CACHE_MS = 5_000;
 let phaseCacheTtlMs = PHASE_CACHE_MS;
@@ -64,7 +66,7 @@ export async function readMaintenancePhase(
   }
 
   try {
-    const raw = await redis.get<string>(REDIS_KEYS.PHASE);
+    const raw = await readPhaseFromRedis();
     const phase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(raw);
     phaseCachedValue = phase;
     phaseCacheHasValue = true;
@@ -89,6 +91,23 @@ export async function readMaintenancePhase(
       { subsystem: "maintenance", expected: false },
     );
     return fallback;
+  }
+}
+
+async function readPhaseFromRedis(): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      redis.get<string>(REDIS_KEYS.PHASE),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Redis phase read timed out")),
+          PHASE_REDIS_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
