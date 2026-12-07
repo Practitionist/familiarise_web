@@ -181,9 +181,16 @@ describe("sweepStuckWebhookEvents", () => {
     expect(r.errors[0]).toContain("handler boom");
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
     expect(reportSentryMessage).toHaveBeenCalledWith(
-      expect.stringContaining("1 re-driven webhook event(s) still failing"),
+      expect.stringContaining(
+        "1 re-driven webhook event(s) failing in a new way",
+      ),
       expect.objectContaining({ expected: false, level: "error" }),
     );
+    // The run pages its new failures itself, so the dispatch is told not to.
+    expect(mockProcess.mock.calls[0][5]).toEqual({
+      priorError: null,
+      callerReports: true,
+    });
   });
 
   it("a throw mid-dispatch is caught and CAS-updated with rotated claimedAt + error", async () => {

@@ -78,6 +78,10 @@ jest.mock("../../actions/stream/chat/channel.action", () => ({
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() },
 }));
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: jest.fn(),
+}));
 jest.mock("../../lib/enterprise/system-events", () => {
   const recordSystemError = jest.fn().mockResolvedValue(undefined);
   return {
@@ -87,6 +91,7 @@ jest.mock("../../lib/enterprise/system-events", () => {
 });
 
 import prisma from "../../lib/prisma";
+import { reportSentryError } from "../../lib/observability/report";
 import { recordSystemError } from "../../lib/enterprise/system-events";
 
 const mockPaymentFindFirst = (
@@ -283,6 +288,22 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       doubleBookingBlocked: true,
     });
     expect(m.slotUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("pages a blocked confirmation once per appointment, not on every re-drive", async () => {
+    await confirmExistingAppointment(
+      mockTx({ conflict: true }).tx,
+      "appt-1",
+      "booker",
+    );
+    for (let tick = 0; tick < 2; tick++) {
+      await confirmExistingAppointment(
+        mockTx({ conflict: true, alreadyRecorded: true }).tx,
+        "appt-1",
+        "booker",
+      );
+    }
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
   });
 
   it("confirms normally when no overlap exists", async () => {

@@ -599,11 +599,10 @@ export async function handlePaymentSuccess(
             if (notInr) return null;
           }
           if (!payment) {
-            const err = new Error(
+            // Thrown unreported: the door pages it, once per event and failure kind.
+            throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,
             );
-            reportSentryError(err, { subsystem: "payments" });
-            throw err;
           }
 
           // Settle only on gateway truth; without a captured amount stay PENDING.
@@ -2625,20 +2624,28 @@ export async function confirmExistingAppointment(
         select: { id: true, appointmentId: true },
       });
       if (conflict) {
-        reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
-          subsystem: "payments",
-          expected: true,
-          level: "warning",
-          tags: { expiredHold: String(holdExpired) },
-          contexts: {
-            booking: {
-              appointmentId,
-              conflictingAppointmentId: conflict.appointmentId,
-              slotId: slot.id,
-              expiredHold: holdExpired,
-            },
-          },
+        const correlationId = `double-booking-blocked:${appointmentId}`;
+        // The finding row is the once-only guard: a sweep re-drive of a blocked loser pages nothing new.
+        const alreadyRecorded = await tx.systemEvent.findFirst({
+          where: { correlationId, category: "PAYMENT" },
+          select: { id: true },
         });
+        if (!alreadyRecorded) {
+          reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
+            subsystem: "payments",
+            expected: true,
+            level: "warning",
+            tags: { expiredHold: String(holdExpired) },
+            contexts: {
+              booking: {
+                appointmentId,
+                conflictingAppointmentId: conflict.appointmentId,
+                slotId: slot.id,
+                expiredHold: holdExpired,
+              },
+            },
+          });
+        }
         console.error(
           JSON.stringify({
             event: "confirmation_blocked_double_booking",
@@ -2649,11 +2656,6 @@ export async function confirmExistingAppointment(
             timestamp: new Date().toISOString(),
           }),
         );
-        const correlationId = `double-booking-blocked:${appointmentId}`;
-        const alreadyRecorded = await tx.systemEvent.findFirst({
-          where: { correlationId, category: "PAYMENT" },
-          select: { id: true },
-        });
         if (!alreadyRecorded) {
           await recordSystemErrorSafe({
             organizationId: null,

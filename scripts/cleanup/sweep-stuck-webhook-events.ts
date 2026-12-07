@@ -12,7 +12,9 @@ import { UNREADABLE_RAZORPAY_EVENT } from "@/schemas/webhooks/razorpay";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   gaveUpFailure,
+  isNewWebhookFailure,
   isTerminalWebhookError,
+  SWEEP_FAILED_PREFIX,
   TERMINAL_ERROR_PREFIXES,
   type WebhookClaim,
 } from "@/lib/webhooks/event-log";
@@ -22,6 +24,7 @@ import { reportStandingFinding } from "@/lib/observability/standing-finding";
 const DEFER_ALERT_THRESHOLD = 5;
 const ALERT_AGE_HOURS = 1;
 const PER_EVENT_TIMEOUT_MS = 15_000;
+const NEW_FAILURE_ID_LIMIT = 50;
 
 const streamEventPayloadSchema = z
   .object({
@@ -43,9 +46,14 @@ interface StuckWebhookRow {
 }
 
 interface SweepCounters {
+  redriven: number;
   recovered: number;
   stillFailing: number;
   stillFailingIds: string[];
+  /** Failing events whose failure is new: none stored before, or a different kind. */
+  newFailureIds: string[];
+  /** Re-drives that failed as they failed before; counted, never paged. */
+  repeatFailures: number;
   deferred: number;
   gaveUp: number;
   errors: string[];
@@ -91,6 +99,12 @@ async function withEventTimeout<T>(
 export interface SweepResult {
   success: boolean;
   scanned: number;
+  /** Events this run dispatched again. */
+  redriven: number;
+  /** Re-drives that failed the way they failed before (not paged). */
+  repeatFailures: number;
+  /** Events whose failure this run is new, paged in the run's one report. */
+  newFailures: number;
   recovered: number;
   stillFailing: number;
   deferred: number;
@@ -174,6 +188,7 @@ async function dispatchClaimedStuckEvent(
         ev.eventId,
         { call_cid: callCid },
         claim,
+        { priorError: ev.error ?? null, callerReports: true },
       ),
     );
     return;
@@ -204,6 +219,7 @@ async function dispatchClaimedStuckEvent(
       ev.eventId,
       claim,
       ev.receivedAt,
+      { priorError: ev.error ?? null, callerReports: true },
     ),
   );
 }
@@ -225,7 +241,7 @@ async function markWebhookEventFailed(
         processed: false,
         processedAt: null,
         claimedAt: rotatedClaimedAt,
-        error: `sweep-failed: ${msg}`,
+        error: `${SWEEP_FAILED_PREFIX}${msg}`,
         ...(ev.provider !== "razorpay" ? { deferCount: { increment: 1 } } : {}),
       },
     })
@@ -256,9 +272,7 @@ async function settleDispatchedEventOutcome(
         })
         .catch(() => {});
     }
-    counts.stillFailing++;
-    counts.stillFailingIds.push(ev.eventId);
-    counts.errors.push(`${ev.eventId}: ${after.error}`);
+    noteStillFailing(ev, after.error, counts);
     return;
   }
 
@@ -308,6 +322,22 @@ async function settleDispatchedEventOutcome(
 
   counts.recovered++;
   console.log(`✅ Re-drove stuck webhook ${ev.eventId}`);
+}
+
+/** A failure the row already held is a repetition: counted, not paged again. */
+function noteStillFailing(
+  ev: StuckWebhookRow,
+  error: string,
+  counts: SweepCounters,
+): void {
+  counts.stillFailing++;
+  counts.stillFailingIds.push(ev.eventId);
+  counts.errors.push(`${ev.eventId}: ${error}`);
+  if (isNewWebhookFailure(ev.error, error)) {
+    counts.newFailureIds.push(ev.eventId);
+  } else {
+    counts.repeatFailures++;
+  }
 }
 
 /**
@@ -365,6 +395,7 @@ async function processOneStuckEvent(
     return false;
   }
 
+  counts.redriven++;
   try {
     await dispatchClaimedStuckEvent(ev, claim);
     await settleDispatchedEventOutcome(
@@ -375,10 +406,8 @@ async function processOneStuckEvent(
       counts,
     );
   } catch (e) {
-    counts.stillFailing++;
-    counts.stillFailingIds.push(ev.eventId);
     const msg = toErrorMessage(e);
-    counts.errors.push(`${ev.eventId}: ${msg}`);
+    noteStillFailing(ev, `${SWEEP_FAILED_PREFIX}${msg}`, counts);
     await markWebhookEventFailed(ev, claim, msg);
   }
 
@@ -444,9 +473,12 @@ async function sweepStuckWebhookEventsUnlocked(
   const giveUpOlderThan = new Date(startMs - giveUpAfterHours * 3_600_000);
 
   const counts: SweepCounters = {
+    redriven: 0,
     recovered: 0,
     stillFailing: 0,
     stillFailingIds: [],
+    newFailureIds: [],
+    repeatFailures: 0,
     deferred: 0,
     gaveUp: 0,
     errors: [],
@@ -490,30 +522,38 @@ async function sweepStuckWebhookEventsUnlocked(
   }
 
   if (counts.stillFailing > 0) {
-    const message = `sweep-stuck-webhook-events: ${counts.stillFailing} re-driven webhook event(s) still failing`;
-    await reportStandingFinding(
+    // The console's row for the backlog; Sentry hears only the new failures below.
+    await reportStandingFinding({
+      key: "sweep-stuck-webhook-events:still-failing",
+      ids: counts.stillFailingIds,
+      message: `sweep-stuck-webhook-events: ${counts.stillFailing} re-driven webhook event(s) still failing`,
+    });
+  }
+  if (counts.newFailureIds.length > 0) {
+    reportSentryMessage(
+      `sweep-stuck-webhook-events: ${counts.newFailureIds.length} re-driven webhook event(s) failing in a new way`,
       {
-        key: "sweep-stuck-webhook-events:still-failing",
-        ids: counts.stillFailingIds,
-        message,
+        subsystem: "jobs",
+        op: "sweep-stuck-webhook-events",
+        level: "error",
+        expected: false,
+        fingerprint: ["sweep-stuck-webhook-events", "new-failures"],
+        extra: {
+          newFailures: counts.newFailureIds.length,
+          ids: counts.newFailureIds.slice(0, NEW_FAILURE_ID_LIMIT),
+          repeatFailures: counts.repeatFailures,
+          errors: counts.errors.slice(0, 20),
+        },
       },
-      () =>
-        reportSentryMessage(message, {
-          subsystem: "jobs",
-          op: "sweep-stuck-webhook-events",
-          level: "error",
-          expected: false,
-          extra: {
-            stillFailing: counts.stillFailing,
-            errors: counts.errors.slice(0, 20),
-          },
-        }),
     );
   }
 
   return {
     success: true,
     scanned,
+    redriven: counts.redriven,
+    repeatFailures: counts.repeatFailures,
+    newFailures: counts.newFailureIds.length,
     recovered: counts.recovered,
     stillFailing: counts.stillFailing,
     deferred: counts.deferred,

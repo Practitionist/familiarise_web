@@ -61,7 +61,12 @@ import {
   recordPayerInstruments,
   type PayerInstrumentFields,
 } from "@/lib/payments/payer-instruments";
-import { type WebhookClaim, permanentFailure } from "@/lib/webhooks/event-log";
+import {
+  type WebhookClaim,
+  type WebhookRedrive,
+  isNewWebhookFailure,
+  permanentFailure,
+} from "@/lib/webhooks/event-log";
 import {
   errorMessageOf,
   reportSentryError,
@@ -321,6 +326,7 @@ export async function processRazorpayWebhookEvent(
   claim?: WebhookClaim,
   /** When the row was first stored; absent on the delivery that stored it. */
   receivedAt?: Date,
+  redrive: WebhookRedrive = {},
 ): Promise<void> {
   // PII-scrub the payload before logging — Razorpay payloads can carry
   // payer email/phone/contact, partial card/UPI fingerprints, and any
@@ -758,10 +764,16 @@ export async function processRazorpayWebhookEvent(
         `Razorpay webhook processing error for ${eventId}:`,
         handlerError,
       );
-      Sentry.captureException(handlerError, {
-        tags: { subsystem: "payments", provider: "razorpay" },
-        contexts: { dispatch: { eventType, eventId } },
-      });
+      // Paged once per event and failure kind; the sweeper pages its run's new failures together.
+      if (
+        !redrive.callerReports &&
+        isNewWebhookFailure(redrive.priorError, processingError)
+      ) {
+        Sentry.captureException(handlerError, {
+          tags: { subsystem: "payments", provider: "razorpay" },
+          contexts: { dispatch: { eventType, eventId } },
+        });
+      }
     }
   } finally {
     if (deferred) {
