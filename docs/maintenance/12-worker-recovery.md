@@ -243,7 +243,7 @@ when the signal aborts still completes, and its own conditional write (the row
 claim, the attempt token or the owed marker) is what keeps the taker from
 repeating its effect. `withCronLock` records `aborted: "lease-lost"` on the swept
 run row; the [job machinery catalog](11-job-machinery-catalog.md#21-the-lease-time-to-live-renewal-and-takeover)
-lists the cores and the two single-item runs that do not read the signal.
+lists the cores and the one single-item run that does not read the signal.
 
 Mocked tests must exercise these interruptions through the actual core functions,
 including losing ownership and error paths. They do not establish deployed
