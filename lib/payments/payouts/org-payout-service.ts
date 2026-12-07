@@ -1031,13 +1031,23 @@ async function processOrgPayoutClaim(
     if (signal?.aborted) {
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
-    await submitOrgPayoutToGateway(sdk, payoutId, atSend.destination);
+    await submitOrgPayoutToGateway(
+      sdk,
+      payoutId,
+      atSend.destination,
+      undefined,
+      signal,
+    );
     return {
       status: "PROCESSING",
       submittedToGateway: true,
       claimed: true,
     };
   } catch (err) {
+    // The transport refused to start the request after the lease was lost: the claimed payout stays unsent.
+    if (signal?.aborted && err === signal.reason) {
+      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+    }
     const cls = classifyGatewaySubmissionError(err);
     if (cls === "PERMANENT_4XX") {
       reportSentryError(err, { subsystem: "payments", expected: true });
@@ -1591,12 +1601,13 @@ export async function retryStagedOrgPayout(
           await lockMemberOveragesForSend(tx, {
             organizationEarnings: { some: { orgPayoutId: payoutId } },
           });
+          const retryCount = row.retryCount;
           const attempt = await tx.organizationPayout.updateMany({
             where: {
               id: payoutId,
               ...ORG_PROCESSING_UNSENT,
               ...NOT_PARKED,
-              retryCount: row.retryCount,
+              retryCount,
               tdsDeductedAt: row.tdsDeductedAt,
             },
             data: {
@@ -1605,7 +1616,11 @@ export async function retryStagedOrgPayout(
             },
           });
           if (attempt.count === 0 || !destination) return moved;
-          return { kind: "send" as const, destination };
+          return {
+            kind: "send" as const,
+            destination,
+            retryCount,
+          };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -1632,8 +1647,17 @@ export async function retryStagedOrgPayout(
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
-    // The transport refused to start the request after the lease was lost: nothing was sent.
+    // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
+      await prisma.organizationPayout.updateMany({
+        where: {
+          id: payoutId,
+          ...ORG_PROCESSING_UNSENT,
+          ...NOT_PARKED,
+          retryCount: decision.retryCount + 1,
+        },
+        data: { retryCount: decision.retryCount },
+      });
       return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);

@@ -2586,8 +2586,17 @@ export async function retryStagedConsultantPayout(
       );
       return { kind: "sent", providerPayoutId };
     }
-    // The transport refused to start the request after the lease was lost: nothing was sent.
+    // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
+      await prisma.consultantPayout.updateMany({
+        where: {
+          id: payoutId,
+          ...PROCESSING_UNSENT,
+          ...NOT_PARKED,
+          retryCount: row.retryCount + 1,
+        },
+        data: { retryCount: row.retryCount },
+      });
       return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);

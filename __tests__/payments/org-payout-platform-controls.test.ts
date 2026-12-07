@@ -139,7 +139,13 @@ const db = {
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
         if (!matches(payout, where)) return { count: 0 };
-        Object.assign(payout, data);
+        for (const [k, v] of Object.entries(data)) {
+          const inc = v as { increment?: number } | null;
+          payout[k] =
+            inc && typeof inc === "object" && "increment" in inc
+              ? (payout[k] as number) + (inc.increment ?? 0)
+              : v;
+        }
         return { count: 1 };
       },
     ),
@@ -202,6 +208,7 @@ import {
   createOrgPayoutBatches,
   processOrgPayout,
   processPendingOrgPayouts,
+  retryStagedOrgPayout as retryStagedOrgPayoutForReal,
 } from "../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 import { RazorpayPayoutsService } from "../../lib/payments/payouts/razorpay-payouts";
@@ -304,6 +311,88 @@ it("a lease lost while the claim commits sends nothing and leaves the payout cla
   expect(createPayout).not.toHaveBeenCalled();
   expect(payout.status).toBe("PROCESSING");
   expect(payout.gatewayPayoutId ?? null).toBeNull();
+});
+
+/** A takeover found by the transport after its egress setup: it throws the lease's reason and sends nothing. */
+const refuseAtTransport = (
+  lease: AbortController,
+  onRefuse: () => Promise<unknown> = async () => undefined,
+) =>
+  createPayout.mockImplementationOnce(async (...a: unknown[]) => {
+    await onRefuse();
+    lease.abort();
+    (a[0] as { signal?: AbortSignal }).signal?.throwIfAborted();
+    return { id: "pout_late" };
+  });
+
+it("a lease lost before the transport starts the first send sends nothing: the claimed payout stays unsent for the stuck-payout job", async () => {
+  payout.status = "APPROVED";
+  const lease = new AbortController();
+  refuseAtTransport(lease);
+
+  const run = await processPendingOrgPayouts({ signal: lease.signal });
+
+  expect(createPayout).toHaveBeenCalledWith(
+    expect.objectContaining({ signal: lease.signal }),
+  );
+  expect(run.errors).toEqual([]);
+  expect(payout.status).toBe("PROCESSING");
+  expect(payout.gatewayPayoutId ?? null).toBeNull();
+});
+
+describe("a staged org payout's retry refused at the transport", () => {
+  beforeEach(() => {
+    Object.assign(payout, {
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount: 1,
+      tdsDeductedAt: new Date(Date.now() - 3_600_000),
+      debitAccountHash: "debit-account:test",
+      sentFundAccountId: "fa_1",
+      needsReconciliationAt: null,
+      organization: { name: "Acme" },
+    });
+    (payout.orgPayoutAccount as Row).updatedAt = new Date(0);
+  });
+
+  it("keeps its attempt: at the last attempt the payout is sent next time, not parked", async () => {
+    const lease = new AbortController();
+    refuseAtTransport(lease);
+
+    const refused = await retryStagedOrgPayoutForReal("op_1", {
+      signal: lease.signal,
+    });
+
+    expect(refused).toEqual({ kind: "moved" });
+    expect(payout).toMatchObject({ gatewayPayoutId: null, retryCount: 1 });
+    expect(await retryStagedOrgPayoutForReal("op_1")).toMatchObject({
+      kind: "sent",
+    });
+    expect(payout).toMatchObject({
+      gatewayPayoutId: "pout_1",
+      retryCount: 2,
+      needsReconciliationAt: null,
+    });
+  });
+
+  it("a retry that read the count before this one took its attempt is still fenced", async () => {
+    const lease = new AbortController();
+    let fenced: unknown;
+    refuseAtTransport(lease, async () => {
+      // A second retry read the row before this one took its attempt.
+      db.organizationPayout.findUnique.mockImplementationOnce(async () => ({
+        ...payout,
+        retryCount: 1,
+      }));
+      fenced = await retryStagedOrgPayoutForReal("op_1");
+    });
+
+    await retryStagedOrgPayoutForReal("op_1", { signal: lease.signal });
+
+    expect(fenced).toEqual({ kind: "moved" });
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(payout).toMatchObject({ gatewayPayoutId: null, retryCount: 1 });
+  });
 });
 
 it("a lease lost while the re-drive reads its batch looks up nothing", async () => {

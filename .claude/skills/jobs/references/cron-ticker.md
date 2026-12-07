@@ -90,7 +90,8 @@ returned or threw, goes through the same transition. `cleanupRoute` answers 207
 `partial_failure`. A new money or recovery core takes the lease in its lock
 callback (`({ signal }) => core(opts, signal)`) and checks it before each vendor
 call (the payout rails check it at the send boundary, leaving a staged, unsent
-row for the stuck-payout job); the coverage guard in
+row for the stuck-payout job, and pass it to the RazorpayX transport, whose
+refusal on a retry hands the `retryCount` increment back by CAS); the coverage guard in
 `__tests__/maintenance/with-cron-lock.test.ts` fails for a `FINANCIAL_JOB_NAMES`
 lock that does not, and a test mock of `withCronLock` is `runWithLease` from
 `__tests__/fixtures/lock-mocks.ts`. Test
