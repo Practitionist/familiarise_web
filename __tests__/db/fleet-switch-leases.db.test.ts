@@ -1,0 +1,98 @@
+/**
+ * Drill (f): an active-host switch while both hosts are live. Two hosts share
+ * one database, so the job lease and the tick claim, not the fleet switch,
+ * keep a job from running twice. Real Postgres, disposable CI database only.
+ */
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
+import {
+  CronLockHeldError,
+  withCronLock,
+} from "../../lib/cron/with-cron-lock";
+import { POST as claimTickSlot } from "../../app/api/health/jobs/tick/route";
+
+const LEASE = { failMode: "closed" as const, ttlMs: 90_000 };
+
+it("drill (f): the second host cannot take a lease the first host holds", async () => {
+  const jobName = `fleet-drill-held-${randomUUID()}`;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const running = new Promise<void>((resolve) => (entered = resolve));
+
+  const firstHost = withCronLock(jobName, LEASE, async () => {
+    entered();
+    await held;
+    return { success: true };
+  });
+  await running;
+
+  const secondHostRan = jest.fn(async () => ({ success: true }));
+  await expect(
+    withCronLock(jobName, LEASE, secondHostRan),
+  ).rejects.toBeInstanceOf(CronLockHeldError);
+  expect(secondHostRan).not.toHaveBeenCalled();
+
+  release();
+  await firstHost;
+  const rows = await prisma.systemJobExecution.findMany({
+    where: { jobName },
+    select: { status: true },
+  });
+  expect(rows).toEqual([{ status: "COMPLETED" }]);
+});
+
+it("drill (f): two hosts racing for a free lease run the job once", async () => {
+  const jobName = `fleet-drill-race-${randomUUID()}`;
+  const ran = jest.fn();
+  const host = () =>
+    withCronLock(jobName, LEASE, async () => {
+      ran();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return { success: true };
+    });
+
+  const outcomes = await Promise.allSettled([host(), host()]);
+
+  expect(ran).toHaveBeenCalledTimes(1);
+  expect(outcomes.filter((o) => o.status === "fulfilled")).toHaveLength(1);
+  const refused = outcomes.find((o) => o.status === "rejected");
+  expect(refused?.status === "rejected" && refused.reason).toBeInstanceOf(
+    CronLockHeldError,
+  );
+});
+
+it("drill (f): both hosts dispatching one five-minute slot, the tick claim admits one", async () => {
+  const previousSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = "fleet-drill-secret";
+  try {
+    const tickId = randomUUID();
+    const slot = new Date(
+      Math.floor(Date.now() / 300_000) * 300_000,
+    ).toISOString();
+    const claim = () =>
+      claimTickSlot(
+        new NextRequest(
+          `http://localhost/api/health/jobs/tick?tickId=${tickId}&slot=${encodeURIComponent(slot)}&due=`,
+          {
+            method: "POST",
+            headers: { authorization: "Bearer fleet-drill-secret" },
+          },
+        ),
+      );
+
+    const answers = await Promise.all([claim(), claim()]);
+    const claimed = await Promise.all(
+      answers.map(async (res) => (await res.json()).claimed),
+    );
+
+    expect(answers.map((res) => res.status)).toEqual([200, 200]);
+    expect(claimed.sort()).toEqual([false, true]);
+    await expect(
+      prisma.systemJobExecution.count({ where: { id: tickId } }),
+    ).resolves.toBe(1);
+  } finally {
+    process.env.CRON_SECRET = previousSecret;
+  }
+});
