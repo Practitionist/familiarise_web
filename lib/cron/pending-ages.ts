@@ -161,7 +161,8 @@ export async function withStatementBudget<T>(
   return db.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`;
-      return fn(tx);
+      // Waiting for the connection may have spent the budget.
+      return Date.now() >= deadline ? null : fn(tx);
     },
     { maxWait: remaining, timeout: remaining + statementTimeoutMs },
   );

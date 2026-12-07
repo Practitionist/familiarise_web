@@ -1932,6 +1932,7 @@ export async function processPendingOrgPayouts(
     }
   }
   refusals.flush();
+  if (opts.signal?.aborted) return result;
 
   const redrive = await redriveStaleProcessingOrgPayouts(opts.limit);
   result.scanned += redrive.scanned;

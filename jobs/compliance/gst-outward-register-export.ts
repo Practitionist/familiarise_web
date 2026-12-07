@@ -410,6 +410,7 @@ export async function runGstOutwardRegisterExport(opts: {
         periodStart,
         periodEnd,
       );
+      signal.throwIfAborted();
       await uploadPrivateFinanceObject({
         storagePath,
         body: Buffer.from(buildOutwardRegisterCsv(register.rows), "utf8"),

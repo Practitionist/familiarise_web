@@ -190,6 +190,7 @@ async function performStreamUserSyncUnlocked(
       if (deleteCallsIssued > 0 && batchDelayMs > 0) {
         await sleep(batchDelayMs);
       }
+      if (signal.aborted) return;
       deleteCallsIssued++;
       try {
         const deleteResponse = await serverStreamClient.deleteUsers(batch, {
@@ -300,7 +301,7 @@ async function performStreamUserSyncUnlocked(
       });
       if (scrubs.length > 0) {
         totalContactFieldsScrubbed += scrubs.length;
-        if (!dryRun) {
+        if (!dryRun && !signal.aborted) {
           try {
             await serverStreamClient.partialUpdateUsers(scrubs);
           } catch (error) {

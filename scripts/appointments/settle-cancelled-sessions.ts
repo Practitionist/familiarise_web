@@ -211,7 +211,9 @@ async function settleUnlocked(
     });
   }
   result.stamped += await settleVoidsOfEndedPlans(now);
-  if (!outOfTime()) await settleVoidsOfCompletedPlans(now, limit, result);
+  if (!outOfTime()) {
+    await settleVoidsOfCompletedPlans(now, limit, result, outOfTime);
+  }
   await settleEndedPlans(now, limit, result, outOfTime);
   runFailures.flush();
   result.success = result.errors === 0;
@@ -745,6 +747,7 @@ async function settleVoidsOfCompletedPlans(
   now: Date,
   limit: number,
   result: SettleCancelledSessionsResult,
+  outOfTime: () => boolean,
 ): Promise<void> {
   const plans = await prisma.subscription.findMany({
     where: completedPlanWithVoidWhere(),
@@ -755,6 +758,10 @@ async function settleVoidsOfCompletedPlans(
   const failedIds: string[] = [];
   let firstError: unknown;
   for (const plan of plans) {
+    if (outOfTime()) {
+      result.hasMore = true;
+      break;
+    }
     const appointmentId = plan.appointment?.id;
     if (!appointmentId) continue;
     try {

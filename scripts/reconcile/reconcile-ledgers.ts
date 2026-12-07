@@ -2013,6 +2013,8 @@ async function runReconcileLedgersUnlocked(
         nextCursor: undefined,
       };
       await runComparisonPage(page, nextStep, row.id, ctx.findings);
+      // A run that lost its lease saves nothing more: the report now belongs to the taker.
+      signal.throwIfAborted();
       ctx.counts = page.counts;
       mergePageFindings(ctx.findings, page.findings);
       cursor = page.nextCursor;
@@ -2023,8 +2025,10 @@ async function runReconcileLedgersUnlocked(
       Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS &&
       !signal.aborted
     );
+    signal.throwIfAborted();
     return save("RUNNING");
   } catch (error) {
+    if (signal.aborted) throw error;
     try {
       await save(
         "FAILED",

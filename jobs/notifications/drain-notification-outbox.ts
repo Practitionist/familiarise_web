@@ -221,7 +221,7 @@ export async function runNotificationDrainTick(params: {
       return outcome.retryAfterMs === undefined;
     };
 
-    if (dueRows.length > 0) {
+    if (dueRows.length > 0 && !params.signal?.aborted) {
       const startedAt = Date.now();
       const firstRow = dueRows[0];
       const firstOutcome = await attempt(firstRow, {
