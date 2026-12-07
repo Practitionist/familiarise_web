@@ -77,12 +77,22 @@ const RoleSnapshotSchema = z.object({
   role: z.string().optional().catch(undefined),
 });
 
-const BillingSnapshotSchema = z.object({
-  fundingSource: z.string().optional().catch(undefined),
-  currency: z.string().optional().catch(undefined),
-  creditLimitPaise: z.number().nullable().optional().catch(undefined),
-  minBalancePaise: z.number().nullable().optional().catch(undefined),
-});
+/** Rows written before the paise rename name the limit `creditLimit`; undefined is missing, null is unlimited. */
+const BillingSnapshotSchema = z
+  .object({
+    fundingSource: z.string().optional().catch(undefined),
+    currency: z.string().optional().catch(undefined),
+    creditLimitPaise: z.number().nullable().optional().catch(undefined),
+    creditLimit: z.number().nullable().optional().catch(undefined),
+    minBalancePaise: z.number().nullable().optional().catch(undefined),
+  })
+  .transform(({ creditLimit, ...snapshot }) => ({
+    ...snapshot,
+    creditLimitPaise:
+      snapshot.creditLimitPaise === undefined
+        ? creditLimit
+        : snapshot.creditLimitPaise,
+  }));
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const ID_PATTERN = new RegExp(String.raw`\b(?:${UUID}|c[a-z0-9]{24})\b`, "g");
@@ -486,9 +496,11 @@ function describeBillingChange(d: Details): string | null {
       `funding ${labelOf(FUNDING_SOURCE_LABEL, a.fundingSource) ?? "none"} → ${labelOf(FUNDING_SOURCE_LABEL, b.fundingSource) ?? "none"}`,
     );
   }
-  if (a.creditLimitPaise !== b.creditLimitPaise) {
+  const limitKnown =
+    a.creditLimitPaise !== undefined && b.creditLimitPaise !== undefined;
+  if (limitKnown && a.creditLimitPaise !== b.creditLimitPaise) {
     changes.push(
-      `credit limit ${money(a.creditLimitPaise, "no limit")} → ${money(b.creditLimitPaise, "no limit")}`,
+      `credit limit ${money(a.creditLimitPaise, "unlimited")} → ${money(b.creditLimitPaise, "unlimited")}`,
     );
   }
   if (a.minBalancePaise !== b.minBalancePaise) {
