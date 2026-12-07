@@ -4,7 +4,7 @@
 - **Date**: 2026-10-31
 - **Author**: Platform engineering
 - **Supersedes**: the phase 1 container option and the "split before launch" timing in [Architecture at scale review](2026-10-30-architecture-at-scale-review.md)
-- **Related**: [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [The ingest canary](../observability/sentry/06-ingest-canary.md), issues #2466 (ticker and Sentry readiness), #2472 (scale path research), #2460 (runtime assumptions), #2095 (Mumbai host)
+- **Related**: [Job machinery catalog](../jobs/03-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [The ingest canary](../observability/sentry/06-ingest-canary.md), issues #2466 (ticker and Sentry readiness), #2472 (scale path research), #2460 (runtime assumptions), #2095 (Mumbai host)
 
 ## Context: where the system stands on 2026-10-31
 

@@ -127,7 +127,7 @@ Then read [the money runbooks](05-money-runbooks.md) for any symptom that remain
 
 - [Scheduled money jobs](01-scheduled-jobs.md) shows which jobs are held in DEGRADED.
 - [Webhook recovery](04-webhook-recovery.md) for events that stay unprocessed.
-- The maintenance documents own the operator procedure for starting and ending a window: [DEGRADED versus OFFLINE](../../maintenance/02-degraded-vs-offline.md) and [post-maintenance recovery](../../maintenance/07-post-maintenance-recovery.md).
+- The maintenance documents own the operator procedure for starting and ending a window: [DEGRADED versus OFFLINE](../../maintenance/02-degraded-vs-offline.md) and [post-maintenance recovery](../../maintenance/06-post-maintenance-recovery.md).
 
 ## Deprecated & Superseded Approaches
 

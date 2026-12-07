@@ -65,7 +65,7 @@ The same sweep closed a second hole the guard never covered: the HTTP twins unde
 
 Finally, the DEGRADED write-block matcher from item 1 above was widened at the same time: it now matches by path prefix instead of exact segment equality, and covers the gaps that prefix matching exposed — the `/api/organizations/*` money routes, request-for-approval, availability writes, and reschedule respond/withdraw. The `/api/scheduling/appointments` pattern that used to appear in that list was removed as a no-op, since no route matches it.
 
-**Where it lives now**: the guard is `assertNotInMaintenance(jobName)` in `lib/maintenance-cron.ts`, called by every job route. It throws a typed 503 error instead of ending the process. The per-job table, including which jobs are on `FINANCIAL_JOB_NAMES` and therefore also skip DEGRADED, is [the cron jobs reference](./04-cron-jobs-reference.md).
+**Where it lives now**: the guard is `assertNotInMaintenance(jobName)` in `lib/maintenance-cron.ts`, called by every job route. It throws a typed 503 error instead of ending the process. The per-job table, including which jobs are on `FINANCIAL_JOB_NAMES` and therefore also skip DEGRADED, is [the cron jobs reference](../jobs/01-cron-jobs-reference.md).
 
 The original proposal that stood here — a twenty-line sketch, a 27-job scope and a 4-6 hour estimate — has been removed rather than kept as history, because it described a guard that blocked OFFLINE only and merely logged during DEGRADED. Anyone reading it as a specification would have reimplemented the hole this item exists to record.
 

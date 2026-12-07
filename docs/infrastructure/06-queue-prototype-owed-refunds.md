@@ -7,7 +7,7 @@ type: explanation
 
 This page was moved from a GitHub issue into the docs on 2026-10-31. It is research evidence, not a decision. The owner decisions are in [Ticker through launch, the scale path, the phase 2 queue and the database plan](../decisions/2026-10-31-ticker-scale-path-and-queue.md) and in the [architecture at scale review](../decisions/2026-10-30-architecture-at-scale-review.md); where this page disagrees with them, they win. The labels VERIFIED (read on a primary source), UNVERIFIED (no primary source was read) and ESTIMATE (arithmetic from stated assumptions) are kept from the source.
 
-**Measurement note (added 2026-10-31).** Every "95 ms per statement" on this page is the figure in the ticker decision record, measured through the app earlier. A later probe with raw `pg` from Netlify Singapore measured 62–64 ms, and a bare Prisma client running raw queries measured below noise in `bom1`. That probe did not exercise the app's extended client, model queries or the Netlify cold path, so the gap is unexplained. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../maintenance/14-background-job-runtime-options.md).
+**Measurement note (added 2026-10-31).** Every "95 ms per statement" on this page is the figure in the ticker decision record, measured through the app earlier. A later probe with raw `pg` from Netlify Singapore measured 62–64 ms, and a bare Prisma client running raw queries measured below noise in `bom1`. That probe did not exercise the app's extended client, model queries or the Netlify cold path, so the gap is unexplained. A Vercel `bom1` function measured 1.0–2.1 ms. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md).
 
 - **Status:** Comparison spike for issue #2466 ("a queue prototype on ONE job"). It is never merged. No DDL was applied, no `db push` or `prisma generate` was run, and the TypeScript was not compiled.
 - **Context:** [Architecture at scale review](../decisions/2026-10-30-architecture-at-scale-review.md), phase 2. The queue lives in Postgres, not Redis. It needs the always-on worker from phase 1 (#2095). Until then the Netlify ticker stays the only engine (AGENTS.md rule 4).
@@ -65,7 +65,7 @@ Supabase's documentation states that the shared pooler in transaction mode does 
 
 ## 4. Observability: what the ops console (#2424, "Needs attention") reads
 
-The console design (`docs/maintenance/11-job-machinery-catalog.md` §5.3) is a registry of owed-work sources. Each source declares a stuck-item query, a reason field, an age limit and a remediation door. The "Refunds owed" source already reads `Payment.refundOwed*`, and it keeps doing so under both options, because the marker stays.
+The console design (`docs/jobs/03-job-machinery-catalog.md` §5.3) is a registry of owed-work sources. Each source declares a stuck-item query, a reason field, an age limit and a remediation door. The "Refunds owed" source already reads `Payment.refundOwed*`, and it keeps doing so under both options, because the marker stays.
 
 - **(a) pg-boss.** The console reads a schema that Prisma does not model, so it needs raw SQL:
   - `SELECT ... FROM pgboss.job WHERE name = 'refund-owed-dead' AND state = 'created'` for dead letters;
