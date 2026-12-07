@@ -866,7 +866,7 @@ WHERE time BETWEEN {{start_time}} AND {{end_time}}
 GROUP BY time
 ```
 
-Trigger it when `value` is above 2 over the last 15 minutes (every tick of the window had no sample), run it every 5 minutes, and set **If data is missing** to **Do not start an incident**, because the freshness alert already covers a missing summary. Route it to email and the ops Slack channel, like the gauge alerts. Not yet verified on Better Stack: that `JSONExtractBool` is accepted in an alert query and that a money gauge alert's `max()` over only-null values counts as "data is missing". Prove both on the first unpause by forcing one failed sample on a branch deploy.
+Trigger it when `value` is above 2 over the last 15 minutes (every tick of the window had no sample), run it every 5 minutes, and set **If data is missing** to **Do not start an incident**, because the freshness alert already covers a missing summary. Route it to email and the ops Slack channel, like the gauge alerts. Not yet verified on Better Stack: that `JSONExtractBool` is accepted in an alert query and that a money gauge alert's `max()` over only-null values counts as "data is missing". Prove the query by plotting it in the explorer (it must draw a series of zeros while samples work). Prove the incident path at the first unpause by lowering the alert's threshold to below zero for one window, confirming that an incident opens and reaches email and Slack, and then restoring the threshold; the ticker runs only on the production deploy, so a failed sample cannot be forced on a branch.
 
 ### Owner step: the oldest-pending-age alerts
 

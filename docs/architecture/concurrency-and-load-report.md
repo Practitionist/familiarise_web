@@ -210,7 +210,7 @@ A Netlify function can open an outbound TCP socket (the Postgres driver does), s
 
 The second reason is the dual-write problem. Postgres and Kafka cannot commit together, so the usual pattern is an outbox table read by change-data-capture into Kafka. The platform would keep every outbox table and add a broker, a connector and consumers on top.
 
-The appropriate use cases for Kafka — telemetry ingestion, real-time analytics, event sourcing at millions-of-events-per-day scale — are not present in the current platform. Adding Kafka would introduce a managed broker cost ($100+/month via Confluent Cloud), an operational burden, and a fundamentally incompatible runtime model, all for capabilities that GitHub Actions crons and Supabase webhooks already cover.
+The appropriate use cases for Kafka — telemetry ingestion, real-time analytics, event sourcing at millions-of-events-per-day scale — are not present in the current platform. Adding Kafka would introduce a managed broker cost ($100+/month via Confluent Cloud), an operational burden, and a fundamentally incompatible runtime model, all for capabilities that the ticker, the outbox tables and the webhook inbox already cover.
 
 **If Kafka-style event streaming is ever needed**, Upstash Kafka (HTTP-based) is the only viable option for a Netlify deployment. It wraps Kafka topics behind an HTTP API, removing the need to run a client. The throughput ceiling on the free tier is 10,000 messages per day.
 

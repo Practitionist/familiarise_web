@@ -269,6 +269,8 @@ All prices verified April 2026 from `upstash.com/pricing/workflow`.
 
 ## 7. Full Upstash Cost by Growth Stage
 
+Only the Redis column is current spend. The QStash, Vector and Workflow columns are what adopting those products would cost; Familiarise uses none of them.
+
 | Stage                | MAU     | Redis | QStash     | Vector | Workflow | Total ₹/mo   |
 | -------------------- | ------- | ----- | ---------- | ------ | -------- | ------------ |
 | Pre-launch           | 0       | ₹0    | ₹0         | ₹0     | ₹0       | **₹0**       |
