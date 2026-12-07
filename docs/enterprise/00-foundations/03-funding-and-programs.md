@@ -90,7 +90,9 @@ LICENSE case is hypothetical (no LICENSE org is seeded — it's a
   3 × ₹5,00,000 = ₹15,00,000 (`WalletTopUp` CONFIRMED, each posting
   `Dr CASH / Cr WALLET`) and debits 5 × ₹5,000 against it
   (`Dr WALLET / Cr PLATFORM_FEE`), leaving `walletBalancePaise = 147_500_000`
-  paise (₹14,75,000). A student booking debits the `WALLET` leg; when the
+  paise (₹14,75,000). The seeded IIT Madras booking in `14c` then debits one
+  more ₹5,000, so the seeded database ends at `147_000_000` paise (₹14,70,000).
+  A student booking debits the `WALLET` leg; when the
   balance crosses `minBalancePaise` the auto-top-up (#779) refills it. The
   cache is asserted against `balance(WALLET)` by the reconcile cron — the
   journal is the truth, the column is the fast path.
