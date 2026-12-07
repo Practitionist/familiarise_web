@@ -69,12 +69,13 @@ operational order.
    connecting role's own setting (`ALTER ROLE … SET timezone`, which must be
    absent or UTC), and `SHOW timezone` on a fresh session through the pooler.
    Record the three readings.
-10. **Add the secrets, then deploy the history. [O]** Create the `database`
-    environment with required reviewers (`ci-migrations.md`). Holding
-    `DIRECT_URL` (session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL`, it
-    lets `db-migrate.yml` run `migrate deploy` on the empty project. Then run
-    `check-db-sidecars.ts` and `migrate status`, which must say the database
-    schema is up to date.
+10. **Add the secrets, then deploy the history. [O]** Create the
+    `database-production` and `database-dev` environments with required
+    reviewers (`ci-migrations.md`). Each holds its own `DIRECT_URL` (session
+    pooler, port 5432) and the `NETLIFY_BUILD_HOOK_URL` of its branch (`prod`
+    or `dev`). Then `db-migrate.yml` runs `migrate deploy` on the empty
+    production project. Then run `check-db-sidecars.ts` and `migrate status`,
+    which must say the database schema is up to date.
 11. **The Netlify ordering is decided.** Once the lock file exists, the build
     refuses to run while a migration is pending (`migrate-gate.ts --build`), and
     `db-migrate.yml` fires the build hook after a deploy. `DIRECT_URL` must be

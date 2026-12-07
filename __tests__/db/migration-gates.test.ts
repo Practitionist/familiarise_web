@@ -67,7 +67,9 @@ describe("migrate status gate", () => {
 
   it("applies a pending _contract folder only when the dispatch input names it", () => {
     const pending = ["20261210000000_add_x", "20261211000000_drop_y_contract"];
-    expect(contractRefusal(pending, "")).toMatch(/need a workflow_dispatch/);
+    expect(contractRefusal(pending, "")).toMatch(
+      /names every pending _contract/,
+    );
     expect(contractRefusal(pending, "20261211000000_drop_y")).toMatch(
       /not a _contract folder/,
     );
@@ -78,6 +80,31 @@ describe("migrate status gate", () => {
       null,
     );
     expect(contractRefusal(["20261210000000_add_x"], "")).toBe(null);
+  });
+
+  it("applies two pending _contract folders only when the input names both", () => {
+    const pending = [
+      "20261211000000_drop_y_contract",
+      "20261212000000_drop_z_contract",
+    ];
+    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toMatch(
+      /20261212000000_drop_z_contract/,
+    );
+    expect(
+      contractRefusal(
+        pending,
+        "20261211000000_drop_y_contract, 20261212000000_drop_z_contract",
+      ),
+    ).toBe(null);
+  });
+
+  it("ends the pending list at Prisma's instructions even without a blank line", () => {
+    expect(
+      judgeStatus(
+        1,
+        "Following migration have not yet been applied:\n0_baseline\nTo apply migrations in production run prisma migrate deploy.",
+      ),
+    ).toEqual({ ok: true, pending: ["0_baseline"] });
   });
 
   it("refuses a build while any migration is pending, failed or unreadable", () => {
@@ -150,11 +177,21 @@ describe("DDL classification", () => {
     ["type change", 'ALTER TABLE "t" ALTER COLUMN "c" TYPE varchar(10);'],
     ["type change", 'ALTER TABLE "t" ALTER COLUMN "c" SET DATA TYPE int;'],
     ["SET NOT NULL", 'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;'],
+    ["SET NOT NULL", 'ALTER DOMAIN "d" SET NOT NULL;'],
     [
       "required column without a default",
       'ALTER TABLE "t" ADD COLUMN "c" numeric(10,2) NOT NULL;',
     ],
     ["TRUNCATE", 'TRUNCATE "t";'],
+    ["TRUNCATE", 'DO $$ BEGIN TRUNCATE TABLE "ledger"; END $$;'],
+    [
+      "required column without a default",
+      'DO $$ BEGIN ALTER TABLE "t" ADD COLUMN "c" int NOT NULL; END $$;',
+    ],
+    [
+      "required column without a default",
+      'ALTER TABLE "t" ADD COLUMN "a,b" text NOT NULL;',
+    ],
     [
       "dynamic SQL",
       "DO $$ BEGIN EXECUTE 'ALTER TABLE t DROP COLUMN c'; END $$;",
@@ -167,6 +204,14 @@ describe("DDL classification", () => {
   });
 
   it("passes expand changes and same-file replacements", () => {
+    expect(
+      lint(
+        "20261210000000_guard",
+        wrap(
+          'DO $$ BEGIN ALTER TABLE "t" DROP CONSTRAINT IF EXISTS "g"; ALTER TABLE "t" ADD CONSTRAINT "g" CHECK ("a" > 0); END $$;',
+        ),
+      ),
+    ).toEqual([]);
     const expand = wrap(
       'ALTER TABLE "t" ADD COLUMN "a" int, ADD COLUMN "b" int NOT NULL DEFAULT 0;',
       'ALTER TABLE "t" ALTER COLUMN "c" DROP NOT NULL;',
@@ -179,6 +224,20 @@ describe("DDL classification", () => {
       "CREATE OR REPLACE FUNCTION g() RETURNS int LANGUAGE plpgsql AS $$ BEGIN DROP TABLE x; RETURN 1; END $$;",
     );
     expect(lint("20261210000000_add_a", expand)).toEqual([]);
+  });
+
+  it("counts a replacement only when real DDL re-creates the name, never a comment or a literal", () => {
+    const drop = 'ALTER TABLE "t" DROP CONSTRAINT "t_a_check";';
+    expect(
+      lint(
+        "20261210000000_drop_check",
+        wrap(
+          "-- ADD CONSTRAINT t_a_check comes back later",
+          drop,
+          "COMMENT ON TABLE \"t\" IS 'ADD CONSTRAINT t_a_check (soon)';",
+        ),
+      ),
+    ).toEqual([expect.stringContaining("DROP CONSTRAINT t_a_check")]);
   });
 
   it("lets a reviewed exception through and fails a stale one", () => {

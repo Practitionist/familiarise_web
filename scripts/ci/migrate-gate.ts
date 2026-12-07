@@ -3,7 +3,7 @@
  * or "unreachable" alike, so the printed output decides.
  *
  * - Deploy mode (db-migrate.yml): only a pending-only history proceeds, and a pending
- *   `_contract` folder only when the workflow_dispatch input names it exactly.
+ *   `_contract` folder only when the workflow_dispatch input names every pending one.
  * - `--build` (the Netlify build): any pending migration refuses the build, so code
  *   never goes live ahead of its schema; db-migrate.yml's build hook rebuilds after.
  *
@@ -49,7 +49,7 @@ export function judgeStatus(exitCode: number, output: string): StatusVerdict {
       .split("\n")
       .slice(1)) {
       const name = line.trim();
-      if (!name) break;
+      if (!name || /^To apply migrations\b/.test(name)) break;
       if (!/^\w+$/.test(name))
         return {
           ok: false,
@@ -65,23 +65,27 @@ export function judgeStatus(exitCode: number, output: string): StatusVerdict {
   };
 }
 
-/** Why the pending set may not be applied on this run, or null when it may. */
+/**
+ * Why the pending set may not be applied on this run, or null when it may.
+ * `migrate deploy` applies everything pending, so the dispatch input must name
+ * every pending `_contract` folder (comma- or space-separated) and nothing else.
+ */
 export function contractRefusal(
   pending: string[],
   dispatched: string,
 ): string | null {
-  const wanted = dispatched.trim();
-  if (wanted) {
-    if (!wanted.endsWith("_contract"))
-      return `the dispatch input "${wanted}" is not a _contract folder`;
-    if (!pending.includes(wanted))
-      return `the dispatch input "${wanted}" is not a pending migration (pending: ${pending.join(", ") || "none"})`;
+  const named = dispatched.split(/[\s,]+/).filter(Boolean);
+  for (const name of named) {
+    if (!name.endsWith("_contract"))
+      return `the dispatch input "${name}" is not a _contract folder`;
+    if (!pending.includes(name))
+      return `the dispatch input "${name}" is not a pending migration (pending: ${pending.join(", ") || "none"})`;
   }
-  const refused = pending.filter(
-    (name) => name.endsWith("_contract") && name !== wanted,
+  const unnamed = pending.filter(
+    (name) => name.endsWith("_contract") && !named.includes(name),
   );
-  if (refused.length > 0)
-    return `pending contract migration(s) ${refused.join(", ")} need a workflow_dispatch run that names exactly one of them`;
+  if (unnamed.length > 0)
+    return `pending contract migration(s) ${unnamed.join(", ")} apply only from a workflow_dispatch run whose input names every pending _contract folder`;
   return null;
 }
 

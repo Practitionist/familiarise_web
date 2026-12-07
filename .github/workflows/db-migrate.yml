@@ -3,8 +3,8 @@ name: DB Migrate
 # Applies merged migrations with `prisma migrate deploy`, then fires the Netlify build
 # hook so the build's own migrate-status check passes. Inert until the cutover: it runs
 # only by hand, only from dev, and refuses while prisma/migrations/migration_lock.toml
-# is absent. An empty input applies expand migrations only; a `_contract` folder applies
-# only when the input names it exactly. Never retried automatically: a half-applied
+# is absent. An empty input applies expand migrations only; pending `_contract` folders
+# apply only when the input names every one of them. Never retried automatically: a half-applied
 # migration is recovered by a person (runbook-cutover.md).
 permissions:
   contents: read
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       migration:
-        description: "The pending _contract folder to apply (exact name); leave empty to apply expand migrations only"
+        description: "Every pending _contract folder, exact names, comma-separated; leave empty to apply expand migrations only"
         required: false
         default: ""
 

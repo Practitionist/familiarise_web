@@ -130,19 +130,28 @@ export function lintTransactionShape(statements: string[]): string[] {
   return problems;
 }
 
-/** Split an ALTER TABLE action list on its top-level commas (a type such as numeric(10,2) holds one). */
+/**
+ * Split an ALTER TABLE action list on its top-level commas: one inside parentheses
+ * (numeric(10,2)) or a quoted identifier ("a,b") belongs to the clause.
+ */
 function topLevelClauses(actions: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let start = 0;
-  for (let i = 0; i < actions.length; i++) {
+  let i = 0;
+  while (i < actions.length) {
     const ch = actions[i];
+    if (ch === '"' || ch === "'") {
+      i = skipQuoted(actions, i);
+      continue;
+    }
     if (ch === "(") depth++;
     else if (ch === ")") depth--;
     else if (ch === "," && depth === 0) {
       out.push(actions.slice(start, i).trim());
       start = i + 1;
     }
+    i++;
   }
   out.push(actions.slice(start).trim());
   return out;
@@ -180,31 +189,33 @@ const DROP_CLAUSE = new RegExp(
   "gi",
 );
 
-/** Why one statement may run only in a `_contract` folder, one label per destructive action. */
+/**
+ * Why one statement may run only in a `_contract` folder, one label per destructive action.
+ * `fileDdl` is the whole file's DDL with comments and literals removed, for the replacement test.
+ */
 export function destructiveActions(
   statement: string,
-  fileText: string,
+  fileDdl: string,
 ): string[] {
   // A DO block runs its body now, so its body is read; a function body only runs when called.
   const isDo = /^DO\b/i.test(statement);
-  if (isDo && /\bEXECUTE\b/i.test(statement))
-    return ["dynamic SQL in a DO block (the gate cannot read it)"];
-  const text = isDo ? statement : outsideBodies(statement);
+  if (isDo) return doBlockActions(statement, fileDdl);
+  const text = outsideBodies(statement);
   const found: string[] = [];
   if (/^TRUNCATE\b/i.test(text)) found.push("TRUNCATE");
   if (/\bRENAME\b/i.test(text)) found.push("RENAME");
   for (const m of text.matchAll(DROP_CLAUSE)) {
     if (m[1].toUpperCase().startsWith("NOT")) continue;
     const kind = m[2]?.toUpperCase();
-    if (kind && REPLACEABLE[kind](m[3]).test(fileText)) continue;
+    if (kind && REPLACEABLE[kind](m[3]).test(fileDdl)) continue;
     found.push(kind ? `DROP ${kind} ${m[3]}` : `DROP ${m[1].toUpperCase()}`);
   }
+  if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
   if (/^ALTER\s+TABLE\b/i.test(text)) {
     if (
       /\bALTER\s+(?:COLUMN\s+)?"?\w+"?\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(text)
     )
       found.push("type change (it can narrow or rewrite the column)");
-    if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
     const actions = text.replace(
       /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+/i,
       "",
@@ -228,6 +239,19 @@ export function destructiveActions(
   return found;
 }
 
+/** A DO block runs its body at once, so every ALTER TABLE and TRUNCATE inside it is classified. */
+function doBlockActions(statement: string, fileDdl: string): string[] {
+  if (/\bEXECUTE\b/i.test(statement))
+    return ["dynamic SQL in a DO block (the gate cannot read it)"];
+  const found = new Set<string>();
+  if (/\bTRUNCATE\b/i.test(statement)) found.add("TRUNCATE");
+  if (/\bRENAME\b/i.test(statement)) found.add("RENAME");
+  if (/\bSET\s+NOT\s+NULL\b/i.test(statement)) found.add("SET NOT NULL");
+  for (const m of statement.matchAll(/\b(?:ALTER\s+TABLE|DROP)\b[^;]*/gi))
+    for (const label of destructiveActions(m[0], fileDdl)) found.add(label);
+  return [...found];
+}
+
 const TRIGGER_FUNCTION = new RegExp(
   String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${NAME}[^$]*\bRETURNS\s+(?:EVENT_)?TRIGGER\b`,
   "i",
@@ -248,6 +272,10 @@ export function lintMigration(
   sql: string,
 ): { problems: string[]; destructive: { statement: string; label: string }[] } {
   const statements = splitStatements(sql);
+  // A DO body runs at once, so DDL inside it can re-create what the file drops.
+  const fileDdl = statements
+    .map((s) => (/^DO\b/i.test(s) ? s : outsideBodies(s)))
+    .join(";\n");
   const at = `${folder}/migration.sql`;
   const problems = lintTransactionShape(statements).map((p) => `${at} ${p}`);
   for (const name of unpinnedTriggerFunctions(statements))
@@ -257,7 +285,7 @@ export function lintMigration(
   const destructive = folder.endsWith("_contract")
     ? []
     : statements.flatMap((statement) =>
-        destructiveActions(statement, sql).map((label) => ({
+        destructiveActions(statement, fileDdl).map((label) => ({
           statement,
           label,
         })),
@@ -470,7 +498,14 @@ function main(base: string | undefined): void {
       );
       process.exit(1);
     }
-    errors.push(...historyErrors(base));
+    try {
+      git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+      errors.push(...historyErrors(base));
+    } catch {
+      errors.push(
+        `base ${base} is not a commit in this checkout, so the applied-history check could not run`,
+      );
+    }
   }
   errors.push(...schemaDiffErrors(folders));
 

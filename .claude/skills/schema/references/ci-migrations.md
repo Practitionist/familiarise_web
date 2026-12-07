@@ -82,13 +82,15 @@ Its steps, in order:
 2. `npm ci --ignore-scripts`, so no install script runs with the database
    secret in the environment, then `prisma generate`.
 3. `migrate-gate.ts` (deploy mode). Only a pending-only history proceeds. A
-   pending `_contract` folder proceeds only when the `migration` input names it
-   exactly; an empty input applies expand migrations only.
+   pending `_contract` folder proceeds only when the `migration` input names
+   every pending `_contract` folder (comma-separated), because `migrate deploy`
+   applies everything pending; an empty input applies expand migrations only.
 4. `prisma migrate deploy`.
 5. `prisma migrate status`, which must now exit 0.
 6. `scripts/ci/check-db-sidecars.ts`. It checks the declared objects and the UTC
    session, database and role zones.
-7. A `POST` to `NETLIFY_BUILD_HOOK_URL`. A build that started before the
+7. A `POST` to `NETLIFY_BUILD_HOOK_URL`, the hook of the branch whose site
+   reads the migrated database. A build that started before the
    migration was refused by the build check, so this hook starts it again
    against the migrated database.
 8. On failure, `scripts/ci/notify-ops-failure.sh "db-migrate"`.
@@ -125,11 +127,19 @@ The repository is public, so GitHub's required reviewers and deployment-branch
 rules are available on the Free plan
 ([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
 
-**Recommended, before the cutover PR.** Create an environment named `database`
-with the owner as required reviewer. Allow only the `dev` branch to deploy to
-it, and move `DIRECT_URL` and `NETLIFY_BUILD_HOOK_URL` into it as environment
-secrets. Then name it in the job (`environment: database`). A dispatch from any
-other branch would get no secret, and each run would wait for approval.
+**Recommended, before the cutover PR.** Create one environment per database,
+each with the owner as required reviewer and the same two secret names:
+
+| Environment           | Deploys from | `DIRECT_URL`                     | `NETLIFY_BUILD_HOOK_URL` |
+| --------------------- | ------------ | -------------------------------- | ------------------------ |
+| `database-dev`        | `dev`        | the development project's pooler | the build hook of `dev`  |
+| `database-production` | `prod`       | the production project's pooler  | the build hook of `prod` |
+
+The job then names the environment of the branch it runs on, so a production
+migration fires the production rebuild and a development migration the
+development one. A dispatch from any other branch gets no secret, and each run
+waits for approval. The cutover PR wires this, together with the job's branch
+rule, which allows only `dev` today.
 
 The workflow does not reference it yet, because GitHub creates an unprotected
 environment on first use. Until then, the dispatch input naming a `_contract`
@@ -151,8 +161,14 @@ trigger are revisited in the cutover PR.
 ## On failure
 
 Do not retry automatically: re-running a half-applied migration can make it
-worse. Because every file is one transaction, a failed file leaves nothing
+worse. Because every wrapped file is one transaction, a failed file leaves nothing
 behind. The recovery is in `runbook-cutover.md`, "When a migration fails".
+
+The exception is a lone `CREATE INDEX CONCURRENTLY` file, which runs outside a
+transaction. A failed concurrent build leaves an `INVALID` index, and a unique one
+still rejects conflicting writes. Inspect it (`\d+` on the table, or
+`pg_index.indisvalid`), drop it with `DROP INDEX CONCURRENTLY`, then resolve and
+retry.
 
 ## Sources
 

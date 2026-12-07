@@ -45,14 +45,14 @@ Four interpretations are deliberate:
 
 - **The build.** Once the lock file exists, the Netlify build command runs `scripts/ci/migrate-gate.ts --build` before `npm run build`. It runs a read-only `prisma migrate status`, which needs `DIRECT_URL` in the build environment of every Netlify context. It refuses the build while any migration is pending or failed, or while the database cannot be reached.
 - **The migration.** `.github/workflows/db-migrate.yml` runs `migrate deploy` and checks `migrate status` again. It then runs `check-db-sidecars.ts` and fires `NETLIFY_BUILD_HOOK_URL`, so a build that was refused is started again against the migrated database.
-- **Expand and contract.** An empty dispatch input applies expand migrations only. A `_contract` folder applies only when the `workflow_dispatch` input names it exactly. The DDL gate guarantees that an ordinary folder is expand-only.
+- **Expand and contract.** An empty dispatch input applies expand migrations only. Pending `_contract` folders apply only when the `workflow_dispatch` input names every one of them, because `migrate deploy` applies everything pending. The DDL gate guarantees that an ordinary folder is expand-only.
 - **Inert today.** The Netlify command tests for the lock file in shell before it runs anything. `db-migrate.yml` is `workflow_dispatch` only, runs only on `refs/heads/dev`, and refuses before installing anything while the lock file is absent.
-- **Approval environments.** The repository became public, and GitHub offers required reviewers on public repositories on every plan, including Free. The recommendation is an environment named `database`, created by the owner before the cutover PR. It would have:
-  - the owner as required reviewer;
-  - a deployment-branch rule allowing only `dev`;
-  - `DIRECT_URL` and `NETLIFY_BUILD_HOOK_URL` as environment secrets.
+- **Approval environments, one per database.** The repository became public, and GitHub offers required reviewers on public repositories on every plan, including Free. The recommendation is two environments, created by the owner before the cutover PR. Each has the owner as required reviewer and the same two secret names, `DIRECT_URL` and `NETLIFY_BUILD_HOOK_URL`:
 
-  `db-migrate.yml` then names that environment. A dispatch from another branch would get no secret, and every run, including a contract run, would wait for approval. The environment is not referenced yet, because GitHub creates an unprotected one on first use.
+  - `database-dev` deploys only from `dev`. It holds the development project's pooler URL and the build hook of `dev`.
+  - `database-production` deploys only from `prod`. It holds the production project's pooler URL and the build hook of `prod`.
+
+  So a production migration rebuilds the production site, not `dev`. A dispatch from any other branch gets no secret, and every run, including a contract run, waits for approval. The cutover PR names the environment in `db-migrate.yml` and widens the job's branch rule, which allows only `dev` today. Nothing references them yet, because GitHub creates an unprotected environment on first use.
 
 ### 3. Atomicity: every file is one transaction
 

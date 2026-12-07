@@ -186,13 +186,17 @@ jobs:
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci_shadow
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
+        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
         run: |
           docker exec pg createdb -U postgres ci_shadow
-          if [ "$EVENT" = pull_request ]; then
-            node_modules/.bin/tsx scripts/ci/check-migrations.ts "origin/${BASE_REF}"
-          else
-            node_modules/.bin/tsx scripts/ci/check-migrations.ts
-          fi
+          case "$EVENT" in
+            pull_request) base="origin/${BASE_REF}" ;;
+            push) base="$BEFORE" ;;
+            *) base="origin/dev" ;;
+          esac
+          node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
 
       - name: Support transaction races on disposable Postgres
         # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.

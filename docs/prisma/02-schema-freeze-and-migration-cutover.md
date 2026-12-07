@@ -66,9 +66,9 @@ flowchart TD
   C --> D["4. Generate 0_baseline from schema.prisma"]
   D --> E["5. Fold prisma/sql into a hand-written migration"]
   E --> F["6. Build a scratch database from the history and diff catalogs against live"]
-  F --> G["7. Mark both migrations applied on the live database"]
-  G --> H["8. Create the dev project with migrate deploy and seed it"]
-  H --> I["9. Point previews, local and CI at the dev project"]
+  F --> G["7. Mark nothing applied: production starts empty"]
+  G --> H["8. Create the production project, set UTC, migrate deploy"]
+  H --> I["9. Point previews, local and CI at today's project, now dev"]
   I --> J["10. Delete db push, rewrite the guards, update the docs"]
 ```
 
@@ -151,15 +151,9 @@ SELECT p.proname, pg_get_functiondef(p.oid) AS def
 
 Any difference is a lagging or divergent live object. Fix it on the live database (an owner-run, reviewed statement) or fix the migration, and repeat until the output is identical. This is the step that protects the money invariants; the structure diff in step 3 cannot.
 
-### Step 7. Mark both migrations applied on the live database
+### Step 7. Mark nothing applied on a live database
 
-```sh
-DIRECT_URL=<live direct url> npx prisma migrate resolve --applied 0_baseline
-DIRECT_URL=<live direct url> npx prisma migrate resolve --applied 20261101000000_money_invariants
-DIRECT_URL=<live direct url> npx prisma migrate status
-```
-
-`resolve --applied` records the migration in `_prisma_migrations` without executing any SQL. Both migrations are resolved, not deployed, on the live database, because both describe objects that already exist and the second begins by dropping and re-creating unique indexes that production traffic depends on. `migrate status` must report the database schema is up to date.
+Production is built empty from the history (step 8), so no migration is marked applied with `prisma migrate resolve --applied` on a database that already holds the objects. Today's shared project becomes development and is rebuilt from the same history when convenient; until then it keeps its `db push` schema and stays out of `db-migrate.yml`'s reach.
 
 ### Step 8. Create the production project from the history
 
@@ -188,7 +182,7 @@ The blast-radius argument is in #1873 and the preview-database failure history i
 
 **The build prerenders against the database.** Static and ISR pages prerender against the live database during `next build` (the troubleshooting table in `docs/deployment/netlify.md` records the `P2022` this causes). After the split, a preview build prerenders against the dev project and a production build prerenders against the production project. The consequence is an ordering rule: **the migration must be applied to the target project before the build that reads the new column starts.** A build is not the place to run `migrate deploy`; keep `npm run build` free of database writes.
 
-**Seed.** The dev project takes the full synthetic seed (`prisma/seed.ts` and `prisma/seedFiles/`). Production keeps its existing rows. Which seed phases, if any, are reference data that production needs at launch (for example the TDS rate table in `prisma/seedFiles/15a-create-tds-rates.ts` and the platform cancellation policy in `prisma/seedFiles/15b-create-cancellation-policy.ts`) is an owner decision recorded in the launch tracker, not made here. Production never receives the faker data again.
+**Seed.** The dev project takes the full synthetic seed (`prisma/seed.ts` and `prisma/seedFiles/`). Production starts empty and never receives the faker data. Which seed phases, if any, are reference data that production needs at launch (for example the TDS rate table in `prisma/seedFiles/15a-create-tds-rates.ts` and the platform cancellation policy in `prisma/seedFiles/15b-create-cancellation-policy.ts`) is an owner decision recorded in the launch tracker, not made here.
 
 ## 6. After the cutover: how a schema change is made
 
@@ -249,7 +243,7 @@ The workflows run on GitHub Actions, and `.github/workflows/ci.yaml` is currentl
 ## 8. Risks specific to this repository
 
 - **In-flight branches.** Every open schema-bearing branch has no migration file. After the cutover they must be rebased and given one (`--create-only`) before merging. State the freeze date in the PR template.
-- **Failure of step 7.** If `resolve --applied` is mistyped, `_prisma_migrations` records the wrong name and the first `deploy` tries to re-run a migration. Run `migrate status` immediately after and treat any "not yet applied" line as stop.
+- **A failed deploy on the new project.** Every migration file is one transaction, so a failed file leaves nothing behind; `migrate status` reports it as failed and every later deploy stops with `P3009` until `migrate resolve --rolled-back` (`.claude/skills/schema/references/runbook-cutover.md`). A lone `CREATE INDEX CONCURRENTLY` file is the exception: a failure can leave an invalid index that must be dropped before the retry.
 - **A hidden live-only constraint.** Step 6 exists because the structure diff cannot see a CHECK that exists live and not in the file, or the reverse. Do not skip it.
 - **Row-level security and the migrations table.** `_prisma_migrations` is created in the `public` schema, which Supabase exposes. Confirm the table is not reachable through the public API roles before launch (see `docs/compliance/04-rls-design-memo.md`).
 
