@@ -168,6 +168,10 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/payments/disputes",
   "/api/admin/payouts",
   "/api/consultant/payouts/instant",
+  "/api/consultant/payout-accounts",
+  "/api/digital-products/*/purchase",
+  "/api/digital-products/*/claim",
+  "/api/digital-products/purchases/*/verify",
   "/api/admin/refunds",
   "/api/admin/ops-proposals",
   "/api/admin/tds",
@@ -202,6 +206,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/organizations/*/rate-cards",
   "/api/organizations/*/payouts",
   "/api/organizations/*/payout-account",
+  "/api/organizations/*/expert-payout-routing",
   "/api/organizations/*/members",
   "/api/organizations/*/invitations",
 ];

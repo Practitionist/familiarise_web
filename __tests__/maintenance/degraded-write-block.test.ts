@@ -291,3 +291,34 @@ describe("unreadable maintenance state", () => {
     }
   });
 });
+
+describe("standalone-sale and payout-account money writes", () => {
+  const writes: [string, string][] = [
+    ["POST", "/api/digital-products/prod_1/purchase"],
+    ["POST", "/api/digital-products/prod_1/claim"],
+    ["POST", "/api/digital-products/purchases/pur_1/verify"],
+    ["POST", "/api/consultant/payout-accounts"],
+    ["PATCH", "/api/consultant/payout-accounts/acc_1"],
+    ["DELETE", "/api/consultant/payout-accounts/acc_1"],
+    ["POST", "/api/consultant/payout-accounts/freeze"],
+    ["POST", "/api/consultant/payout-accounts/reverse-penny-drop"],
+    ["PATCH", "/api/organizations/org_1/expert-payout-routing"],
+  ];
+
+  it.each(writes)(
+    "%s %s is refused in DEGRADED and when the state is unreadable",
+    (method, path) => {
+      expect(isWriteBlockedInDegraded(path, method)).toBe(true);
+      expect(isFailClosedWhenUnreadable(path, method)).toBe(true);
+    },
+  );
+
+  it("leaves their reads and the product editor's own writes open", () => {
+    expect(
+      isWriteBlockedInDegraded("/api/consultant/payout-accounts", "GET"),
+    ).toBe(false);
+    expect(
+      isWriteBlockedInDegraded("/api/digital-products/prod_1", "PATCH"),
+    ).toBe(false);
+  });
+});

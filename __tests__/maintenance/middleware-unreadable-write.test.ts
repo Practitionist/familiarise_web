@@ -169,3 +169,44 @@ describe("Server-Timing", () => {
     expect(res.headers.get("Server-Timing")).toBeNull();
   });
 });
+
+describe("the standalone sale at the edge, by phase", () => {
+  const purchase = () =>
+    new NextRequest("http://localhost/api/digital-products/prod_1/purchase", {
+      method: "POST",
+      headers: { cookie: "better-auth.session_token=signed-in" },
+    });
+  const verify = () =>
+    new NextRequest(
+      "http://localhost/api/digital-products/purchases/pur_1/verify",
+      {
+        method: "POST",
+        headers: { cookie: "better-auth.session_token=signed-in" },
+      },
+    );
+
+  it.each([
+    ["DEGRADED", { ...OFF, phase: "DEGRADED" }],
+    ["OFFLINE", { ...OFF, phase: "OFFLINE" }],
+    ["unreadable", { ...OFF, unreadable: true }],
+  ])(
+    "refuses the purchase and its verify with 503 when %s",
+    async (_, state) => {
+      fresh.mockResolvedValue(state);
+
+      expect((await middleware(purchase())).status).toBe(503);
+      expect((await middleware(verify())).status).toBe(503);
+    },
+  );
+
+  it("lets both through when the phase is OFF", async () => {
+    fresh.mockResolvedValue(OFF);
+
+    expect(
+      (await middleware(purchase())).headers.get("x-middleware-next"),
+    ).toBe("1");
+    expect((await middleware(verify())).headers.get("x-middleware-next")).toBe(
+      "1",
+    );
+  });
+});
