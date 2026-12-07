@@ -26,7 +26,7 @@ The organisation rail has no engine switch. It always uses the computation in [O
 
 ## The base: gross consideration
 
-Section 194-O taxes the gross amount of the sale, not the platform's commission. The base for a consultant payout is therefore the gross of the earnings in the payout, after proportional refunds, and without GST: `ConsultantEarnings.grossAmount` is `Payment.originalAmount`, the list price before discounts, credits and tax. `earningsGrossPaise` sums it and subtracts the part of the gross that matches any refunded share. For example, Hannah's three ₹5,000 sessions have a gross of 1,500,000 paise although her share after the platform fee is 1,200,000, and 1,500,000 is the base.
+Section 194-O taxes the gross amount of the sale, not the platform's commission. The base for a consultant payout is therefore the gross of the earnings in the payout, after proportional refunds, and without GST: `ConsultantEarnings.grossAmount` is `Payment.originalAmountPaise`, the list price before discounts, credits and tax. `earningsGrossPaise` sums it and subtracts the part of the gross that matches any refunded share. For example, Hannah's three ₹5,000 sessions have a gross of 1,500,000 paise although her share after the platform fee is 1,200,000, and 1,500,000 is the base.
 
 ## The rate
 

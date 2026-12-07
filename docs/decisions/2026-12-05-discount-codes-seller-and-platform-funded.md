@@ -23,7 +23,7 @@ Read from the code on 5 December 2026.
 
 1. **One pricing function.** `deriveCheckoutAmount()` in `lib/payments/pricing/derive-checkout-amount.ts` takes the list price and applies, in order: one pre-tax discount (a code, or the referee's welcome discount when there is no code), GST on the discounted base, then referral credits against the tax-inclusive total.
 2. **The platform pays, within a floor.** Every platform-funded stage together stays within `platformFundedCapPaise()` (`lib/payments/pricing/platform-funded-cap.ts`): the take on the list price less a worst-case gateway estimate of 3.54% of the largest amount the order can charge (the list price, plus GST when registered). A code whose cap is zero is refused with `DISCOUNT_NOT_APPLICABLE`.
-3. **The seller is paid on the list price.** `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` takes `Payment.originalAmount` (the list price) as the gross. The fee and the seller's share are both computed from it. No discount today reduces a seller's earnings.
+3. **The seller is paid on the list price.** `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` takes `Payment.originalAmountPaise` (the list price) as the gross. The fee and the seller's share are both computed from it. No discount today reduces a seller's earnings.
 4. **The discount is not stored.** `Payment` stores `originalAmount`, `taxAmount`, `amount`, `discountCodeId` and `welcomeDiscountPaise`. Readers recover the discount by subtraction. The booking journal debits it to the `DISCOUNT` ledger account, and referral credits to `PLATFORM_PROMO`.
 5. **The invoice.** GST is charged on the discounted base. The tax invoice's taxable value is the discounted price, and the PDF shows a "Discount" line computed from `originalAmount` less the taxable value.
 6. **Uses.** A use is taken when the pending payment is created, under a row lock on the code, after the code is re-validated (`settleCheckoutLegs()` in `lib/payments/checkout/commit/payment-legs.ts`). It is returned when a pending payment expires or fails (`returnDiscountUse()`), and kept after a refund. There is one limit, `maxUses`, for all buyers together.
@@ -46,12 +46,12 @@ Earlier decisions this record builds on (issue #3222): two tagged kinds; a platf
 
 This is the whole design in one sentence, and the rest follows from it.
 
-- **Seller code.** The net price is worked out first: list price less the code's discount. The net price is then the base of everything: it is what `deriveCheckoutAmount()` receives as `basePaise`, what is stored as `Payment.originalAmount`, what GST is charged on, what the fee is taken from and what the seller's share is computed from.
+- **Seller code.** The net price is worked out first: list price less the code's discount. The net price is then the base of everything: it is what `deriveCheckoutAmount()` receives as `basePaise`, what is stored as `Payment.originalAmountPaise`, what GST is charged on, what the fee is taken from and what the seller's share is computed from.
 - **Platform code.** Unchanged. It is the `discount` argument inside `deriveCheckoutAmount()`, capped by the platform floor, and the seller is paid on the list price.
 
 Why this shape:
 
-- **No change to earnings, the ledger, refunds or credit notes.** They all read `Payment.originalAmount` and `Payment.amount`, and for a seller-coded sale those already hold the right numbers. `lib/payments/payouts/**`, `lib/payments/operations/refund.ts` and `app/api/webhooks/utils.ts` are not edited.
+- **No change to earnings, the ledger, refunds or credit notes.** They all read `Payment.originalAmountPaise` and `Payment.amount`, and for a seller-coded sale those already hold the right numbers. `lib/payments/payouts/**`, `lib/payments/operations/refund.ts` and `app/api/webhooks/utils.ts` are not edited.
 - **The profitability floor holds by construction.** Any platform-funded stage on the same order (referral credits today, and whatever comes later) is capped by `platformFundedCapPaise()` on the base it is given, which is now the net price. Credits can never exceed the take actually earned.
 - **The fee waiver keeps working.** A waiver is refused on an order that carries platform promo. A seller-coded order carries none, and the existing test (`carriesPromo` in `lib/payments/pricing/platform-fee.ts`) reads it that way without a change.
 - **The product capture needs no new arithmetic.** The order's notes still carry a base and a tax that add up to the amount charged.
@@ -75,13 +75,13 @@ All additive.
 
 A ₹1,000 product, a seller code for 20%, a GST-registered platform, a buyer in India.
 
-| Line            | Rule                                                   | Amount    |
-| --------------- | ------------------------------------------------------ | --------- |
-| List price      | The product's price                                    | ₹1,000.00 |
-| Seller discount | 20% of the list price, rounded to the paisa            | −₹200.00  |
-| Net price       | List less discount; stored as `Payment.originalAmount` | ₹800.00   |
-| GST             | 18% of the net price                                   | ₹144.00   |
-| Buyer pays      | Net plus GST                                           | ₹944.00   |
+| Line            | Rule                                                        | Amount    |
+| --------------- | ----------------------------------------------------------- | --------- |
+| List price      | The product's price                                         | ₹1,000.00 |
+| Seller discount | 20% of the list price, rounded to the paisa                 | −₹200.00  |
+| Net price       | List less discount; stored as `Payment.originalAmountPaise` | ₹800.00   |
+| GST             | 18% of the net price                                        | ₹144.00   |
+| Buyer pays      | Net plus GST                                                | ₹944.00   |
 
 What each side keeps, by how the buyer arrived (illustrative rates: 10% own link, 20% marketplace; the approved rates are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register); the gateway figure is the code's worst-case estimate, 3.54% of ₹944):
 
@@ -128,7 +128,7 @@ A refund returns what the buyer paid. The credit note is proportional to the inv
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Own-link and marketplace rate        | The source is resolved as for any sale; the rate applies to the net price (decided, 1).                                                          |
 | Fee waiver                           | Unaffected. A waived sale has a zero fee on the net price.                                                                                       |
-| Organisation rate card               | Applies to the net price, since the gross it reads is `Payment.originalAmount`.                                                                  |
+| Organisation rate card               | Applies to the net price, since the gross it reads is `Payment.originalAmountPaise`.                                                             |
 | Referral welcome discount            | Not on products in the first build (P1). When bookings get seller codes: a code replaces the welcome discount, so pricing is called without one. |
 | Referral credits                     | Not on products in the first build (P1). When allowed: capped on the net price, by construction.                                                 |
 | Platform code                        | One discount per order: an order carries a seller code or a platform code, never both.                                                           |
