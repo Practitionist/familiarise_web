@@ -52,11 +52,11 @@ jest.mock("../../lib/prisma", () => ({
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
     // Why: the invoice POST route now emits an `invoice.issued` webhook
     // via dispatchWebhookEvent, which queries WebhookEndpoint then
-    // optionally inserts OutboundWebhookDelivery rows. Stub both so the
+    // optionally inserts WebhookOutbox rows. Stub both so the
     // dispatch helper short-circuits cleanly when no endpoints exist
     // (the canonical case for this test). Empty findMany → no createMany.
     webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-    outboundWebhookDelivery: { createMany: jest.fn() },
+    webhookOutbox: { createMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -184,11 +184,11 @@ function wireTxShim() {
           webhookEndpoint: { findMany: jest.Mock };
         }
       ).webhookEndpoint,
-      outboundWebhookDelivery: (
+      webhookOutbox: (
         mockedPrisma as unknown as {
-          outboundWebhookDelivery: { createMany: jest.Mock };
+          webhookOutbox: { createMany: jest.Mock };
         }
-      ).outboundWebhookDelivery,
+      ).webhookOutbox,
     };
     return (fn as (tx: unknown) => unknown)(tx);
   });

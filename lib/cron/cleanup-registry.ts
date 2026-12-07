@@ -697,10 +697,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin dispatch-outbound-webhooks
-  "dispatch-outbound-webhooks": {
+  // @cleanup-twin drain-webhook-outbox
+  "drain-webhook-outbox": {
     meta: {
-      title: "Dispatch outbound webhooks",
+      title: "Drain webhook outbox",
       description: "Deliver queued organisation webhooks",
       category: "Messaging",
       manualRun: "inline",
@@ -714,7 +714,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "dispatch-outbound-webhooks",
+        job: "drain-webhook-outbox",
         run: async (req) => {
           const { dispatchOutboundWebhooks } =
             await import("@/scripts/cleanup/dispatch-outbound-webhooks");
@@ -2314,10 +2314,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin retry-failed-emails
-  "retry-failed-emails": {
+  // @cleanup-twin drain-email-outbox
+  "drain-email-outbox": {
     meta: {
-      title: "Retry failed emails",
+      title: "Drain email outbox",
       description: "Resend emails whose delivery failed",
       category: "Messaging",
       manualRun: "inline",
@@ -2331,7 +2331,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "retry-failed-emails",
+        job: "drain-email-outbox",
         run: async (req) => {
           const { retryFailedEmails } =
             await import("@/jobs/email/retry-failed-emails");
@@ -2354,10 +2354,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
-  // @cleanup-twin retry-moderation-enforcement
-  "retry-moderation-enforcement": {
+  // @cleanup-twin drain-vendor-revocations
+  "drain-vendor-revocations": {
     meta: {
-      title: "Retry moderation enforcement",
+      title: "Drain vendor revocations",
       description: "Re-apply chat moderation writes that failed at Stream",
       category: "Messaging",
       manualRun: "inline",
@@ -2371,7 +2371,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     build: () =>
       cleanupRoute({
-        job: "retry-moderation-enforcement",
+        job: "drain-vendor-revocations",
         run: async () => {
           const { retryModerationEnforcement } =
             await import("@/scripts/cleanup/retry-moderation-enforcement");

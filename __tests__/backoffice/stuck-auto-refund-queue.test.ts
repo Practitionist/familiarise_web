@@ -53,7 +53,7 @@ const mockDb = strict("prisma", {
   organizationInvoice: mockEmpty("organizationInvoice"),
   dispute: mockEmpty("dispute"),
   webhookEvent: mockEmpty("webhookEvent"),
-  failedEmail: mockEmpty("failedEmail"),
+  emailOutbox: mockEmpty("emailOutbox"),
   notificationOutbox: mockEmpty("notificationOutbox"),
   parkedCapture: mockEmpty("parkedCapture"),
   $queryRaw: jest.fn(async () => []),

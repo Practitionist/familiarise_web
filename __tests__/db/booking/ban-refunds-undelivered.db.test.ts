@@ -150,7 +150,7 @@ async function linkProfiles(userId: string) {
     where: { userId },
     select: { id: true },
   });
-  const consultee = await prisma.consulteeProfile.findFirst({
+  const consultee = await prisma.learnerProfile.findFirst({
     where: { userId },
     select: { id: true },
   });

@@ -7,7 +7,7 @@
  * session times: the stage is the latest of hour 12 / 24 / 36 since the
  * capture the row has reached, the
  * bell is keyed per stage through the notification outbox and the email
- * through its own FailedEmail row, so a re-run repeats neither.
+ * through its own EmailOutbox row, so a re-run repeats neither.
  */
 
 jest.mock("@sentry/nextjs", () => ({
@@ -28,7 +28,7 @@ jest.mock("../../lib/prisma", () => {
     appointment: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(async () => []),
     notificationOutbox: { findMany: jest.fn().mockResolvedValue([]) },
-    failedEmail: { findMany: jest.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
@@ -73,7 +73,7 @@ const HOUR = 60 * 60 * 1000;
 const db = prisma as unknown as {
   subscription: { findMany: jest.Mock };
   notificationOutbox: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock };
+  emailOutbox: { findMany: jest.Mock };
 };
 
 function waitingSubscription(ageHours: number) {
@@ -97,7 +97,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   db.notificationOutbox.findMany.mockResolvedValue([]);
-  db.failedEmail.findMany.mockResolvedValue([]);
+  db.emailOutbox.findMany.mockResolvedValue([]);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -155,7 +155,7 @@ describe("nudgeUnscheduledSubscriptions", () => {
     expect(mockNudgeBell).toHaveBeenCalledTimes(1);
     expect(mockNudgeEmail).toHaveBeenCalledTimes(2);
 
-    db.failedEmail.findMany.mockResolvedValue([
+    db.emailOutbox.findMany.mockResolvedValue([
       { entityRef: "subscription:sub_1:h24" },
     ]);
     const again = await expireStaleRequests();

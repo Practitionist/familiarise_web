@@ -72,7 +72,7 @@ const mockDb = strict("prisma", {
   // The bell outbox exists, so the notice is staged in the reversing transaction.
   notificationOutbox: { upsert: jest.fn() },
   user: {},
-  failedEmail: {},
+  emailOutbox: {},
   $transaction: jest.fn(
     async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
   ),

@@ -25,8 +25,8 @@ export const ERASED_BATCH_REVIEW = "review:erased_recipient";
 type MailTx = Pick<
   Tx,
   | "newsletterMailingListMember"
-  | "failedEmail"
-  | "failedEmailBatch"
+  | "emailOutbox"
+  | "emailBatchOutbox"
   | "consentArtifact"
 >;
 
@@ -73,7 +73,7 @@ export async function scrubMailFootprintTx(
     subjectIds: subjects.map((row) => row.consentSubjectId),
     now,
   });
-  const emails = await tx.failedEmail.updateMany({
+  const emails = await tx.emailOutbox.updateMany({
     where: { status: UNSETTLED, ...theirs },
     data: {
       status: "DEAD_LETTER",
@@ -85,13 +85,13 @@ export async function scrubMailFootprintTx(
   });
   // Every row, settled ones included; the relay and the replay refuse the marker.
   const marker = erasedRecipientMarker(email);
-  const recipients = await tx.failedEmail.updateMany({
+  const recipients = await tx.emailOutbox.updateMany({
     where: theirs,
     data: { recipient: marker },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
   // body is about the person, so it is redacted too.
-  const entityRefs = await tx.failedEmail.updateMany({
+  const entityRefs = await tx.emailOutbox.updateMany({
     where: {
       OR: ["newsletter", "contact"].map((kind) => ({
         entityRef: { equals: `${kind}:${email}`, mode: "insensitive" as const },
@@ -105,7 +105,7 @@ export async function scrubMailFootprintTx(
     },
   });
   // A contact form replies to the visitor; null, not the marker, keeps a replay sendable.
-  const replyTos = await tx.failedEmail.updateMany({
+  const replyTos = await tx.emailOutbox.updateMany({
     where: { replyTo: { equals: email, mode: "insensitive" } },
     data: { replyTo: null },
   });
@@ -137,7 +137,7 @@ async function scrubBatches(
   >
 > {
   // Batch addresses come from `NewsletterMailingListMember.email`, which is stored normalised.
-  const rows = await tx.failedEmailBatch.findMany({
+  const rows = await tx.emailBatchOutbox.findMany({
     where: { payload: { array_contains: [{ to: email }] } },
     select: { id: true, status: true, payload: true, firstAttemptAt: true },
   });
@@ -154,7 +154,7 @@ async function scrubBatches(
     if (payload.length === parsed.data.length) continue;
 
     if (row.status === "SENT" || row.status === "DEAD_LETTER") {
-      const scrubbed = await tx.failedEmailBatch.updateMany({
+      const scrubbed = await tx.emailBatchOutbox.updateMany({
         where: { id: row.id, status: row.status },
         data: { payload },
       });
@@ -162,7 +162,7 @@ async function scrubBatches(
       continue;
     }
     if (!row.firstAttemptAt && payload.length > 0) {
-      const narrowed = await tx.failedEmailBatch.updateMany({
+      const narrowed = await tx.emailBatchOutbox.updateMany({
         where: { id: row.id, status: UNSETTLED, firstAttemptAt: null },
         data: { payload },
       });
@@ -171,7 +171,7 @@ async function scrubBatches(
         continue;
       }
     }
-    const dead = await tx.failedEmailBatch.updateMany({
+    const dead = await tx.emailBatchOutbox.updateMany({
       where: { id: row.id, status: UNSETTLED },
       data: {
         status: "DEAD_LETTER",

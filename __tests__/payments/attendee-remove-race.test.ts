@@ -125,7 +125,7 @@ function runInteractiveTransaction(fn: unknown) {
     },
     // An unpaid seat owes no refund, so no marker is stamped.
     payment: { findFirst: async () => null },
-    streamRevocationRetry: createMockRevocationRetryTable(),
+    streamRevocationOutbox: createMockRevocationRetryTable(),
   });
 }
 

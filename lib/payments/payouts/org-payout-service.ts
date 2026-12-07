@@ -2381,7 +2381,7 @@ async function stageOrgPayoutEmailsInTx(
     reason?: string | null;
   },
 ): Promise<StagedRecipientEmail[]> {
-  if (!tx.membership || !tx.user || !tx.failedEmail) {
+  if (!tx.membership || !tx.user || !tx.emailOutbox) {
     return [];
   }
   const members = await tx.membership.findMany({

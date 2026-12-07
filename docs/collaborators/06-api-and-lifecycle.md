@@ -197,9 +197,9 @@ Removal, leaving, declining, expiry and loss of standing all call `endCollaborat
 
 **When Stream is down at removal.** The removal succeeds, every gate refuses the user from that moment, and the recorded revocation is retried until it lands. Details in [04](04-stream-chat-integration.md#when-stream-is-down-at-removal).
 
-**When the request dies after a commit.** After an accept: the row is accepted and its notices are staged; the grant heals as above. The seat holders' emails of a co-presenter change are the one notice staged after the commit, so they are not sent and the seat holders' bell is. After an ending: the row is ended, and the notices and the revocation are rows in the same commit; the notification outbox delivers the first and the `retry-moderation-enforcement` job drives the second.
+**When the request dies after a commit.** After an accept: the row is accepted and its notices are staged; the grant heals as above. The seat holders' emails of a co-presenter change are the one notice staged after the commit, so they are not sent and the seat holders' bell is. After an ending: the row is ended, and the notices and the revocation are rows in the same commit; the notification outbox delivers the first and the `drain-vendor-revocations` job drives the second.
 
-**What the scheduled jobs finish.** Owed Stream revocations (`retry-moderation-enforcement`, every 30 minutes). Lapsed invitations and their reminders (`expire-stale-collaborator-invites`, daily). Earnings a capture could not write (`sync-payment-earnings`, at the stored capture time; see [03](03-revenue-sharing.md)). Staged notices that were not attempted (the notification outbox).
+**What the scheduled jobs finish.** Owed Stream revocations (`drain-vendor-revocations`, every 30 minutes). Lapsed invitations and their reminders (`expire-stale-collaborator-invites`, daily). Earnings a capture could not write (`sync-payment-earnings`, at the stored capture time; see [03](03-revenue-sharing.md)). Staged notices that were not attempted (the notification outbox).
 
 **Known limits.** The capture time and the period timestamps come from two clocks; the meeting extension does not take the plan lock; freedom from deadlock is argued from the lock order. They are listed with the rest in [the decision record](../decisions/2026-11-16-collaborators.md#limits-that-remain).
 

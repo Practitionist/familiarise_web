@@ -68,7 +68,7 @@ export type SeededWebinar = Awaited<ReturnType<typeof seedWebinar>>;
 /** A buyer who can check out: a consultee profile with a billing state. */
 export async function seedSeatBuyer() {
   const { userId } = await seedUser("CONSULTEE");
-  await prisma.consulteeProfile.create({
+  await prisma.learnerProfile.create({
     data: { userId, billingStateCode: "29" },
   });
   return { userId };

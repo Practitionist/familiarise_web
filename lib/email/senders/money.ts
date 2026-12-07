@@ -218,7 +218,7 @@ export async function prepareDigitalProductPurchaseEmail(
 
 export type ReceiptStagingTx = Pick<
   Tx,
-  "idempotencyRecord" | "failedEmail" | "emailSuppression"
+  "idempotencyRecord" | "emailOutbox" | "emailSuppression"
 >;
 
 /** Stages the receipt inside `tx` at most once per purchase; the caller attempts it after commit. */

@@ -59,7 +59,7 @@ jest.mock("../../lib/prisma", () => {
         throw new Error("outbox insert timed out");
       }),
     },
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };

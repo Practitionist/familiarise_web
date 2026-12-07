@@ -375,7 +375,7 @@ function makeTx(): Tx {
     },
     // Present in production; the notice stager itself is stubbed above.
     user: { findMany: jest.fn(async () => []) },
-    failedEmail: { create: jest.fn() },
+    emailOutbox: { create: jest.fn() },
   });
 }
 

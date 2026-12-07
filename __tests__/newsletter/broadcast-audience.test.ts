@@ -27,7 +27,7 @@ jest.mock("@/lib/prisma", () => ({
     consentArtifact: {
       findMany: (...args: unknown[]) => mockArtifacts(...args),
     },
-    failedEmailBatch: {
+    emailBatchOutbox: {
       upsert: (...args: unknown[]) => mockBatchUpsert(...args),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },

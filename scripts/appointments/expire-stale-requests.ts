@@ -1957,7 +1957,7 @@ async function nudgeUnscheduledSubscriptions(
     if (candidates.length === 0) return { nudged: 0, errors };
 
     // Two outboxes, two guards: the bell's NotificationOutbox row and the
-    // email's FailedEmail row, so one arm's lapse never silences the other.
+    // email's EmailOutbox row, so one arm's lapse never silences the other.
     const [bellStaged, emailStaged] = await Promise.all([
       prisma.notificationOutbox
         .findMany({
@@ -1967,7 +1967,7 @@ async function nudgeUnscheduledSubscriptions(
           select: { transactionId: true },
         })
         .then((rows) => new Set(rows.map((row) => row.transactionId))),
-      prisma.failedEmail
+      prisma.emailOutbox
         .findMany({
           where: {
             emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
@@ -2161,7 +2161,7 @@ async function alertExpiringRequests(
           select: { transactionId: true },
         })
         .then((rows) => new Set(rows.map((row) => row.transactionId))),
-      prisma.failedEmail
+      prisma.emailOutbox
         .findMany({
           where: {
             emailType: REQUEST_EXPIRING_EMAIL_TYPE,

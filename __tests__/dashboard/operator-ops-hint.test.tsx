@@ -69,7 +69,7 @@ jest.mock("../../lib/data/appointment-detail", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: async () => ({ userId: "u-learner" }),
     },
   },

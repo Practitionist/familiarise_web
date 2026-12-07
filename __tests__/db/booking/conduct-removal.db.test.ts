@@ -269,7 +269,7 @@ const pastDeadline = (caseId: string) =>
   });
 
 const intents = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.findMany({
+  prisma.streamRevocationOutbox.findMany({
     where: { planId: appointmentId, userId },
     select: {
       kind: true,

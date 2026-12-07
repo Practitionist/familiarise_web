@@ -34,7 +34,7 @@ export async function enqueueStreamRevocationRetries(
   db: Tx = prisma,
 ): Promise<void> {
   if (targets.length === 0) return;
-  await db.streamRevocationRetry.updateMany({
+  await db.streamRevocationOutbox.updateMany({
     where: {
       erasureRequestId: null,
       status: { not: "SUCCEEDED" },
@@ -52,7 +52,7 @@ export async function enqueueStreamRevocationRetries(
       resumeAfter: null,
     },
   });
-  await db.streamRevocationRetry.createMany({
+  await db.streamRevocationOutbox.createMany({
     data: targets.map((t) => ({
       kind: t.kind,
       userId: t.userId,

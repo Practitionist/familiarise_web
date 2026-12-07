@@ -333,7 +333,7 @@ export interface ParkedConsultationSweepResult {
   errors: string[];
 }
 
-/** Owes the client's DM and room removal after the commit; `retry-moderation-enforcement` drives it, not this money sweep. */
+/** Owes the client's DM and room removal after the commit; `drain-vendor-revocations` drives it, not this money sweep. */
 async function oweParkedAccessRevocation(
   row: ParkedRow,
   appointmentId: string,

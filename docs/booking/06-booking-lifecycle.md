@@ -119,9 +119,9 @@ erDiagram
     Payment }o--o| Appointment : "links to"
     Payment }o--|| User : "belongs to"
 
-    Consultation }o--|| ConsulteeProfile : "requested by"
-    Subscription }o--|| ConsulteeProfile : "requested by"
-    Trial }o--|| ConsulteeProfile : "requested by"
+    Consultation }o--|| LearnerProfile : "requested by"
+    Subscription }o--|| LearnerProfile : "requested by"
+    Trial }o--|| LearnerProfile : "requested by"
     Trial }o--o| Subscription : "converts to"
 
 
@@ -1407,7 +1407,7 @@ cancel     Refund row PENDING (reserves the amount) -> gateway -> refund.process
              earnings not yet clawed back -> cascade-refund-earnings (`1-59/15 * * * *`, ~15 min)
 ```
 
-The Netlify scheduled ticker (`netlify/functions/cron-tick.mts`, every 5 minutes) drives the ten money-sensitive rows of this table — `sweep-stuck-webhook-events`, `cascade-refund-earnings`, `reconcile-refunds`, `abandoned-payments`, `reconcile-payment-status`, `reconcile-orphaned-confirmations`, `sweep-orphaned-topup-captures`, `dispatch-outbound-webhooks`, `sync-payment-earnings` and `release-earnings` — as an HTTP twin under `/api/cleanup/*`, because GitHub Actions' own sub-hourly schedules deliver roughly once every hundred minutes rather than once a minute (ADR 22). Every other job in the table above still runs on its GitHub Actions schedule alone.
+The Netlify scheduled ticker (`netlify/functions/cron-tick.mts`, every 5 minutes) drives the ten money-sensitive rows of this table — `sweep-stuck-webhook-events`, `cascade-refund-earnings`, `reconcile-refunds`, `abandoned-payments`, `reconcile-payment-status`, `reconcile-orphaned-confirmations`, `sweep-orphaned-topup-captures`, `drain-webhook-outbox`, `sync-payment-earnings` and `release-earnings` — as an HTTP twin under `/api/cleanup/*`, because GitHub Actions' own sub-hourly schedules deliver roughly once every hundred minutes rather than once a minute (ADR 22). Every other job in the table above still runs on its GitHub Actions schedule alone.
 
 ### Why sweeps go wrong
 

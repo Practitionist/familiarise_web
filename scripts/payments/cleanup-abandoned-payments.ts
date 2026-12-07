@@ -1224,7 +1224,7 @@ async function expireOneLapsedRequest(
 /**
  * #1703 D2 — the half-window reminder. A request approved but unpaid gets one
  * nudge when half the pay-link window is left (12 h of 24). State-as-outbox
- * (ADR 27): the guard is the FailedEmail row the first send staged, keyed on
+ * (ADR 27): the guard is the EmailOutbox row the first send staged, keyed on
  * `payment:<id>` + the reminder email type, so a re-run finds it and skips.
  * Never after payment (the cohort and a re-read require a PENDING payment on
  * an APPROVED_PENDING_PAYMENT request) and never after expiry (`expiresAt`
@@ -1383,7 +1383,7 @@ async function findReminderCandidates(
 /** The outbox rows the earlier reminders staged, by payment id. */
 async function alreadyReminded(paymentIds: string[]): Promise<Set<string>> {
   if (paymentIds.length === 0) return new Set();
-  const rows = await prisma.failedEmail.findMany({
+  const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: PAYMENT_LINK_REMINDER_EMAIL_TYPE,
       entityRef: { in: paymentIds.map((id) => `payment:${id}`) },

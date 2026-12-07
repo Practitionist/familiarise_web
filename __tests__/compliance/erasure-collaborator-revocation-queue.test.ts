@@ -12,7 +12,7 @@ type RetryRow = {
   planId: string;
   status: string;
 };
-/** The `StreamRevocationRetry` table, shared by the transaction and the client. */
+/** The `StreamRevocationOutbox` table, shared by the transaction and the client. */
 let retryRows: RetryRow[] = [];
 const mockRetryTable = {
   createMany: jest.fn(async (args: unknown) => {
@@ -71,7 +71,7 @@ const mockClient = {
   $executeRaw: jest.fn(),
   // The ended row is no longer on the team, so the drive goes ahead.
   collaborator: { findFirst: jest.fn(async () => null) },
-  streamRevocationRetry: mockRetryTable,
+  streamRevocationOutbox: mockRetryTable,
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -108,7 +108,7 @@ const tx = {
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     findFirst: jest.fn(async () => null),
   },
-  consulteeProfile: { updateMany: none() },
+  learnerProfile: { updateMany: none() },
   trial: { updateMany: none(), count: jest.fn(async () => 0) },
   consultation: { updateMany: none(), count: jest.fn(async () => 0) },
   subscription: { count: jest.fn(async () => 0) },
@@ -131,7 +131,7 @@ const tx = {
   $queryRaw: jest.fn(async () => [{ ready: true }]),
   account: { deleteMany: none() },
   erasureRequest: { findFirst: mockRequest },
-  streamRevocationRetry: mockRetryTable,
+  streamRevocationOutbox: mockRetryTable,
 };
 const db = {
   user: {
@@ -143,7 +143,7 @@ const db = {
   },
   membership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationRetry: mockRetryTable,
+  streamRevocationOutbox: mockRetryTable,
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 

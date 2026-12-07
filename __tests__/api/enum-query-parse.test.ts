@@ -9,7 +9,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockUserFindMany(...a),
       count: jest.fn().mockResolvedValue(0),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "u-1" }),
     },
     membership: { findMany: jest.fn().mockResolvedValue([]) },

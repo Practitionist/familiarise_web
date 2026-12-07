@@ -312,10 +312,10 @@ export async function POST(req: NextRequest) {
     const startTime = new Date(startsAt);
     const endTime = new Date(endsAt);
 
-    // Lazy-create ConsulteeProfile on first consumer action — org-workspace
+    // Lazy-create LearnerProfile on first consumer action — org-workspace
     // operators and consultants who book approvals will otherwise 404 here.
     await ensureConsulteeProfile(prisma, session.user.id);
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const consulteeProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
       // The name the expert's notice shows.
       include: { user: { select: { name: true } } },

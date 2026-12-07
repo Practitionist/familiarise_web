@@ -802,7 +802,7 @@ async function stageConsultantPayoutNotice(
   if (
     resolvedUserId &&
     typeof tx.user?.findMany === "function" &&
-    typeof tx.failedEmail?.create === "function"
+    typeof tx.emailOutbox?.create === "function"
   ) {
     emails = await stagePayoutStatusEmail(tx, {
       userId: resolvedUserId,
@@ -876,7 +876,7 @@ async function flushConsultantPayoutNotice(
             ),
           ]
         : typeof prisma.user?.findMany === "function" &&
-            typeof prisma.failedEmail?.create === "function"
+            typeof prisma.emailOutbox?.create === "function"
           ? [
               stagePayoutStatusEmail(prisma, {
                 userId: notice.userId,

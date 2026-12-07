@@ -39,13 +39,13 @@ import {
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import type {
   EmailSuppression,
-  FailedEmail,
-  FailedEmailBatch,
+  EmailOutbox,
+  EmailBatchOutbox,
   Prisma,
 } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
 
-function makeRow(overrides: Partial<FailedEmail> = {}): FailedEmail {
+function makeRow(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
   return {
     id: "fe-1",
     recipient: "user@example.com",
@@ -73,8 +73,8 @@ function makeRow(overrides: Partial<FailedEmail> = {}): FailedEmail {
 }
 
 function makeBatchRow(
-  overrides: Partial<FailedEmailBatch> = {},
-): FailedEmailBatch {
+  overrides: Partial<EmailBatchOutbox> = {},
+): EmailBatchOutbox {
   return {
     id: "feb-1",
     idempotencyKey: "NEWSLETTER_BROADCAST/abc",
@@ -95,25 +95,25 @@ function makeBatchRow(
 // #1647 — the store grew a suppression read and the batch outbox; both are
 // empty unless a test hands them rows.
 function makePrismaStub(
-  initialRow: FailedEmail,
+  initialRow: EmailOutbox,
   extra: {
     suppressions?: Pick<EmailSuppression, "email" | "reason">[];
-    batches?: FailedEmailBatch[];
+    batches?: EmailBatchOutbox[];
   } = {},
 ) {
   // A write filtered on status is a settle; an unfiltered one is an anchor stamp.
-  const updates: Prisma.FailedEmailUpdateManyArgs[] = [];
-  const batchUpdates: Prisma.FailedEmailBatchUpdateManyArgs[] = [];
-  const stamps: Prisma.FailedEmailUpdateManyArgs[] = [];
-  const batchStamps: Prisma.FailedEmailBatchUpdateManyArgs[] = [];
+  const updates: Prisma.EmailOutboxUpdateManyArgs[] = [];
+  const batchUpdates: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
+  const stamps: Prisma.EmailOutboxUpdateManyArgs[] = [];
+  const batchStamps: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
   const suppressions = extra.suppressions ?? [];
   const prisma: FailedEmailStore = {
     user: { findUnique: jest.fn().mockResolvedValue(null) },
-    failedEmail: {
+    emailOutbox: {
       findMany: jest.fn().mockResolvedValue([initialRow]),
       updateMany: jest
         .fn()
-        .mockImplementation((args: Prisma.FailedEmailUpdateManyArgs) => {
+        .mockImplementation((args: Prisma.EmailOutboxUpdateManyArgs) => {
           (args.where?.status ? updates : stamps).push(args);
           return Promise.resolve({ count: 1 });
         }),
@@ -125,11 +125,11 @@ function makePrismaStub(
         return hit ? { reason: hit.reason } : null;
       }),
     },
-    failedEmailBatch: {
+    emailBatchOutbox: {
       findMany: jest.fn().mockResolvedValue(extra.batches ?? []),
       updateMany: jest
         .fn()
-        .mockImplementation((args: Prisma.FailedEmailBatchUpdateManyArgs) => {
+        .mockImplementation((args: Prisma.EmailBatchOutboxUpdateManyArgs) => {
           (args.where?.status ? batchUpdates : batchStamps).push(args);
           return Promise.resolve({ count: 1 });
         }),
@@ -353,7 +353,7 @@ describe("runEmailRetryTick — pacing (#1654)", () => {
     const rows = [makeRow({ id: "fe-a" }), makeRow({ id: "fe-b" })];
     const prisma: FailedEmailStore = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         findMany: jest.fn().mockResolvedValue(rows),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -361,7 +361,7 @@ describe("runEmailRetryTick — pacing (#1654)", () => {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
       },
-      failedEmailBatch: {
+      emailBatchOutbox: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn(),
       },
@@ -500,7 +500,7 @@ describe("runEmailRetryTick — suppression and batch outbox (#1647)", () => {
     const stub = makePrismaStub(makeRow({ status: "SENT" }), {
       batches: [batch],
     });
-    stub.prisma.failedEmail.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
     const batchSend = jest.fn().mockResolvedValue({
       data: { data: [{ id: "re-b1" }] },
       error: null,
@@ -550,7 +550,7 @@ describe("runEmailRetryTick — no sender", () => {
 
     expect(result.scanned).toBe(0);
     expect(result.errors[0]).toContain("RESEND_API_KEY not configured");
-    expect(stub.prisma.failedEmail.findMany).not.toHaveBeenCalled();
+    expect(stub.prisma.emailOutbox.findMany).not.toHaveBeenCalled();
   });
 });
 
@@ -609,10 +609,10 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
     const row = makeRow();
     const prisma: FailedEmailStore = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         findMany: jest.fn(async () => [{ ...row }]),
         // Mirrors the SQL CAS: a settle needs an unsettled row, a stamp an unset anchor.
-        updateMany: jest.fn(async (args: Prisma.FailedEmailUpdateManyArgs) => {
+        updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
           if (args.where?.status) {
             if (row.status !== "PENDING" && row.status !== "RETRY") {
               return { count: 0 };
@@ -629,7 +629,7 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
       },
-      failedEmailBatch: {
+      emailBatchOutbox: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn(),
       },
@@ -861,14 +861,14 @@ describe("runEmailRetryTick — batch replay safety", () => {
     { from: "a@x", to: "Gone@Y", subject: "s", html: "<p/>" },
   ];
   function batchStub(
-    batch: FailedEmailBatch,
+    batch: EmailBatchOutbox,
     suppressions: Pick<EmailSuppression, "email" | "reason">[] = [],
   ) {
     const stub = makePrismaStub(makeRow(), {
       batches: [batch],
       suppressions,
     });
-    stub.prisma.failedEmail.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
     const batchSend = jest.fn().mockResolvedValue({
       data: { data: [{ id: "re-b" }] },
       error: null,
@@ -1010,8 +1010,8 @@ describe("runEmailRetryTick — conditional settles", () => {
   it("never overwrites a row another attempt settled while this send was in flight", async () => {
     const stub = makePrismaStub(makeRow());
     // The inline attempt marks the row SENT first, so every settle misses.
-    stub.prisma.failedEmail.updateMany = jest.fn(
-      async (args: Prisma.FailedEmailUpdateManyArgs) => {
+    stub.prisma.emailOutbox.updateMany = jest.fn(
+      async (args: Prisma.EmailOutboxUpdateManyArgs) => {
         if (args.where?.status) stub.updates.push(args);
         return { count: args.where?.status ? 0 : 1 };
       },
@@ -1037,7 +1037,7 @@ describe("runEmailRetryTick — conditional settles", () => {
     const stub = makePrismaStub(makeRow(), {
       batches: [makeBatchRow({ sentAt: new Date(FROZEN_NOW_MS) })],
     });
-    stub.prisma.failedEmail.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
 
     await runEmailRetryTick({
       prisma: stub.prisma,

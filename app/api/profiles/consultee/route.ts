@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const consulteeProfile = await prisma.learnerProfile.findUnique({
       where: { userId: parsedUserId.data.userId },
       include: {
         user: {
