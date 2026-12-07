@@ -30,7 +30,7 @@ imports. Tests must supply a faithful delegate instead of relying on an unlocked
 production fallback. Fail-open jobs may continue after a non-connection acquisition
 error only when the operation tolerates replay.
 
-`withCronLock` (`lib/cron/with-cron-lock.ts`) provides distributed mutual exclusion backed by a **Postgres lease on `SystemJobExecution`** (`status = 'RUNNING'` with a 15-minute default TTL and 35 minutes for payout/reconcile jobs), keeping Upstash Redis off the cron path. A financial job (`lib/cron/financial-jobs.ts`) additionally checks `assertNotInMaintenance()` and refuses during a `DEGRADED` or `OFFLINE` maintenance phase; a non-financial job exits only on `OFFLINE`. Unreadable or missing phase state refuses guarded work with `MAINTENANCE_STATE_UNREADABLE` and HTTP 503 without a `phase` marker, so the ticker records an operational failure rather than a planned hold.
+`withCronLock` (`lib/cron/with-cron-lock.ts`) provides distributed mutual exclusion backed by a **Postgres lease on `SystemJobExecution`** (`status = 'RUNNING'`; a job requests 15 minutes by default and 35 for payout/reconcile jobs, but `effectiveLeaseTtlMs` caps every lease at 90 seconds on every host and a live run renews it every 30 seconds, a third of the lease), keeping Upstash Redis off the cron path. A financial job (`lib/cron/financial-jobs.ts`) additionally checks `assertNotInMaintenance()` and refuses during a `DEGRADED` or `OFFLINE` maintenance phase; a non-financial job exits only on `OFFLINE`. An unreadable or missing Redis phase falls back to the Postgres `MaintenanceWindow` (`getMaintenanceState()`); only when Postgres fails too is guarded work refused with `MAINTENANCE_STATE_UNREADABLE` and HTTP 503 without a `phase` marker, so the ticker records an operational failure rather than a planned hold.
 
 Completion uses `updateMany` with the execution id and `status: RUNNING`; a worker
 whose execution was expired cannot overwrite that history. Only an owned,
@@ -104,7 +104,9 @@ structured `{"event":"cron-tick",...}` line. Do not infer a scheduled retry cont
 from the documented background-function retries; observe target completion independently.
 
 Each tick reads `ops:active_cron_platform` once. Missing/unreadable state fails
-open as required by AGENTS.md. The switch cannot stop already-running work or
+open as required by AGENTS.md; an unreadable read logs `cron-tick-fleet-switch-unreadable`
+(`timeout`, `http`, `unreadable`, `missing-credentials`) and the summary carries
+`fleetSwitch` (`read`, `absent`, `unreadable`). The switch cannot stop already-running work or
 prove exclusive delivery across hosts during a dependency failure.
 
 Sentry check-in failures log a structured rejection/unavailability event. A

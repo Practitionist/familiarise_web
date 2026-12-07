@@ -227,7 +227,7 @@ have no independent schedules and currently require Netlify as active cron host.
 | Job                             | Cadence             | Responsibility                                                                                                  |
 | ------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `reconcile-orphaned-sessions`   | :10/:40 every hour  | Rotate across at most five overdue rooms; CAS the end and close presence in the same transaction.               |
-| `transfer-recordings`           | :00/:15/:30/:45     | One attempt-fenced copy under a fail-closed 15-minute lease and 12-minute copy deadline.                        |
+| `transfer-recordings`           | :00/:15/:30/:45     | One attempt-fenced copy under a fail-closed lease (90 s, renewed every 30 s) and 12-minute copy deadline.       |
 | `reconcile-orphaned-recordings` | 00:25, 01:25, 02:25 | Up to 25 recent recorded sessions per slice, including partial delivery; persist ID progress.                   |
 | `expire-recordings`             | 00:05, 01:05, 02:05 | Bounded lapsed-source recovery, retention, asset cleanup and transferred-source deletion with separate cursors. |
 | `expire-event-channels`         | 08:55, 09:55, 10:55 | Event/DM freeze and retention deletion requests, with confirmed absence separated from provider failure.        |
