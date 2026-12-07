@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/core";
 import { z } from "zod";
 import {
+  CronLeaseLostError,
   CronLockHeldError,
   CronLockUnavailableError,
 } from "@/lib/cron/cron-lock-errors";
@@ -26,7 +27,7 @@ import { mayWriteProductionState } from "@/lib/production-state";
 
 // Postgres leases prevent overlap; each worker must independently tolerate replay.
 
-export { CronLockHeldError, CronLockUnavailableError };
+export { CronLeaseLostError, CronLockHeldError, CronLockUnavailableError };
 
 const DEFAULT_TTL_MS = 15 * 60 * 1000; // workflows set timeout-minutes: 10
 /** Payout/reconcile family runs up to 30 min (ADR 05) — lock must outlive it. */
@@ -50,6 +51,22 @@ const ERROR_LOG_MAX_CHARS = 8_000;
 const LEASE_EXPIRED_SWEEP_MESSAGE = "Lease expired (stale RUNNING row swept)";
 
 const runEnvironmentSchema = z.object({ environment: z.string() });
+
+/** The fields a taker's sweep writes on the row it took over. */
+const sweptResultSchema = z.object({
+  outcome: z.string().optional(),
+  reason: z.string().optional(),
+  environment: z.string().optional(),
+  takenOverBy: z.string().optional(),
+});
+
+/** Handed to a locked job; `signal` aborts once this run no longer owns its lease. */
+export interface CronLease {
+  readonly signal: AbortSignal;
+}
+
+/** A fail-open run holds no lease, so nothing can take it over. */
+const UNLOCKED_LEASE: CronLease = { signal: new AbortController().signal };
 
 /** `/api/health` reads it as production's dead-man signal. */
 const HEARTBEAT_KEY = "cron:heartbeat:last";
@@ -189,10 +206,37 @@ export function effectiveLeaseTtlMs(ttlMs: number): number {
   return Math.min(ttlMs, MAX_LEASE_MS);
 }
 
+/** Notes on the swept row that its owner saw the takeover and stopped; status stays the taker's FAILED. */
+async function recordLeaseLoss(
+  jobName: string,
+  delegate: SystemJobExecutionDelegate,
+  executionId: string,
+): Promise<void> {
+  try {
+    const row = await delegate.findUnique({
+      where: { id: executionId },
+      select: { status: true, result: true },
+    });
+    if (row?.status !== "FAILED") return;
+    const swept = sweptResultSchema.safeParse(row.result);
+    await delegate.updateMany({
+      where: { id: executionId, status: "FAILED" },
+      data: {
+        result: {
+          ...(swept.success ? swept.data : {}),
+          aborted: "lease-lost",
+        },
+      },
+    });
+  } catch (err) {
+    console.warn(`[${jobName}] lease-loss note failed:`, err);
+  }
+}
+
 export async function withCronLock<T>(
   jobName: string,
   opts: CronLockOpts,
-  fn: () => Promise<T>,
+  fn: (lease: CronLease) => Promise<T>,
 ): Promise<T> {
   const ttlMs = effectiveLeaseTtlMs(opts.ttlMs ?? DEFAULT_TTL_MS);
   let delegate: SystemJobExecutionDelegate;
@@ -269,7 +313,7 @@ export async function withCronLock<T>(
       `[${jobName}] Postgres cron lock unavailable — running UNLOCKED (fail-open):`,
       err,
     );
-    return fn();
+    return fn(UNLOCKED_LEASE);
   }
 
   // Renewals advance `startedAt`, so duration is measured from this acquisition instant.
@@ -277,7 +321,12 @@ export async function withCronLock<T>(
   const renewal = startLeaseRenewal(jobName, delegate, executionId, ttlMs);
 
   try {
-    const result = await fn();
+    const result = await fn({ signal: renewal.signal });
+    renewal.stop();
+    if (renewal.signal.aborted && executionId) {
+      await recordLeaseLoss(jobName, delegate, executionId);
+      return result;
+    }
     const outcome = runOutcomeOfJob(jobOutcome(result));
     await recordJobFinish(
       jobName,
@@ -292,41 +341,52 @@ export async function withCronLock<T>(
     );
     return result;
   } catch (err) {
-    await recordJobFinish(
-      jobName,
-      delegate,
-      executionId,
-      acquiredAtMs,
-      "failed",
-      err,
-    );
+    renewal.stop();
+    if (renewal.signal.aborted && executionId) {
+      await recordLeaseLoss(jobName, delegate, executionId);
+    } else {
+      await recordJobFinish(
+        jobName,
+        delegate,
+        executionId,
+        acquiredAtMs,
+        "failed",
+        err,
+      );
+    }
     throw err;
   } finally {
     renewal.stop();
   }
 }
 
+/** Renews the lease every third of its TTL; `signal` aborts when a renewal finds the row no longer RUNNING. */
 function startLeaseRenewal(
   jobName: string,
   delegate: SystemJobExecutionDelegate,
   executionId: string | null,
   ttlMs: number,
-): { stop: () => void } {
+): { stop: () => void; signal: AbortSignal } {
+  const controller = new AbortController();
   if (!executionId) {
-    return { stop: () => {} };
+    return { stop: () => {}, signal: controller.signal };
   }
-  let lost = false;
+  // Bound here: a timer callback is not guaranteed to run inside the run's async context.
+  const run = currentRun();
+  let stopped = false;
   const timer = setInterval(
     async () => {
-      if (lost) return;
+      if (stopped || controller.signal.aborted) return;
       try {
         const res = await delegate.updateMany({
           where: { id: executionId, status: "RUNNING" },
           data: { startedAt: new Date() },
         });
-        if (res.count === 0) {
-          lost = true;
-          noteCounter("leaseLost");
+        // A renewal in flight when the run finished matches its own finish write.
+        if (res.count === 0 && !stopped) {
+          controller.abort(new CronLeaseLostError(jobName, executionId));
+          if (run) run.counters.leaseLost += 1;
+          else noteCounter("leaseLost");
           console.warn(
             `[${jobName}] cron lock renewal failed — ownership lost`,
           );
@@ -349,5 +409,11 @@ function startLeaseRenewal(
     Math.max(1_000, Math.floor(ttlMs / 3)),
   );
   timer.unref?.();
-  return { stop: () => clearInterval(timer) };
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    signal: controller.signal,
+  };
 }

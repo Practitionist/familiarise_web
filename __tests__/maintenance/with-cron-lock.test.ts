@@ -19,6 +19,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     systemJobExecution: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -37,6 +38,7 @@ const delegate = (
   prisma as unknown as {
     systemJobExecution: {
       findFirst: jest.Mock;
+      findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
       updateMany: jest.Mock;
@@ -335,6 +337,85 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         process.env.GITHUB_ACTIONS = prev;
       }
     }
+  });
+});
+
+describe("lease loss", () => {
+  it("aborts the job's signal when renewal finds the lease taken over: a sweep at item 40 of 100 stops before item 41 and the run row says why", async () => {
+    jest.useFakeTimers();
+    try {
+      let takenOver = false;
+      delegate.updateMany.mockImplementation(
+        async (args: { where: { status: string } }) => ({
+          count: args.where.status === "RUNNING" && takenOver ? 0 : 1,
+        }),
+      );
+      delegate.findUnique.mockResolvedValue({
+        status: "FAILED",
+        result: {
+          outcome: "failed",
+          reason: "lease-expired",
+          environment: "production",
+          takenOverBy: "exec-2",
+        },
+      });
+      let releaseItem40: () => void = () => {};
+      const done: number[] = [];
+      let counters: { leaseLost: number } | undefined;
+      const running = withRunContext({ triggeredBy: "cron" }, async () => {
+        const result = await withCronLock(
+          "reconcile-payment-status",
+          { failMode: "closed" },
+          async ({ signal }) => {
+            for (let item = 1; item <= 100; item++) {
+              if (signal.aborted) break;
+              if (item === 40) {
+                await new Promise<void>((resolve) => (releaseItem40 = resolve));
+              }
+              done.push(item);
+            }
+            return { success: true, processed: done.length };
+          },
+        );
+        counters = currentRun()?.counters;
+        return result;
+      });
+
+      await jest.advanceTimersByTimeAsync(0);
+      expect(done).toHaveLength(39);
+      takenOver = true;
+      await jest.advanceTimersByTimeAsync(30_000 + 1);
+      releaseItem40();
+
+      await expect(running).resolves.toEqual({ success: true, processed: 40 });
+      expect(done).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+      expect(counters?.leaseLost).toBe(1);
+      expect(delegate.updateMany).toHaveBeenCalledWith({
+        where: { id: "exec-1", status: "FAILED" },
+        data: {
+          result: {
+            outcome: "failed",
+            reason: "lease-expired",
+            environment: "production",
+            takenOverBy: "exec-2",
+            aborted: "lease-lost",
+          },
+        },
+      });
+      expect(mockRedisSet).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("hands an unlocked fail-open run a signal that never aborts", async () => {
+    delegate.findFirst.mockRejectedValue(new Error("relation does not exist"));
+    const seen = await withCronLock(
+      "cleanup-auth-tokens",
+      { failMode: "open" },
+      async ({ signal }) => signal.aborted,
+    );
+    expect(seen).toBe(false);
   });
 });
 

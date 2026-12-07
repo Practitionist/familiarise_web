@@ -377,6 +377,22 @@ function cleanupFailure(
   };
 }
 
+/** True once a lock in this run saw its lease taken over; the core stopped early. */
+function leaseLostInRun(): boolean {
+  return (currentRun()?.counters.leaseLost ?? 0) > 0;
+}
+
+/** A run that lost its lease: the core stopped short, the taker owns the rest. */
+function leaseLostResult(body: unknown): CleanupExecutionResult {
+  return {
+    body,
+    status: 207,
+    ok: true,
+    outcome: "partial_failure",
+    runOutcome: "partial",
+  };
+}
+
 /** Null when the bearer is valid (naming the trigger on the active run); else the 401 result. */
 function refuseUnauthorized(
   req: NextRequest,
@@ -487,6 +503,11 @@ export function cleanupRoute<T extends object>(
 
       const result = await run(req, { startedAt });
       const summary = summarize?.(result) ?? result;
+      // The lock already noted the swept row; a route verdict would only mislabel the rest.
+      if (leaseLostInRun()) {
+        console.warn(`${job} stopped early: its lease was taken over`, summary);
+        return leaseLostResult(result);
+      }
 
       console.log(`${job} completed:`, summary);
       Sentry.logger.info(
@@ -518,6 +539,10 @@ export function cleanupRoute<T extends object>(
         runOutcome: verdict.outcome,
       };
     } catch (error) {
+      if (leaseLostInRun()) {
+        console.warn(`${job} stopped early: its lease was taken over`);
+        return leaseLostResult({ error: "CRON_LEASE_LOST" });
+      }
       if (isPoolExhaustion(error)) noteCounter("poolTimeout");
       const failure = cleanupFailure(error, job, failureMessage);
       const verdict = verdictOfError(error);

@@ -1,5 +1,5 @@
 /**
- * The two cron-lock outcome types, kept in a LEAF module with no imports.
+ * The cron-lock outcome types, kept in a LEAF module with no imports.
  *
  * They used to live in `with-cron-lock.ts`, which imports `lib/redis` — and
  * `lib/redis` throws at module load when the Upstash env vars are missing. That
@@ -38,5 +38,17 @@ export class CronLockUnavailableError extends Error {
       `${jobName} is fail-closed and requires a Postgres lease, but the lease table is unavailable`,
     );
     this.name = "CronLockUnavailableError";
+  }
+}
+
+/** The abort reason a run's lease signal carries once another run has taken its lease over. */
+export class CronLeaseLostError extends Error {
+  readonly code = "CRON_LEASE_LOST" as const;
+  constructor(
+    readonly jobName: string,
+    readonly runId: string,
+  ) {
+    super(`${jobName} lost its lease (run ${runId}) — stopping`);
+    this.name = "CronLeaseLostError";
   }
 }
