@@ -35,8 +35,9 @@ const idleRowSchema = z.object({
 });
 
 /**
- * Idle skips per job from the tick claim rows. An idle skip counts as a
- * finished run that found nothing, so freshness and missed-window checks read it.
+ * Idle skips per job from the tick claim rows whose finish report was recorded.
+ * An idle skip counts as a finished run that found nothing, so freshness and
+ * missed-window checks read it; a row with no `dispatch` proves no skip happened.
  */
 export async function readIdleCompletions(
   db: Db,
@@ -56,6 +57,7 @@ export async function readIdleCompletions(
       WHERE s."jobName" = ${TICK_CLAIM_JOB}
         AND s."startedAt" >= ${since}
         AND s."endedAt" IS NOT NULL
+        AND jsonb_typeof(s."result"->'dispatch') = 'object'
         AND s."result"->>'environment' = ${environment}
       GROUP BY 1`),
   );
