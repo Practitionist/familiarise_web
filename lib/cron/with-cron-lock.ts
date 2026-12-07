@@ -158,8 +158,8 @@ async function recordJobFinish(
   outcome: RunOutcome,
   error?: unknown,
   checkpoint?: { checkpoint: string | null } | null,
-): Promise<void> {
-  if (!executionId) return;
+): Promise<"landed" | "lost" | "unwritten"> {
+  if (!executionId) return "unwritten";
   try {
     const now = new Date();
     const finished = await delegate.updateMany({
@@ -181,11 +181,13 @@ async function recordJobFinish(
               ).slice(0, ERROR_LOG_MAX_CHARS),
       },
     });
-    if (finished.count > 0) noteRunFinished(executionId, checkpoint ?? null);
-    if (finished.count > 0 && outcome === "completed")
-      await touchRedisHeartbeat();
+    if (finished.count === 0) return "lost";
+    noteRunFinished(executionId, checkpoint ?? null);
+    if (outcome === "completed") await touchRedisHeartbeat();
+    return "landed";
   } catch (err) {
     console.warn(`[${jobName}] job-trail finish write failed:`, err);
+    return "unwritten";
   }
 }
 
@@ -320,15 +322,22 @@ export async function withCronLock<T>(
   const acquiredAtMs = Date.now();
   const renewal = startLeaseRenewal(jobName, delegate, executionId, ttlMs);
 
+  // The run outlived its lease: note it on the swept row and fail the caller, whose work stopped short.
+  let lossRecorded = false;
+  const leaseLost = async (id: string): Promise<CronLeaseLostError> => {
+    lossRecorded = true;
+    await recordLeaseLoss(jobName, delegate, id);
+    return new CronLeaseLostError(jobName, id);
+  };
+
   try {
     const result = await fn({ signal: renewal.signal });
     renewal.stop();
     if (renewal.signal.aborted && executionId) {
-      await recordLeaseLoss(jobName, delegate, executionId);
-      return result;
+      throw await leaseLost(executionId);
     }
     const outcome = runOutcomeOfJob(jobOutcome(result));
-    await recordJobFinish(
+    const finish = await recordJobFinish(
       jobName,
       delegate,
       executionId,
@@ -339,9 +348,15 @@ export async function withCronLock<T>(
         : undefined,
       checkpointOf(result),
     );
+    // A takeover between the last renewal and the finish shows only here.
+    if (finish === "lost" && executionId) {
+      noteCounter("leaseLost");
+      throw await leaseLost(executionId);
+    }
     return result;
   } catch (err) {
     renewal.stop();
+    if (lossRecorded) throw err;
     if (renewal.signal.aborted && executionId) {
       await recordLeaseLoss(jobName, delegate, executionId);
     } else {

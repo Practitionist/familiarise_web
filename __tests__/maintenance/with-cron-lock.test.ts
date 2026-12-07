@@ -4,6 +4,7 @@
 
 import {
   withCronLock,
+  CronLeaseLostError,
   CronLockHeldError,
   CronLockUnavailableError,
   LONG_JOB_TTL_MS,
@@ -363,7 +364,8 @@ describe("lease loss", () => {
       const done: number[] = [];
       let counters: { leaseLost: number } | undefined;
       const running = withRunContext({ triggeredBy: "cron" }, async () => {
-        const result = await withCronLock(
+        counters = currentRun()?.counters;
+        return withCronLock(
           "reconcile-payment-status",
           { failMode: "closed" },
           async ({ signal }) => {
@@ -377,8 +379,6 @@ describe("lease loss", () => {
             return { success: true, processed: done.length };
           },
         );
-        counters = currentRun()?.counters;
-        return result;
       });
 
       await jest.advanceTimersByTimeAsync(0);
@@ -387,7 +387,7 @@ describe("lease loss", () => {
       await jest.advanceTimersByTimeAsync(30_000 + 1);
       releaseItem40();
 
-      await expect(running).resolves.toEqual({ success: true, processed: 40 });
+      await expect(running).rejects.toBeInstanceOf(CronLeaseLostError);
       expect(done).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
       expect(counters?.leaseLost).toBe(1);
       expect(delegate.updateMany).toHaveBeenCalledWith({
@@ -443,13 +443,29 @@ describe("execution outcomes", () => {
     },
   );
 
-  it("cannot finish or refresh freshness after another runner expired the lease", async () => {
+  it("cannot finish or refresh freshness after another runner expired the lease, and fails as a lost lease", async () => {
     delegate.updateMany.mockResolvedValue({ count: 0 });
-    await withCronLock("job", { failMode: "closed" }, async () => ({
-      success: true,
-    }));
+    delegate.findUnique.mockResolvedValue({
+      status: "FAILED",
+      result: { reason: "lease-expired", takenOverBy: "exec-2" },
+    });
+    await expect(
+      withCronLock("job", { failMode: "closed" }, async () => ({
+        success: true,
+      })),
+    ).rejects.toBeInstanceOf(CronLeaseLostError);
     expect(mockRedisSet).not.toHaveBeenCalled();
     expect(delegate.update).not.toHaveBeenCalled();
+    expect(delegate.updateMany).toHaveBeenLastCalledWith({
+      where: { id: "exec-1", status: "FAILED" },
+      data: {
+        result: {
+          reason: "lease-expired",
+          takenOverBy: "exec-2",
+          aborted: "lease-lost",
+        },
+      },
+    });
   });
 
   it("does not invoke a closed job when importing the lock delegate fails", async () => {
