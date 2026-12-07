@@ -92,7 +92,7 @@ This is what makes the money system auditable. There is one place to read when y
 
 Redis is deliberately kept off this path. An incident on 2026-09-21 showed why: with locks on Redis, a fleet of eighteen targets spent roughly 430,000 of the account's 500,000 monthly commands on locking alone. The lock now costs zero commands.
 
-A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live — 15 minutes by default, 35 for the payout and reconcile family.
+A killed invocation does leak its lease until the next run sweeps it, which is why the lease has a time-to-live: whatever a job requests (15 minutes by default, 35 for the payout and reconcile family), every host holds it for at most 90 seconds and a live run renews it every 30 seconds.
 
 ### 7. Money is an integer number of paise, everywhere
 
