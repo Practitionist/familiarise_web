@@ -17,7 +17,11 @@ jest.mock("../../../lib/novu/client", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
 }));
 
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks; the row is what is pinned.
