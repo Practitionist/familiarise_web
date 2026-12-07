@@ -13,7 +13,7 @@ The current Netlify ticker reads the Upstash REST key ops:active_cron_platform o
 | Absent key                                                     | Dispatch due targets                                                                                    |
 | Missing credentials, timeout, unreadable reply or HTTP failure | Dispatch due targets (fail open) and log one `cron-tick-fleet-switch-unreadable` line naming the reason |
 
-Every tick's console line and Better Stack `cron-tick summary` event carry `fleetSwitch`: `read`, `absent` or `unreadable`. A tick summary with `fleetSwitch: "unreadable"` ran the fleet even if the key said `paused-prelaunch` or named another host.
+A tick that reaches its targets logs one console line and sends one Better Stack `cron-tick summary` event, both carrying `fleetSwitch`: `read`, `absent` or `unreadable`. A summary with `fleetSwitch: "unreadable"` ran the fleet even if the key said `paused-prelaunch` or named another host, except when `CRON_SECRET` was missing: that summary has every target list empty, and nothing was dispatched. A tick that stands down for another value logs `skipped` with `fleetSwitch: "read"` and sends no summary. A second dispatch of an already-claimed slot logs `duplicate: true` and carries no `fleetSwitch`.
 
 ## Setting the switch
 

@@ -69,7 +69,7 @@ Monitors check your URLs on a schedule and alert you when they go down.
    - **Alert via**: Email
 3. Click **"Create monitor"**
 
-> **What this monitor pages on.** `/api/health` is the readiness route: it answers **503** when the database probe fails, so this monitor pages on a database outage. A Redis-only fault answers 200 with `"status": "degraded"` and `redis.status` in the body, because jobs and the edge fall back without Redis; it does not page. The container `HEALTHCHECK` probes the separate liveness route `/api/health/live`, which reads no dependency. A healthy answer is cached for 30 seconds and never served stale, so the first 503 reaches the monitor within 30 seconds. See [the decision record](../decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md).
+> **What this monitor pages on.** `/api/health` is the readiness route: it answers **503** when the database probe fails, so this monitor pages on a database outage. A Redis-only fault answers 200 with `"status": "degraded"` and `redis.status` in the body, because jobs and the edge fall back without Redis; it does not page. The container `HEALTHCHECK` probes the separate liveness route `/api/health/live`, which reads no dependency. A healthy answer is cached for 30 seconds and never served stale, so a check made more than 30 seconds after the database fails gets the 503. Paging takes longer than that: the monitor checks every 3 minutes and waits its 1-minute confirmation period, so an outage can page a few minutes after it starts. See [the decision record](../decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md).
 
 > **Why 60s / 1 minute on this monitor (#1557).** This route runs in the
 > Next.js server handler, and a brand-new instance of that handler blocks its
