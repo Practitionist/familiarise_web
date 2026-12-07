@@ -29,7 +29,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  capToTick,
+  admitToTick,
   scheduledTargets,
   scheduleFor,
   slotOf,
@@ -76,6 +76,8 @@ interface TickBody {
   failed: { name: string; status: number }[];
   /** Due targets whose idle probe found no work; recorded on the claim row, never dispatched. */
   skippedIdle: string[];
+  /** Due targets past the per-tick cap; each runs on its next due tick. */
+  deferred: string[];
   durationMs: number;
   /** Queue gauges from the slot claim; absent when the claim could not read them. */
   oldestPendingAgeS?: PendingAges;
@@ -753,6 +755,7 @@ export default async function cronTick(
           lockUnavailable: [],
           failed: [],
           skippedIdle: [],
+          deferred: [],
           durationMs: Date.now() - started,
         },
         error,
@@ -781,7 +784,9 @@ export default async function cronTick(
     return jsonResponse({ duplicate: true, tickId }, 200);
   }
   const skippedIdle = scheduled.filter((name) => claim.idle.has(name));
-  const targets = capToTick(scheduled.filter((name) => !claim.idle.has(name)));
+  const { admitted: targets, deferred } = admitToTick(
+    scheduled.filter((name) => !claim.idle.has(name)),
+  );
 
   const settled = await Promise.allSettled(
     targets.map((name) =>
@@ -850,6 +855,7 @@ export default async function cronTick(
     lockUnavailable,
     failed,
     skippedIdle,
+    deferred,
     durationMs,
     ...(claim.pendingAges ? { oldestPendingAgeS: claim.pendingAges } : {}),
   };
@@ -889,6 +895,7 @@ async function emitTickSummary(body: TickBody, error?: string): Promise<void> {
       lockUnavailable: body.lockUnavailable,
       failed: body.failed,
       skippedIdleCount: body.skippedIdle.length,
+      deferred: body.deferred,
       ...(body.oldestPendingAgeS
         ? { oldestPendingAgeS: body.oldestPendingAgeS }
         : {}),

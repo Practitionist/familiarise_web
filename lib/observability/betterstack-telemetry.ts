@@ -67,6 +67,7 @@ const telemetryEventSchema = z
       .max(100)
       .optional(),
     skippedIdleCount: count.optional(),
+    deferred: targetNames.optional(),
     error: z.string().max(MESSAGE_MAX_CHARS).optional(),
     oldestPendingAgeS: pendingAgesSchema.optional(),
   })
