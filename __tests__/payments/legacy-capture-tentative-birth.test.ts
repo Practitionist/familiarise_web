@@ -113,7 +113,7 @@ const txStub = {
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // #1583 A-P0-01 — the subscription confirm arm and its history row.
-  subscription: {
+  mentorship: {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
   },

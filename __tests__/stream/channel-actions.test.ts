@@ -783,7 +783,7 @@ describe("Entity Channel Creation", () => {
 
   describe("createSubscriptionChannel", () => {
     it("should create messaging channel for subscription", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
         subscriptionPlan: {
           consultantProfile: { user: { id: "consultant-4" } },
@@ -815,7 +815,7 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when subscription not found", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce(null);
 
       const { createSubscriptionChannel } =
         await import("../../actions/stream/chat/channel.action");
@@ -826,7 +826,7 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when participants missing", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
         subscriptionPlan: {
           consultantProfile: { user: { id: "consultant-4" } },

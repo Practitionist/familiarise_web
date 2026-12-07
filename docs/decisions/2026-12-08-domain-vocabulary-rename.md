@@ -62,6 +62,36 @@ No vendor-facing identifier contains the word. The newsletter sends through the 
 
 The back-office page still says "Subscribers" for the people on the list, because that is the plain word for them. The model name is the only place the new word is required.
 
+## Word 3: the mentorship
+
+Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `Mentorship`, `MentorshipPlan` and `MentorshipContent`. It follows the same split by Prisma surface as word 2, and each pull request is compiler-atomic and green on its own.
+
+| Pull request | Surface                                                                                                                                                                         | State |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The three models and their accessors: `prisma.subscription` becomes `prisma.mentorship`, and likewise for the plan and the content, with the generated type names and the mocks | Built |
+| 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Next  |
+| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | After |
+| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Last  |
+
+### Pull request 1: what changed
+
+| Kind                            | Old                                                                                                     | New                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Models (tables kept by `@@map`) | `Subscription`, `SubscriptionPlan`, `SubscriptionContent`                                               | `Mentorship`, `MentorshipPlan`, `MentorshipContent`                                |
+| Prisma accessors                | `prisma.subscription`, `tx.subscriptionPlan`, `db.subscriptionContent`                                  | `prisma.mentorship`, `tx.mentorshipPlan`, `db.mentorshipContent`                   |
+| Money result extension key      | `subscriptionPlan` in `moneyResultExtensions`, which is keyed by accessor name                          | `mentorshipPlan`                                                                   |
+| Generated types                 | `Prisma.SubscriptionWhereInput`, `Prisma.SubscriptionPlanGetPayload`, the `SubscriptionPlan` model type | `Prisma.MentorshipWhereInput`, `Prisma.MentorshipPlanGetPayload`, `MentorshipPlan` |
+
+No enum is named after the model, so no enum moves in this pull request. The relation fields, the foreign keys, the relation names such as `SubscriptionCancelledBy`, the enum values, the string `"subscription"` that labels an appointment or inbox type, routes, file names, variables and prose keep their names, so nothing on the wire changes.
+
+### What is not the mentorship
+
+`BillingSubscription` and its enum `SubscriptionModel` are the recurring-billing record for an organisation and keep their names. A Novu or Resend "subscriber" is the vendor's own term and is not renamed.
+
+### What stays old on purpose
+
+The database. Every sidecar, `$queryRaw` string and migration fixture that spells `"Subscription"`, `"SubscriptionPlan"` or `"SubscriptionContent"` keeps the old table name, because the shared database still has it. Prose and code comments that say "subscription" for the product's recurring mentorship plan keep the word until the post-cutover sweep.
+
 ## Alternatives not chosen
 
 | Alternative                                | Why it was rejected                                                                                                                                              |

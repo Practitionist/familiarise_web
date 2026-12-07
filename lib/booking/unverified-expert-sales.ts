@@ -247,13 +247,13 @@ async function expireOrders(
 async function oneOnOneSales(
   ctx: EndingContext,
   consultantProfileId: string,
-  where: Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput,
+  where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
     where: { ...where, consultationPlan: { consultantProfileId } },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
-  const subscriptions = await ctx.tx.subscription.findMany({
+  const subscriptions = await ctx.tx.mentorship.findMany({
     where: { ...where, subscriptionPlan: { consultantProfileId } },
     select: { ...PARTIES, subscriptionPlan: PLAN },
   });

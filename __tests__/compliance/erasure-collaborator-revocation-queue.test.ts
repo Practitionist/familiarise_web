@@ -111,7 +111,7 @@ const tx = {
   consulteeProfile: { updateMany: none() },
   trial: { updateMany: none(), count: jest.fn(async () => 0) },
   consultation: { updateMany: none(), count: jest.fn(async () => 0) },
-  subscription: { count: jest.fn(async () => 0) },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   collaborator: {
     findMany: jest.fn(async () => [{ id: "c-1" }]),

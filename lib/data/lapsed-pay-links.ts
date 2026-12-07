@@ -51,7 +51,7 @@ export async function readLapsedPayLinks(
       where: { ...recentlyExpired, appointment: { is: personalOrgPin } },
       select: { id: true, consultationPlan: PLAN_SELECT },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: { ...recentlyExpired, appointment: personalOrgPin },
       select: { id: true, subscriptionPlan: PLAN_SELECT },
     }),

@@ -59,7 +59,7 @@ export async function handleSubscriptionCheckout(
   // #1766 — the double-buy guard follows the entitlement, not the window: a
   // live row with sessions left blocks; a spent one is a renewal-as-repurchase.
   // #1743 — exclude the priorSubscription being explicitly renewed.
-  const liveRows = await tx.subscription.findMany({
+  const liveRows = await tx.mentorship.findMany({
     where: {
       subscriptionPlanId: plan.id,
       requestedById: consulteeProfileId,
@@ -124,9 +124,9 @@ export async function handleSubscriptionCheckout(
   await assertSubscriptionDemandRoom(tx, purchase, consulteeProfileId);
 
   // Create subscription - consultant will allocate slots via Requests tab
-  let subscription: Prisma.SubscriptionGetPayload<Record<string, never>>;
+  let subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
   try {
-    subscription = await tx.subscription.create({
+    subscription = await tx.mentorship.create({
       data: {
         subscriptionPlanId: plan.id,
         status: AppointmentStatus.PENDING, // Always PENDING until consultant allocates slots

@@ -109,7 +109,7 @@ export async function readOrgPendingRequests(
       orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
       take: PENDING_TAKE,
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: waitingWhere,
       select: {
         id: true,

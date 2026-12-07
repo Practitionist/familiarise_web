@@ -146,11 +146,7 @@ const ACCEPTED_COLLABORATORS = {
 
 type MenteesDb = Pick<
   Tx,
-  | "consultantProfile"
-  | "consultation"
-  | "subscription"
-  | "trial"
-  | "appointment"
+  "consultantProfile" | "consultation" | "mentorship" | "trial" | "appointment"
 >;
 
 /**
@@ -213,7 +209,7 @@ export async function recomputeMenteesHelped(
         },
         select: { requestedBy: { select: { userId: true } } },
       }),
-      db.subscription.findMany({
+      db.mentorship.findMany({
         where: {
           subscriptionPlan: { consultantProfileId },
           appointment: { occurrences: { some: delivered } },

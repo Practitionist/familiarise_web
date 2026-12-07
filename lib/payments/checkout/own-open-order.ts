@@ -24,7 +24,7 @@ export async function ownOpenOrderHoldsForCheckout(
   return prisma.$transaction(async (tx) => {
     let period: { startsAt: Date; endsAt: Date } | null = null;
     if (input.appointmentType === "SUBSCRIPTION") {
-      const plan = await tx.subscriptionPlan.findUnique({
+      const plan = await tx.mentorshipPlan.findUnique({
         where: { id: input.planId },
         select: {
           id: true,

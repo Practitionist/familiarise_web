@@ -2429,7 +2429,7 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.subscription.findUnique({
+    const subscription = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });

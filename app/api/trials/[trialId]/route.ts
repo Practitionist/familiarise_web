@@ -511,7 +511,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }
 
         // Validate the subscription exists and belongs to the same plan/consultee
-        const subscription = await prisma.subscription.findUnique({
+        const subscription = await prisma.mentorship.findUnique({
           where: { id: subscriptionId },
           select: {
             id: true,
@@ -584,9 +584,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (
         nextStatus === TrialStatus.CONVERTED &&
         subscriptionId &&
-        typeof tx.subscription?.findUnique === "function"
+        typeof tx.mentorship?.findUnique === "function"
       ) {
-        const currentSub = await tx.subscription.findUnique({
+        const currentSub = await tx.mentorship.findUnique({
           where: { id: subscriptionId },
           select: { status: true, deletedAt: true },
         });

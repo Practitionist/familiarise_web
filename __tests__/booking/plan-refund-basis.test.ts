@@ -44,7 +44,7 @@ function txFor(over: {
         },
       })),
     },
-    subscription: { updateMany },
+    mentorship: { updateMany },
   };
   return { tx: tx as unknown as Tx, updateMany };
 }

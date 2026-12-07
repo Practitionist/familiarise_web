@@ -182,7 +182,7 @@ it("a moved webinar sells against its live session, not the replaced one", async
 it("a free trial request commits its trial with both bells and both emails", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Free trial plan",
       pricePaise: BigInt(400_000),

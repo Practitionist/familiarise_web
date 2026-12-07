@@ -31,7 +31,7 @@ const NULL_END_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * Rows from before plan ends were stored carry none; each is bucketed by its
@@ -49,9 +49,9 @@ async function nullEndBuckets(
   };
   let cursor: string | null = null;
   for (let read = 0; read < NULL_END_CAP; read += NULL_END_PAGE) {
-    const rows: Prisma.SubscriptionGetPayload<{
+    const rows: Prisma.MentorshipGetPayload<{
       select: typeof NULL_END_SELECT;
-    }>[] = await prisma.subscription.findMany({
+    }>[] = await prisma.mentorship.findMany({
       where: {
         planEndsAt: null,
         status: { not: "CANCELLED" },
@@ -87,11 +87,11 @@ function buildSubscriptionFilter(
   now: Date,
   soonThreshold: Date,
   nullEnds: Record<PlanEndBucket, string[]>,
-): Prisma.SubscriptionWhereInput | undefined {
+): Prisma.MentorshipWhereInput | undefined {
   const byEnd = (
     bucket: PlanEndBucket,
     planEndsAt: Prisma.DateTimeNullableFilter,
-  ): Prisma.SubscriptionWhereInput => ({
+  ): Prisma.MentorshipWhereInput => ({
     status: { not: "CANCELLED" },
     OR: [{ planEndsAt }, { planEndsAt: null, id: { in: nullEnds[bucket] } }],
   });
@@ -340,7 +340,7 @@ export const POST = withOpsAction(
     mode: "gateway",
     target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
     run: async ({ body, actor }) => {
-      const existing = await prisma.subscription.findUnique({
+      const existing = await prisma.mentorship.findUnique({
         where: { id: body.subscriptionId },
         select: {
           id: true,

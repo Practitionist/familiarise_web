@@ -96,7 +96,7 @@ describe("fall-through 2 — the consultee events read", () => {
           findUnique: jest.fn(async () => ({ userId: USER })),
         },
         consultation: { findMany },
-        subscription: { findMany },
+        mentorship: { findMany },
         webinar: { findMany },
         class: { findMany },
         trial: { findMany },

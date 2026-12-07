@@ -208,7 +208,7 @@ const SUBSCRIPTION_SELECT = {
   },
   requestedBy: CONSULTATION_SELECT.requestedBy,
   appointment: INBOX_APPOINTMENT_SELECT,
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 const TRIAL_SELECT = {
   id: true,
@@ -304,10 +304,10 @@ const findConsultations = async (
     take: w.take,
   });
 const findSubscriptions = async (
-  where: Prisma.SubscriptionWhereInput,
+  where: Prisma.MentorshipWhereInput,
   w: ReadWindow,
 ) =>
-  prisma.subscription.findMany({
+  prisma.mentorship.findMany({
     where: {
       AND: [where, await keysetWhere("Subscription", w.dir, w.after)],
       deletedAt: null,
@@ -606,9 +606,9 @@ const ENTITLEMENT_SELECT = {
       },
     },
   },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type EntitlementRow = Prisma.SubscriptionGetPayload<{
+type EntitlementRow = Prisma.MentorshipGetPayload<{
   select: typeof ENTITLEMENT_SELECT;
 }>;
 
@@ -879,14 +879,14 @@ function consultationSource(
 
 function subscriptionSource(
   cp: string,
-  where: Prisma.SubscriptionWhereInput,
+  where: Prisma.MentorshipWhereInput,
   now: Date,
   onTab = true,
 ): InboxSource {
   return {
     onTab,
     count: () =>
-      prisma.subscription.count({ where: { ...where, deletedAt: null } }),
+      prisma.mentorship.count({ where: { ...where, deletedAt: null } }),
     read: async (w) =>
       (await findSubscriptions(where, w)).map((s) =>
         subscriptionRow(s, cp, now, "subscription"),
@@ -918,7 +918,7 @@ function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
         read < NEXT_CYCLE_COUNT_CAP;
         read += NEXT_CYCLE_BATCH
       ) {
-        const batch: EntitlementRow[] = await prisma.subscription.findMany({
+        const batch: EntitlementRow[] = await prisma.mentorship.findMany({
           where: {
             AND: [where, await keysetWhere("Subscription", "asc", after)],
           },

@@ -313,7 +313,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
     });
     const planStatus = async () =>
       (
-        await prisma.subscription.findUniqueOrThrow({
+        await prisma.mentorship.findUniqueOrThrow({
           where: { id: plan.subscriptionId! },
           select: { status: true },
         })

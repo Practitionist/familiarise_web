@@ -197,7 +197,7 @@ function completableSubscriptionWhere(settled: SettledAnd) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: { AND: settled },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 function completableTrialWhere(bufferTime: Date) {
@@ -287,7 +287,7 @@ export async function hasAutoCompleteWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  const subscription = await db.mentorship.findFirst({
     where: completableSubscriptionWhere(settled),
     select: { id: true },
   });
@@ -801,7 +801,7 @@ async function completeSubscriptions(
   );
 
   // Find APPROVED or SCHEDULED subscriptions where all slots have ended
-  const subscriptionsToComplete = await prisma.subscription.findMany({
+  const subscriptionsToComplete = await prisma.mentorship.findMany({
     orderBy: { updatedAt: "asc" },
     take: maxParents,
     where: {

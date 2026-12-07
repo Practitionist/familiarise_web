@@ -37,7 +37,7 @@ afterEach(() => mockCreateApprovalPaymentIntent.mockReset());
 it("allocating an unpaid plan is refused and never parks it awaiting payment", async () => {
   const updateMany = jest.fn(async () => ({ count: 0 }));
   const tx = {
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({
         status: "PENDING",
         appointment: null,
@@ -67,7 +67,7 @@ it("allocating an unpaid plan is refused and never parks it awaiting payment", a
 
 it("replaying the allocation of a legacy unpaid plan answers the same refusal", async () => {
   const db = {
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({ status: "APPROVED_PENDING_PAYMENT" })),
     },
   } as unknown as PrismaLike;

@@ -102,7 +102,7 @@ function makeTx() {
         return targets.map((s) => ({ id: s.id }));
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
         state.subscription && state.subscription.id === where.id
           ? { status: state.subscription.status }
@@ -423,7 +423,7 @@ describe("withdrawRescheduleRequest", () => {
 
     expect(result).toEqual({ withdrawn: true });
     expect(state.subscription?.status).toBe("PENDING");
-    expect(tx.subscription.updateMany).not.toHaveBeenCalled();
+    expect(tx.mentorship.updateMany).not.toHaveBeenCalled();
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -444,7 +444,7 @@ describe("withdrawRescheduleRequest", () => {
 
     expect(result).toEqual({ withdrawn: true });
     expect(state.subscription?.status).toBe("APPROVED");
-    expect(tx.subscription.updateMany).not.toHaveBeenCalled();
+    expect(tx.mentorship.updateMany).not.toHaveBeenCalled();
     expect(state.slots.every((s) => s.completionStatus === "SCHEDULED")).toBe(
       true,
     );

@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     consulteeProfile: { findUnique: jest.fn() },
     consultation: { findMany: jest.fn() },
-    subscription: { findMany: jest.fn() },
+    mentorship: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
     trial: { findMany: jest.fn() },
   },
@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as jest.Mock;
 const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.subscription.findMany as jest.Mock;
+const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
 const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
 const mockedTrials = prisma.trial.findMany as jest.Mock;
 

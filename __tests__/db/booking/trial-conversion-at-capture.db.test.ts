@@ -36,7 +36,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial conversion plan",
       pricePaise: BigInt(400_000),

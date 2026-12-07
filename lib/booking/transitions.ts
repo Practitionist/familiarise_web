@@ -269,27 +269,27 @@ export const SUBSCRIPTION_ALLOWED_FROM: Record<
 };
 
 export async function transitionSubscriptionRequest(
-  tx: Pick<Tx, "subscription" | "bookingStatusHistory">,
+  tx: Pick<Tx, "mentorship" | "bookingStatusHistory">,
   args: HistoryMeta & {
     /** Same idiom as the consultation helper: extra predicates that must still
      * hold at write time belong in this WHERE, not in a read ahead of it. */
-    where: Prisma.SubscriptionWhereInput & { id: string };
+    where: Prisma.MentorshipWhereInput & { id: string };
     to: AppointmentStatus;
-    data?: Omit<Prisma.SubscriptionUncheckedUpdateManyInput, "status">;
+    data?: Omit<Prisma.MentorshipUncheckedUpdateManyInput, "status">;
     /** Narrow or widen the from-set for flow-specific edges (overage-transitions idiom). */
     fromIn?: AppointmentStatus[];
   },
 ): Promise<void> {
   // #1333 — `take: 2` is the whole question: one live appointment resolves, two
   // #1554 — one wrapper per purchase, so its id is the history's anchor.
-  const before = await tx.subscription.findUnique({
+  const before = await tx.mentorship.findUnique({
     where: { id: args.where.id },
     select: {
       status: true,
       appointment: { select: { id: true, deletedAt: true } },
     },
   });
-  const res = await tx.subscription.updateMany({
+  const res = await tx.mentorship.updateMany({
     where: {
       ...args.where,
       status: { in: args.fromIn ?? SUBSCRIPTION_ALLOWED_FROM[args.to] },

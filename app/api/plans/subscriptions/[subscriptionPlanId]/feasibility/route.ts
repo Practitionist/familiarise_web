@@ -55,7 +55,7 @@ export async function GET(
 
   try {
     const { subscriptionPlanId } = await params;
-    const plan = await prisma.subscriptionPlan.findUnique({
+    const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       select: {
         status: true,

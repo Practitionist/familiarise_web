@@ -382,7 +382,7 @@ export async function revalidateInsideLock(
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
           // FIX: Fetch plan to get consultant user ID for filtering
-          const subscriptionPlan = await tx.subscriptionPlan.findUnique({
+          const subscriptionPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
             include: { consultantProfile: { include: { user: true } } },
           });

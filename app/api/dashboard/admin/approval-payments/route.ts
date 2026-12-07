@@ -75,7 +75,7 @@ export async function GET() {
         }),
 
         // Subscriptions with APPROVED_PENDING_PAYMENT status
-        prisma.subscription.findMany({
+        prisma.mentorship.findMany({
           where: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },

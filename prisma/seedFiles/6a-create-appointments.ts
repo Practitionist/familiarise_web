@@ -14,7 +14,7 @@ import {
   AppointmentStatus,
   AvailabilityWindowCustom,
   AvailabilityWindowWeekly,
-  SubscriptionPlan,
+  MentorshipPlan,
   WebinarPlan,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -431,7 +431,7 @@ const createConsultationAppointment = (
 
 const createSubscriptionAppointment = (
   args: RequestArgs & {
-    plan: PlanRead<SubscriptionPlan>;
+    plan: PlanRead<MentorshipPlan>;
     start: Date;
     schedulingTimezone: string;
     sessionStarts: Date[];
@@ -464,7 +464,7 @@ const createSubscriptionAppointment = (
     ...(holdsCheckout(args)
       ? { payment: checkoutHold(args.consultee, plan, args.now) }
       : {}),
-    subscription: {
+    mentorship: {
       create: {
         subscriptionPlan: { connect: { id: plan.id } },
         requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
@@ -491,7 +491,7 @@ const createSubscriptionAppointment = (
  */
 const subscriptionSessionStarts = (args: {
   calendar: HostCalendar;
-  plan: PlanRead<SubscriptionPlan>;
+  plan: PlanRead<MentorshipPlan>;
   start: Date;
   planEndsAt: Date;
   weeklyRows: AvailabilityWindowWeekly[];
@@ -700,7 +700,7 @@ const capturedPayment = (
 async function createSessionGapCohort(args: {
   consultees: UserWithProfiles[];
   consultationPlans: PlanRead<ConsultationPlan>[];
-  subscriptionPlans: PlanRead<SubscriptionPlan>[];
+  subscriptionPlans: PlanRead<MentorshipPlan>[];
   consultants: Record<string, { userId: string; timezone: string | null }>;
   now: Date;
 }): Promise<number> {
@@ -725,7 +725,7 @@ async function createSessionGapCohort(args: {
           consultant?.userId,
         ),
         payment: capturedPayment(consultee, plan, args.now),
-        subscription: {
+        mentorship: {
           create: {
             subscriptionPlan: { connect: { id: plan.id } },
             requestedBy: { connect: { id: consultee.consulteeProfile!.id } },
@@ -800,7 +800,7 @@ async function createAppointmentBatch(
   consultees: UserWithProfiles[],
   allSlots: SlotData[],
   consultationPlans: PlanRead<ConsultationPlan>[],
-  subscriptionPlans: PlanRead<SubscriptionPlan>[],
+  subscriptionPlans: PlanRead<MentorshipPlan>[],
   webinarPlans: PlanRead<WebinarPlan>[],
   classPlans: PlanRead<ClassPlan>[],
   weeklySlots: AvailabilityWindowWeekly[],
@@ -1043,7 +1043,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
     take: NUM_APPOINTMENTS / 2,
   });
   const consultationPlans = await prisma.consultationPlan.findMany();
-  const subscriptionPlans = await prisma.subscriptionPlan.findMany();
+  const subscriptionPlans = await prisma.mentorshipPlan.findMany();
   const webinarPlans = await prisma.webinarPlan.findMany();
   const classPlans = await prisma.classPlan.findMany();
 

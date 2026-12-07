@@ -148,7 +148,7 @@ function heldRow(completed: number) {
 
 function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
   const tx = {
-    subscriptionPlan: {
+    mentorshipPlan: {
       findUnique: jest.fn().mockResolvedValue({
         id: "plan-1",
         pricePaise: 240_000,
@@ -161,7 +161,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         consultantProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn().mockResolvedValue(liveRows),
       create: jest.fn().mockResolvedValue({ id: "sub-1" }),
     },
@@ -201,7 +201,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
     "policy-1",
   );
 
-  const { data } = (tx.subscription.create as jest.Mock).mock.calls[0][0];
+  const { data } = (tx.mentorship.create as jest.Mock).mock.calls[0][0];
   expect(data.schedulingPeriodStartsAt).toEqual(START);
   // 02 Mar IST is day one; the window ends (exclusive) at 09 Mar 00:00 IST.
   expect(data.schedulingPeriodEndsAt.toISOString()).toBe(
@@ -244,7 +244,7 @@ function trialTx() {
     update: jest.fn(),
   };
   Object.assign(tx, { trial });
-  Object.assign(tx.subscription, {
+  Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
       subscriptionPlan: { consultantProfileId: "cp-1" },
@@ -323,7 +323,7 @@ describe("double-buy guard", () => {
       const tx = makeTx();
       const error = await checkout(tx).catch((e: unknown) => e);
       expect(error).toMatchObject({ httpStatus: 409, code: "NOT_PLACEABLE" });
-      expect(tx.subscription.create).not.toHaveBeenCalled();
+      expect(tx.mentorship.create).not.toHaveBeenCalled();
       expect(isBusinessErrorCode("NOT_PLACEABLE")).toBe(true);
       expect(classifyError(error)).toMatchObject({
         httpStatus: 409,
@@ -344,7 +344,7 @@ describe("double-buy guard", () => {
       message:
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });
-    expect(tx.subscription.create).not.toHaveBeenCalled();
+    expect(tx.mentorship.create).not.toHaveBeenCalled();
     // The tx catch rethrows any registered code unchanged and the route
     // classifies it to its own status, type and the thrown sentence.
     expect(isBusinessErrorCode("SUBSCRIPTION_ALREADY_ACTIVE")).toBe(true);
@@ -355,7 +355,7 @@ describe("double-buy guard", () => {
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });
     // The read drops the window terms: status + plan + buyer only.
-    const { where } = (tx.subscription.findMany as jest.Mock).mock.calls[0][0];
+    const { where } = (tx.mentorship.findMany as jest.Mock).mock.calls[0][0];
     expect(where.schedulingPeriodStartsAt).toBeUndefined();
     expect(where.OR).toBeUndefined();
     expect(where.status.in).toEqual(["PENDING", "APPROVED"]);
@@ -364,6 +364,6 @@ describe("double-buy guard", () => {
   it("lets a spent plan be bought again (renewal as repurchase)", async () => {
     const tx = makeTx([heldRow(24)]);
     await checkout(tx);
-    expect(tx.subscription.create).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
   });
 });

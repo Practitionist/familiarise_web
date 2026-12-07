@@ -95,7 +95,7 @@ export const NO_LEARNER_ENTITLED = {
   subscription: {
     subscriptions: { none: paidRequestWhere() },
     trials: { none: heldTrialWhere() },
-  } satisfies Prisma.SubscriptionPlanWhereInput,
+  } satisfies Prisma.MentorshipPlanWhereInput,
   webinar: {
     webinars: { none: paidSeatWhere() },
   } satisfies Prisma.WebinarPlanWhereInput,

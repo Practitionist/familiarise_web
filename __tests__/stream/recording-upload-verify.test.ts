@@ -146,7 +146,7 @@ const tx = {
       appointment: { organizationId: null },
     }),
   },
-  subscription: { findUnique: async () => null },
+  mentorship: { findUnique: async () => null },
   multipartUpload: {
     findUnique: jest.fn(async () => {
       unlessAborted();
@@ -177,7 +177,7 @@ jest.mock("@/lib/prisma", () => ({
     },
     appointmentOccurrence: { findMany: async () => state.rows },
     consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
-    subscription: { findUnique: async () => null },
+    mentorship: { findUnique: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
       events.push("tx:begin");
       try {

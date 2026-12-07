@@ -249,7 +249,7 @@ describe("consultant delivery splits on the plan's host org", () => {
     const learner = await seedConsultee();
     const hostOrg = await seedOrg("ACTIVE", true);
     const trialOn = async (hostOrgId: string | null) => {
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: `Trial ${randomUUID().slice(0, 6)}`,
           pricePaise: BigInt(100_000),
@@ -275,7 +275,7 @@ describe("consultant delivery splits on the plan's host org", () => {
     // One trial per learner–expert pair: a second learner for the hosted one.
     const hosted = await (async () => {
       const other = await seedConsultee();
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Hosted trial",
           pricePaise: BigInt(100_000),

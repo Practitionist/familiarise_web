@@ -297,8 +297,8 @@ export function serveInboxFixture(prisma: {
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);
-  prisma.subscription.findMany.mockImplementation(s.findMany);
-  prisma.subscription.count.mockImplementation(s.count);
+  prisma.mentorship.findMany.mockImplementation(s.findMany);
+  prisma.mentorship.count.mockImplementation(s.count);
   prisma.trial.findMany.mockImplementation(t.findMany);
   prisma.trial.count.mockImplementation(t.count);
   prisma.membership.findMany.mockResolvedValue([]);

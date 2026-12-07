@@ -269,7 +269,7 @@ async function mintSubscription(held: boolean) {
     periodStart,
     { sessionsPerWeek: 1, totalSessions: 2 },
   );
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },
   });
@@ -418,7 +418,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   // and settlement dates the host organisation's earning along with the tranches.
   await prisma.appointment.update({
     where: { id: appointmentId },
-    data: { subscription: { update: { sessionsRefunded: 1 } } },
+    data: { mentorship: { update: { sessionsRefunded: 1 } } },
   });
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
