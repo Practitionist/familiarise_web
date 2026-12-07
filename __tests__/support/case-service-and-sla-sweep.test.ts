@@ -21,6 +21,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCaseMessage: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       create: jest.fn(),
     },
