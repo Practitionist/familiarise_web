@@ -8,6 +8,8 @@ import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { CronLockHeldError, withCronLock } from "../../lib/cron/with-cron-lock";
 import { POST as claimTickSlot } from "../../app/api/health/jobs/tick/route";
+import { readIdleCompletions } from "../../lib/cron/idle-skips";
+import { jobNameFor, TARGETS, TICK_CLAIM_JOB } from "../../lib/cron/schedule";
 
 const LEASE = { failMode: "closed" as const, ttlMs: 90_000 };
 
@@ -104,4 +106,48 @@ it("drill (f): both hosts dispatching one five-minute slot, the tick claim admit
   } finally {
     process.env.CRON_SECRET = previousSecret;
   }
+});
+
+it("an idle skip counts only from a tick row whose finish was recorded: a legacy claim row without one advances nothing", async () => {
+  const environment = `fleet-drill-${randomUUID()}`;
+  const [legacy, confirmed] = TARGETS;
+  const at = new Date();
+  const tickRow = (
+    idle: string[],
+    dispatch?: { claim: string; finishedAt: string },
+  ) => ({
+    id: randomUUID(),
+    jobId: TICK_CLAIM_JOB,
+    jobName: TICK_CLAIM_JOB,
+    status: "COMPLETED" as const,
+    startedAt: at,
+    endedAt: at,
+    durationMs: dispatch ? 1_200 : 0,
+    triggeredBy: "cron",
+    result: {
+      outcome: "completed",
+      reason: "tick-claim",
+      environment,
+      idle,
+      idleCount: idle.length,
+      ...(dispatch ? { dispatch } : {}),
+    },
+  });
+  // The older writer stored its skips with the claim, before the ticker had the reply.
+  await prisma.systemJobExecution.createMany({
+    data: [
+      tickRow([legacy]),
+      tickRow([confirmed], { claim: "owned", finishedAt: at.toISOString() }),
+    ],
+  });
+
+  const credited = await readIdleCompletions(
+    prisma,
+    environment,
+    new Date(at.getTime() - 60_000),
+  );
+
+  expect(credited).toEqual([
+    { jobName: jobNameFor(confirmed), endedAt: at, skips: 1 },
+  ]);
 });
