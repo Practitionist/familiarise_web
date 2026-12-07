@@ -41,92 +41,36 @@ export interface PermutationGuidance {
   requiresConfirmation: boolean;
 }
 
+/** The eight funding/program pairs a SPONSOR or HYBRID organization may run. */
+const FUNDED_PAIRS: ReadonlyArray<
+  readonly [fundingSource: FundingSource, programType: ProgramType]
+> = [
+  ["WALLET", "CREDIT_POOL"],
+  ["WALLET", "LICENSED_SEAT"],
+  ["INVOICE", "CREDIT_POOL"],
+  ["INVOICE", "LICENSED_SEAT"],
+  ["LICENSE", "LICENSED_SEAT"],
+  ["LICENSE", "CREDIT_POOL"],
+  ["PERSONAL", "CREDIT_POOL"],
+  ["PERSONAL", "LICENSED_SEAT"],
+];
+
 /**
  * Full matrix of supported `(capability, fundingSource, programType)` triples:
- * 8 SPONSOR pairs + 8 HYBRID pairs + 4 program-less `(null, null)` shapes = 20 rows.
+ * 4 program-less `(null, null)` shapes + 8 SPONSOR pairs + 8 HYBRID pairs = 20 rows.
  */
 export const REACHABLE_ORG_FUNDING_PATHS: ReadonlyArray<ReachablePath> = [
-  { capability: "PERSONAL_TAG", fundingSource: null, programType: null },
-  { capability: "HOST", fundingSource: null, programType: null },
-  { capability: "SPONSOR", fundingSource: null, programType: null },
-  { capability: "HYBRID", fundingSource: null, programType: null },
-  {
-    capability: "SPONSOR",
-    fundingSource: "WALLET",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "WALLET",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "INVOICE",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "INVOICE",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "LICENSE",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "LICENSE",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "PERSONAL",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "SPONSOR",
-    fundingSource: "PERSONAL",
-    programType: "LICENSED_SEAT",
-  },
-  { capability: "HYBRID", fundingSource: "WALLET", programType: "CREDIT_POOL" },
-  {
-    capability: "HYBRID",
-    fundingSource: "WALLET",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "INVOICE",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "INVOICE",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "LICENSE",
-    programType: "LICENSED_SEAT",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "LICENSE",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "PERSONAL",
-    programType: "CREDIT_POOL",
-  },
-  {
-    capability: "HYBRID",
-    fundingSource: "PERSONAL",
-    programType: "LICENSED_SEAT",
-  },
-] as const;
+  ...(["PERSONAL_TAG", "HOST", "SPONSOR", "HYBRID"] as const).map(
+    (capability) => ({ capability, fundingSource: null, programType: null }),
+  ),
+  ...(["SPONSOR", "HYBRID"] as const).flatMap((capability) =>
+    FUNDED_PAIRS.map(([fundingSource, programType]) => ({
+      capability,
+      fundingSource,
+      programType,
+    })),
+  ),
+];
 
 /**
  * True iff the requested (fundingSource, programType) pair is reachable

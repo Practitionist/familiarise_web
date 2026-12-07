@@ -774,7 +774,7 @@ The program API still refuses meaningless or unsafe combinations. assertMergedOv
 
 ### 3.2. Runtime reachability matrix
 
-The matrix is explicitly enumerated in REACHABLE_ORG_FUNDING_PATHS. There are eight funding/program pairs for SPONSOR and the same eight for HYBRID. HOST and PERSONAL_TAG have no funded program; all four capability labels can have the null/null programless form.
+REACHABLE_ORG_FUNDING_PATHS builds the matrix from one list of eight funding/program pairs, applied once to SPONSOR and once to HYBRID. HOST and PERSONAL_TAG have no funded program; all four capability labels can have the null/null programless form.
 
 | Capability   | PERSONAL                   | WALLET                     | INVOICE                    | LICENSE                    |
 | ------------ | -------------------------- | -------------------------- | -------------------------- | -------------------------- |
