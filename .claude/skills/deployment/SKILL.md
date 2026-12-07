@@ -5,7 +5,7 @@ description: What the hosting platform actually does to this app — Netlify's r
 
 # Deployment
 
-This is the index for platform-level facts about where the app runs. The `maintenance` skill covers the plumbing we built on top of the platform (the cron ticker, env-var sync, caching, seeds); this skill covers the platform itself — its limits, its knobs, its dashboard, and the alternatives — so that nobody has to re-open Netlify's docs, Vercel's docs, or six months of GitHub issues to answer "can Netlify fix this?" again.
+This is the index for platform-level facts about where the app runs. The `jobs` skill covers the plumbing we built on top of the platform (the cron ticker, env-var sync, caching, seeds); this skill covers the platform itself — its limits, its knobs, its dashboard, and the alternatives — so that nobody has to re-open Netlify's docs, Vercel's docs, or six months of GitHub issues to answer "can Netlify fix this?" again.
 
 The table below lists each reference and when to read it.
 
