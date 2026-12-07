@@ -7,7 +7,10 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { RefundListItem } from "@/lib/backoffice/money-list-schemas";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import {
+  refundBookingPayment,
+  type BookingRefundResult,
+} from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import {
   classSeriesLedgers,
@@ -22,6 +25,7 @@ import {
   refundableEventPaise,
   refundablePaymentPaise,
   refundInFlightOr,
+  refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
   assertRefundDoorOpen,
@@ -213,14 +217,25 @@ const refundDoor = withOpsAction(
           body.amountPaise,
         );
         if (priced?.replay && !replay) throw new RefundReplayExpiredError();
+        const answered = (result: BookingRefundResult) => ({
+          target: refundTarget(body),
+          after: { ...result },
+          response: { kind: "payment", result },
+        });
         let amountPaise = body.amountPaise;
         if (!replay && amountPaise === undefined) {
           // A full refund sends what was priced or approved, refused if the balance moved since.
           const cleared = clearedRefundPaise(priced);
-          assertQuoteUnchanged(
-            cleared,
-            await refundablePaymentPaise(paymentId),
-          );
+          try {
+            assertQuoteUnchanged(
+              cleared,
+              await refundablePaymentPaise(paymentId),
+            );
+          } catch (err) {
+            return answered(
+              await refundUnderKeyOr(err, dedupeKey, { paymentId }),
+            );
+          }
           // A credit-funded booking prices at ₹0, and its rail takes no amount.
           amountPaise = cleared || undefined;
         }
@@ -239,11 +254,7 @@ const refundDoor = withOpsAction(
         }).catch((err: unknown) =>
           refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
         );
-        return {
-          target: refundTarget(body),
-          after: { ...result },
-          response: { kind: "payment", result },
-        };
+        return answered(result);
       }
 
       const eventKind = body.classId ? "class" : "webinar";

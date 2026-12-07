@@ -13,12 +13,16 @@ import {
   ladderOverrideAmount,
   refundablePaymentPaise,
   refundInFlightOr,
+  refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import {
+  refundBookingPayment,
+  type BookingRefundResult,
+} from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 
@@ -123,12 +127,31 @@ export const POST = withOpsAction(
         replayAmount(body),
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-      // A replayed override keeps the amount it sent; anything else sends what was cleared.
-      const amountPaise = replay
-        ? body.tierOverridePct === undefined
-          ? body.amountPaise
-          : replay.amountPaise
-        : await clearedIssueAmount(body, priced);
+      const answered = (result: BookingRefundResult) => ({
+        target: { kind: "Payment", id: body.paymentId },
+        before: { tierOverridePct: body.tierOverridePct ?? null },
+        after: { ...result },
+        response: { result },
+      });
+      let amountPaise: number | undefined;
+      if (replay) {
+        // A replayed override keeps the amount it sent.
+        amountPaise =
+          body.tierOverridePct === undefined
+            ? body.amountPaise
+            : replay.amountPaise;
+      } else {
+        try {
+          amountPaise = await clearedIssueAmount(body, priced);
+        } catch (err) {
+          return answered(
+            await refundUnderKeyOr(err, dedupeKey, {
+              paymentId: body.paymentId,
+              amountPaise: replayAmount(body),
+            }),
+          );
+        }
+      }
       if (body.tierOverridePct !== undefined && (amountPaise ?? 0) <= 0) {
         throw new OpsRefusal(
           "NOTHING_TO_REFUND",
@@ -161,12 +184,7 @@ export const POST = withOpsAction(
           amountPaise,
         }),
       );
-      return {
-        target: { kind: "Payment", id: body.paymentId },
-        before: { tierOverridePct: body.tierOverridePct ?? null },
-        after: { ...result },
-        response: { result },
-      };
+      return answered(result);
     },
   },
   {

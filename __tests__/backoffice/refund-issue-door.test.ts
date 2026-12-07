@@ -31,25 +31,27 @@ jest.mock("../../lib/backoffice/refund-doors", () => ({
     mockLadder(paymentId, pct),
 }));
 const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
+/** The refund row a key or id lookup finds: by default only the owed refund it settled by hand. */
+const mockRefundRow = jest.fn(
+  async (_a: unknown): Promise<Record<string, unknown> | null> => ({
+    metadata: {
+      settledOwed: {
+        key: "cancel:appt_1:pay_1",
+        reason: "cancellation",
+        owedPaise: 5_000,
+        settledPaise: 100,
+        stillOwedPaise: 4_900,
+        note: "Settled ₹1.00 of the owed ₹50.00; ₹49.00 still owed and retrying.",
+      },
+    },
+  }),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: (a: unknown) => create(a) },
     opsActionProposal: { updateMany: async () => ({ count: 1 }) },
-    refund: {
-      findUnique: async () => ({
-        metadata: {
-          settledOwed: {
-            key: "cancel:appt_1:pay_1",
-            reason: "cancellation",
-            owedPaise: 5_000,
-            settledPaise: 100,
-            stillOwedPaise: 4_900,
-            note: "Settled ₹1.00 of the owed ₹50.00; ₹49.00 still owed and retrying.",
-          },
-        },
-      }),
-    },
+    refund: { findUnique: (a: unknown) => mockRefundRow(a) },
   },
 }));
 const refundBookingPayment = jest.fn();
@@ -68,6 +70,7 @@ jest.mock("../../lib/payments/operations/refund", () => {
   return {
     RefundGatewayError,
     RefundValidationError: class extends Error {},
+    assertRefundReplayMatches: () => undefined,
     findDedupedRefund: async () => ({
       refundId: "ref_1",
       amountRefundedPaise: 100,
@@ -352,4 +355,79 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     });
     expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
   });
+});
+
+describe("a second click whose quote the first click's refund moved answers that refund", () => {
+  /** The first click's ₹20,000 refund, reserved under the shared key and pending at the gateway. */
+  const FIRST = {
+    id: "ref_first",
+    paymentId: "pay_1",
+    amountPaise: 2_000_000,
+    status: "PENDING",
+    metadata: null,
+    payment: { paymentIntent: "order_card_1" },
+  };
+  const doors = {
+    issue: () =>
+      POST(
+        new NextRequest("https://x.test/api/admin/refunds/issue", {
+          method: "POST",
+          body: JSON.stringify({
+            paymentId: "pay_1",
+            idempotencyKey: "41111111-2222-4333-8444-555555555555",
+            reason: "learner asked for a refund",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+    legacy: () =>
+      legacy(
+        new NextRequest("https://x.test/api/admin/refunds", {
+          method: "POST",
+          headers: { "idempotency-key": "admin-refund-key-0003" },
+          body: JSON.stringify({
+            paymentId: "pay_1",
+            reason: "learner asked for a refund",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  };
+
+  const defaultRow = mockRefundRow.getMockImplementation();
+  beforeEach(() => {
+    refundBookingPayment.mockReset();
+    mockRefundable.mockReset();
+    mockRefundRow.mockReset();
+    if (defaultRow) mockRefundRow.mockImplementation(defaultRow);
+    // Priced at ₹20,000; by the run the first click's reservation has taken it.
+    mockRefundable.mockResolvedValueOnce(2_000_000).mockResolvedValueOnce(0);
+  });
+
+  it.each(["issue", "legacy"] as const)(
+    "the %s door answers the refund already under the key, sending nothing",
+    async (door) => {
+      mockRefundRow.mockResolvedValueOnce(FIRST);
+      const res = await doors[door]();
+      expect(res.status).toBe(200);
+      expect((await res.json()).result).toMatchObject({
+        refundId: "ref_first",
+        amountRefundedPaise: 2_000_000,
+        rail: "GATEWAY",
+        status: "PENDING",
+      });
+      expect(refundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["issue", "legacy"] as const)(
+    "the %s door still refuses a moved quote when no refund is under the key",
+    async (door) => {
+      mockRefundRow.mockResolvedValueOnce(null);
+      const res = await doors[door]();
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("REFUND_QUOTE_CHANGED");
+      expect(refundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
 });
