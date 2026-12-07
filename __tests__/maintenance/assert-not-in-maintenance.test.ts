@@ -20,14 +20,12 @@ const mockPublishMirror = jest.fn();
 // Closures, not direct references: `jest.mock` factories run before the consts above initialise.
 jest.mock("../../lib/redis", () => ({
   __esModule: true,
-  default: { mget: (...args: unknown[]) => mockMget(...args) },
+  maintenanceRedis: { mget: (...args: unknown[]) => mockMget(...args) },
 }));
 jest.mock("../../lib/maintenance", () => ({
   __esModule: true,
   getMaintenanceState: () => mockPostgresState(),
   publishMaintenanceMirror: () => mockPublishMirror(),
-  mirrorMatchesWindow: (state: { phase: string }, mirror: unknown[]) =>
-    mirror[0] === state.phase,
 }));
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
@@ -45,9 +43,17 @@ import {
 const FINANCIAL_JOB = "process-payouts";
 const PLAIN_JOB = "cleanup-auth-tokens";
 
+const NO_CONFIG = {
+  reason: null,
+  estimatedEnd: null,
+  bypassSecret: null,
+  betterstackIncidentId: null,
+};
+
+// The window, and a Redis mirror that says the same.
 function windowSays(phase: string): void {
-  mockPostgresState.mockResolvedValue({ phase });
-  mockMget.mockResolvedValue([phase, null]);
+  mockPostgresState.mockResolvedValue({ phase, ...NO_CONFIG });
+  mockMget.mockResolvedValue([phase, JSON.stringify(NO_CONFIG)]);
 }
 
 describe("assertNotInMaintenance", () => {
@@ -128,19 +134,17 @@ describe("assertNotInMaintenance", () => {
     await expect(assertNotInMaintenance(PLAIN_JOB)).resolves.toBeUndefined();
   });
 
-  it("answers from Postgres when a Redis read stalls past its one-second budget", async () => {
-    jest.useFakeTimers();
-    try {
-      mockMget.mockReturnValue(new Promise(() => {}));
-      mockPostgresState.mockResolvedValue({ phase: "OFF" });
+  it("answers from Postgres when the Redis read is aborted at its one-second deadline", async () => {
+    mockMget.mockRejectedValue(
+      Object.assign(new Error("The operation was aborted due to timeout"), {
+        name: "TimeoutError",
+      }),
+    );
+    mockPostgresState.mockResolvedValue({ phase: "OFFLINE" });
 
-      const admitted = assertNotInMaintenance(PLAIN_JOB);
-      await jest.advanceTimersByTimeAsync(1_000);
-
-      await expect(admitted).resolves.toBeUndefined();
-    } finally {
-      jest.useRealTimers();
-    }
+    const error = await assertNotInMaintenance(PLAIN_JOB).catch((e) => e);
+    expect(error).toBeInstanceOf(MaintenanceActiveError);
+    expect(error.phase).toBe("OFFLINE");
   });
 
   it("uses the Redis phase when Postgres is unreadable", async () => {

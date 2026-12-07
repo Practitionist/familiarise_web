@@ -75,7 +75,7 @@ export async function dropSettled<
     }),
     prisma.referralCreditUsage.findMany({
       where: { paymentId: { in: ids } },
-      select: { paymentId: true, amount: true },
+      select: { paymentId: true, amountPaise: true },
     }),
     prisma.systemEvent.findMany({
       where: {
@@ -90,7 +90,7 @@ export async function dropSettled<
   for (const u of usages) {
     stillUsed.set(
       u.paymentId,
-      (stillUsed.get(u.paymentId) ?? 0) + Number(u.amount),
+      (stillUsed.get(u.paymentId) ?? 0) + Number(u.amountPaise),
     );
   }
   return items.filter((item) => {

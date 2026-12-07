@@ -14,7 +14,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     refund: { findMany: async () => refunds },
     referralCreditUsage: {
-      findMany: async () => [{ paymentId: "pay_1", amount: 59_000 }],
+      findMany: async () => [{ paymentId: "pay_1", amountPaise: 59_000 }],
     },
     systemEvent: { findMany: async () => closes },
   },

@@ -104,12 +104,12 @@ export async function GET(req: NextRequest) {
   } else if (status === "EXHAUSTED") {
     andConditions.push({
       reversedAt: null,
-      remainingAmount: 0,
+      remainingAmountPaise: 0,
     });
   } else if (status === "EXPIRED") {
     andConditions.push({
       reversedAt: null,
-      remainingAmount: { gt: 0 },
+      remainingAmountPaise: { gt: 0 },
       expiresAt: { lte: now },
     });
   } else if (status === "PENDING") {
@@ -118,7 +118,7 @@ export async function GET(req: NextRequest) {
     andConditions.push({
       reversedAt: null,
       state: "VESTED",
-      remainingAmount: { gt: 0 },
+      remainingAmountPaise: { gt: 0 },
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     });
   }
@@ -148,9 +148,9 @@ export async function GET(req: NextRequest) {
           select: {
             id: true,
             paymentId: true,
-            amount: true,
-            originalAmount: true,
-            restoredAmount: true,
+            amountPaise: true,
+            originalAmountPaise: true,
+            restoredAmountPaise: true,
             createdAt: true,
           },
           orderBy: { createdAt: "desc" },
@@ -193,7 +193,7 @@ const IssueCreditShape = {
 function matchesIdempotentCreditReplay(
   existing: {
     userId: string;
-    amount: number | bigint;
+    amountPaise: number | bigint;
     currency: string;
     source: string;
     expiresAt?: Date | string | null;
@@ -216,7 +216,7 @@ function matchesIdempotentCreditReplay(
     : null;
   return (
     existing.userId === userId &&
-    Number(existing.amount) === body.amountPaise &&
+    Number(existing.amountPaise) === body.amountPaise &&
     existing.currency === body.currency &&
     existing.source === body.source &&
     existingExpiryMs === requestedExpiryMs &&
@@ -270,7 +270,7 @@ export const POST = withOpsAction(
             response: { credit: existing, replayed: true },
             after: {
               userId: existing.userId,
-              amountPaise: Number(existing.amount),
+              amountPaise: Number(existing.amountPaise),
               currency: existing.currency,
               source: existing.source,
               expiresAt: existing.expiresAt?.toISOString() ?? null,
@@ -303,9 +303,9 @@ export const POST = withOpsAction(
         credit = await tx.referralCredit.create({
           data: {
             userId: user.id,
-            amount: body.amountPaise,
-            usedAmount: 0,
-            remainingAmount: body.amountPaise,
+            amountPaise: body.amountPaise,
+            usedAmountPaise: 0,
+            remainingAmountPaise: body.amountPaise,
             currency: body.currency,
             source: body.source,
             expiresAt: expiresAtDate,
@@ -352,7 +352,7 @@ export const POST = withOpsAction(
               response: { credit: raced, replayed: true },
               after: {
                 userId: raced.userId,
-                amountPaise: Number(raced.amount),
+                amountPaise: Number(raced.amountPaise),
                 currency: raced.currency,
                 source: raced.source,
                 expiresAt: raced.expiresAt?.toISOString() ?? null,

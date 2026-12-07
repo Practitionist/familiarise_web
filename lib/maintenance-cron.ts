@@ -2,8 +2,9 @@
  * Maintenance Mode Guard — Cron & Background Job Utility
  */
 
-import redis from "@/lib/redis";
+import { maintenanceRedis } from "@/lib/redis";
 import { z } from "zod";
+import type { MaintenanceState } from "@/lib/maintenance";
 import { MAINTENANCE_CACHE_MS, REDIS_KEYS } from "@/lib/maintenance-keys";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
@@ -72,48 +73,83 @@ export async function readMaintenancePhase(
   return phase;
 }
 
-// The shared Upstash client retries with backoff and has no request timeout.
-const MAINTENANCE_REDIS_DEADLINE_MS = 1_000;
+/** The window fields the Redis config key carries; the writer and the reader's comparison share them. */
+export function mirrorConfigOf(state: {
+  reason: string | null;
+  estimatedEnd: string | null;
+  bypassSecret: string | null;
+  betterstackIncidentId: string | null;
+}) {
+  return {
+    reason: state.reason,
+    estimatedEnd: state.estimatedEnd,
+    bypassSecret: state.bypassSecret,
+    betterstackIncidentId: state.betterstackIncidentId,
+  };
+}
 
-export function withRedisDeadline<T>(work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Maintenance Redis call timed out")),
-      MAINTENANCE_REDIS_DEADLINE_MS,
-    );
-  });
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+const mirrorConfigSchema = z.object({
+  reason: z.string().nullable().optional(),
+  estimatedEnd: z.string().nullable().optional(),
+  bypassSecret: z.string().nullable().optional(),
+  betterstackIncidentId: z.string().nullable().optional(),
+});
+
+function parseMirrorConfig(raw: unknown) {
+  if (typeof raw !== "string") return mirrorConfigSchema.safeParse(raw);
+  try {
+    return mirrorConfigSchema.safeParse(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `[phase, config]` read from Redis says what the window says; OFF ignores config. */
+function mirrorMatchesWindow(
+  state: MaintenanceState,
+  mirror: readonly unknown[],
+): boolean {
+  if (mirror[0] !== state.phase) return false;
+  if (state.phase === "OFF") return true;
+  const parsed = parseMirrorConfig(mirror[1]);
+  if (!parsed?.success) return false;
+  const want = mirrorConfigOf(state);
+  return (Object.keys(want) as (keyof typeof want)[]).every(
+    (key) => (parsed.data[key] ?? null) === want[key],
+  );
+}
+
+// The maintenance client aborts the read after 1 s with no retry, so nothing stays in flight.
+function readMirrorFromRedis(): Promise<unknown[]> {
+  return maintenanceRedis.mget<unknown[]>(REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG);
+}
+
+// Imported lazily: lib/maintenance imports this module's cache invalidator.
+async function readWindowFromPostgres() {
+  const maintenance = await import("@/lib/maintenance");
+  return { maintenance, state: await maintenance.getMaintenanceState() };
 }
 
 async function readWindowPhase(
   jobName: string,
 ): Promise<{ phase: Phase | null; fromWindow: boolean }> {
-  const mirrorRead = withRedisDeadline(
-    redis.mget<unknown[]>(REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG),
-  );
-  // Imported lazily: lib/maintenance imports this module's cache invalidator.
-  const windowRead = import("@/lib/maintenance").then(async (maintenance) => ({
-    maintenance,
-    state: await maintenance.getMaintenanceState(),
-  }));
   const [windowResult, mirrorResult] = await Promise.allSettled([
-    windowRead,
-    mirrorRead,
+    readWindowFromPostgres(),
+    readMirrorFromRedis(),
   ]);
 
   if (windowResult.status === "fulfilled") {
     const { maintenance, state } = windowResult.value;
     if (
       mirrorResult.status === "fulfilled" &&
-      !maintenance.mirrorMatchesWindow(state, mirrorResult.value)
+      !mirrorMatchesWindow(state, mirrorResult.value)
     ) {
       // The edge reads only the mirror; a publish that failed or landed late is rewritten here.
-      await maintenance
-        .publishMaintenanceMirror()
-        .catch((error: unknown) =>
-          reportPhaseReadFailure(jobName, "mirror repair", error),
-        );
+      try {
+        await maintenance.publishMaintenanceMirror();
+      } catch (error) {
+        reportPhaseReadFailure(jobName, "mirror repair", error);
+      }
     }
     if (mirrorResult.status === "rejected")
       reportPhaseReadFailure(jobName, "Redis mirror", mirrorResult.reason);

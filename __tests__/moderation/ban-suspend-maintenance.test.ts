@@ -1,0 +1,215 @@
+/**
+ * @jest-environment node
+ */
+
+// A ban or suspension cancels the account's bookings after commit, which can
+// refund them, so it waits out DEGRADED, OFFLINE and an unreadable phase before
+// the decision commits; every other moderation action does not.
+
+import { NextRequest } from "next/server";
+
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("../../lib/observability/report", () => ({
+  reportSentryError: jest.fn(),
+}));
+const mockRole = { current: "ADMIN" };
+jest.mock("../../lib/auth-helpers", () => ({
+  isPrivileged: () => true,
+  requireBackofficeSurface: async () => ({
+    session: {
+      user: { id: "op-1", role: mockRole.current },
+      session: { createdAt: new Date() },
+    },
+  }),
+}));
+
+const mockPhase = jest.fn<Promise<string | null>, unknown[]>();
+jest.mock("../../lib/maintenance-cron", () => ({
+  readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
+}));
+
+const mockTransaction = jest.fn();
+const mockDb = {
+  opsActionLog: {
+    create: jest.fn(async () => ({ id: "ops-row" })),
+    updateMany: jest.fn(async () => ({ count: 1 })),
+  },
+  moderationReport: {
+    findUnique: jest.fn(async () => ({
+      id: "report-1",
+      type: "PROFILE",
+      reason: "OTHER",
+      status: "PENDING",
+      reportedById: "u-2",
+      targetUserId: "u-target",
+      reviewId: null,
+      streamMessageId: null,
+      review: null,
+    })),
+    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUniqueOrThrow: jest.fn(async () => ({
+      id: "report-1",
+      status: "ACTION_TAKEN",
+    })),
+  },
+  moderationAction: { create: jest.fn(async () => ({ id: "act-1" })) },
+  user: {
+    findUnique: jest.fn(async () => ({
+      id: "u-staff",
+      role: "STAFF",
+      email: "staff@example.test",
+      banned: false,
+      banExpires: null,
+    })),
+    count: jest.fn(async () => 2),
+    updateMany: jest.fn(async () => ({ count: 1 })),
+  },
+};
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  get default() {
+    return {
+      ...mockDb,
+      $transaction: async (run: (tx: typeof mockDb) => Promise<unknown>) => {
+        mockTransaction();
+        return run(mockDb);
+      },
+    };
+  },
+}));
+jest.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: jest.fn(),
+  purgeReviewSurfaces: jest.fn(),
+}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: jest.fn(),
+}));
+jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+jest.mock("../../lib/moderation/side-effects", () => ({
+  prepareModerationNotices: async () => ({}),
+  applyTransactionalEffects: async () => ({}),
+  applyBestEffortEffects: async (_input: unknown, t: unknown) => t,
+  persistActionSideEffects: jest.fn(),
+  restoreStreamAccess: jest.fn(),
+}));
+
+import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
+import { PATCH as teamMember } from "../../app/api/admin/team/members/[userId]/route";
+
+const moderate = (actionType: string) =>
+  reportAction(
+    new NextRequest("http://test/door", {
+      method: "POST",
+      body: JSON.stringify({
+        actionType,
+        reason: "Repeated harassment in session chat",
+        suspensionDays: 7,
+      }),
+    }),
+    { params: Promise.resolve({ reportId: "report-1" }) },
+  );
+
+const team = (action: "suspend" | "reactivate") =>
+  teamMember(
+    new NextRequest("http://test/door", {
+      method: "PATCH",
+      body: JSON.stringify({
+        action,
+        reason: "Left the company this week",
+        ...(action === "suspend" ? { suspensionDays: 30 } : {}),
+      }),
+    }),
+    { params: Promise.resolve({ userId: "u-staff" }) },
+  );
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRole.current = "ADMIN";
+  mockPhase.mockResolvedValue("OFF");
+});
+
+describe("moderation ban and suspension", () => {
+  it.each([
+    ["USER_BANNED", "DEGRADED", "MAINTENANCE"],
+    ["USER_SUSPENDED", "DEGRADED", "MAINTENANCE"],
+    ["USER_BANNED", null, "MAINTENANCE_STATE_UNREADABLE"],
+    ["USER_SUSPENDED", null, "MAINTENANCE_STATE_UNREADABLE"],
+  ])(
+    "refuses %s with 503 before the decision commits when the phase is %s",
+    async (actionType, phase, code) => {
+      mockPhase.mockResolvedValue(phase);
+
+      const res = await moderate(actionType);
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).code).toBe(code);
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockDb.moderationAction.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records a ban when the phase is OFF", async () => {
+    const res = await moderate("USER_BANNED");
+
+    expect(res.status).toBe(200);
+    expect(mockDb.moderationAction.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a STAFF ban with 403, not the maintenance refusal", async () => {
+    mockRole.current = "STAFF";
+    mockPhase.mockResolvedValue("DEGRADED");
+
+    const res = await moderate("USER_BANNED");
+
+    expect(res.status).toBe(403);
+    expect(mockPhase).not.toHaveBeenCalled();
+  });
+
+  it("records a warning in DEGRADED without reading the phase", async () => {
+    mockPhase.mockResolvedValue("DEGRADED");
+
+    const res = await moderate("WARNING_ISSUED");
+
+    expect(res.status).toBe(200);
+    expect(mockPhase).not.toHaveBeenCalled();
+  });
+});
+
+describe("Team page suspension", () => {
+  it.each([
+    ["DEGRADED", "MAINTENANCE"],
+    [null, "MAINTENANCE_STATE_UNREADABLE"],
+  ])(
+    "refuses a suspension with 503 before its transaction when the phase is %s",
+    async (phase, code) => {
+      mockPhase.mockResolvedValue(phase);
+
+      const res = await team("suspend");
+
+      expect(res.status).toBe(503);
+      expect((await res.json()).code).toBe(code);
+      expect(mockTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reactivates in DEGRADED without reading the phase", async () => {
+    mockPhase.mockResolvedValue("DEGRADED");
+    mockDb.user.findUnique.mockResolvedValueOnce({
+      id: "u-staff",
+      role: "STAFF",
+      email: "staff@example.test",
+      banned: true,
+      banExpires: null,
+    });
+
+    const res = await team("reactivate");
+
+    expect(res.status).toBe(200);
+    expect(mockDb.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { banned: false, banReason: null, banExpires: null },
+      }),
+    );
+    expect(mockPhase).not.toHaveBeenCalled();
+  });
+});

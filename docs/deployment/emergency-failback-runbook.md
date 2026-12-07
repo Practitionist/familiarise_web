@@ -6,11 +6,28 @@ This runbook preserves Netlify as a prebuilt fallback when another host becomes 
 
 The current Netlify ticker reads the Upstash REST key ops:active_cron_platform once at the start of each five-minute invocation. The implementation is otherActivePlatform in netlify/functions/cron-tick.mts.
 
-| Read result                                                         | Netlify behavior                                            |
-| ------------------------------------------------------------------- | ----------------------------------------------------------- |
-| String netlify                                                      | Dispatch due targets                                        |
-| Another string                                                      | Log skipped=true with otherPlatform and dispatch no targets |
-| Absent key / credentials, timeout, unreadable reply or HTTP failure | Dispatch due targets (fail open)                            |
+| Read result                                                    | Netlify behavior                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| String netlify                                                 | Dispatch due targets                                                                                    |
+| Another string                                                 | Log skipped=true with otherPlatform and dispatch no targets                                             |
+| Absent key                                                     | Dispatch due targets                                                                                    |
+| Missing credentials, timeout, unreadable reply or HTTP failure | Dispatch due targets (fail open) and log one `cron-tick-fleet-switch-unreadable` line naming the reason |
+
+A tick that reaches its targets logs one console line and sends one Better Stack `cron-tick summary` event, both carrying `fleetSwitch`: `read`, `absent` or `unreadable`. A summary with `fleetSwitch: "unreadable"` ran the fleet even if the key said `paused-prelaunch` or named another host, except when `CRON_SECRET` was missing: that summary has every target list empty, and nothing was dispatched. A tick that stands down for another value logs `skipped` with `fleetSwitch: "read"` and sends no summary. A second dispatch of an already-claimed slot logs `duplicate: true` and carries no `fleetSwitch`.
+
+## Setting the switch
+
+The normal path is the audited admin route `POST /api/admin/system-jobs/fleet-switch` on the production deploy. It needs an ADMIN session (the `systemJobs.manage` surface), takes `{"platform": "netlify" | "paused-prelaunch", "reason": "<at least 5 characters>"}`, and records one `OpsActionLog` row (`action` `fleet-switch.set`, the value before and after, `SUCCEEDED` or `FAILED`). Off production it answers 409 `FLEET_SWITCH_PRODUCTION_ONLY`, because the key is shared. The route is exempt from maintenance by its exact path (`isMaintenanceExempt` in `lib/maintenance-edge.ts`), so it stays reachable during an OFFLINE window; its ADMIN and production checks still apply. `GET` on the same route returns `{"value": ..., "netlifyTickerRuns": ...}`. From a terminal, with the cookie of a signed-in ADMIN session in `ADMIN_COOKIE`:
+
+```bash
+curl --fail-with-body --silent --show-error -X POST "https://familiarisenow.com/api/admin/system-jobs/fleet-switch" \
+  -H "Content-Type: application/json" -H "Cookie: ${ADMIN_COOKIE}" \
+  -d '{"platform":"netlify","reason":"Resume the job fleet at go-live"}'
+```
+
+Read the result as the audit row says, with two exceptions where only the key itself tells the truth. A row settled `FAILED` can still have changed the switch: when Redis applied the `SET` but its reply was lost, the route counts it as failed. A row left `REQUESTED` (the settle write after the `SET` failed) means the outcome is unknown. In both cases read the key back (`GET` on the same route, or the Upstash `GET` below) before retrying or reporting the change.
+
+Only the two documented values are accepted. A future host gets its own value in `FLEET_SWITCH_VALUES` (`lib/cron/fleet-switch.ts`) when its ticker adapter exists. When the app itself is down, the Upstash REST commands in the incident procedure below are the break-glass path; they leave no audit row, so record the change in the incident notes.
 
 The read timeout is one second. There is no CRON_SCHEDULER_ENABLED override in this implementation. This preference changes the next tick's admission without rebuilding; it cannot mute a running worker, revoke a vendor request or guarantee exclusive dispatch during a Redis outage. A key update also does not initiate a tick. Scheduled recovery can wait until the next five-minute slot, and calendar jobs may wait for their next eligible window.
 
@@ -40,6 +57,8 @@ curl --fail-with-body --silent --show-error   "${OPS_REDIS_BASE}/get/ops%3Aactiv
 ```
 
 ### 2. Select Netlify for subsequent ticks
+
+Use the admin route above when the app answers. Otherwise, with Upstash directly:
 
 ```bash
 OPS_REDIS_BASE="${UPSTASH_REDIS_REST_URL%/}"
@@ -91,5 +110,7 @@ The fleet behavior above is checked against `otherActivePlatform` in the current
 **Sub-millisecond failover claims.** A REST key update is not a measured failback time. The ticker reads once per invocation with a one-second timeout; it does not cancel existing work or start the next tick. Less than 90 seconds remains a traffic restoration objective requiring a drill.
 
 **An unimplemented switch or a static cron override.** The Redis preference exists. The earlier description of a 250 ms read, a CRON_SCHEDULER_ENABLED override and a muted response was incorrect for the checked implementation; it logs skipped and otherPlatform instead.
+
+**Setting the key only in the Upstash console.** It left no audit trail; the admin route above is now the normal path and the console is the break-glass one.
 
 **Removing the standby configuration or relying only on rebuilt environment variables.** Both require deployment work during the incident. Preserve a tested standby artifact, current TLS and the runtime fleet preference before leaving Netlify.

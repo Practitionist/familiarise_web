@@ -359,18 +359,20 @@ Other contract rules:
 
 ### Worked example: this repository's Referral contract **(planned)**
 
-The candidates for removal are `ReferralCode.referrerReward` and
-`ReferralCode.refereeReward` (both nullable `BigInt?` in `prisma/schema.prisma`)
+The candidates for removal are `ReferralCode.referrerRewardPaise` and
+`ReferralCode.refereeRewardPaise` (both nullable `BigInt?` in `prisma/schema.prisma`,
+mapped to the columns `referrerReward` and `refereeReward`)
 and some `ReferralStatus` values. Verify each with grep before acting; here is
 what the grep showed when this was written.
 
 - The two columns are no longer written: `prisma/seedFiles/13a-create-referral-codes.ts`
   creates a `ReferralCode` with only `userId`, `code` and `isActive`, and the
   `referralCode.create`/`update` calls in `lib/referrals/service.ts` do not set
-  them. They are still **declared** in three places that must change in release 1:
-  the `ReferralCodeRow` type in `lib/referrals/service.ts`, the `referralCode`
-  entry in `lib/prisma-extensions.ts`, and the money-column name pattern in
-  `scripts/ci/check-money-columns.ts`.
+  them. They are still **declared** in two places that must change in release 1:
+  the `ReferralCodeRow` type in `lib/referrals/service.ts` and the `referralCode`
+  entry in `lib/prisma-extensions.ts`. The money-column name pattern in
+  `scripts/ci/check-money-columns.ts` no longer lists them: a name ending in
+  `Paise` already matches it.
 - The enum values `QUALIFIED`, `REWARDED` and `FRAUDULENT` are **not unused**.
   `REFERRAL_STATUS_BADGE` in `lib/labels/session-labels.ts` is a
   `Record<ReferralStatus, ...>`, so every value needs an entry. `QUALIFIED_STATUSES`

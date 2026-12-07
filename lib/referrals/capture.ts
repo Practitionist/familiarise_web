@@ -138,13 +138,13 @@ export async function recordReferralCapture(
             state: "VOID",
             vestedAt: null,
             reversedAt: null,
-            usedAmount: 0,
+            usedAmountPaise: 0,
           },
           data: {
             state: "PENDING",
             voidedAt: null,
-            amount: cfg.referrerRewardPaise,
-            remainingAmount: cfg.referrerRewardPaise,
+            amountPaise: cfg.referrerRewardPaise,
+            remainingAmountPaise: cfg.referrerRewardPaise,
             configVersion: cfg.version,
           },
         });
@@ -153,8 +153,8 @@ export async function recordReferralCapture(
             data: [
               {
                 userId: referral.referralCode.userId,
-                amount: cfg.referrerRewardPaise,
-                remainingAmount: cfg.referrerRewardPaise,
+                amountPaise: cfg.referrerRewardPaise,
+                remainingAmountPaise: cfg.referrerRewardPaise,
                 currency: "INR",
                 source: "REFERRAL_BONUS",
                 referralId: referral.id,

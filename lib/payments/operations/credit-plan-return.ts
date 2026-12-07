@@ -22,9 +22,9 @@ export async function creditStillUsedPaise(
 ): Promise<number> {
   const sum = await db.referralCreditUsage.aggregate({
     where: { paymentId },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
-  return Number(sum._sum.amount ?? 0);
+  return Number(sum._sum.amountPaise ?? 0);
 }
 
 /** The ops answer that a credit plan's queued partial return owes nothing. */

@@ -43,7 +43,7 @@ interface ReferralCode {
   customCode: string | null;
   totalReferrals: number;
   successfulReferrals: number;
-  totalEarned: number;
+  totalEarnedPaise: number;
   isActive: boolean;
   maxReferrals: number;
   weekVests?: number;
@@ -76,8 +76,8 @@ interface Referral {
   status: ReferralStatus;
   signedUpAt: string;
   qualifiedAt: string | null;
-  referrerRewardAmount: number;
-  refereeRewardAmount: number;
+  referrerRewardAmountPaise: number;
+  refereeRewardAmountPaise: number;
   referredUser: { name: string; image: string | null };
 }
 
@@ -87,8 +87,8 @@ interface CreditData {
   totalAvailable: number;
   history: {
     id: string;
-    amount: number;
-    remainingAmount: number;
+    amountPaise: number;
+    remainingAmountPaise: number;
     source: string;
     state?: CreditVestingState;
     createdAt: string;
@@ -326,7 +326,7 @@ export function ReferralsPage({
   };
 
   const statsLoading = referralsLoading || creditsLoading || codeLoading;
-  // codeError belongs here: the "Total Earned" card reads `code?.totalEarned`,
+  // codeError belongs here: the "Total Earned" card reads `code?.totalEarnedPaise`,
   // so without it a failed code fetch rendered a confident ₹0.00 while every
   // neighbouring card fell back to "—".
   const statsError = referralsError || creditsError || codeError;
@@ -357,7 +357,7 @@ export function ReferralsPage({
       className: "text-right",
       cell: (ref) =>
         REWARDED_STATUSES.has(ref.status)
-          ? formatAmount(ref.referrerRewardAmount)
+          ? formatAmount(ref.referrerRewardAmountPaise)
           : "-",
     },
   ];
@@ -390,12 +390,12 @@ export function ReferralsPage({
     {
       key: "amount",
       header: "Amount",
-      cell: (credit) => formatAmount(credit.amount),
+      cell: (credit) => formatAmount(credit.amountPaise),
     },
     {
       key: "remaining",
       header: "Remaining",
-      cell: (credit) => formatAmount(credit.remainingAmount),
+      cell: (credit) => formatAmount(credit.remainingAmountPaise),
     },
     {
       key: "expires",
@@ -449,7 +449,7 @@ export function ReferralsPage({
             {isConsultant && (
               <StatCard
                 title="Total Earned"
-                value={formatAmount(code?.totalEarned ?? 0)}
+                value={formatAmount(code?.totalEarnedPaise ?? 0)}
                 icon={IndianRupee}
               />
             )}

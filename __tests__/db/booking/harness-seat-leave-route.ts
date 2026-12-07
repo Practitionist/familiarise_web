@@ -364,8 +364,8 @@ export async function creditPartlyReturned(paymentId: string, paise: number) {
   await prisma.referralCreditUsage.updateMany({
     where: { paymentId },
     data: {
-      amount: { decrement: BigInt(paise) },
-      restoredAmount: BigInt(paise),
+      amountPaise: { decrement: BigInt(paise) },
+      restoredAmountPaise: BigInt(paise),
     },
   });
   await prisma.refund.create({

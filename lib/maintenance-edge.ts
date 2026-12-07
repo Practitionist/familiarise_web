@@ -21,12 +21,15 @@ const EXEMPT_PREFIXES = [
   "/favicon",
 ];
 
+// Exact paths only: the audited fleet control must stay reachable in OFFLINE; its route checks ADMIN and production.
+const EXEMPT_PATHS = new Set(["/api/admin/system-jobs/fleet-switch"]);
+
 export interface MaintenanceState {
   phase: "OFF" | "DEGRADED" | "OFFLINE";
   reason: string | null;
   estimatedEnd: string | null;
   bypassSecret: string | null;
-  /** The Redis read failed; booking and money writes fail closed on this. */
+  /** The Redis read failed; the DEGRADED money and booking writes fail closed on this. */
   unreadable?: true;
 }
 
@@ -133,7 +136,8 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
 export const HAS_FILE_EXTENSION = /\.\w{2,10}$/;
 
 export function isMaintenanceExempt(pathname: string): boolean {
-  if (HAS_FILE_EXTENSION.test(pathname)) return true;
+  if (HAS_FILE_EXTENSION.test(pathname) || EXEMPT_PATHS.has(pathname))
+    return true;
   return EXEMPT_PREFIXES.some((prefix) => {
     const base = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
     return pathname === base || pathname.startsWith(`${base}/`);
@@ -154,6 +158,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/bookings/classes",
   "/api/bookings/*/allocate",
   "/api/bookings/*/abandon",
+  "/api/bookings/*/request-again",
   "/api/trials",
   "/api/plans/*/materials",
   "/api/stream/meetings",
@@ -170,6 +175,10 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/payments/disputes",
   "/api/admin/payouts",
   "/api/consultant/payouts/instant",
+  "/api/consultant/payout-accounts",
+  "/api/digital-products/*/purchase",
+  "/api/digital-products/*/claim",
+  "/api/digital-products/purchases/*/verify",
   "/api/admin/refunds",
   "/api/admin/ops-proposals",
   "/api/admin/tds",
@@ -188,6 +197,9 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/admin/class-series/*/make-up",
   "/api/admin/class-series/*/skip-make-up",
   "/api/admin/class-series/sweeps",
+  "/api/admin/sessions/*/confirm",
+  "/api/admin/sessions/*/outcome",
+  "/api/incidents/remedies/*/rebook",
   "/api/payments/*/recover",
   "/api/overage/*/order",
   "/api/participants",
@@ -196,16 +208,22 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/meetings/*/extend",
   "/api/appointments/*/occurrences",
   "/api/organizations/*/appointments/*/allocate",
-  "/api/organizations/*/billing-account/wallet/top-ups",
-  "/api/organizations/*/billing-account/invoices",
-  "/api/organizations/*/billing-account/purchase-orders",
+  "/api/organizations/*/billing-account",
   "/api/organizations/*/programs",
   "/api/organizations/*/contracts",
   "/api/organizations/*/rate-cards",
   "/api/organizations/*/payouts",
   "/api/organizations/*/payout-account",
+  "/api/organizations/*/expert-payout-routing",
   "/api/organizations/*/members",
   "/api/organizations/*/invitations",
+];
+
+// Trust-and-safety removals stay open under a blocked prefix: they release a seat and
+// hold earnings and move no money out; a refund waits for the gated support decision.
+const OPEN_IN_DEGRADED = [
+  "/api/participants/*/*/remove",
+  "/api/meetings/*/remove",
 ];
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -233,27 +251,26 @@ export function isWriteBlockedInDegraded(
     return true;
   }
   if (READ_ONLY_METHODS.has(method.toUpperCase())) return false;
+  if (
+    OPEN_IN_DEGRADED.some((pattern) => matchesBlockedPattern(pathname, pattern))
+  )
+    return false;
 
   return WRITE_BLOCKED_IN_DEGRADED.some((pattern) =>
     matchesBlockedPattern(pathname, pattern),
   );
 }
 
-// Every non-exempt mutation requires readable maintenance state.
+// Only the money and booking writes DEGRADED blocks need readable state; every
+// other write, the cleanup twins included, proceeds through a Redis outage.
 export function isFailClosedWhenUnreadable(
   pathname: string,
   method: string,
   searchParams?: URLSearchParams,
 ): boolean {
-  if (
-    pathname === "/api/checkout/verify" &&
-    method.toUpperCase() === "GET" &&
-    searchParams?.get("sync") === "true"
-  )
-    return true;
   return (
-    !READ_ONLY_METHODS.has(method.toUpperCase()) &&
-    !isMaintenanceExempt(pathname)
+    !isMaintenanceExempt(pathname) &&
+    isWriteBlockedInDegraded(pathname, method, searchParams)
   );
 }
 

@@ -22,7 +22,7 @@ Retain the statutory follow-ups returned by recovery: inspect the GST outward re
 
 Keep active and standby builds compatible with the same reviewed schema. Exercise restoration and rollback in an isolated environment; production execution records and vendor requests are not a test fixture. Schema generation is local only. Database schema changes and sidecar application require the established explicit production procedure.
 
-If the database has already closed the window but publishing OFF to Redis failed, use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window; reloading the page must not remove this recovery action. Node gates read the closed window and reopen within 15 seconds either way; the edge reopens within 15 seconds of the republish, or of the next job or money check, which rewrites a mirror that disagrees with the window.
+If the database has already closed the window but publishing OFF to Redis failed, use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window; reloading the page must not remove this recovery action. Retry Recovery is required here: Node gates read the closed window and reopen within 15 seconds, but the mirror still says OFFLINE, so the edge keeps refusing the job calls and checks that would otherwise rewrite it. The edge reopens within 15 seconds of the successful retry.
 
 ## Deprecated & Superseded Approaches
 

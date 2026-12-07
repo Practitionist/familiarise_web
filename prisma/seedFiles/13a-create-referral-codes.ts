@@ -100,8 +100,8 @@ export async function createReferralCodes() {
             : {}),
           ...(status === "REWARDED"
             ? {
-                referrerRewardAmount: 50000,
-                refereeRewardAmount: 20000,
+                referrerRewardAmountPaise: 50000,
+                refereeRewardAmountPaise: 20000,
               }
             : {}),
         },
@@ -118,20 +118,20 @@ export async function createReferralCodes() {
     include: { referralCode: true },
   });
 
-  // `remainingAmount` is a stored derived column: it must always equal
-  // `amount - usedAmount`. The seed used to pick a random remainingAmount and
-  // leave usedAmount at its 0 default, which produced rows the runtime treats
+  // `remainingAmountPaise` is a stored derived column: it must always equal
+  // `amountPaise - usedAmountPaise`. The seed used to pick a random remainingAmountPaise and
+  // leave usedAmountPaise at its 0 default, which produced rows the runtime treats
   // as impossible — a credit showing less balance than it has consumed. Three
   // such rows were live on the shared database and blocked the
   // referral_credit_balance_consistent CHECK from applying.
   //
-  // Derive usedAmount from the chosen remaining instead, and stamp usedAt when
+  // Derive usedAmountPaise from the chosen remaining instead, and stamp usedAt when
   // the credit is fully consumed, matching what reverseCreditsForPayment and
   // the checkout consumption path maintain.
   const seedCredit = (amount: number, remaining: number) => ({
-    amount,
-    usedAmount: amount - remaining,
-    remainingAmount: remaining,
+    amountPaise: amount,
+    usedAmountPaise: amount - remaining,
+    remainingAmountPaise: remaining,
     ...(remaining === 0 ? { usedAt: faker.date.recent({ days: 30 }) } : {}),
   });
 

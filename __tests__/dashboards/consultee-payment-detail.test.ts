@@ -207,7 +207,7 @@ describe("the detail page when nothing was charged", () => {
   it("a lapsed hold that still holds referral credit keeps the dispute door", async () => {
     const { detail, html } = await page({
       paymentStatus: "EXPIRED",
-      creditUsages: [{ amount: 20_000 }],
+      creditUsages: [{ amountPaise: 20_000 }],
     });
     expect(detail.creditHeldPaise).toBe(20_000);
     expect(html).toContain("Problem with this charge");

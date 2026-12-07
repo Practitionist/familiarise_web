@@ -6,7 +6,7 @@ import { MaintenancePhase } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
-import redis from "@/lib/redis";
+import { maintenanceRedis } from "@/lib/redis";
 import {
   recordOpsAction,
   type OpsActor,
@@ -14,7 +14,7 @@ import {
 import { REDIS_KEYS } from "@/lib/maintenance-keys";
 import {
   invalidateMaintenancePhaseCache,
-  withRedisDeadline,
+  mirrorConfigOf,
 } from "@/lib/maintenance-cron";
 import { mayWriteProductionState } from "@/lib/production-state";
 
@@ -57,46 +57,6 @@ async function readPlatformWindow(db: PrismaLike): Promise<MaintenanceState> {
   };
 }
 
-const mirrorConfigSchema = z.object({
-  reason: z.string().nullable().optional(),
-  estimatedEnd: z.string().nullable().optional(),
-  bypassSecret: z.string().nullable().optional(),
-  betterstackIncidentId: z.string().nullable().optional(),
-});
-
-function mirrorConfigOf(state: MaintenanceState) {
-  return {
-    reason: state.reason,
-    estimatedEnd: state.estimatedEnd,
-    bypassSecret: state.bypassSecret,
-    betterstackIncidentId: state.betterstackIncidentId,
-  };
-}
-
-/** Whether `[phase, config]` read from Redis says what the window says; OFF ignores config. */
-export function mirrorMatchesWindow(
-  state: MaintenanceState,
-  mirror: readonly unknown[],
-): boolean {
-  if (mirror[0] !== state.phase) return false;
-  if (state.phase === MaintenancePhase.OFF) return true;
-  const raw = mirror[1];
-  let parsedJson: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      parsedJson = JSON.parse(raw);
-    } catch {
-      return false;
-    }
-  }
-  const parsed = mirrorConfigSchema.safeParse(parsedJson);
-  if (!parsed.success) return false;
-  const want = mirrorConfigOf(state);
-  return (Object.keys(want) as (keyof typeof want)[]).every(
-    (key) => (parsed.data[key] ?? null) === want[key],
-  );
-}
-
 // Applies phase, config and revision only above the stored revision, so a late write never replaces a newer one.
 const MIRROR_PUBLISH_SCRIPT = `-- maintenance-mirror-publish
 local current = tonumber(redis.call("GET", KEYS[3]) or "0")
@@ -125,12 +85,10 @@ export async function publishMaintenanceMirror(): Promise<void> {
     };
   });
   try {
-    await withRedisDeadline(
-      redis.eval(
-        MIRROR_PUBLISH_SCRIPT,
-        [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
-        [state.phase, JSON.stringify(mirrorConfigOf(state)), revision],
-      ),
+    await maintenanceRedis.eval(
+      MIRROR_PUBLISH_SCRIPT,
+      [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
+      [state.phase, JSON.stringify(mirrorConfigOf(state)), revision],
     );
   } catch (error) {
     // Upstash errors echo the command, and the config carries the bypass secret.

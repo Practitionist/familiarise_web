@@ -205,7 +205,7 @@ describe("a code edited so the buyer's total changes", () => {
     const withCredits = { ...checkout, useReferralCredits: true };
     beforeEach(() => {
       tx.referralCredit.findMany.mockResolvedValue([
-        { remainingAmount: 30_000 },
+        { remainingAmountPaise: 30_000 },
       ]);
     });
 
@@ -418,7 +418,9 @@ describe("a code that gives the buyer the same total at the commit", () => {
 
   it("commits an unchanged code on an order that also spends referral credit", async () => {
     const withCredits = { ...checkout, useReferralCredits: true };
-    tx.referralCredit.findMany.mockResolvedValue([{ remainingAmount: 20_000 }]);
+    tx.referralCredit.findMany.mockResolvedValue([
+      { remainingAmountPaise: 20_000 },
+    ]);
     const priced = await pricedThenChanged(
       { discountValue: 10 },
       {},

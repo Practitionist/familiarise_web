@@ -6,9 +6,13 @@
 // 15-second cache period; a Redis mirror left stale by a failed publish is rewritten
 // by the next Node phase read, and the edge follows it within one more period.
 
-type Edge = typeof import("@/lib/maintenance-edge");
-type Cron = typeof import("@/lib/maintenance-cron");
-type Maintenance = typeof import("@/lib/maintenance");
+import type * as EdgeModule from "@/lib/maintenance-edge";
+import type * as CronModule from "@/lib/maintenance-cron";
+import type * as MaintenanceModule from "@/lib/maintenance";
+
+type Edge = typeof EdgeModule;
+type Cron = typeof CronModule;
+type Maintenance = typeof MaintenanceModule;
 
 const BOUND_MS = 15_000;
 const REDIS_URL = "https://redis.example";
@@ -18,7 +22,7 @@ const mockStore = new Map<string, string>();
 const mockRedisDown = { value: false };
 const mockDbDown = { value: false };
 const mockCommands: string[] = [];
-// A held mirror write applies only when the test releases it, like a reply lost past the deadline.
+// A held mirror write is aborted for its caller at once, but Upstash applies it when the test releases it.
 const mockHold: { gate: Promise<void> | null; landed: Promise<void> | null } = {
   gate: null,
   landed: null,
@@ -50,9 +54,12 @@ async function mockMirrorWrite<T>(apply: () => T): Promise<T> {
   const gate = mockHold.gate;
   if (!gate) return apply();
   mockHold.gate = null;
-  const landed = gate.then(apply);
-  mockHold.landed = landed.then(() => undefined);
-  return landed;
+  mockHold.landed = gate.then(() => {
+    apply();
+  });
+  throw Object.assign(new Error("The operation was aborted due to timeout"), {
+    name: "TimeoutError",
+  });
 }
 
 function mockRedisCall(name: string): void {
@@ -116,7 +123,7 @@ jest.mock("../../lib/prisma", () => ({
 
 jest.mock("../../lib/redis", () => ({
   __esModule: true,
-  default: {
+  maintenanceRedis: {
     get: async (key: string) => {
       mockRedisCall("get");
       return mockStore.get(key) ?? null;
@@ -357,7 +364,7 @@ it("publishes phase and configuration together, and the edge reads them in one c
   expect(mockCommands).toEqual(["edge"]);
 });
 
-it("a mirror write that times out and lands late cannot replace a newer publish", async () => {
+it("a mirror write aborted at its deadline that lands late cannot replace a newer publish", async () => {
   const edge = loadEdge();
   const writer = loadNode();
   let release: () => void = () => undefined;

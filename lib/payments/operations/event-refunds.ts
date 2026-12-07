@@ -1644,7 +1644,7 @@ async function creditSeatStates(
   });
   const usages = await db.referralCreditUsage.findMany({
     where: { paymentId: { in: paymentIds } },
-    select: { paymentId: true, amount: true },
+    select: { paymentId: true, amountPaise: true },
   });
   const claimed = new Set(claims.map((c) => c.paymentId));
   return new Map(
@@ -1654,7 +1654,7 @@ async function creditSeatStates(
         claimed: claimed.has(id),
         stillUsedPaise: usages
           .filter((u) => u.paymentId === id)
-          .reduce((sum, u) => sum + Number(u.amount), 0),
+          .reduce((sum, u) => sum + Number(u.amountPaise), 0),
       },
     ]),
   );

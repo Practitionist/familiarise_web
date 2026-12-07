@@ -38,6 +38,18 @@ if (USE_MOCK_REDIS) {
   });
 }
 
+// The maintenance phase mirror: one attempt, aborted after 1 s, so a stalled Upstash
+// never holds a job or a publish and no request stays in flight behind its caller.
+const MAINTENANCE_REDIS_TIMEOUT_MS = 1_000;
+export const maintenanceRedis: RedisClient = USE_MOCK_REDIS
+  ? redis
+  : new Redis({
+      url: process.env.UPSTASH_REDIS_REST_URL,
+      token: process.env.UPSTASH_REDIS_REST_TOKEN,
+      retry: { retries: 0 },
+      signal: () => AbortSignal.timeout(MAINTENANCE_REDIS_TIMEOUT_MS),
+    });
+
 // ============================================================================
 // Circuit Breaker Pattern
 // ============================================================================

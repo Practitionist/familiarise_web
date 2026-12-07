@@ -80,7 +80,7 @@ function turnoverDb(sums: {
       },
     },
     referralCreditUsage: {
-      aggregate: async () => ({ _sum: { amount: sums.credits } }),
+      aggregate: async () => ({ _sum: { amountPaise: sums.credits } }),
     },
     refund: {
       aggregate: async () => ({ _sum: { amountPaise: sums.refunded } }),
@@ -215,7 +215,7 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         amountPaise: 500_000,
       }),
     ],
-    [{ paymentId: "credits", amount: 30_000 }],
+    [{ paymentId: "credits", amountPaise: 30_000 }],
     [
       { paymentId: "wallet", status: "SUCCEEDED", amountPaise: 10_000 },
       { paymentId: "mock", status: "SUCCEEDED", amountPaise: 200_000 },

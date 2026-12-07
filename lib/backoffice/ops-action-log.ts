@@ -160,6 +160,11 @@ interface OpsActionOptions<B> {
   serializable?: boolean;
   /** A tx door on an event's seats runs under that appointment's seat lock, as removals do. */
   eventSeatLock?: (params: Record<string, string>) => string;
+  /** Runs after the body parses, before any audit row or transaction; a refusal it throws is the answer. */
+  precheck?: (ctx: {
+    body: B & { reason: string };
+    actor: OpsActor;
+  }) => Promise<void>;
   /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
   renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
 }
@@ -334,6 +339,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
     };
     const action = actionFor(ctx.body);
     try {
+      await options.precheck?.(ctx);
       if (options.secondApprover) {
         const held = await proposeIfRequired(
           options.secondApprover,
@@ -395,6 +401,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
       opsActionId: randomUUID(),
     };
     const action = actionFor(ctx.body);
+    await options.precheck?.(ctx);
     if (action !== proposal.action) {
       throw new OpsRefusal(
         "PROPOSAL_INVALID",

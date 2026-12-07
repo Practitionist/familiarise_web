@@ -281,7 +281,7 @@ export async function mintConsumerInvoice(
       createdAt: true,
       userId: true,
       legs: { select: { source: true } },
-      creditUsages: { select: { originalAmount: true } },
+      creditUsages: { select: { originalAmountPaise: true } },
       digitalProductPurchase: {
         select: { product: { select: { category: true } } },
       },
@@ -341,7 +341,7 @@ export async function mintConsumerInvoice(
   // pre-credit consideration — a platform-issued credit is a discount we fund,
   // not a reduction of the value supplied. Reconstruct it exactly.
   const creditsAppliedPaise = payment.creditUsages.reduce(
-    (sum, usage) => sum + usage.originalAmount,
+    (sum, usage) => sum + usage.originalAmountPaise,
     0,
   );
   const totalPaise = payment.amountPaise + creditsAppliedPaise;

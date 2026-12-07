@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
@@ -214,7 +215,14 @@ export const PATCH = withOpsAction(
       };
     },
   },
-  { stepUp: true },
+  {
+    stepUp: true,
+    // A suspension cancels the operator's own bookings after commit, which can refund them.
+    precheck: async ({ body }) => {
+      if (body.action === "suspend")
+        await assertMoneyEffectMayRun("team-member-suspend");
+    },
+  },
 );
 
 /** The phase-2 half, off the transaction, best-effort by construction. */
