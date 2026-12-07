@@ -174,6 +174,7 @@ describe("reschedule notice floor", () => {
     );
     expect(ctx.hoursUntilNextSession).toBeCloseTo(3, 3);
     expect(quoteFor(ctx).refundPct).toBe(50);
+    expect(quoteFor(ctx).refundPaise).toBe(50_000);
   });
 
   it("ignores a move the expert made, however short its notice", async () => {
@@ -185,6 +186,7 @@ describe("reschedule notice floor", () => {
     );
     expect(ctx.hoursUntilNextSession).toBeGreaterThan(143);
     expect(quoteFor(ctx).refundPct).toBe(100);
+    expect(quoteFor(ctx).refundPaise).toBe(100_000);
   });
 
   it("ignores a withdrawn proposal and a declined one that was restored", async () => {
