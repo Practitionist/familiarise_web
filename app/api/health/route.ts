@@ -160,6 +160,26 @@ async function readLatestCompletedCronExecutionAt(): Promise<string | null> {
   }
 }
 
+// The shared Upstash client retries with backoff and has no request timeout, so a stall is cut off here.
+const REDIS_PROBE_DEADLINE_MS = 1_000;
+
+async function withRedisDeadline<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("Redis probe timed out")),
+          REDIS_PROBE_DEADLINE_MS,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // #1822 Q-7 — the heartbeat GET doubles as the Redis probe, so a quota
 // failure (`UpstashError: ERR max requests limit exceeded`) costs no extra command.
 async function checkCronHeartbeat(): Promise<{
@@ -178,7 +198,7 @@ async function checkCronHeartbeat(): Promise<{
   }
   try {
     const [redisLastRunAt, dbLastRunAt] = await Promise.all([
-      redis.get<string>("cron:heartbeat:last"),
+      withRedisDeadline(redis.get<string>("cron:heartbeat:last")),
       readLatestCompletedCronExecutionAt(),
     ]);
     const lastRunAt = pickFresherTimestamp(redisLastRunAt, dbLastRunAt);

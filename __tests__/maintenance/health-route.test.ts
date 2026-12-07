@@ -188,6 +188,31 @@ describe("GET /api/health", () => {
       });
     });
 
+    it("answers 200 degraded promptly when a Redis read stalls and the database is up", async () => {
+      mockIsMockRedis.mockReturnValue(false);
+      mockRedisGet.mockReturnValue(new Promise(() => {}));
+      const started = Date.now();
+
+      const res = await GET(request());
+      const body = await res.json();
+
+      expect(Date.now() - started).toBeLessThan(2_500);
+      expect(res.status).toBe(200);
+      expect(body.redis).toEqual({ status: "degraded", reason: "UNAVAILABLE" });
+    });
+
+    it("answers 503 promptly when a Redis read stalls and the database is down", async () => {
+      mockIsMockRedis.mockReturnValue(false);
+      mockRedisGet.mockReturnValue(new Promise(() => {}));
+      findFirst.mockRejectedValue(new Error("connection refused"));
+      const started = Date.now();
+
+      const res = await GET(request());
+
+      expect(Date.now() - started).toBeLessThan(2_500);
+      expect(res.status).toBe(503);
+    });
+
     it("reports degraded when the GET succeeds but the breaker is open", async () => {
       mockIsMockRedis.mockReturnValue(false);
       mockRedisGet.mockResolvedValue(null);
