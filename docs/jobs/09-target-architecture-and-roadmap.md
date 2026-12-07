@@ -199,37 +199,37 @@ The table lists every design option weighed in the 2026-10-31 and 2026-11-01 ses
 
 ### 3.3 Build order
 
-The flowchart shows the order. The two green boxes are merged, and the rest are open or planned.
+The flowchart shows the order. The green boxes are merged, and the rest are planned.
 
 ```mermaid
 flowchart LR
   A["#2486 docs (merged)"] --> B["#2494 skip-idle ticker (merged)"]
-  B --> C["#2497 observability ownership docs"]
-  C --> D["PR A #2489 dunning"]
-  D --> E["PR B #2490 durable run requests (db:push preflight)"]
-  E --> F["Gaps PR 1: needs-attention inbox plus oldest-pending alerts"]
+  B --> C["#2497 observability ownership docs (merged)"]
+  C --> D["PR A #2489 dunning (merged as #2500)"]
+  D --> E["PR B #2490 durable run requests (merged as #2501)"]
+  E --> F["Gaps PR 1: needs-attention inbox plus oldest-pending alerts (merged as #2504)"]
   F --> G["Gaps PR 2: per-item Better Stack events plus Entity trace link"]
   G --> H["Post-launch: #2491 portable runJob, #2492 backlog starvation, #2493 Postgres patterns, #2496 retention audit"]
   classDef merged fill:#d4edda,stroke:#2e7d32
-  class A,B merged
+  class A,B,C,D,E,F merged
 ```
 
-The table gives the same order with what each step changes. Nothing after #2494 is on `dev` yet (planned).
+The table gives the same order with what each step changes. Steps 1 to 6 are on `dev`; steps 7 and 8 are planned.
 
-| Step | Change                                                             | Status on 2026-11-01                               |
-| ---: | ------------------------------------------------------------------ | -------------------------------------------------- |
-|    1 | #2486 job-runtime documentation                                    | Merged                                             |
-|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                             |
-|    3 | #2497 observability ownership documentation                        | Open pull request                                  |
-|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Planned, issue open                                |
-|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Planned, issue open, needs the `db:push` preflight |
-|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Planned, built after steps 1–5 merge               |
-|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned, after gaps PR 1                           |
-|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                              |
+| Step | Change                                                             | Status on 2026-12-07                                                       |
+| ---: | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+|    1 | #2486 job-runtime documentation                                    | Merged                                                                     |
+|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                                                     |
+|    3 | #2497 observability ownership documentation                        | Merged                                                                     |
+|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Merged as #2500 (`stageOverdueNotices` in `jobs/billing/dunning.ts`)       |
+|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Merged as #2501 (`AdminRunRequest`, drained by `drain-admin-run-requests`) |
+|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Merged as #2504                                                            |
+|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned; no pull request found on `dev`                                    |
+|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                                                      |
 
 ### 3.4 Merge-train status and the post-release check
 
-On 2026-11-01 the first two steps are merged: #2486 at 14:56 IST and #2494 at 15:06 IST. #2497 is open, and PR A and PR B are issues with no pull request yet. Two things to watch once #2494 is released to production:
+The first two steps merged on 2026-11-01: #2486 at 14:56 IST and #2494 at 15:06 IST. #2497, PR A (#2500) and PR B (#2501) merged the same day, and gaps PR 1 (#2504) followed. Two things to watch after #2494 is released to production:
 
 - **`skippedIdle` in the tick logs.** The console line and the tick body carry `skippedIdle` (`netlify/functions/cron-tick.mts`), and the Better Stack summary carries `skippedIdleCount`. Idle ticks should list the probed jobs there. If it is always empty, the probe is failing open and dispatching everything.
 - **Netlify usage after about a week (measured 2026-11-03/04).** The ticker makes about 57,000 invocations a month, not the estimated 22,450 ([the decision record](../decisions/2026-11-01-ticker-skip-idle-targets.md)): eight probes that almost never report idle and duplicate scheduled dispatches keep it up. Both are tracked in #2613; re-measure after that lands.
