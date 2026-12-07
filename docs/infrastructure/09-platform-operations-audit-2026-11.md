@@ -471,7 +471,7 @@ Each row says who acts. "PR" items are code; "Owner" items are console or vendor
 
 ### P1 — before launch
 
-The subsystem sweep on [page 10](./10-subsystem-obligations-sweep-2026-11.md) adds 18 launch blockers (its section 3) and 21 owner decisions (its section 6); they extend this list.
+The subsystem sweep on [page 10](./10-subsystem-obligations-sweep-2026-11.md) adds 18 launch blockers (its section 3; twelve are still open on 8 December 2026) and 21 owner decisions (its section 6); they extend this list.
 
 | #     | Item                                                                                                                                                                                                                                         | Who               | Status on 8 Dec 2026                                                                                                                               |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
