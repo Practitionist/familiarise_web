@@ -14,10 +14,6 @@ jest.mock("../../lib/prisma", () => ({
     $disconnect: jest.fn(),
   },
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  abortIfMaintenance: jest.fn(),
-}));
-jest.mock("../../lib/observability/job-sentry", () => ({ runJob: jest.fn() }));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
@@ -36,7 +32,7 @@ jest.mock("../../lib/storage/r2-client", () => ({
 
 import prisma from "../../lib/prisma";
 import { RecordingStatus, RecordingStorageType } from "@prisma/client";
-import { runJob } from "../../lib/observability/job-sentry";
+import { jobOutcome } from "../../lib/cron/job-outcome";
 import { reportSentryMessage } from "../../lib/observability/report";
 import {
   deleteR2Object,
@@ -630,40 +626,33 @@ describe("transferRecordings", () => {
   });
 });
 
-describe("transfer-recordings job", () => {
-  it("fails the run for exhausted rows but not for a copy that will retry", async () => {
-    jest.spyOn(console, "log").mockImplementation(() => undefined);
-    await import("../../jobs/stream/transfer-recordings");
-    const job = (runJob as jest.Mock).mock.calls[0][1] as () => Promise<void>;
-    const priorExitCode = process.exitCode;
-    try {
-      process.exitCode = undefined;
-      recording.findMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([{ id: "c" }])
-        .mockResolvedValueOnce([]);
-      global.fetch = jest
-        .fn()
-        .mockRejectedValue(new Error("reset")) as unknown as typeof fetch;
-      await job();
-      expect(process.exitCode).toBeUndefined();
+describe("transfer-recordings run outcome (the live background path)", () => {
+  it("classifies both a retrying copy and an exhausted row as a failed run", async () => {
+    recording.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "c" }])
+      .mockResolvedValueOnce([]);
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new Error("reset")) as unknown as typeof fetch;
+    const retrying = await transferRecordings();
+    expect(retrying).toMatchObject({ failed: 1, exhaustedReported: 0 });
+    expect(jobOutcome(retrying)).toBe("failure");
 
-      recording.findMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          {
-            id: "a",
-            transferAttempts: 12,
-            transferFailureAlertedAt: null,
-            lastTransferError: "x",
-          },
-        ]);
-      await job();
-      expect(process.exitCode).toBe(1);
-    } finally {
-      process.exitCode = priorExitCode;
-    }
+    recording.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: "a",
+          transferAttempts: 12,
+          transferFailureAlertedAt: null,
+          lastTransferError: "x",
+        },
+      ]);
+    const exhausted = await transferRecordings();
+    expect(exhausted).toMatchObject({ failed: 0, exhaustedReported: 1 });
+    expect(jobOutcome(exhausted)).toBe("failure");
   });
 });
 

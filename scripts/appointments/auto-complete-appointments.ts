@@ -1621,10 +1621,3 @@ async function autoCompleteAppointmentsUnlocked(
     ...(checkpoint !== undefined && { checkpoint }),
   };
 }
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-}

@@ -47,6 +47,15 @@ describe("GET /api/health/jobs/streaks", () => {
     expect(groupBy).not.toHaveBeenCalled();
   });
 
+  it("refuses a bearer that only the removed VERCEL_CRON_SECRET would have accepted", async () => {
+    delete process.env.CRON_SECRET;
+    process.env.VERCEL_CRON_SECRET = "legacy-secret";
+    expect(
+      (await call("abandoned-payments", "Bearer legacy-secret")).status,
+    ).toBe(401);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, ""])(
     "refuses unconfigured history instead of combining environments (%s)",
     async (environment) => {
