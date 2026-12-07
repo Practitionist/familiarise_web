@@ -1,0 +1,138 @@
+/**
+ * The read-only gate around `prisma migrate status`. Exit 1 means "pending", "failed"
+ * or "unreachable" alike, so the printed output decides.
+ *
+ * - Deploy mode (db-migrate.yml): only a pending-only history proceeds, and a pending
+ *   `_contract` folder only when the workflow_dispatch input names it exactly.
+ * - `--build` (the Netlify build): any pending migration refuses the build, so code
+ *   never goes live ahead of its schema; db-migrate.yml's build hook rebuilds after.
+ *
+ * Both are inert until prisma/migrations/migration_lock.toml exists: deploy mode
+ * refuses, build mode passes.
+ *
+ * Usage: DISPATCH_MIGRATION=<folder or empty> tsx scripts/ci/migrate-gate.ts [--build]
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const ROOT = path.join(__dirname, "..", "..");
+const LOCK_FILE = path.join(
+  ROOT,
+  "prisma",
+  "migrations",
+  "migration_lock.toml",
+);
+
+export type StatusVerdict =
+  { ok: true; pending: string[] } | { ok: false; reason: string };
+
+const PENDING_HEADER = /^Following migrations? have not yet been applied:$/m;
+
+/** Judge `prisma migrate status` (stdout and stderr together) by its exit code and text. */
+export function judgeStatus(exitCode: number, output: string): StatusVerdict {
+  if (/have failed:/.test(output))
+    return {
+      ok: false,
+      reason: "a migration is recorded as failed (P3009 territory)",
+    };
+  const error = /^Error: (.+)$/m.exec(output);
+  if (error) return { ok: false, reason: error[1] };
+  if (exitCode === 0 && /Database schema is up to date!/.test(output))
+    return { ok: true, pending: [] };
+
+  const header = PENDING_HEADER.exec(output);
+  if (exitCode === 1 && header) {
+    const pending: string[] = [];
+    for (const line of output
+      .slice(header.index + header[0].length)
+      .split("\n")
+      .slice(1)) {
+      const name = line.trim();
+      if (!name) break;
+      if (!/^\w+$/.test(name))
+        return {
+          ok: false,
+          reason: `unexpected line in the pending list: ${name}`,
+        };
+      pending.push(name);
+    }
+    if (pending.length > 0) return { ok: true, pending };
+  }
+  return {
+    ok: false,
+    reason: `unrecognised migrate status output (exit ${exitCode}); re-pin the strings after a Prisma bump`,
+  };
+}
+
+/** Why the pending set may not be applied on this run, or null when it may. */
+export function contractRefusal(
+  pending: string[],
+  dispatched: string,
+): string | null {
+  const wanted = dispatched.trim();
+  if (wanted) {
+    if (!wanted.endsWith("_contract"))
+      return `the dispatch input "${wanted}" is not a _contract folder`;
+    if (!pending.includes(wanted))
+      return `the dispatch input "${wanted}" is not a pending migration (pending: ${pending.join(", ") || "none"})`;
+  }
+  const refused = pending.filter(
+    (name) => name.endsWith("_contract") && name !== wanted,
+  );
+  if (refused.length > 0)
+    return `pending contract migration(s) ${refused.join(", ")} need a workflow_dispatch run that names exactly one of them`;
+  return null;
+}
+
+/** Why the build must stop, or null when the database already carries every migration. */
+export function buildRefusal(verdict: StatusVerdict): string | null {
+  if (!verdict.ok) return verdict.reason;
+  if (verdict.pending.length > 0)
+    return `the database lacks ${verdict.pending.join(", ")}; run db-migrate.yml first (its build hook rebuilds this deploy)`;
+  return null;
+}
+
+function fail(reason: string): never {
+  console.error(`::error title=Migration gate::${reason}`);
+  process.exit(1);
+}
+
+function main(build: boolean): void {
+  if (!fs.existsSync(LOCK_FILE)) {
+    if (build) {
+      console.log(
+        "migrate-gate: inert (no prisma/migrations/migration_lock.toml; the schema is still managed by db push)",
+      );
+      return;
+    }
+    fail(
+      "prisma/migrations/migration_lock.toml does not exist; migrations are not in use until the cutover",
+    );
+  }
+  const run = spawnSync(
+    path.join(ROOT, "node_modules", ".bin", "prisma"),
+    ["migrate", "status"],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+  console.log(output);
+  const verdict = judgeStatus(run.status ?? 1, output);
+
+  const refusal = build
+    ? buildRefusal(verdict)
+    : verdict.ok
+      ? contractRefusal(verdict.pending, process.env.DISPATCH_MIGRATION ?? "")
+      : verdict.reason;
+  if (refusal) fail(refusal);
+
+  const pending = verdict.ok ? verdict.pending : [];
+  console.log(
+    pending.length
+      ? `migrate-gate: ok — will apply ${pending.join(", ")}`
+      : "migrate-gate: ok — nothing pending",
+  );
+}
+
+if (process.argv[1] && /migrate-gate/.test(process.argv[1]))
+  main(process.argv.includes("--build"));

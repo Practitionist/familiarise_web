@@ -101,7 +101,7 @@ jobs:
             fi
           fi
           db=true
-          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/check-db|scripts/db/|lib/prisma\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
+          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|migration-ddl-exceptions)|scripts/db/|lib/prisma\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "db=$db" >> "$GITHUB_OUTPUT"
 
@@ -174,6 +174,25 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
+
+      - name: Migration history gate
+        # A no-op until prisma/migrations exists. Then: transaction shape, destructive DDL
+        # only in _contract folders, pinned search_path, linear history against the PR base,
+        # and the history-versus-schema diff on a shadow database in the same container.
+        if: steps.changed.outputs.db == 'true'
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
+          SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci_shadow
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          docker exec pg createdb -U postgres ci_shadow
+          if [ "$EVENT" = pull_request ]; then
+            node_modules/.bin/tsx scripts/ci/check-migrations.ts "origin/${BASE_REF}"
+          else
+            node_modules/.bin/tsx scripts/ci/check-migrations.ts
+          fi
 
       - name: Support transaction races on disposable Postgres
         # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.

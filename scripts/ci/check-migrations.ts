@@ -1,0 +1,488 @@
+/**
+ * The migration-history gate, run in CI. Inert while prisma/migrations does not exist.
+ *
+ * - Shape: every migration.sql is `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`,
+ *   because Prisma 7.10 `migrate deploy` otherwise commits each statement on its own.
+ *   A file holding a CONCURRENTLY statement holds only that statement, unwrapped.
+ * - History against a base ref: a new folder sorts after the base's newest, and no
+ *   folder the base already has is edited or deleted (`migrate status` misses both).
+ * - `migrate diff --from-migrations … --to-schema prisma/schema.prisma` is empty apart
+ *   from dropping the NULLS NOT DISTINCT unique indexes schema.prisma cannot declare.
+ *
+ * Usage: SHADOW_DATABASE_URL=<localhost url> tsx scripts/ci/check-migrations.ts [<base-ref>]
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+import { z } from "zod";
+
+import { stripSqlComments } from "../db/sidecar-objects";
+
+const ROOT = path.join(__dirname, "..", "..");
+export const MIGRATIONS_DIR = path.join(ROOT, "prisma", "migrations");
+export const LOCK_FILE = path.join(MIGRATIONS_DIR, "migration_lock.toml");
+// A git ref name, never an option: no leading `-`, no whitespace or `..`.
+const REF = /^(?!-)(?!.*\.\.)[\w./@^~-]+$/;
+
+/** Collapse whitespace and drop a trailing `;`, so two renderings of one statement compare equal. */
+export const normalise = (s: string) =>
+  s.replace(/\s+/g, " ").trim().replace(/;$/, "").trim();
+
+/** Index just past the quoted run opened at `i` (`''` and `""` escapes read as close-then-open). */
+function skipQuoted(sql: string, i: number): number {
+  const close = sql.indexOf(sql[i], i + 1);
+  return close === -1 ? sql.length : close + 1;
+}
+
+/** Index just past the dollar-quoted body opened at `i`, or -1 when `i` opens none. */
+function skipDollar(sql: string, i: number): number {
+  const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i, i + 64))?.[0];
+  if (!tag) return -1;
+  const close = sql.indexOf(tag, i + tag.length);
+  return close === -1 ? sql.length : close + tag.length;
+}
+
+/**
+ * The executable statements of a migration file or a diff plan, comments removed and
+ * whitespace collapsed. Splits on a `;` outside quotes and dollar-quoted bodies only.
+ */
+export function splitStatements(sql: string): string[] {
+  const text = stripSqlComments(sql);
+  const out: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const dollarEnd = ch === "$" ? skipDollar(text, i) : -1;
+    if (dollarEnd !== -1) {
+      i = dollarEnd;
+    } else if (ch === "'" || ch === '"') {
+      i = skipQuoted(text, i);
+    } else {
+      if (ch === ";") {
+        out.push(text.slice(start, i));
+        start = i + 1;
+      }
+      i++;
+    }
+  }
+  out.push(text.slice(start));
+  return out.map(normalise).filter((s) => s.length > 0);
+}
+
+/** The statement with dollar-quoted bodies and string literals blanked, so text inside them is never matched. */
+export function outsideBodies(statement: string): string {
+  let out = "";
+  let i = 0;
+  while (i < statement.length) {
+    const ch = statement[i];
+    const dollarEnd = ch === "$" ? skipDollar(statement, i) : -1;
+    const end =
+      dollarEnd !== -1 ? dollarEnd : ch === "'" ? skipQuoted(statement, i) : -1;
+    if (end === -1) {
+      out += ch;
+      i++;
+    } else {
+      out += " ".repeat(end - i);
+      i = end;
+    }
+  }
+  return out;
+}
+
+const LOCK_TIMEOUT = /^SET LOCAL lock_timeout\s*(?:=|TO)\s*'3s'$/i;
+const TRANSACTION_CONTROL =
+  /^(?:BEGIN|COMMIT|ROLLBACK|START TRANSACTION|END|ABORT)\b/i;
+
+/** Transaction-shape problems in one migration file; empty when it is well formed. */
+export function lintTransactionShape(statements: string[]): string[] {
+  if (statements.length === 0) return ["is empty"];
+  if (statements.some((s) => /\bCONCURRENTLY\b/i.test(outsideBodies(s)))) {
+    return statements.length === 1
+      ? []
+      : [
+          "holds a CONCURRENTLY statement alongside others; it must be the file's only statement, with no BEGIN",
+        ];
+  }
+  const problems: string[] = [];
+  if (!/^BEGIN$/i.test(statements[0]))
+    problems.push("does not start with BEGIN;");
+  if (!LOCK_TIMEOUT.test(statements[1] ?? ""))
+    problems.push(
+      "does not run SET LOCAL lock_timeout = '3s'; straight after BEGIN;",
+    );
+  if (!/^COMMIT$/i.test(statements[statements.length - 1]))
+    problems.push("does not end with COMMIT;");
+  const inner = statements.slice(1, -1);
+  if (inner.some((s) => TRANSACTION_CONTROL.test(s)))
+    problems.push("opens or closes a second transaction");
+  if (
+    inner.some(
+      (s) =>
+        (/^(?:SET|RESET)\b/i.test(s) && !/^SET LOCAL\b/i.test(s)) ||
+        /\bset_config\s*\([^)]*,\s*false\s*\)/i.test(s),
+    )
+  )
+    problems.push(
+      "sets a session-level value (SET, RESET or set_config(…, false)), which leaks into later migrations; use SET LOCAL",
+    );
+  return problems;
+}
+
+/** Split an ALTER TABLE action list on its top-level commas (a type such as numeric(10,2) holds one). */
+function topLevelClauses(actions: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < actions.length; i++) {
+    const ch = actions[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      out.push(actions.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(actions.slice(start).trim());
+  return out;
+}
+
+const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+/** A DROP of these kinds is a replacement when the same file creates the same name again. */
+const REPLACEABLE: Record<string, (name: string) => RegExp> = {
+  CONSTRAINT: (n) =>
+    new RegExp(String.raw`\bADD\s+CONSTRAINT\s+"?${n}"?(?=[\s(])`, "i"),
+  INDEX: (n) =>
+    new RegExp(
+      String.raw`\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?${n}"?\s`,
+      "i",
+    ),
+  TRIGGER: (n) =>
+    new RegExp(
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?${n}"?\s`,
+      "i",
+    ),
+  VIEW: (n) =>
+    new RegExp(
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+${NAME.replace(String.raw`(\w+)`, n)}\s`,
+      "i",
+    ),
+  FUNCTION: (n) =>
+    new RegExp(
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${NAME.replace(String.raw`(\w+)`, n)}\s*\(`,
+      "i",
+    ),
+  POLICY: (n) => new RegExp(String.raw`\bCREATE\s+POLICY\s+"?${n}"?\s`, "i"),
+};
+const DROP_CLAUSE = new RegExp(
+  String.raw`\bDROP\s+(NOT\s+NULL\b|(CONSTRAINT|INDEX|TRIGGER|VIEW|FUNCTION|POLICY)\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?${NAME}|(?:MATERIALIZED\s+)?\w+)`,
+  "gi",
+);
+
+/** Why one statement may run only in a `_contract` folder, one label per destructive action. */
+export function destructiveActions(
+  statement: string,
+  fileText: string,
+): string[] {
+  // A DO block runs its body now, so its body is read; a function body only runs when called.
+  const isDo = /^DO\b/i.test(statement);
+  if (isDo && /\bEXECUTE\b/i.test(statement))
+    return ["dynamic SQL in a DO block (the gate cannot read it)"];
+  const text = isDo ? statement : outsideBodies(statement);
+  const found: string[] = [];
+  if (/^TRUNCATE\b/i.test(text)) found.push("TRUNCATE");
+  if (/\bRENAME\b/i.test(text)) found.push("RENAME");
+  for (const m of text.matchAll(DROP_CLAUSE)) {
+    if (m[1].toUpperCase().startsWith("NOT")) continue;
+    const kind = m[2]?.toUpperCase();
+    if (kind && REPLACEABLE[kind](m[3]).test(fileText)) continue;
+    found.push(kind ? `DROP ${kind} ${m[3]}` : `DROP ${m[1].toUpperCase()}`);
+  }
+  if (/^ALTER\s+TABLE\b/i.test(text)) {
+    if (
+      /\bALTER\s+(?:COLUMN\s+)?"?\w+"?\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(text)
+    )
+      found.push("type change (it can narrow or rewrite the column)");
+    if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
+    const actions = text.replace(
+      /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+/i,
+      "",
+    );
+    for (const clause of topLevelClauses(actions)) {
+      const addsColumn =
+        /^ADD\s+/i.test(clause) &&
+        !/^ADD\s+(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b/i.test(
+          clause,
+        );
+      if (
+        addsColumn &&
+        /\bNOT\s+NULL\b/i.test(clause) &&
+        !/\b(?:DEFAULT|GENERATED)\b/i.test(clause)
+      )
+        found.push(
+          "required column without a default (old code inserts without it)",
+        );
+    }
+  }
+  return found;
+}
+
+const TRIGGER_FUNCTION = new RegExp(
+  String.raw`^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${NAME}[^$]*\bRETURNS\s+(?:EVENT_)?TRIGGER\b`,
+  "i",
+);
+
+/** Trigger functions declared without a pinned search_path. */
+export function unpinnedTriggerFunctions(statements: string[]): string[] {
+  return statements.flatMap((s) => {
+    const header = outsideBodies(s);
+    const name = TRIGGER_FUNCTION.exec(header)?.[1];
+    return name && !/\bSET\s+search_path\b/i.test(header) ? [name] : [];
+  });
+}
+
+/** Every problem in one migration folder's SQL, with the destructive statements it holds. */
+export function lintMigration(
+  folder: string,
+  sql: string,
+): { problems: string[]; destructive: { statement: string; label: string }[] } {
+  const statements = splitStatements(sql);
+  const at = `${folder}/migration.sql`;
+  const problems = lintTransactionShape(statements).map((p) => `${at} ${p}`);
+  for (const name of unpinnedTriggerFunctions(statements))
+    problems.push(
+      `${at}: trigger function ${name} does not pin search_path (add SET search_path = public, pg_temp)`,
+    );
+  const destructive = folder.endsWith("_contract")
+    ? []
+    : statements.flatMap((statement) =>
+        destructiveActions(statement, sql).map((label) => ({
+          statement,
+          label,
+        })),
+      );
+  return { problems, destructive };
+}
+
+export const DDL_EXCEPTIONS_FILE = path.join(
+  __dirname,
+  "migration-ddl-exceptions.json",
+);
+
+export const ddlExceptionsSchema = z.array(
+  z
+    .object({
+      migration: z.string().regex(/^\w+$/),
+      statement: z.string().min(1),
+      reason: z.string().min(20),
+    })
+    .strict(),
+);
+export type DdlException = z.infer<typeof ddlExceptionsSchema>[number];
+
+/** Every problem across the history's files, in apply order, after the reviewed exceptions. */
+export function lintHistory(
+  files: { folder: string; sql: string }[],
+  exceptions: DdlException[],
+): string[] {
+  const used = new Set<DdlException>();
+  const problems: string[] = [];
+  for (const { folder, sql } of files) {
+    const result = lintMigration(folder, sql);
+    problems.push(...result.problems);
+    for (const { statement, label } of result.destructive) {
+      const excepted = exceptions.find(
+        (e) => e.migration === folder && normalise(e.statement) === statement,
+      );
+      if (excepted) used.add(excepted);
+      else
+        problems.push(
+          `${folder}/migration.sql: ${label} runs only in a _contract folder (or add a reviewed exception to scripts/ci/migration-ddl-exceptions.json): ${statement}`,
+        );
+    }
+  }
+  for (const e of exceptions.filter((x) => !used.has(x)))
+    problems.push(
+      `stale exception for ${e.migration}: no destructive statement there matches "${normalise(e.statement)}"`,
+    );
+  return problems;
+}
+
+/** Migration folders in the order `prisma migrate deploy` applies them. */
+export function migrationFolders(dir: string = MIGRATIONS_DIR): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter(
+      (d) =>
+        d.isDirectory() &&
+        fs.existsSync(path.join(dir, d.name, "migration.sql")),
+    )
+    .map((d) => d.name)
+    .sort();
+}
+
+/** Folders a branch adds that do not sort after the newest folder on its base. */
+export function outOfOrder(baseFolders: string[], added: string[]): string[] {
+  const newest = [...baseFolders].sort().at(-1);
+  return newest ? added.filter((name) => name <= newest) : [];
+}
+
+const IDENT = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+const DROPPED_INDEX = new RegExp(
+  String.raw`^DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?${IDENT}`,
+  "i",
+);
+const NULLS_NOT_DISTINCT_INDEX = new RegExp(
+  String.raw`^CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?${IDENT}[^;]*\bNULLS\s+NOT\s+DISTINCT\b`,
+  "i",
+);
+
+/** The NULLS NOT DISTINCT unique indexes the history leaves in place; schema.prisma cannot declare them. */
+export function nullsNotDistinctIndexes(files: string[]): Set<string> {
+  const live = new Set<string>();
+  for (const sql of files) {
+    for (const s of splitStatements(sql)) {
+      const created = NULLS_NOT_DISTINCT_INDEX.exec(outsideBodies(s))?.[1];
+      if (created) live.add(created);
+      const dropped = DROPPED_INDEX.exec(s)?.[1];
+      if (dropped) live.delete(dropped);
+    }
+  }
+  return live;
+}
+
+/** Diff statements other than the drop of an index schema.prisma cannot declare. */
+export function unexpectedDiff(plan: string, owned: Set<string>): string[] {
+  return splitStatements(plan).filter((s) => {
+    const dropped = DROPPED_INDEX.exec(s)?.[1];
+    return !(dropped && owned.has(dropped));
+  });
+}
+
+function git(args: string[]): string {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
+}
+
+function historyErrors(base: string): string[] {
+  const errors: string[] = [];
+  // A base without prisma/migrations (the cutover itself) has nothing applied to protect.
+  const hasHistory = git(["ls-tree", "--name-only", base, "prisma/"]).includes(
+    "prisma/migrations",
+  );
+  const baseFolders = hasHistory
+    ? git(["ls-tree", "-d", "--name-only", `${base}:prisma/migrations`])
+        .split("\n")
+        .filter(Boolean)
+    : [];
+  const changes = git([
+    "diff",
+    "--name-status",
+    "--no-renames",
+    `${base}...HEAD`,
+    "--",
+    "prisma/migrations",
+  ])
+    .split("\n")
+    .filter(Boolean)
+    .map((row) => row.split("\t"));
+  const added = new Set<string>();
+  for (const [status, file] of changes) {
+    const folder = file.split("/")[2];
+    if (!folder || file.split("/").length < 4) continue;
+    if (baseFolders.includes(folder))
+      errors.push(
+        `${file} is applied on ${base} and was ${status === "D" ? "deleted" : "edited"}; add a new migration instead`,
+      );
+    else added.add(folder);
+  }
+  for (const folder of outOfOrder(baseFolders, [...added]))
+    errors.push(
+      `${folder} sorts before ${base}'s newest migration; rename it to a later timestamp`,
+    );
+  return errors;
+}
+
+function schemaDiffErrors(folders: string[]): string[] {
+  const shadow = process.env.SHADOW_DATABASE_URL;
+  if (!shadow)
+    return [
+      "SHADOW_DATABASE_URL is unset, so the history-versus-schema diff could not run",
+    ];
+  // migrate diff wipes the shadow database, so it is only ever a local container.
+  if (!/@(?:localhost|127\.0\.0\.1):\d+\//.test(shadow))
+    return ["SHADOW_DATABASE_URL must point at localhost; refusing"];
+  const diff = spawnSync(
+    path.join(ROOT, "node_modules", ".bin", "prisma"),
+    [
+      "migrate",
+      "diff",
+      "--from-migrations",
+      MIGRATIONS_DIR,
+      "--to-schema",
+      path.join(ROOT, "prisma", "schema.prisma"),
+      "--script",
+    ],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+  if (diff.status !== 0)
+    return [`prisma migrate diff failed: ${(diff.stderr ?? "").trim()}`];
+  const owned = nullsNotDistinctIndexes(
+    folders.map((f) =>
+      fs.readFileSync(path.join(MIGRATIONS_DIR, f, "migration.sql"), "utf8"),
+    ),
+  );
+  return unexpectedDiff(diff.stdout, owned).map(
+    (s) =>
+      `schema.prisma and the migrations disagree; a migration is missing for: ${s}`,
+  );
+}
+
+function main(base: string | undefined): void {
+  if (!fs.existsSync(MIGRATIONS_DIR)) {
+    console.log(
+      "check-migrations: inert (no prisma/migrations yet; the schema is still managed by db push)",
+    );
+    return;
+  }
+  const errors: string[] = [];
+  if (!fs.existsSync(LOCK_FILE))
+    errors.push("prisma/migrations exists without migration_lock.toml");
+
+  const folders = migrationFolders();
+  const files = folders.map((folder) => ({
+    folder,
+    sql: fs.readFileSync(
+      path.join(MIGRATIONS_DIR, folder, "migration.sql"),
+      "utf8",
+    ),
+  }));
+  const exceptions = ddlExceptionsSchema.parse(
+    JSON.parse(fs.readFileSync(DDL_EXCEPTIONS_FILE, "utf8")),
+  );
+  errors.push(...lintHistory(files, exceptions));
+
+  if (base) {
+    if (!REF.test(base)) {
+      console.error(
+        `Refusing base ref ${JSON.stringify(base)}: not a ref name.`,
+      );
+      process.exit(1);
+    }
+    errors.push(...historyErrors(base));
+  }
+  errors.push(...schemaDiffErrors(folders));
+
+  if (errors.length > 0) {
+    for (const e of errors)
+      console.error(`::error title=Migration history::${e}`);
+    process.exit(1);
+  }
+  console.log(
+    `check-migrations: ok (${folders.length} migrations, history matches schema.prisma)`,
+  );
+}
+
+if (process.argv[1] && /check-migrations/.test(process.argv[1]))
+  main(process.argv[2]);

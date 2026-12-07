@@ -1,0 +1,245 @@
+/**
+ * @jest-environment node
+ */
+
+/** The migration-history gate and the migrate-status gate, pinned to Prisma 7.10.1's real output. */
+
+import {
+  type DdlException,
+  lintHistory,
+  nullsNotDistinctIndexes,
+  outOfOrder,
+  unexpectedDiff,
+} from "@/scripts/ci/check-migrations";
+import {
+  buildRefusal,
+  contractRefusal,
+  judgeStatus,
+} from "@/scripts/ci/migrate-gate";
+
+const wrap = (...body: string[]) =>
+  ["BEGIN;", "SET LOCAL lock_timeout = '3s';", ...body, "COMMIT;"].join("\n");
+const lint = (folder: string, sql: string, exceptions: DdlException[] = []) =>
+  lintHistory([{ folder, sql }], exceptions);
+
+const PENDING = `Datasource "db": PostgreSQL database "ci", schema "public" at "localhost:55432"
+
+2 migrations found in prisma/migrations
+Following migrations have not yet been applied:
+20261210000000_add_x
+20261211000000_drop_y_contract
+
+To apply migrations in development run prisma migrate dev.
+To apply migrations in production run prisma migrate deploy.`;
+const FAILED = `2 migrations found in prisma/migrations
+Following migration have failed:
+20261210000000_add_x
+
+During development if the failed migration(s) have not been deployed to a production database you can then fix the migration(s) and run prisma migrate dev.`;
+
+describe("migrate status gate", () => {
+  it("passes a pending-only history and names what will apply", () => {
+    expect(judgeStatus(1, PENDING)).toEqual({
+      ok: true,
+      pending: ["20261210000000_add_x", "20261211000000_drop_y_contract"],
+    });
+    expect(
+      judgeStatus(
+        1,
+        "1 migration found in prisma/migrations\nFollowing migration have not yet been applied:\n0_baseline\n",
+      ),
+    ).toEqual({ ok: true, pending: ["0_baseline"] });
+    expect(
+      judgeStatus(0, "2 migrations found\n\nDatabase schema is up to date!"),
+    ).toEqual({ ok: true, pending: [] });
+  });
+
+  it("stops on a failed migration, an engine error or unknown output", () => {
+    expect(judgeStatus(1, FAILED).ok).toBe(false);
+    expect(
+      judgeStatus(1, "Error: P1001: Can't reach database server at `x:5432`"),
+    ).toEqual({
+      ok: false,
+      reason: "P1001: Can't reach database server at `x:5432`",
+    });
+    expect(judgeStatus(1, "something new").ok).toBe(false);
+  });
+
+  it("applies a pending _contract folder only when the dispatch input names it", () => {
+    const pending = ["20261210000000_add_x", "20261211000000_drop_y_contract"];
+    expect(contractRefusal(pending, "")).toMatch(/need a workflow_dispatch/);
+    expect(contractRefusal(pending, "20261211000000_drop_y")).toMatch(
+      /not a _contract folder/,
+    );
+    expect(contractRefusal(pending, "20261212000000_drop_z_contract")).toMatch(
+      /not a pending migration/,
+    );
+    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toBe(
+      null,
+    );
+    expect(contractRefusal(["20261210000000_add_x"], "")).toBe(null);
+  });
+
+  it("refuses a build while any migration is pending, failed or unreadable", () => {
+    expect(buildRefusal(judgeStatus(1, PENDING))).toMatch(
+      /lacks 20261210000000_add_x, 20261211000000_drop_y_contract/,
+    );
+    expect(buildRefusal(judgeStatus(1, FAILED))).toMatch(/failed/);
+    expect(buildRefusal(judgeStatus(0, "Database schema is up to date!"))).toBe(
+      null,
+    );
+  });
+});
+
+describe("transaction shape", () => {
+  it("accepts a wrapped file and a lone CONCURRENTLY statement", () => {
+    expect(
+      lint("20261210000000_add_x", wrap('ALTER TABLE "t" ADD COLUMN "c" int;')),
+    ).toEqual([]);
+    expect(
+      lint("20261210000000_idx", 'CREATE INDEX CONCURRENTLY "i" ON "t" ("c");'),
+    ).toEqual([]);
+  });
+
+  it("refuses unwrapped files, a missing lock timeout, leaking SETs and mixed CONCURRENTLY", () => {
+    expect(lint("f", 'ALTER TABLE "t" ADD COLUMN "c" int;')).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/does not start with BEGIN/),
+      ]),
+    );
+    expect(
+      lint("f", 'BEGIN;\nALTER TABLE "t" ADD COLUMN "c" int;\nCOMMIT;'),
+    ).toEqual([expect.stringMatching(/SET LOCAL lock_timeout = '3s'/)]);
+    expect(lint("f", wrap("SET statement_timeout = '1s';"))).toEqual([
+      expect.stringMatching(/session-level value/),
+    ]);
+    expect(
+      lint("f", wrap("SELECT set_config('search_path', 'x', false);")),
+    ).toEqual([expect.stringMatching(/session-level value/)]);
+    expect(
+      lint("f", wrap('CREATE INDEX CONCURRENTLY "i" ON "t" ("c");')),
+    ).toEqual([expect.stringMatching(/only statement/)]);
+  });
+
+  it("never splits on a semicolon inside a function body or a literal", () => {
+    const fn = `CREATE OR REPLACE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; SELECT 2; $$;`;
+    expect(lint("f", wrap(fn, "COMMENT ON TABLE \"t\" IS 'a; b';"))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("DDL classification", () => {
+  it("refuses an unsuffixed DROP COLUMN, the case the earlier gate waved through", () => {
+    expect(
+      lint(
+        "20261210000000_drop_email",
+        wrap('ALTER TABLE "User" DROP COLUMN "email";'),
+      ),
+    ).toEqual([expect.stringMatching(/DROP COLUMN.*_contract/)]);
+  });
+
+  it.each([
+    ["DROP TABLE", 'DROP TABLE "Referral";'],
+    ["DROP TYPE", 'DROP TYPE "Status";'],
+    ["DROP DEFAULT", 'ALTER TABLE "t" ALTER COLUMN "c" DROP DEFAULT;'],
+    ["DROP CONSTRAINT", 'ALTER TABLE "t" DROP CONSTRAINT "t_c_check";'],
+    ["DROP INDEX", 'DROP INDEX "t_c_key";'],
+    ["RENAME", 'ALTER TABLE "t" RENAME COLUMN "a" TO "b";'],
+    ["RENAME", "ALTER TYPE \"Status\" RENAME VALUE 'A' TO 'B';"],
+    ["type change", 'ALTER TABLE "t" ALTER COLUMN "c" TYPE varchar(10);'],
+    ["type change", 'ALTER TABLE "t" ALTER COLUMN "c" SET DATA TYPE int;'],
+    ["SET NOT NULL", 'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;'],
+    [
+      "required column without a default",
+      'ALTER TABLE "t" ADD COLUMN "c" numeric(10,2) NOT NULL;',
+    ],
+    ["TRUNCATE", 'TRUNCATE "t";'],
+    [
+      "dynamic SQL",
+      "DO $$ BEGIN EXECUTE 'ALTER TABLE t DROP COLUMN c'; END $$;",
+    ],
+  ])("classifies %s as contract-only", (label, statement) => {
+    expect(lint("20261210000000_change", wrap(statement))).toEqual([
+      expect.stringContaining(label),
+    ]);
+    expect(lint("20261210000000_change_contract", wrap(statement))).toEqual([]);
+  });
+
+  it("passes expand changes and same-file replacements", () => {
+    const expand = wrap(
+      'ALTER TABLE "t" ADD COLUMN "a" int, ADD COLUMN "b" int NOT NULL DEFAULT 0;',
+      'ALTER TABLE "t" ALTER COLUMN "c" DROP NOT NULL;',
+      'ALTER TABLE "t" DROP CONSTRAINT IF EXISTS "t_a_check", ADD CONSTRAINT "t_a_check" CHECK ("a" > 0);',
+      'DROP TRIGGER IF EXISTS "g" ON "t";',
+      'CREATE TRIGGER "g" AFTER INSERT ON "t" FOR EACH ROW EXECUTE FUNCTION f();',
+      'DROP VIEW IF EXISTS "v";',
+      'CREATE VIEW "v" AS SELECT 1;',
+      'COMMENT ON COLUMN "t"."a" IS \'we DROP this later\';',
+      "CREATE OR REPLACE FUNCTION g() RETURNS int LANGUAGE plpgsql AS $$ BEGIN DROP TABLE x; RETURN 1; END $$;",
+    );
+    expect(lint("20261210000000_add_a", expand)).toEqual([]);
+  });
+
+  it("lets a reviewed exception through and fails a stale one", () => {
+    const statement = 'ALTER TABLE "t" ALTER COLUMN "c" TYPE text';
+    const exception = {
+      migration: "20261210000000_widen_c",
+      statement,
+      reason: "varchar(40) to text is a widening with no table rewrite",
+    };
+    expect(
+      lint("20261210000000_widen_c", wrap(`${statement};`), [exception]),
+    ).toEqual([]);
+    expect(
+      lint("20261210000000_other", wrap("SELECT 1;"), [exception]),
+    ).toEqual([
+      expect.stringMatching(/stale exception.*20261210000000_widen_c/),
+    ]);
+  });
+});
+
+describe("trigger functions", () => {
+  const body = "AS $$ BEGIN RETURN NEW; END $$";
+  it("refuses a trigger function that does not pin search_path", () => {
+    expect(
+      lint(
+        "f",
+        wrap(
+          `CREATE OR REPLACE FUNCTION assert_x() RETURNS trigger LANGUAGE plpgsql ${body};`,
+        ),
+      ),
+    ).toEqual([expect.stringMatching(/assert_x.*search_path/)]);
+    expect(
+      lint(
+        "f",
+        wrap(
+          `CREATE OR REPLACE FUNCTION assert_x() RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public, pg_temp ${body};`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("history", () => {
+  it("orders new folders after the base", () => {
+    expect(
+      outOfOrder(["0_baseline", "20261210000000_x"], ["20261209000000_y"]),
+    ).toEqual(["20261209000000_y"]);
+    expect(outOfOrder([], ["0_baseline"])).toEqual([]);
+  });
+
+  it("filters only the drops of NULLS NOT DISTINCT indexes the history keeps", () => {
+    const owned = nullsNotDistinctIndexes([
+      wrap(
+        'CREATE UNIQUE INDEX "kept_key" ON "t" ("a", "b") NULLS NOT DISTINCT;',
+        'CREATE UNIQUE INDEX "gone_key" ON "t" ("a") NULLS NOT DISTINCT;',
+      ),
+      wrap('DROP INDEX "gone_key";'),
+    ]);
+    expect([...owned]).toEqual(["kept_key"]);
+    const plan = `-- DropIndex\nDROP INDEX "kept_key";\n\n-- DropIndex\nDROP INDEX "other_key";\n`;
+    expect(unexpectedDiff(plan, owned)).toEqual(['DROP INDEX "other_key"']);
+    expect(unexpectedDiff("-- This is an empty migration.", owned)).toEqual([]);
+  });
+});
