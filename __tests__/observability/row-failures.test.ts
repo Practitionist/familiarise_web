@@ -67,8 +67,12 @@ jest.mock("../../lib/prisma", () => {
           return 1;
         },
       };
+      const before = findings.length;
       try {
         return await fn(tx);
+      } catch (error) {
+        findings.splice(before);
+        throw error;
       } finally {
         release();
       }
@@ -99,6 +103,7 @@ import * as Sentry from "@sentry/core";
 import type { Event } from "@sentry/core";
 import { reportSentryError } from "../../lib/observability/report";
 import { reportNewRowFailures } from "../../lib/observability/row-failures";
+import { failureKind } from "../../lib/observability/batch-kinds";
 import {
   applyErrorBudget,
   resetSentryBudgetState,
@@ -131,7 +136,7 @@ function delivered(): number {
 
 const gatewayFailure = (id: string, status: number) => ({
   id,
-  error: new Error(`Razorpay GET failed: ${status}`),
+  error: new Error(`${status} Razorpay GET failed`),
 });
 
 const report = (failures: Array<{ id: string; error: unknown }>) =>
@@ -211,4 +216,32 @@ it("pages once when two overlapping reporters meet the same failure", async () =
 
   expect((Sentry.captureMessage as jest.Mock).mock.calls).toHaveLength(1);
   expect(findings).toHaveLength(1);
+});
+
+it("keeps only an explicit HTTP status in a failure kind, never a duration", () => {
+  expect(failureKind("timeout after 401ms")).toBe(
+    failureKind("timeout after 402ms"),
+  );
+  expect(failureKind("503 Gateway unavailable")).not.toBe(
+    failureKind("401 Gateway unavailable"),
+  );
+  expect(failureKind("Refund failed (statusCode: 503)")).not.toBe(
+    failureKind("Refund failed (statusCode: 401)"),
+  );
+});
+
+it("leaves no suppression marker when the run stops before its report is sent", async () => {
+  (Sentry.captureMessage as jest.Mock).mockImplementationOnce(() => {
+    throw new Error("instance froze");
+  });
+  await report([gatewayFailure("pay-1", 503)]).catch(() => undefined);
+  (Sentry.captureMessage as jest.Mock).mockClear();
+
+  expect(findings).toHaveLength(0);
+  // The stopped run charged the hour's throttle; an hour on, the next run pages it.
+  resetSentryBudgetState();
+  expect(await report([gatewayFailure("pay-1", 503)])).toMatchObject({
+    newFailures: 1,
+    repeatFailures: 0,
+  });
 });

@@ -48,71 +48,6 @@ function findingId(job: string, key: string): string {
   return `standing:${job}:row-failure:${hash}`;
 }
 
-/**
- * Claims the keys no reporter paged inside the window and records them, under
- * one advisory lock per job so overlapping reporters cannot both claim a key.
- * Answers the keys this call won, or null when the claim failed.
- */
-async function claimKeys(
-  job: string,
-  keys: string[],
-): Promise<Set<string> | null> {
-  try {
-    return await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`row-failures:${job}`}, 0))`;
-      const ids = keys.map((key) => findingId(job, key));
-      const paged = await tx.systemEvent.findMany({
-        where: {
-          category: FINDING_CATEGORY,
-          correlationId: { in: ids },
-          createdAt: { gte: new Date(Date.now() - ROW_FAILURE_MEMORY_MS) },
-        },
-        select: { correlationId: true },
-      });
-      const pagedIds = new Set(paged.map((row) => row.correlationId));
-      const won = keys.filter((key) => !pagedIds.has(findingId(job, key)));
-      await recordSystemEventsTx(
-        tx,
-        won.map((key) => ({
-          category: FINDING_CATEGORY,
-          severity: "WARN" as const,
-          message: `${job}: a row is failing`,
-          context: { ids: [key] },
-          correlationId: findingId(job, key),
-        })),
-      );
-      return new Set(won);
-    });
-  } catch (err) {
-    console.warn(
-      `[row-failures] ${job} claim failed: ${scrubStringValue(textOf(err))}`,
-    );
-    return null;
-  }
-}
-
-/** Takes back claims whose page the error budget held, so a later run pages them. */
-async function releaseKeys(
-  job: string,
-  keys: string[],
-  claimedSince: Date,
-): Promise<void> {
-  if (keys.length === 0) return;
-  await prisma.systemEvent
-    .deleteMany({
-      where: {
-        category: FINDING_CATEGORY,
-        correlationId: { in: keys.map((key) => findingId(job, key)) },
-        createdAt: { gte: claimedSince },
-      },
-    })
-    .catch((err: unknown) => {
-      console.warn(
-        `[row-failures] ${job} release failed: ${scrubStringValue(textOf(err))}`,
-      );
-    });
-}
-
 /** Runs the event through the process's error budget now, as `beforeSend` would. */
 async function budgetAdmits(event: {
   message: string;
@@ -129,38 +64,20 @@ async function budgetAdmits(event: {
   }
 }
 
-/**
- * Pages a sweep's row failures once per row and failure kind, never once per
- * run. A new `<id>|<kind>` is claimed as a `STANDING_FINDING` row remembered
- * for 30 days; the run sends one fresh error listing only the new failures and
- * their kinds, and counts the rest. A batch the error budget holds is released,
- * so a later run pages it. Call it outside any transaction.
- */
-export async function reportNewRowFailures(args: {
+type ReportPlan = {
   job: string;
   subsystem: string;
   failures: RowFailure[];
-}): Promise<RowFailureCounts> {
-  const { job, failures } = args;
-  const none = { newFailures: 0, repeatFailures: 0, heldFailures: 0 };
-  if (failures.length === 0) return none;
-  const kindOf = (f: RowFailure) =>
-    failureKind(scrubStringValue(textOf(f.error)));
-  const keyOf = (f: RowFailure) => `${f.id}|${kindOf(f)}`;
+  kindOf: (f: RowFailure) => string;
+};
 
-  const judged = failures.filter((f) => !f.isNew);
-  const claimedSince = new Date();
-  // A failed claim pages everything unremembered: a lost page is worse than a repeat.
-  const won =
-    judged.length > 0
-      ? await claimKeys(job, [...new Set(judged.map(keyOf))])
-      : new Set<string>();
-  const fresh = failures.filter(
-    (f) => f.isNew || won === null || won.has(keyOf(f)),
-  );
-  const repeatFailures = failures.length - fresh.length;
-  if (fresh.length === 0) return { ...none, repeatFailures };
-
+/** Pages `fresh` in one message if the error budget admits it; answers whether it did. */
+async function pageIfAdmitted(
+  plan: ReportPlan,
+  fresh: RowFailure[],
+  repeatFailures: number,
+): Promise<boolean> {
+  const { job, kindOf } = plan;
   const sample = fresh.slice(0, SAMPLE_SIZE);
   const message = `${job}: ${fresh.length} row(s) failing in a new way`;
   const extra = {
@@ -176,25 +93,107 @@ export async function reportNewRowFailures(args: {
   const admitted = await budgetAdmits({
     message,
     level: "error",
-    tags: { subsystem: args.subsystem, op: job, expected: "false" },
+    tags: { subsystem: plan.subsystem, op: job, expected: "false" },
     extra,
     fingerprint,
   });
-  if (!admitted) {
-    await releaseKeys(job, won === null ? [] : [...won], claimedSince);
-    console.warn(
-      `[row-failures] ${job}: the error budget held ${fresh.length} new failure(s); a later run pages them`,
-    );
-    return { ...none, repeatFailures, heldFailures: fresh.length };
-  }
+  if (!admitted) return false;
   // A fresh event, not the first error: a door may already have captured that object.
   reportSentryMessage(message, {
-    subsystem: args.subsystem,
+    subsystem: plan.subsystem,
     op: job,
     level: "error",
     fingerprint,
     tags: { [BUDGET_ADMITTED_TAG]: "true" },
     extra,
   });
-  return { ...none, newFailures: fresh.length, repeatFailures };
+  return true;
+}
+
+/**
+ * Pages a sweep's row failures once per row and failure kind, never once per
+ * run. A new `<id>|<kind>` is remembered for 30 days as a `STANDING_FINDING`
+ * row, claimed under one advisory lock per job so overlapping reporters cannot
+ * both claim it. The run sends one fresh error listing only the new failures
+ * and their kinds, before the claim commits, and counts the rest; a batch the
+ * error budget would drop is not remembered, so a later run pages it. Call it
+ * outside any transaction.
+ */
+export async function reportNewRowFailures(args: {
+  job: string;
+  subsystem: string;
+  failures: RowFailure[];
+}): Promise<RowFailureCounts> {
+  const { job, failures } = args;
+  const none = { newFailures: 0, repeatFailures: 0, heldFailures: 0 };
+  if (failures.length === 0) return none;
+  const kindOf = (f: RowFailure) =>
+    failureKind(scrubStringValue(textOf(f.error)));
+  const keyOf = (f: RowFailure) => `${f.id}|${kindOf(f)}`;
+  const plan: ReportPlan = { ...args, kindOf };
+  const counts = (fresh: RowFailure[], sent: boolean): RowFailureCounts => ({
+    newFailures: sent ? fresh.length : 0,
+    repeatFailures: failures.length - fresh.length,
+    heldFailures: sent ? 0 : fresh.length,
+  });
+
+  const judged = failures.filter((f) => !f.isNew);
+  if (judged.length === 0) {
+    return counts(failures, await pageIfAdmitted(plan, failures, 0));
+  }
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`row-failures:${job}`}, 0))`;
+      const keys = [...new Set(judged.map(keyOf))];
+      const paged = await tx.systemEvent.findMany({
+        where: {
+          category: FINDING_CATEGORY,
+          correlationId: { in: keys.map((key) => findingId(job, key)) },
+          createdAt: { gte: new Date(Date.now() - ROW_FAILURE_MEMORY_MS) },
+        },
+        select: { correlationId: true },
+      });
+      const pagedIds = new Set(paged.map((row) => row.correlationId));
+      const won = keys.filter((key) => !pagedIds.has(findingId(job, key)));
+      const wonSet = new Set(won);
+      const fresh = failures.filter((f) => f.isNew || wonSet.has(keyOf(f)));
+      if (fresh.length === 0) return counts(fresh, true);
+      const repeatFailures = failures.length - fresh.length;
+      // Recorded first so a failed insert rolls back unsent; paged before the commit,
+      // so a run that stops in between leaves no marker and the next run pages it.
+      await recordSystemEventsTx(
+        tx,
+        won.map((key) => ({
+          category: FINDING_CATEGORY,
+          severity: "WARN" as const,
+          message: `${job}: a row is failing`,
+          context: { ids: [key] },
+          correlationId: findingId(job, key),
+        })),
+      );
+      if (!(await pageIfAdmitted(plan, fresh, repeatFailures))) {
+        throw new HeldByBudget(counts(fresh, false));
+      }
+      return counts(fresh, true);
+    });
+  } catch (err) {
+    if (err instanceof HeldByBudget) {
+      console.warn(
+        `[row-failures] ${job}: the error budget held ${err.counts.heldFailures} new failure(s); a later run pages them`,
+      );
+      return err.counts;
+    }
+    // A failed claim pages everything, unremembered: a lost page is worse than a repeat.
+    console.warn(
+      `[row-failures] ${job} claim failed: ${scrubStringValue(textOf(err))}`,
+    );
+    return counts(failures, await pageIfAdmitted(plan, failures, 0));
+  }
+}
+
+/** Rolls the claim back when the error budget would drop its page. */
+class HeldByBudget extends Error {
+  constructor(readonly counts: RowFailureCounts) {
+    super("held by the error budget");
+  }
 }
