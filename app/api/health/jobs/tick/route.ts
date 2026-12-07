@@ -141,7 +141,7 @@ const claimRowSchema = z
  * Another attempt's report, or one for a claim that never committed, records nothing.
  */
 export async function PATCH(request: NextRequest) {
-  const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!secret || !bearerMatches(request.headers.get("authorization"), secret)) {
     return NextResponse.json(
       { error: "Unauthorized" },
