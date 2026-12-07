@@ -190,7 +190,7 @@ TOPUP  topup:<orderId>
      Cr WALLET(iit-madras)  5000000
 ```
 
-After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalancePaise` cache = ₹15,00,000.
+After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalancePaise` cache = 150_000_000 paise (₹15,00,000).
 
 **A booking (seed: 5 × ₹5,000 debits).** A student books IIT's faculty mentor for ₹5,000. IIT is **both** the sponsor (pays from wallet) **and** the host (earns the org share):
 
@@ -217,7 +217,7 @@ ORG_PAYOUT  orgpayout:<payoutId>
 
 The mentor's `CONSULTANT_PAYABLE` settles the same way via `payout:<id>`.
 
-**After the seed (5 debits):** `walletBalancePaise = ₹15,00,000 − ₹25,000 = ₹14,75,000`, exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
+**After the seed (5 debits):** `walletBalancePaise = 150_000_000 − 2_500_000 = 147_500_000` paise (₹14,75,000), exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
 
 ```mermaid
 sequenceDiagram
@@ -414,7 +414,7 @@ The reminder cadence is **7-day intervals, capped at 3 reminders**, after which 
 
 ### 5.14 Wallet auto-top-up — low-balance notify (v2, NOTIFY-ONLY)
 
-**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalancePaise = ₹14,75,000` (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
+**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalancePaise = 147_500_000` paise, ₹14,75,000 (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
 
 The **`wallet-low-balance`** cron (`jobs/billing/wallet-low-balance.ts`, GitHub Action `wallet-low-balance.yml`, **23:45 UTC = 05:15 IST**):
 

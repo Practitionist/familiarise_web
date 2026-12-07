@@ -89,7 +89,7 @@ LICENSE case is hypothetical (no LICENSE org is seeded — it's a
 - **`WALLET` — IIT Madras pre-funds a credit pool.** The seed tops up
   3 × ₹5,00,000 = ₹15,00,000 (`WalletTopUp` CONFIRMED, each posting
   `Dr CASH / Cr WALLET`) and debits 5 × ₹5,000 against it
-  (`Dr WALLET / Cr PLATFORM_FEE`), leaving `walletBalancePaise = 14_75_000`
+  (`Dr WALLET / Cr PLATFORM_FEE`), leaving `walletBalancePaise = 147_500_000`
   paise (₹14,75,000). A student booking debits the `WALLET` leg; when the
   balance crosses `minBalancePaise` the auto-top-up (#779) refills it. The
   cache is asserted against `balance(WALLET)` by the reconcile cron — the
