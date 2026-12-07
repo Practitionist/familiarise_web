@@ -1368,8 +1368,8 @@ erDiagram
         string id
         string ownerOrgId
         FundingSource fundingSource
-        int walletBalance
-        int creditLimit
+        int walletBalancePaise
+        int creditLimitPaise
         int minBalancePaise
         datetime autoTopUpLastFiredAt
         string billingEmail
@@ -1636,7 +1636,7 @@ erDiagram
 > `LedgerEntry` journal is the source of truth; account balances are
 > aggregated from it, never stored.
 > `UsageLedgerEntry` (non-cash engagement counts) stays separate.
-> `BillingAccount.walletBalance` is retained only as a denormalized cache for the
+> `BillingAccount.walletBalancePaise` is retained only as a denormalized cache for the
 > atomic-debit guard, asserted equal to the WALLET account balance nightly.
 
 ```mermaid

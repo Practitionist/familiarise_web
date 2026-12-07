@@ -43,7 +43,7 @@ flowchart TB
 
   subgraph MONEY["B · Money plane"]
     PAY["Payments<br/>Payment.organizationId + notes"]:::wired
-    WALLET["Wallet<br/>BillingAccount.walletBalance"]:::partial
+    WALLET["Wallet<br/>BillingAccount.walletBalancePaise"]:::partial
     PAYOUT["Payouts (HOST)<br/>OrganizationPayout"]:::wired
     INV["Invoicing + PO<br/>OrganizationInvoice / OrgInvoiceCounter"]:::wired
     DUN["BillingSubscription + dunning"]:::partial
@@ -186,10 +186,10 @@ Each section also lists:
 
 ### B.2 Wallet — ✅ Wired (low-balance alert floor wired)
 
-- **Schema:** `BillingAccount.walletBalance` (derived cache), `WalletTopUp` (top-up lifecycle, keyed by `providerOrderId @unique`), and the org's WALLET `LedgerAccount` (credit-normal) holding one `LedgerEntry` per cash movement. Low-balance alert columns: `{minBalancePaise, autoTopUpLastFiredAt}` (#777 §C). Note: the threshold is `minBalancePaise` — there is no `walletFloorPaise`.
-- **Code paths:** [`lib/api/organizations/wallet.ts`](../../../lib/api/organizations/wallet.ts) — `walletDebit()`/`walletCredit()` move the cached balance; `initiateTopUp()`/`confirmTopUp()` drive the `WalletTopUp` lifecycle. A confirmed top-up posts one balanced `LedgerTransaction` (`Dr CASH / Cr WALLET`) via [`postLedgerTxn`](../../../lib/payments/ledger/post.ts) inside the same `tx`. [`jobs/billing/wallet-low-balance.ts`](../../../jobs/billing/wallet-low-balance.ts) scans accounts whose `walletBalance < minBalancePaise` and notifies (one alert per `autoTopUpLastFiredAt` cooldown).
+- **Schema:** `BillingAccount.walletBalancePaise` (derived cache), `WalletTopUp` (top-up lifecycle, keyed by `providerOrderId @unique`), and the org's WALLET `LedgerAccount` (credit-normal) holding one `LedgerEntry` per cash movement. Low-balance alert columns: `{minBalancePaise, autoTopUpLastFiredAt}` (#777 §C). Note: the threshold is `minBalancePaise` — there is no `walletFloorPaise`.
+- **Code paths:** [`lib/api/organizations/wallet.ts`](../../../lib/api/organizations/wallet.ts) — `walletDebit()`/`walletCredit()` move the cached balance; `initiateTopUp()`/`confirmTopUp()` drive the `WalletTopUp` lifecycle. A confirmed top-up posts one balanced `LedgerTransaction` (`Dr CASH / Cr WALLET`) via [`postLedgerTxn`](../../../lib/payments/ledger/post.ts) inside the same `tx`. [`jobs/billing/wallet-low-balance.ts`](../../../jobs/billing/wallet-low-balance.ts) scans accounts whose `walletBalancePaise < minBalancePaise` and notifies (one alert per `autoTopUpLastFiredAt` cooldown).
 - **Org dashboard surface:** `/billing`
-- **Why:** The journal (`ledger-and-postings`) is the source of truth; `walletBalance` is a cache asserted against the WALLET account by the reconciler (`WALLET_BALANCE_DRIFT`). `LedgerAccount.currency` exists so a future multi-currency wallet (`#711`) doesn't need a backfill against historical postings.
+- **Why:** The journal (`ledger-and-postings`) is the source of truth; `walletBalancePaise` is a cache asserted against the WALLET account by the reconciler (`WALLET_BALANCE_DRIFT`). `LedgerAccount.currency` exists so a future multi-currency wallet (`#711`) doesn't need a backfill against historical postings.
 - **Future work:** Multi-currency wallets (`#711`, parked).
 
 ### B.3 Payouts — ✅ Wired (HOST orgs)
