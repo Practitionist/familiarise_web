@@ -39,5 +39,11 @@ A lease without fencing protects admission only. Kleppmann's analysis of distrib
 - A run that loses its lease is visible three ways: `aborted: "lease-lost"` on its swept row, `leaseLost` on the run's counters, and a 207 to its caller.
 - A row in flight when the signal aborts still finishes, so the taker can still meet one overlapping row; its compare-and-set loses.
 - The idle probe no longer reads the gauges, so slot admission never waits on them; the gauges now describe the queues after the tick's dispatch.
-- Owner step: the Better Stack gauge alerts can key "unknown" on `pendingAgesUnknown` instead of on a missing field.
-- Not in this record: the maintenance OFFLINE convergence (a later pull request), the public `/api/health` dependency view, and the activation rule that would page on a required config skip sooner than seven days once collections are live (an owner decision under the 2 November 2026 digest record).
+- Not in this record: the maintenance OFFLINE convergence (a later pull request) and the public `/api/health` dependency view.
+
+## Follow-up decisions (owner, 7 December 2026)
+
+1. **A required config skip.** Before launch, a paging job that skips for a missing setting keeps paging only after seven days, as the 2 November 2026 digest record set. At go-live it switches to prompt paging. The go-live runbook line lands in the docs pass for the infrastructure re-cut; this record only notes the decision.
+2. **A ledger-report save in flight after a lost lease.** There is no database fence on the report write. A run that loses its lease stops before its next page and saves nothing more, but one save already in flight can still land after the taker resumes. The worst case is that the next run re-scans pages: the report is idempotent, and no money row changes.
+3. **Second-host admission, and claim replies across releases.** One admission policy for two writing hosts, and whether a claim reply stays readable across releases during a host move, are a P3 follow-up issue (#2770 follow-up issue) that blocks any second-host rollout. Until it closes, only one host dispatches, and the ticker and the app deploy together.
+4. **Gauge alerts on unknown.** The Better Stack gauge alerts keying "unknown" on `pendingAgesUnknown` become a line in the go-live alerting runbook, added in the same docs pass.
