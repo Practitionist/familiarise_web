@@ -96,7 +96,7 @@ that is _not_ already durably done?
 
 **Still open.** A process death between the transaction commit and the vendor
 calls loses the obligation with no record that it was owed. The correct fix is a
-durable outbox row written in the same transaction — `StreamRevocationRetry` is
+durable outbox row written in the same transaction — `StreamRevocationOutbox` is
 the existing pattern in the same file.
 
 ---

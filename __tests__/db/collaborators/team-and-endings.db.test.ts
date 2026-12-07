@@ -42,7 +42,7 @@ const accept = (id: string) =>
   prisma.collaborator.update({ where: { id }, data: { status: "ACCEPTED" } });
 
 const owedRevocations = (ref: PlanRef, userId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: { kind: "COLLAB_REVOKE", planId: ref.planId, userId },
   });
 

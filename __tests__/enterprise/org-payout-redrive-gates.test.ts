@@ -209,7 +209,7 @@ const mockDb = strict("prisma", {
   }),
   // Two administrators, so maker-checker applies.
   user: strict("prisma.user", { count: jest.fn(async () => 2) }),
-  failedEmail: strict("prisma.failedEmail", {}),
+  emailOutbox: strict("prisma.emailOutbox", {}),
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
   }),

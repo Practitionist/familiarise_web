@@ -113,7 +113,7 @@ obligation recorded**, because a process death between commit and the vendor
 call loses it silently.
 
 The pattern already in the codebase is an outbox row written **inside the
-same transaction** and drained by a retry job (`StreamRevocationRetry`). Extend
+same transaction** and drained by a retry job (`StreamRevocationOutbox`). Extend
 it; do not invent a second mechanism.
 
 Three outcomes must be distinguishable, and conflating them is a false negative

@@ -171,7 +171,7 @@ async function overturn(caseId: string) {
 }
 
 const blockRows = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.findMany({
+  prisma.streamRevocationOutbox.findMany({
     where: { planId: appointmentId, userId, kind: "CONDUCT_CALL_BLOCK" },
     select: { status: true, createdAt: true },
   });

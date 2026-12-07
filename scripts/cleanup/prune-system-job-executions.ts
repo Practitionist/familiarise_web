@@ -146,7 +146,7 @@ async function pruneMessagingRetentionPages(
   const deadLetterBefore = deadLetterOutboxRetentionCutoff(now);
   const emailEventBefore = emailEventRetentionCutoff(now);
 
-  const scrubEmailWhere: Prisma.FailedEmailWhereInput = {
+  const scrubEmailWhere: Prisma.EmailOutboxWhereInput = {
     status: "SENT",
     AND: [
       {
@@ -158,7 +158,7 @@ async function pruneMessagingRetentionPages(
       { OR: [{ htmlBody: { not: "" } }, { textBody: { not: null } }] },
     ],
   };
-  const scrubEmailBatchWhere: Prisma.FailedEmailBatchWhereInput = {
+  const scrubEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     status: "SENT",
     OR: [
       { sentAt: { lt: scrubBefore } },
@@ -166,14 +166,14 @@ async function pruneMessagingRetentionPages(
     ],
     payload: { not: [] },
   };
-  const expiredEmailWhere: Prisma.FailedEmailWhereInput = {
+  const expiredEmailWhere: Prisma.EmailOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
       { status: "DEAD_LETTER", updatedAt: { lt: deadLetterBefore } },
     ],
   };
-  const expiredEmailBatchWhere: Prisma.FailedEmailBatchWhereInput = {
+  const expiredEmailBatchWhere: Prisma.EmailBatchOutboxWhereInput = {
     OR: [
       { status: "SENT", sentAt: { lt: sentBefore } },
       { status: "SENT", sentAt: null, updatedAt: { lt: sentBefore } },
@@ -191,7 +191,7 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmail.findMany({
+      prisma.emailOutbox.findMany({
         where: scrubEmailWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -211,7 +211,7 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmailBatch.findMany({
+      prisma.emailBatchOutbox.findMany({
         where: scrubEmailBatchWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -230,14 +230,14 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmail.findMany({
+      prisma.emailOutbox.findMany({
         where: expiredEmailWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.failedEmail.deleteMany({
+      prisma.emailOutbox.deleteMany({
         where: { AND: [expiredEmailWhere, { id: { in: ids } }] },
       }),
   );
@@ -245,14 +245,14 @@ async function pruneMessagingRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.failedEmailBatch.findMany({
+      prisma.emailBatchOutbox.findMany({
         where: expiredEmailBatchWhere,
         select: { id: true },
         orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.failedEmailBatch.deleteMany({
+      prisma.emailBatchOutbox.deleteMany({
         where: { AND: [expiredEmailBatchWhere, { id: { in: ids } }] },
       }),
   );
@@ -330,7 +330,7 @@ async function pruneSecondaryRetentionPages(
     occurrence: { endsAt: { lt: meetingPresenceRetentionCutoff(now) } },
   };
   // Erasure rows stay with their request; an owed row is never a candidate.
-  const settledRevocationWhere: Prisma.StreamRevocationRetryWhereInput = {
+  const settledRevocationWhere: Prisma.StreamRevocationOutboxWhereInput = {
     erasureRequestId: null,
     status: "SUCCEEDED",
     completedAt: { lt: sentOutboxRetentionCutoff(now) },
@@ -414,14 +414,14 @@ async function pruneSecondaryRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.streamRevocationRetry.findMany({
+      prisma.streamRevocationOutbox.findMany({
         where: settledRevocationWhere,
         select: { id: true },
         orderBy: [{ completedAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.streamRevocationRetry.deleteMany({
+      prisma.streamRevocationOutbox.deleteMany({
         where: { ...settledRevocationWhere, id: { in: ids } },
       }),
   );

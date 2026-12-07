@@ -105,7 +105,7 @@ export function listUnsubscribeHeaders(url: string): Record<string, string> {
 }
 
 /**
- * Reconstructs RFC 8058 one-click headers from a persisted `FailedEmail` row's
+ * Reconstructs RFC 8058 one-click headers from a persisted `EmailOutbox` row's
  * body links when HMAC signing is available; returns `undefined` for mandatory
  * notices (`category === null`) that carry no unsubscribe link.
  */

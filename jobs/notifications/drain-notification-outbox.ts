@@ -11,7 +11,7 @@
  * mark is deduplicated by Novu instead of rung twice.
  * Outcomes: SENT; RETRY on the shared backoff ladder (lib/retry/backoff.ts);
  * DEAD_LETTER after MAX_ATTEMPTS or on a terminal 4xx. The table is the queue
- * (ADR 27), as for FailedEmail and OutboundWebhookDelivery.
+ * (ADR 27), as for EmailOutbox and WebhookOutbox.
  */
 
 import prisma, { type PrismaLike } from "@/lib/prisma";

@@ -90,7 +90,7 @@ const mockDb = {
     }
     return [];
   }),
-  failedEmail: {
+  emailOutbox: {
     groupBy: jest.fn(async () => []),
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
@@ -99,7 +99,7 @@ const mockDb = {
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
   },
-  outboundWebhookDelivery: {
+  webhookOutbox: {
     count: jest.fn(async () => 0),
     findMany: jest.fn(async () => []),
   },
@@ -121,7 +121,7 @@ const mockDb = {
     aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     count: jest.fn(async (_args?: unknown) => 0),
     findMany: jest.fn(async (_args?: unknown) => [] as { id: string }[]),
     aggregate: jest.fn(async (_args?: unknown) => ({
@@ -150,8 +150,8 @@ const originalEnv = process.env;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockDb.streamRevocationRetry.count.mockResolvedValue(0);
-  mockDb.streamRevocationRetry.findMany.mockResolvedValue([]);
+  mockDb.streamRevocationOutbox.count.mockResolvedValue(0);
+  mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
   process.env = {
     ...originalEnv,
@@ -239,15 +239,15 @@ describe("daily ops digest", () => {
   });
 
   it("lists access revocations still owed past their retry cap, the newly crossed ones as new", async () => {
-    mockDb.streamRevocationRetry.count.mockImplementation(
+    mockDb.streamRevocationOutbox.count.mockImplementation(
       async (args?: unknown) => {
         const { where } = args as { where: { attempts: unknown } };
         return typeof where.attempts === "number" ? 1 : 3;
       },
     );
-    mockDb.streamRevocationRetry.findMany.mockResolvedValue([{ id: "rev-1" }]);
+    mockDb.streamRevocationOutbox.findMany.mockResolvedValue([{ id: "rev-1" }]);
     const result = await run();
-    expect(mockDb.streamRevocationRetry.count).toHaveBeenCalledWith({
+    expect(mockDb.streamRevocationOutbox.count).toHaveBeenCalledWith({
       where: {
         status: { in: ["PENDING", "FAILED"] },
         kind: {
@@ -270,12 +270,12 @@ describe("daily ops digest", () => {
   });
 
   it("counts the collaborator revocations still owed and gives the age of the oldest", async () => {
-    mockDb.streamRevocationRetry.aggregate.mockResolvedValueOnce({
+    mockDb.streamRevocationOutbox.aggregate.mockResolvedValueOnce({
       _count: { _all: 2 },
       _min: { createdAt: new Date(now.getTime() - 3 * 86_400_000) },
     });
     const result = await run();
-    expect(mockDb.streamRevocationRetry.aggregate).toHaveBeenCalledWith({
+    expect(mockDb.streamRevocationOutbox.aggregate).toHaveBeenCalledWith({
       where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
       _count: { _all: true },
       _min: { createdAt: true },
@@ -288,7 +288,7 @@ describe("daily ops digest", () => {
 
   it("records an unset heartbeat URL instead of throwing, and never calls Sentry", async () => {
     delete process.env.BETTERSTACK_DIGEST_HEARTBEAT_URL;
-    mockDb.failedEmail.count.mockRejectedValueOnce(new Error("pool timeout"));
+    mockDb.emailOutbox.count.mockRejectedValueOnce(new Error("pool timeout"));
     const result = await run();
     expect(result).toMatchObject({
       success: true,

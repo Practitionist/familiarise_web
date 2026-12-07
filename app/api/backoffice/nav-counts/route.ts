@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
       ],
       [
         "compliance",
-        prisma.failedEmail.count({ where: DEAD_LETTER_EMAIL_WHERE }),
+        prisma.emailOutbox.count({ where: DEAD_LETTER_EMAIL_WHERE }),
       ],
     );
   }

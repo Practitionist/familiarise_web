@@ -32,7 +32,7 @@ const makeTx = () => ({
   consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
   // The pending-void gate's read: no void of this booking waits on a verdict.
   appointmentOccurrence: { findMany: async () => [] },
-  streamRevocationRetry: createMockRevocationRetryTable(),
+  streamRevocationOutbox: createMockRevocationRetryTable(),
 });
 
 const appointmentRow = {

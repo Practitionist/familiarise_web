@@ -1112,7 +1112,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             }
             if (
               typeof tx.user?.findMany === "function" &&
-              typeof tx.failedEmail?.create === "function"
+              typeof tx.emailOutbox?.create === "function"
             ) {
               stagedEmails = await stageRefundProcessedEmail(
                 tx,

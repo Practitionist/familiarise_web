@@ -162,7 +162,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: async () => null,
     },
-    failedEmail: { findMany: jest.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
     // The no-show claim writes the expert's reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
     supportTicket: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -343,7 +343,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     db.bookingStatusHistory.findMany.mockResolvedValue([]);
     db.bookingStatusHistory.create.mockResolvedValue({});
     db.notificationOutbox.findMany.mockResolvedValue([]);
-    db.failedEmail.findMany.mockResolvedValue([]);
+    db.emailOutbox.findMany.mockResolvedValue([]);
     db.subscription.updateMany.mockResolvedValue({ count: 1 });
     db.consultation.updateMany.mockResolvedValue({ count: 1 });
   });
@@ -539,7 +539,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
     db.refund.findMany.mockResolvedValue([]);
     db.bookingStatusHistory.findMany.mockResolvedValue([]);
     db.notificationOutbox.findMany.mockResolvedValue([]);
-    db.failedEmail.findMany.mockResolvedValue([]);
+    db.emailOutbox.findMany.mockResolvedValue([]);
     db.subscription.updateMany.mockResolvedValue({ count: 1 });
   });
 

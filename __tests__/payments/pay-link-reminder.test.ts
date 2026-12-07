@@ -5,7 +5,7 @@
 /**
  * #1703 D2 — the 24 h pay-link and its half-window reminder, both passes of
  * `scripts/payments/cleanup-abandoned-payments.ts`:
- *   - the reminder fires once (the FailedEmail row it staged is the guard),
+ *   - the reminder fires once (the EmailOutbox row it staged is the guard),
  *     never after payment, never after expiry;
  *   - the 24 h expiry tells the consultee the link lapsed.
  * The 48 h PENDING expiry's notice is pinned beside its sweep in
@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => {
     appointment: { ...tx.appointment, findMany: jest.fn() },
     consultation: { ...tx.consultation, findMany: jest.fn() },
     subscription: { ...tx.subscription, findMany: jest.fn() },
-    failedEmail: { findMany: jest.fn() },
+    emailOutbox: { findMany: jest.fn() },
     $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
     __tx: tx,
   };
@@ -81,7 +81,7 @@ const db = prisma as unknown as {
   appointment: { findMany: jest.Mock };
   consultation: { findMany: jest.Mock };
   subscription: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock };
+  emailOutbox: { findMany: jest.Mock };
   __tx: {
     payment: { findUnique: jest.Mock; updateMany: jest.Mock };
     appointmentOccurrence: {
@@ -128,7 +128,7 @@ beforeEach(() => {
   jest.spyOn(console, "error").mockImplementation(() => {});
   db.subscription.findMany.mockResolvedValue([]);
   db.appointment.findMany.mockResolvedValue([]);
-  db.failedEmail.findMany.mockResolvedValue([]);
+  db.emailOutbox.findMany.mockResolvedValue([]);
   tx.payment.findUnique.mockResolvedValue({
     paymentStatus: "PENDING",
     expiresAt: inSixHours,
@@ -158,7 +158,7 @@ describe("remindApprovalPaymentsDue", () => {
     );
 
     // The staged row is the guard: the next run finds it and stays quiet.
-    db.failedEmail.findMany.mockResolvedValue([
+    db.emailOutbox.findMany.mockResolvedValue([
       { entityRef: "payment:pay_cons_1" },
     ]);
     const second = await remindApprovalPaymentsDue();

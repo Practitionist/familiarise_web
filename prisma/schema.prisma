@@ -8470,7 +8470,7 @@ model WebhookEndpoint {
   createdAt             DateTime              @default(now())
   updatedAt             DateTime              @updatedAt
 
-  deliveries OutboundWebhookDelivery[]
+  deliveries WebhookOutbox[]
 
   @@index([organizationId, status])
 }
@@ -8487,7 +8487,7 @@ enum WebhookEndpointStatus {
 /// (1m → 5m → 30m → 2h → 8h) before marking FAILED at attempt 5. `signature`
 /// stores the `t=...,v1=...` envelope so re-deliveries can reproduce the
 /// same header for the receiver's idempotency key.
-model OutboundWebhookDelivery {
+model WebhookOutbox {
   id                String          @id @default(cuid())
   webhookEndpointId String
   endpoint          WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
@@ -8507,6 +8507,7 @@ model OutboundWebhookDelivery {
   @@index([status, nextRetryAt])
   @@index([webhookEndpointId, createdAt])
   @@index([status, updatedAt])
+  @@map("OutboundWebhookDelivery")
 }
 
 enum DeliveryStatus {
@@ -8530,7 +8531,7 @@ enum DeliveryStatus {
 /// exhausted (operator-replayable). `emailType` is a plain tag for metrics only.
 /// Single-use credential mail (verification code, reset link) is stored with a
 /// redacted body and dead-lettered without a resend (lib/email/classify.ts).
-model FailedEmail {
+model EmailOutbox {
   id          String              @id @default(cuid())
   recipient   String
   fromAddress String?
@@ -8562,11 +8563,12 @@ model FailedEmail {
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
   @@index([entityRef])
+  @@map("FailedEmail")
 }
 
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
-/// replays the serialized batch under `idempotencyKey`, the same way FailedEmail replays one message.
-model FailedEmailBatch {
+/// replays the serialized batch under `idempotencyKey`, the same way EmailOutbox replays one message.
+model EmailBatchOutbox {
   id             String              @id @default(cuid())
   idempotencyKey String              @unique
   emailType      String
@@ -8584,6 +8586,7 @@ model FailedEmailBatch {
 
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
+  @@map("FailedEmailBatch")
 }
 
 /// #1654 — the Novu trigger outbox: written where the business change commits, drained by
@@ -8637,7 +8640,7 @@ enum NotificationOutboxKind {
   BROADCAST
 }
 
-/// #1654 — deliberately shared by every outbox-shaped table (FailedEmail, FailedEmailBatch, NotificationOutbox).
+/// Deliberately shared by every outbox-shaped table (EmailOutbox, EmailBatchOutbox, NotificationOutbox).
 enum EmailDeliveryStatus {
   PENDING
   RETRY
@@ -8754,8 +8757,8 @@ model ErasureRequest {
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
-  streamRevocationRetries StreamRevocationRetry[]
-  vendorErasureRetries    VendorErasureRetry[]
+  streamRevocationRetries StreamRevocationOutbox[]
+  vendorErasureRetries    VendorErasureOutbox[]
 
   @@index([status, requestedAt])
   @@index([processedByAdminId])
@@ -8765,7 +8768,7 @@ model ErasureRequest {
 /// A Stream access revocation that failed inline; the moderation retry sweep re-drives it by kind.
 /// `planId` is the kind's target: the plan for ERASURE_REVOKE and COLLAB_REVOKE, the webinar or
 /// class for EVENT_CHANNEL_REMOVE, the DM channel id for DM_REMOVE and the organization for ORG_REVOKE.
-model StreamRevocationRetry {
+model StreamRevocationOutbox {
   id                String               @id @default(cuid())
   kind              StreamRevocationKind @default(ERASURE_REVOKE)
   erasureRequest    ErasureRequest?      @relation(fields: [erasureRequestId], references: [id], onDelete: Cascade)
@@ -8789,6 +8792,7 @@ model StreamRevocationRetry {
 
   @@unique([erasureRequestId, planType, planId])
   @@index([status, nextRetryAt])
+  @@map("StreamRevocationRetry")
 }
 
 enum StreamRevocationKind {
@@ -8814,7 +8818,7 @@ enum ErasureVendor {
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
 /// RazorpayX contact/fund-account/customer, Stream principal) staged inside
 /// scrubUserInTransaction before local vendor identifiers are cleared.
-model VendorErasureRetry {
+model VendorErasureOutbox {
   id               String         @id @default(cuid())
   erasureRequest   ErasureRequest @relation(fields: [erasureRequestId], references: [id], onDelete: Cascade)
   erasureRequestId String
@@ -8831,6 +8835,7 @@ model VendorErasureRetry {
 
   @@unique([erasureRequestId, vendor, vendorRef])
   @@index([status, nextRetryAt])
+  @@map("VendorErasureRetry")
 }
 
 /// Declared after the model that uses it. FAILED = the last attempt failed and

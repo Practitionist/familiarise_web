@@ -18,7 +18,7 @@ import type { PrismaLike } from "@/lib/prisma";
  *
  * Instead this function does the minimum work inside the caller's
  * transaction (if one is active) or outside it: query subscribing
- * endpoints, insert one `OutboundWebhookDelivery` row per match in
+ * endpoints, insert one `WebhookOutbox` row per match in
  * `PENDING` status. The worker (`worker.ts`) drains those rows on a
  * one-minute cron tick.
  *
@@ -71,7 +71,7 @@ export async function dispatchWebhookEvent<TPayload>(params: {
 
   // `createMany` skipDuplicates is unnecessary because each delivery
   // row gets a fresh cuid — there's no natural key to collide on.
-  await prisma.outboundWebhookDelivery.createMany({
+  await prisma.webhookOutbox.createMany({
     data: endpoints.map((endpoint) => ({
       webhookEndpointId: endpoint.id,
       eventType,
