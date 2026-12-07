@@ -28,6 +28,10 @@ const mockHold: { gate: Promise<void> | null; landed: Promise<void> | null } = {
   landed: null,
 };
 const mockWriteError = { value: null as Error | null };
+// Fails only the mirror publish script, after the transition has committed.
+const mockPublishError = { value: null as Error | null };
+const mockAudit: { action: string; after: unknown }[] = [];
+const INTENT_KEY = "maintenance:intent";
 
 type Row = {
   id: string;
@@ -51,6 +55,7 @@ function mockActive(): Row | null {
 
 async function mockMirrorWrite<T>(apply: () => T): Promise<T> {
   if (mockWriteError.value) throw mockWriteError.value;
+  if (mockPublishError.value) throw mockPublishError.value;
   const gate = mockHold.gate;
   if (!gate) return apply();
   mockHold.gate = null;
@@ -66,6 +71,13 @@ function mockRedisCall(name: string): void {
   mockCommands.push(name);
   if (mockRedisDown.value) throw new Error("upstash unreachable");
 }
+
+const mockAuditModel = {
+  findMany: async ({ where }: { where: { action?: string } }) =>
+    mockAudit
+      .filter((row) => !where.action || row.action === where.action)
+      .map((row) => ({ after: row.after })),
+};
 
 const mockWindowModel = {
   findFirst: async () => {
@@ -111,13 +123,23 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     maintenanceWindow: mockWindowModel,
-    $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn({
-        maintenanceWindow: mockWindowModel,
-        $executeRaw: async () => 0,
-        // The database clock, in milliseconds, as text.
-        $queryRaw: async () => [{ revision: String(Date.now()) }],
-      }),
+    opsActionLog: mockAuditModel,
+    // Rolls back on a throw, as Postgres does.
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
+      const windows = mockWindows.map((row) => ({ ...row }));
+      const audit = [...mockAudit];
+      try {
+        return await fn({
+          maintenanceWindow: mockWindowModel,
+          opsActionLog: mockAuditModel,
+          $executeRaw: async () => 0,
+        });
+      } catch (error) {
+        mockWindows.splice(0, mockWindows.length, ...windows);
+        mockAudit.splice(0, mockAudit.length, ...audit);
+        throw error;
+      }
+    },
   },
 }));
 
@@ -145,9 +167,17 @@ jest.mock("../../lib/redis", () => ({
         return "OK";
       });
     },
-    // The guarded publish script: apply phase, config and revision only above the stored revision.
+    // The two scripts: the intent raises the stored intent; the publish applies phase,
+    // config and revision only above the stored revision.
     eval: async (script: string, keys: string[], args: string[]) => {
-      mockRedisCall("eval");
+      if (script.includes("-- maintenance-intent")) {
+        mockRedisCall("intent");
+        if (mockWriteError.value) throw mockWriteError.value;
+        if (Number(args[0]) > Number(mockStore.get(keys[0]) ?? "0"))
+          mockStore.set(keys[0], args[0]);
+        return 1;
+      }
+      mockRedisCall("publish");
       if (!script.includes("-- maintenance-mirror-publish"))
         throw new Error("unexpected script");
       return mockMirrorWrite(() => {
@@ -160,7 +190,12 @@ jest.mock("../../lib/redis", () => ({
 }));
 
 jest.mock("../../lib/backoffice/ops-action-log", () => ({
-  recordOpsAction: async () => undefined,
+  recordOpsAction: async (
+    _tx: unknown,
+    input: { action: string; after: unknown },
+  ) => {
+    mockAudit.push({ action: input.action, after: input.after });
+  },
 }));
 jest.mock("../../lib/production-state", () => ({
   mayWriteProductionState: () => true,
@@ -222,6 +257,8 @@ beforeEach(() => {
   mockHold.gate = null;
   mockHold.landed = null;
   mockWriteError.value = null;
+  mockPublishError.value = null;
+  mockAudit.length = 0;
   nowMs = T0;
   jest.spyOn(Date, "now").mockImplementation(() => nowMs);
   jest
@@ -305,7 +342,7 @@ it("lifting maintenance converges within the same period", async () => {
   ]);
 });
 
-it("a Redis outage during the publish still converges through Postgres", async () => {
+it("a Redis outage when the operator publishes refuses the transition, so window and mirror never disagree", async () => {
   const edges = [loadEdge(), loadEdge()];
   const nodes = [loadNode(), loadNode()];
   const writer = loadNode();
@@ -319,29 +356,80 @@ it("a Redis outage during the publish still converges through Postgres", async (
       reason: "Database upgrade",
     }),
   ).rejects.toThrow();
-  expect(mockActive()?.phase).toBe("OFFLINE");
+  expect(mockActive()).toBeNull();
 
-  // Node gates read the committed window; the edge cannot, so it marks the state
-  // unreadable, which keeps the money and booking writes closed.
+  // Jobs follow the unchanged window; the edge marks the state unreadable, which
+  // keeps the money and booking writes closed for the length of the outage.
   expect(await phasesAt(T0 + BOUND_MS, edges, nodes)).toEqual([
     "OFF?",
     "OFF?",
-    "OFFLINE",
-    "OFFLINE",
+    "OFF",
+    "OFF",
   ]);
-
-  // Redis comes back still holding OFF. The next Node read rewrites it.
   mockRedisDown.value = false;
-  expect(mockStore.get(PHASE_KEY)).toBe("OFF");
-  const t2 = T0 + 2 * BOUND_MS;
-  expect(await phasesAt(t2, [], [nodes[0]])).toEqual(["OFFLINE"]);
-  expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
-  expect(await phasesAt(t2 + BOUND_MS, edges, nodes)).toEqual([
-    "OFFLINE",
-    "OFFLINE",
+  expect(await phasesAt(T0 + 2 * BOUND_MS, edges, nodes)).toEqual([
+    "OFF",
+    "OFF",
+    "OFF",
+    "OFF",
+  ]);
+});
+
+it("a mirror write that fails after the commit keeps money and booking writes closed at the edge until a confirmed publish, with edge traffic alone", async () => {
+  const edges = [loadEdge(), loadEdge()];
+  const writer = loadNode();
+  await phasesAt(T0 - 1, edges, []);
+
+  nowMs = T0;
+  mockPublishError.value = new Error("upstash unreachable");
+  await expect(
+    writer.maintenance.setMaintenanceState("OFFLINE", {
+      actor,
+      reason: "Database upgrade",
+    }),
+  ).rejects.toThrow();
+  expect(mockActive()?.phase).toBe("OFFLINE");
+  mockPublishError.value = null;
+
+  // Redis answers again but still holds OFF. No Node reader runs; the edge must not
+  // treat that OFF as current, so the covered writes stay closed however long it waits.
+  for (const after of [BOUND_MS, 45_000, 10 * 60_000])
+    expect(await phasesAt(T0 + after, edges, [])).toEqual(["OFF?", "OFF?"]);
+
+  // The operator's retry is the exit: once it publishes, the edge enforces OFFLINE.
+  const t1 = T0 + 10 * 60_000 + 1;
+  nowMs = t1;
+  await writer.maintenance.setMaintenanceState("OFFLINE", {
+    actor,
+    reason: "Database upgrade",
+  });
+  expect(await phasesAt(t1 + BOUND_MS, edges, [])).toEqual([
     "OFFLINE",
     "OFFLINE",
   ]);
+});
+
+it("revisions strictly increase when the clock repeats or goes backward", async () => {
+  const writer = loadNode();
+  for (const second of [T0, T0 - 5_000]) {
+    nowMs = T0;
+    await writer.maintenance.setMaintenanceState("DEGRADED", {
+      actor,
+      reason: "Payments provider upgrade",
+    });
+    nowMs = second;
+    await writer.maintenance.setMaintenanceState("OFFLINE", {
+      actor,
+      reason: "Database upgrade",
+    });
+    expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
+    nowMs = T0;
+    await writer.maintenance.setMaintenanceState("OFF", {
+      actor,
+      auditReason: "Upgrade finished",
+    });
+    expect(mockStore.get(PHASE_KEY)).toBe("OFF");
+  }
 });
 
 it("publishes phase and configuration together, and the edge reads them in one command", async () => {
@@ -353,8 +441,10 @@ it("publishes phase and configuration together, and the edge reads them in one c
     reason: "Payments provider upgrade",
   });
   expect(
-    mockCommands.filter((c) => c === "mset" || c === "set" || c === "eval"),
-  ).toEqual(["eval"]);
+    mockCommands.filter((c) =>
+      ["mset", "set", "intent", "publish"].includes(c),
+    ),
+  ).toEqual(["intent", "publish"]);
 
   mockCommands.length = 0;
   await expect(edge.getMaintenanceState()).resolves.toMatchObject({

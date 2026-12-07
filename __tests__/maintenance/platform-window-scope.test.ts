@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: async (fn: (tx: unknown) => Promise<void>) =>
       fn({
         $executeRaw: jest.fn(),
-        $queryRaw: jest.fn(async () => [{ revision: "1" }]),
+        opsActionLog: { findMany: jest.fn(async () => []) },
         maintenanceWindow: { findFirst, update, updateMany, create },
       }),
   },

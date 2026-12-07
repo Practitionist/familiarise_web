@@ -18,9 +18,9 @@ function loadFresh(): Edge {
   return mod;
 }
 
-// The edge reads phase and config with one MGET; config is absent here.
+// The edge reads phase, config, revision and intent with one MGET; only the phase is set here.
 function okResponse(phase: string | null): Response {
-  return new Response(JSON.stringify({ result: [phase, null] }), {
+  return new Response(JSON.stringify({ result: [phase, null, null, null] }), {
     status: 200,
   });
 }

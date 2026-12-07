@@ -87,12 +87,17 @@ every cache that enforces the phase uses `MAINTENANCE_CACHE_MS` (15 s, `lib/main
 so every instance enforces a committed phase within one period. Never add a longer phase
 cache or a second constant. `readMaintenancePhase()` reads the Postgres window and the Redis
 mirror together; the window decides and a disagreeing mirror is rewritten through
-`publishMaintenanceMirror()`. Write the mirror only through that function: it reads the
-window and a database-clock revision under the `platform-maintenance` advisory lock, then
-runs the `-- maintenance-mirror-publish` script, which refuses a revision not above the
-stored one, so a late write never replaces a newer one. Keep the Redis call out of the
-transaction, on `maintenanceRedis`, and never put Upstash's error text in a log (it echoes
-the bypass secret). The edge reads the mirror with one `MGET`.
+`publishMaintenanceMirror()`. A transition takes its revision under the
+`platform-maintenance` lock as one more than the newest `maintenance.transition` audit row's
+(a counter, never a clock), stores it in its audit row, and records it as
+`maintenance:intent` before commit; if the intent cannot be written the transition rolls
+back. Write the mirror only through `publishMaintenanceMirror()`: the
+`-- maintenance-mirror-publish` script refuses a revision not above the stored one. The edge
+and the money gate treat a mirror behind its intent (`mirrorBehindIntent`) as unreadable, so
+money and booking writes stay closed until a publish confirms it. Keep Redis calls on
+`maintenanceRedis`, never put Upstash's error text in a log (it echoes the bypass secret),
+and gate a money effect with `moneyEffectRefusal`, which requires a current mirror.
+The edge reads phase, config, revision and intent with one `MGET`.
 `__tests__/maintenance/phase-convergence.test.ts` simulates separate instances.
 
 Maintenance bypass cookies remain short-lived HMAC-SHA256 tokens verified via Web

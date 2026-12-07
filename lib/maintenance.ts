@@ -57,6 +57,13 @@ async function readPlatformWindow(db: PrismaLike): Promise<MaintenanceState> {
   };
 }
 
+// Raises the stored intent to this transition's revision; the edge holds money and booking
+// writes closed while the published revision is below it.
+const MIRROR_INTENT_SCRIPT = `-- maintenance-intent
+local current = tonumber(redis.call("GET", KEYS[1]) or "0")
+if tonumber(ARGV[1]) > current then redis.call("SET", KEYS[1], ARGV[1]) end
+return 1`;
+
 // Applies phase, config and revision only above the stored revision, so a late write never replaces a newer one.
 const MIRROR_PUBLISH_SCRIPT = `-- maintenance-mirror-publish
 local current = tonumber(redis.call("GET", KEYS[3]) or "0")
@@ -64,38 +71,57 @@ if tonumber(ARGV[3]) <= current then return 0 end
 redis.call("MSET", KEYS[1], ARGV[1], KEYS[2], ARGV[2], KEYS[3], ARGV[3])
 return 1`;
 
-const revisionRowsSchema = z
-  .array(z.object({ revision: z.string().regex(/^\d+$/) }))
-  .length(1);
+const TRANSITION_ACTION = "maintenance.transition";
+const revisionOf = z.object({ revision: z.number().int().positive() });
 
-/**
- * Copy the committed platform window to the Redis mirror the edge reads. The window
- * and a database-clock revision are read under the transition lock, so a later copy
- * always carries a higher revision and the script refuses an older one that lands late.
- */
-export async function publishMaintenanceMirror(): Promise<void> {
-  if (!mayWriteProductionState(REDIS_KEYS.PHASE)) return;
-  const { state, revision } = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
-    const rows = await tx.$queryRaw<unknown[]>`
-      SELECT (extract(epoch from clock_timestamp()) * 1000)::bigint::text AS revision`;
-    return {
-      state: await readPlatformWindow(tx),
-      revision: revisionRowsSchema.parse(rows)[0].revision,
-    };
+/** The newest transition's revision, from its audit row; 0 before the first. Call under the transition lock. */
+async function latestRevision(db: PrismaLike): Promise<number> {
+  const rows = await db.opsActionLog.findMany({
+    where: { targetKind: "MaintenanceWindow", action: TRANSITION_ACTION },
+    select: { after: true },
   });
+  return rows.reduce((max, row) => {
+    const parsed = revisionOf.safeParse(row.after);
+    return parsed.success ? Math.max(max, parsed.data.revision) : max;
+  }, 0);
+}
+
+// Upstash errors echo the command, and the config carries the bypass secret.
+async function mirrorCall<T>(what: string, call: () => Promise<T>): Promise<T> {
   try {
-    await maintenanceRedis.eval(
-      MIRROR_PUBLISH_SCRIPT,
-      [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
-      [state.phase, JSON.stringify(mirrorConfigOf(state)), revision],
-    );
+    return await call();
   } catch (error) {
-    // Upstash errors echo the command, and the config carries the bypass secret.
     throw new Error(
-      `Maintenance mirror write failed (${error instanceof Error ? error.name : "unknown error"})`,
+      `Maintenance mirror ${what} failed (${error instanceof Error ? error.name : "unknown error"})`,
     );
   }
+}
+
+/**
+ * Copy the committed platform window to the Redis mirror the edge reads, with the newest
+ * transition's revision, both read under the transition lock. The script refuses a revision
+ * not above the stored one, so a copy that lands late cannot replace a newer transition.
+ */
+export async function publishMaintenanceMirror(): Promise<{
+  revision: number;
+  applied: boolean;
+} | null> {
+  if (!mayWriteProductionState(REDIS_KEYS.PHASE)) return null;
+  const { state, revision } = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
+    return {
+      state: await readPlatformWindow(tx),
+      revision: await latestRevision(tx),
+    };
+  });
+  const applied = await mirrorCall("write", () =>
+    maintenanceRedis.eval(
+      MIRROR_PUBLISH_SCRIPT,
+      [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
+      [state.phase, JSON.stringify(mirrorConfigOf(state)), String(revision)],
+    ),
+  );
+  return { revision, applied: applied === 1 };
 }
 
 /**
@@ -121,6 +147,8 @@ export async function setMaintenanceState(
       : undefined;
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
+    // A counter, not a clock: one more than the newest committed transition, under the lock.
+    const revision = (await latestRevision(tx)) + 1;
     const activeWindow = await tx.maintenanceWindow.findFirst({
       where: { organizationId: null, phase: { not: MaintenancePhase.OFF } },
       orderBy: { createdAt: "desc" },
@@ -165,17 +193,26 @@ export async function setMaintenanceState(
         actorUserId: config.actor.userId,
         actorRole: config.actor.role,
         surface: "maintenance.manage",
-        action: "maintenance.transition",
+        action: TRANSITION_ACTION,
         targetKind: "MaintenanceWindow",
         targetId: row.id,
         reason: config.auditReason ?? config.reason ?? "Maintenance recovery",
         before: { phase: activeWindow?.phase ?? "OFF" },
-        after: { phase },
+        after: { phase, revision },
       });
+      // Last before commit: if Redis cannot record the intent, the transition rolls back.
+      await mirrorCall("intent", () =>
+        maintenanceRedis.eval(
+          MIRROR_INTENT_SCRIPT,
+          [REDIS_KEYS.INTENT],
+          [String(revision)],
+        ),
+      );
     }
   });
 
-  // A failed publish leaves the window committed: Node gates read it, and their next read rewrites the mirror.
+  // A failed publish leaves the window committed and the intent ahead: the edge holds money and
+  // booking writes closed, Node gates read the window, and a retry or a Node read republishes.
   try {
     await publishMaintenanceMirror();
   } finally {

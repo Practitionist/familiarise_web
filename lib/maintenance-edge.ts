@@ -8,7 +8,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { MAINTENANCE_CACHE_MS, REDIS_KEYS } from "./maintenance-keys";
+import {
+  MAINTENANCE_CACHE_MS,
+  REDIS_KEYS,
+  mirrorBehindIntent,
+} from "./maintenance-keys";
 
 const EXEMPT_PREFIXES = [
   "/api/webhooks/",
@@ -74,13 +78,18 @@ async function redisMget(keys: string[]): Promise<(string | null)[]> {
 }
 
 async function readMaintenanceState(): Promise<MaintenanceState> {
-  const [phase, configRaw] = await redisMget([
+  const [phase, configRaw, revision, intent] = await redisMget([
     REDIS_KEYS.PHASE,
     REDIS_KEYS.CONFIG,
+    REDIS_KEYS.REVISION,
+    REDIS_KEYS.INTENT,
   ]);
 
   const parsedPhase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(phase);
-  if (parsedPhase === "OFF") return OFF_STATE;
+  // A transition committed but its publish has not landed: the phase shown may be stale,
+  // so money and booking writes stay closed until a publish catches the mirror up.
+  const behind = mirrorBehindIntent(revision, intent);
+  if (parsedPhase === "OFF") return behind ? UNREADABLE_STATE : OFF_STATE;
 
   const config = configRaw
     ? z
@@ -97,6 +106,7 @@ async function readMaintenanceState(): Promise<MaintenanceState> {
     reason: config.reason ?? null,
     estimatedEnd: config.estimatedEnd ?? null,
     bypassSecret: config.bypassSecret ?? null,
+    ...(behind ? { unreadable: true as const } : {}),
   };
 }
 
