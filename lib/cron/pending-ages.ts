@@ -158,7 +158,7 @@ export async function withStatementBudget<T>(
 ): Promise<T | null> {
   if (Date.now() >= deadline) return null;
   const remaining = Math.max(1, deadline - Date.now());
-  return db.$transaction(
+  return await db.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`;
       // Waiting for the connection may have spent the budget.
