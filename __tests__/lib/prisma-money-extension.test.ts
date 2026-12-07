@@ -8,7 +8,10 @@ import fs from "fs";
 import path from "path";
 
 const root = path.join(__dirname, "..", "..");
-const schema = fs.readFileSync(path.join(root, "prisma", "schema.prisma"), "utf8");
+const schema = fs.readFileSync(
+  path.join(root, "prisma", "schema.prisma"),
+  "utf8",
+);
 const client = fs.readFileSync(
   path.join(root, "lib", "prisma-extensions.ts"),
   "utf8",
@@ -44,5 +47,20 @@ describe("#780 money-boundary extension drift", () => {
       return !entry.test(client);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names BillingAccount's wallet balance and credit limit ...Paise on the unchanged columns", () => {
+    const account =
+      /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(account).toMatch(
+      /^\s*walletBalancePaise\s+BigInt\?\s+@map\("walletBalance"\)/m,
+    );
+    expect(account).toMatch(
+      /^\s*creditLimitPaise\s+BigInt\?\s+@map\("creditLimit"\)/m,
+    );
+    expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+    expect(client).toMatch(
+      /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
+    );
   });
 });
