@@ -357,7 +357,7 @@ enterprise band gives the deeper implementation references for
 ```mermaid
 erDiagram
   User ||--o| ConsultantProfile : "personal expert facet"
-  User ||--o| ConsulteeProfile : "personal learner facet"
+  User ||--o| LearnerProfile : "personal learner facet"
   User ||--o| OrgWorkspaceProfile : "operator portfolio facet"
   User ||--o{ Membership : "one row per organization"
   Organization ||--o{ Membership : "org roles and profile links"
@@ -510,13 +510,13 @@ The dashboard's Add People and bulk import tools create invitations; the recipie
 direct creation endpoint returns HTTP 405 `USE_INVITATIONS`. It must not be described as a current onboarding option. SSO JIT is the other
 creation channel because the approved organization IdP is an explicit identity-provisioning authority.
 
-A new LEARNER acceptance may ensure the user's lightweight ConsulteeProfile in the acceptance transaction. An EXPERT invitation requires the
+A new LEARNER acceptance may ensure the user's lightweight LearnerProfile in the acceptance transaction. An EXPERT invitation requires the
 user's existing ConsultantProfile: org invitation cannot create the person's global expert identity or complete its verification. SSO JIT has a
 separate `provisionUser` path and may provision that profile with a placeholder domain while platform verification remains pending. The org
 membership can be active while the ConsultantProfile is not yet public-marketplace verified.
 
 `lib/api/organizations/membership-transitions.ts` centralizes role-side profile references and payout defaults. LEARNER links the
-ConsulteeProfile and clears consultant reference; EXPERT links ConsultantProfile and clears learner reference; operator roles carry neither.
+LearnerProfile and clears consultant reference; EXPERT links ConsultantProfile and clears learner reference; operator roles carry neither.
 Payout recipient defaults to SELF. The Membership's `payoutRecipient` is per organization: a consultant can receive personal payout in one
 organization and route earnings to the host org in another. Changing it affects future booking splits; prior booking rows retain their snapshots.
 
@@ -1798,7 +1798,7 @@ link to an organization still checks active or suspended membership before rende
 
 The following names and situations are illustrative, not claims about seeded accounts.
 
-**Riya, Wipro learner.** Riya has a global `User` and ConsulteeProfile plus an ACTIVE LEARNER Membership at a sponsor org. The org route lands
+**Riya, Wipro learner.** Riya has a global `User` and LearnerProfile plus an ACTIVE LEARNER Membership at a sponsor org. The org route lands
 her on My Program; `/my-program` reads assignments and utilization through org-scoped membership. She can see own appointments and messages, not
 the Everyone feed or other members' session content. Wipro's operations manager sees a broader appointments feed only with `operations.read`.
 

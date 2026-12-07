@@ -108,7 +108,7 @@ const tx = {
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     findFirst: jest.fn(async () => null),
   },
-  consulteeProfile: { updateMany: none() },
+  learnerProfile: { updateMany: none() },
   trial: { updateMany: none(), count: jest.fn(async () => 0) },
   consultation: { updateMany: none(), count: jest.fn(async () => 0) },
   subscription: { count: jest.fn(async () => 0) },

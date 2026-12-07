@@ -36,7 +36,7 @@ export async function GET(
     }
 
     const consultee = fullRead
-      ? await prisma.consulteeProfile.findUnique({
+      ? await prisma.learnerProfile.findUnique({
           where: { id: id },
           include: {
             user: {
@@ -49,7 +49,7 @@ export async function GET(
             },
           },
         })
-      : await prisma.consulteeProfile.findUnique({
+      : await prisma.learnerProfile.findUnique({
           where: { id: id },
           select: {
             id: true,
@@ -110,7 +110,7 @@ export async function PATCH(
     if (read.error) return read.error;
     const body = read.body;
 
-    const existingConsultee = await prisma.consulteeProfile.findUnique({
+    const existingConsultee = await prisma.learnerProfile.findUnique({
       where: { id: id },
     });
 
@@ -121,7 +121,7 @@ export async function PATCH(
       );
     }
 
-    const updatedConsultee = await prisma.consulteeProfile.update({
+    const updatedConsultee = await prisma.learnerProfile.update({
       where: { id: id },
       data: {
         aboutMe: body.aboutMe,
@@ -172,7 +172,7 @@ export async function DELETE(
 
     // The owner only, like the expert's own profile delete; operators erase
     // accounts through the DPDP request queue.
-    const owner = await prisma.consulteeProfile.findUnique({
+    const owner = await prisma.learnerProfile.findUnique({
       where: { id },
       select: { userId: true },
     });
@@ -211,7 +211,7 @@ export async function DELETE(
       );
     }
 
-    await prisma.consulteeProfile.delete({ where: { id } });
+    await prisma.learnerProfile.delete({ where: { id } });
     return NextResponse.json({ message: "Consultee profile deleted" });
   } catch (error) {
     Sentry.captureException(

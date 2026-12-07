@@ -144,7 +144,7 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 | `MANAGER`    | 60   | Read-only: analytics, billing, earnings, payouts, rate cards             |
 | `EXPERT`     | 40   | Delivers services on behalf of org; linked to `ConsultantProfile`        |
 | `SUPPORT`    | 30   | Views support tickets, assists members — no billing access               |
-| `LEARNER`    | 20   | Consumes org programs; linked to `ConsulteeProfile` — cannot self-assign |
+| `LEARNER`    | 20   | Consumes org programs; linked to `LearnerProfile` — cannot self-assign   |
 
 > **MAINTAINER, MANAGER, and SUPPORT have no seeded members in the current DB.**
 > Create them via `PATCH /api/organizations/[orgId]/members/[memberId]` as an OWNER, or directly in the DB.

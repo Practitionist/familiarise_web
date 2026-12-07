@@ -32,7 +32,7 @@ export async function personalLibraryRequest(
   }
   const profile =
     kind === "consultee"
-      ? await prisma.consulteeProfile.findUnique({
+      ? await prisma.learnerProfile.findUnique({
           where: { id: profileId },
           select: { userId: true },
         })

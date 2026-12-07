@@ -11,7 +11,7 @@ const consultantProfileExists = cache(async (id: string) => {
 });
 
 const consulteeProfileExists = cache(async (id: string) => {
-  const row = await prisma.consulteeProfile.findUnique({
+  const row = await prisma.learnerProfile.findUnique({
     where: { id },
     select: { id: true },
   });

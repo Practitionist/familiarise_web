@@ -179,7 +179,7 @@ export async function handleSubscriptionCheckout(
   });
   // #1319 A9 — the placeholder has no slots yet, but the buyer is a
   // participant of the engagement from the moment they hold it.
-  const consulteeUser = await tx.consulteeProfile.findUnique({
+  const consulteeUser = await tx.learnerProfile.findUnique({
     where: { id: consulteeProfileId },
     select: { userId: true },
   });

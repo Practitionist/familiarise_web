@@ -33,7 +33,7 @@ export function userRoleLabel(role: string | null | undefined): string {
  *   (none)            → null
  *
  * Operator identity wins over consumer identity so an org-owner who
- * also happens to have a ConsulteeProfile lands on their operator
+ * also happens to have a LearnerProfile lands on their operator
  * home, not a consumer surface. Consultant wins over consultee so
  * an expert who also consumes content on the platform lands on their
  * earnings surface.
@@ -65,12 +65,7 @@ export function resolvePersonalDashboardHref(
 }
 
 export type DashboardFacetKind =
-  | "expert"
-  | "client"
-  | "workspace"
-  | "organization"
-  | "admin"
-  | "staff";
+  "expert" | "client" | "workspace" | "organization" | "admin" | "staff";
 
 export interface DashboardFacet {
   kind: DashboardFacetKind;

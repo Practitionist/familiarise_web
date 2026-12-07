@@ -177,7 +177,7 @@ export async function PATCH(
       written.count === 1 &&
       consumerStateCode !== payment.user.consulteeProfile?.billingStateCode
     ) {
-      await tx.consulteeProfile.updateMany({
+      await tx.learnerProfile.updateMany({
         where: { userId },
         data: { billingStateCode: consumerStateCode },
       });

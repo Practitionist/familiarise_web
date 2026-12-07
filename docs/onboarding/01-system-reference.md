@@ -10,22 +10,22 @@
 
 The platform wires a user to one or more profile models. Each row has
 a matching FK on `User` (all nullable, all `@unique`). The wizard writes
-`ConsultantProfile` / `ConsulteeProfile`; `OrgWorkspaceProfile` is written by
+`ConsultantProfile` / `LearnerProfile`; `OrgWorkspaceProfile` is written by
 the org-create transaction; operator profiles come from `createOperator()`.
 
 | Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `consultantProfileId`   | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                          |
-| `ConsulteeProfile`    | Platform learner — goals, career stage, aboutMe.                                                                                    | `consulteeProfileId`    | `/form/onboarding` (CONSULTEE), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
+| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `consulteeProfileId`    | `/form/onboarding` (CONSULTEE), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
 | `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createOperator()` (operators arrive already onboarded).                                                                                                    |
 | `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createOperator()`.                                                                                                                                         |
 | `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                                  |
 
-### Lazy ConsulteeProfile (Arch-4)
+### Lazy LearnerProfile (Arch-4)
 
 The BetterAuth signup hook in `lib/auth.ts`
 (`databaseHooks.user.create.after`) **no longer force-creates a
-`ConsulteeProfile`**. Instead, the helper
+`LearnerProfile`**. Instead, the helper
 `lib/profiles/ensure-consultee-profile.ts::ensureConsulteeProfile(db,
 userId)` upserts one on first consumer action. It is invoked from:
 
@@ -760,7 +760,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 | ------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `User`                          | All roles            | CAS claim (name, email, role, timezone, DOB, consent timestamps, `onboardingCompleted`), then the profile FK |
 | `ConsultantProfile`             | Consultant           | Upsert (domain, scalars, rating=0)                                                                           |
-| `ConsulteeProfile`              | Consultee            | Upsert (aboutMe, goals, etc.)                                                                                |
+| `LearnerProfile`                | Consultee            | Upsert (aboutMe, goals, etc.)                                                                                |
 | `ConsentArtifact`               | All completion paths | One row per missing sign-up purpose (+ marketing), `version = TERMS_VERSION`                                 |
 | `AvailabilityWindowWeekly`      | Consultant           | Delete all + create new                                                                                      |
 | `AvailabilityWindowCustom`      | Consultant           | Delete all + create new                                                                                      |
@@ -821,7 +821,7 @@ profileCompletionPercentage  Int  @default(0)
 totalMenteesHelped  Int  @default(0)
 ```
 
-#### ConsulteeProfile
+#### LearnerProfile
 
 ```
 id                String    @id @default(uuid())
