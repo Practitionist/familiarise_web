@@ -516,6 +516,9 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
+// The "v2" key part of the three card caches below must change whenever the cached card shape
+// changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
+// see a change inside a shared select.
 export const getCuratedExperts = unstable_cache(
   async (
     sort: "rating" | "trending" | "newest",
@@ -539,7 +542,7 @@ export const getCuratedExperts = unstable_cache(
     // non-serializable Decimals must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
-  ["curated-experts"],
+  ["curated-experts", "v2"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -563,7 +566,7 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toConsultantCard);
   },
-  ["top-experts-in-domain"],
+  ["top-experts-in-domain", "v2"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -594,6 +597,6 @@ export const getDefaultConsultantsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page"],
+  ["default-consultants-page", "v2"],
   { revalidate: 60, tags: ["experts"] },
 );
