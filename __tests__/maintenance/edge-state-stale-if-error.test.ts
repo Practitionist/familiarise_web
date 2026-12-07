@@ -18,8 +18,11 @@ function loadFresh(): Edge {
   return mod;
 }
 
-function okResponse(result: string | null): Response {
-  return new Response(JSON.stringify({ result }), { status: 200 });
+// The edge reads phase and config with one MGET; config is absent here.
+function okResponse(phase: string | null): Response {
+  return new Response(JSON.stringify({ result: [phase, null] }), {
+    status: 200,
+  });
 }
 
 const env = { ...process.env };
@@ -51,8 +54,8 @@ it("serves the last confirmed state when a later read fails", async () => {
     .mockImplementation(async () => okResponse("OFF"));
   await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
 
-  // Past the 3-minute cache, Upstash times out on the read and on its one retry.
-  nowMs += 4 * 60_000;
+  // Past the 15-second cache, Upstash times out on the read and on its one retry.
+  nowMs += 20_000;
   fetchSpy.mockRejectedValue(new Error("The operation was aborted"));
   const state = await edge.getMaintenanceState();
   expect(state).toEqual({ ...OFF, unreadable: true });

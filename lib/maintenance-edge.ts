@@ -8,7 +8,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { REDIS_KEYS } from "./maintenance-keys";
+import { MAINTENANCE_CACHE_MS, REDIS_KEYS } from "./maintenance-keys";
 
 const EXEMPT_PREFIXES = [
   "/api/webhooks/",
@@ -41,8 +41,8 @@ const UNREADABLE_STATE: MaintenanceState = { ...OFF_STATE, unreadable: true };
 
 let cachedState: MaintenanceState | null = null;
 let cacheTimestamp = 0;
-const CACHE_TTL_MS = 180_000;
-const FAILURE_CACHE_MS = 30_000;
+const CACHE_TTL_MS = MAINTENANCE_CACHE_MS;
+const FAILURE_CACHE_MS = MAINTENANCE_CACHE_MS;
 // Retain the last confirmed page presentation; failed refreshes still deny mutations.
 const STALE_IF_ERROR_MS = 15 * 60_000;
 let lastGoodState: MaintenanceState | null = null;
@@ -50,28 +50,30 @@ let lastGoodAt = 0;
 
 const REDIS_FETCH_TIMEOUT_MS = 500;
 
-async function redisGet(key: string): Promise<string | null> {
+// Phase and config in one command, so a refresh never pairs one write's phase with another's config.
+async function redisMget(keys: string[]): Promise<(string | null)[]> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error("Maintenance Redis is not configured");
 
-  const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+  const path = keys.map((key) => encodeURIComponent(key)).join("/");
+  const res = await fetch(`${url}/mget/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
     signal: AbortSignal.timeout(REDIS_FETCH_TIMEOUT_MS),
   });
 
-  if (!res.ok) throw new Error(`Upstash GET ${res.status}`);
+  if (!res.ok) throw new Error(`Upstash MGET ${res.status}`);
   const data = z
-    .object({ result: z.string().nullable() })
+    .object({ result: z.array(z.string().nullable()).length(keys.length) })
     .parse(await res.json());
   return data.result;
 }
 
 async function readMaintenanceState(): Promise<MaintenanceState> {
-  const [phase, configRaw] = await Promise.all([
-    redisGet(REDIS_KEYS.PHASE),
-    redisGet(REDIS_KEYS.CONFIG),
+  const [phase, configRaw] = await redisMget([
+    REDIS_KEYS.PHASE,
+    REDIS_KEYS.CONFIG,
   ]);
 
   const parsedPhase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(phase);

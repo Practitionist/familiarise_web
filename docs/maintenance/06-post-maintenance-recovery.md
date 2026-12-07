@@ -4,7 +4,7 @@ Use the ADMIN Maintenance page to end the window with a recovery audit reason (5
 
 ## Verify access and obligations
 
-1. Confirm ordinary public access, sign-in, cookie-aware responses and the removal of the maintenance banner. Verify critical money doors without creating a real payment or payout.
+1. Wait 15 seconds after OFF is published: every instance stops enforcing the old phase within that bound. Then confirm ordinary public access, sign-in, cookie-aware responses and the removal of the maintenance banner. Verify critical money doors without creating a real payment or payout.
 2. Check that group chat is writable and that active calls interrupted for maintenance are represented correctly. Inspect Stream failures in the recovery response rather than assuming a green page means chat recovered.
 3. Inspect the discount snapshot restore result. Codes that expired during maintenance remain inactive. A malformed snapshot is retained and reported, never deleted as if restoration succeeded.
 4. Inspect Better Stack separately: the incident request is bounded and best effort. Vendor unavailability must not hold a browser request indefinitely; a failed resolve can require a manual vendor action.
@@ -22,7 +22,7 @@ Retain the statutory follow-ups returned by recovery: inspect the GST outward re
 
 Keep active and standby builds compatible with the same reviewed schema. Exercise restoration and rollback in an isolated environment; production execution records and vendor requests are not a test fixture. Schema generation is local only. Database schema changes and sidecar application require the established explicit production procedure.
 
-If the database has already closed the window but publishing OFF to Redis failed, use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window; reloading the page must not remove this recovery action.
+If the database has already closed the window but publishing OFF to Redis failed, use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window; reloading the page must not remove this recovery action. Node gates read the closed window and reopen within 15 seconds either way; the edge reopens within 15 seconds of the republish, or of the next job or money check, which rewrites a mirror that disagrees with the window.
 
 ## Deprecated & Superseded Approaches
 

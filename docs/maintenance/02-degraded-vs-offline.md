@@ -19,7 +19,7 @@ See [the money gate and recovery reference](../finance/70-operations/03-maintena
 
 ## Unreadable state
 
-A missing or malformed maintenance phase is unknown, rather than OFF. Failed refreshes can retain the last known page presentation, but carry `unreadable` so non-exempt writes fail closed. Cron guards refuse unknown state. A successful OFF read remains cacheable; the gate is not a cross-host instantaneous barrier. In-flight requests and jobs are not cancelled when phase changes. Wait for in-flight work to settle and inspect active execution leases before changing the schema.
+A missing or malformed maintenance phase is unknown, rather than OFF. Failed refreshes can retain the last known page presentation, but carry `unreadable` so non-exempt writes fail closed. Cron guards follow the Postgres window and refuse only when neither the window nor the Redis mirror can be read. A successful read is cached for 15 seconds, so every instance enforces a newly committed phase, or its lifting, within 15 seconds; the gate is not an instantaneous cross-host barrier. In-flight requests and jobs are not cancelled when phase changes. Wait for in-flight work to settle and inspect active execution leases before changing the schema.
 
 ## Remediation policy
 

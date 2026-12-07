@@ -88,6 +88,20 @@ export class MockRedis {
     return (this.getValidValue(key) as T | null) ?? null;
   }
 
+  async mget<T extends unknown[] = (string | null)[]>(
+    ...keys: string[]
+  ): Promise<T> {
+    return keys.map((key) => this.getValidValue(key) ?? null) as T;
+  }
+
+  async mset(values: Record<string, string>): Promise<"OK"> {
+    for (const [key, value] of Object.entries(values)) {
+      this.cleanupExpiredKey(key);
+      this.store.set(key, { value: String(value) });
+    }
+    return "OK";
+  }
+
   async del(...keys: string[]): Promise<number> {
     let count = 0;
     for (const key of keys) {

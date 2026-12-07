@@ -3,15 +3,19 @@
  */
 
 import { MaintenancePhase } from "@prisma/client";
+import { z } from "zod";
 
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import redis from "@/lib/redis";
 import {
   recordOpsAction,
   type OpsActor,
 } from "@/lib/backoffice/ops-action-log";
 import { REDIS_KEYS } from "@/lib/maintenance-keys";
-import { invalidateMaintenancePhaseCache } from "@/lib/maintenance-cron";
+import {
+  invalidateMaintenancePhaseCache,
+  withRedisDeadline,
+} from "@/lib/maintenance-cron";
 import { mayWriteProductionState } from "@/lib/production-state";
 
 export interface MaintenanceState {
@@ -34,7 +38,11 @@ const OFF_STATE: MaintenanceState = {
 
 /** The database owns the window; ETA is informational and never reopens traffic. */
 export async function getMaintenanceState(): Promise<MaintenanceState> {
-  const row = await prisma.maintenanceWindow.findFirst({
+  return readPlatformWindow(prisma);
+}
+
+async function readPlatformWindow(db: PrismaLike): Promise<MaintenanceState> {
+  const row = await db.maintenanceWindow.findFirst({
     where: { organizationId: null, phase: { not: MaintenancePhase.OFF } },
     orderBy: { createdAt: "desc" },
   });
@@ -49,9 +57,67 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
   };
 }
 
+const mirrorConfigSchema = z.object({
+  reason: z.string().nullable().optional(),
+  estimatedEnd: z.string().nullable().optional(),
+  bypassSecret: z.string().nullable().optional(),
+  betterstackIncidentId: z.string().nullable().optional(),
+});
+
+function mirrorConfigOf(state: MaintenanceState) {
+  return {
+    reason: state.reason,
+    estimatedEnd: state.estimatedEnd,
+    bypassSecret: state.bypassSecret,
+    betterstackIncidentId: state.betterstackIncidentId,
+  };
+}
+
+/** Whether `[phase, config]` read from Redis says what the window says; OFF ignores config. */
+export function mirrorMatchesWindow(
+  state: MaintenanceState,
+  mirror: readonly unknown[],
+): boolean {
+  if (mirror[0] !== state.phase) return false;
+  if (state.phase === MaintenancePhase.OFF) return true;
+  const raw = mirror[1];
+  let parsedJson: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsedJson = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+  }
+  const parsed = mirrorConfigSchema.safeParse(parsedJson);
+  if (!parsed.success) return false;
+  const want = mirrorConfigOf(state);
+  return (Object.keys(want) as (keyof typeof want)[]).every(
+    (key) => (parsed.data[key] ?? null) === want[key],
+  );
+}
+
 /**
- * Set maintenance state in Redis and persist to Prisma. The window row and its
- * Redis mirror are production state, so another deploy writes neither.
+ * Copy the committed platform window to the Redis mirror the edge reads, in one
+ * MSET under the transition lock, so a slower publisher cannot leave an older window there.
+ */
+export async function publishMaintenanceMirror(): Promise<void> {
+  if (!mayWriteProductionState(REDIS_KEYS.PHASE)) return;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
+    const state = await readPlatformWindow(tx);
+    await withRedisDeadline(
+      redis.mset({
+        [REDIS_KEYS.PHASE]: state.phase,
+        [REDIS_KEYS.CONFIG]: JSON.stringify(mirrorConfigOf(state)),
+      }),
+    );
+  });
+}
+
+/**
+ * Commit the platform window, then publish its Redis mirror. The window row and
+ * its mirror are production state, so another deploy writes neither.
  * Every transition is audited against the operator who made it.
  */
 export async function setMaintenanceState(
@@ -70,7 +136,7 @@ export async function setMaintenanceState(
     config.estimatedEnd && !isNaN(new Date(config.estimatedEnd).getTime())
       ? new Date(config.estimatedEnd)
       : undefined;
-  const window = await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
     const activeWindow = await tx.maintenanceWindow.findFirst({
       where: { organizationId: null, phase: { not: MaintenancePhase.OFF } },
@@ -124,20 +190,11 @@ export async function setMaintenanceState(
         after: { phase },
       });
     }
-    return row;
   });
 
+  // A failed publish leaves the window committed: Node gates read it, and their next read rewrites the mirror.
   try {
-    await redis.set(
-      REDIS_KEYS.CONFIG,
-      JSON.stringify({
-        reason: window?.reason ?? null,
-        estimatedEnd: window?.estimatedEnd?.toISOString() ?? null,
-        bypassSecret: window?.bypassSecret ?? null,
-        betterstackIncidentId: window?.betterstackIncidentId ?? null,
-      }),
-    );
-    await redis.set(REDIS_KEYS.PHASE, phase);
+    await publishMaintenanceMirror();
   } finally {
     invalidateMaintenancePhaseCache();
   }

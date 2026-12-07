@@ -38,7 +38,7 @@ Do not add per-job cleanup route files, parallel implementations or new `GITHUB_
 
 ### The maintenance gate
 
-The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron.ts` before invoking the core. The phase is read from Upstash Redis with a short cache.
+The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron.ts` before invoking the core. The Postgres window decides the phase on each 15-second refresh, read alongside its Upstash Redis mirror, which the gate rewrites when it disagrees.
 
 | Phase      | Effect on scheduled work                                               |
 | ---------- | ---------------------------------------------------------------------- |
@@ -46,7 +46,7 @@ The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron
 | `DEGRADED` | Names in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`) are held |
 | `OFFLINE`  | All jobs passing through this gate are held                            |
 
-A hold raises `MaintenanceActiveError`; the route returns `503` with the phase, and the ticker records a hold. An absent or unreadable Redis phase refuses guarded work with an operational `503`; it is an availability failure, not evidence of planned maintenance. Neither a cached phase nor a later maintenance change cancels work already in flight.
+A hold raises `MaintenanceActiveError`; the route returns `503` with the phase, and the ticker records a hold. When neither the window nor the mirror can be read, guarded work is refused with an operational `503`; it is an availability failure, not evidence of planned maintenance. Neither a cached phase nor a later maintenance change cancels work already in flight.
 
 ## Response codes
 

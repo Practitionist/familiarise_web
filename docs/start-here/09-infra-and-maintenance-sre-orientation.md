@@ -146,7 +146,7 @@ Activation requires an explicit phase and reason. OFFLINE setup drains calls and
 
 Recovery verifies dependencies and reverses the relevant freezes before explicitly returning to OFF. Partial recovery is retried; it must not claim that previously failed vendor work succeeded. Already-running requests and workers must settle because maintenance admission cannot retroactively stop them. Use the [pre-maintenance checklist](../maintenance/05-pre-maintenance-checklist.md) and [recovery runbook](../maintenance/06-post-maintenance-recovery.md).
 
-Before the first deployment, apply the reviewed additive schema before readers. Under coordinated operator control, verify durable platform state and bootstrap a missing `maintenance:phase` without a TTL; use OFF only when no platform window is active. Preserve an existing active phase. This is a rollout operation, not a missing-key fallback or an automatic repair cron.
+Before the first deployment, apply the reviewed additive schema before readers. Under coordinated operator control, verify durable platform state and bootstrap a missing `maintenance:phase` without a TTL; use OFF only when no platform window is active. Preserve an existing active phase. This is a rollout operation, not a missing-key fallback or a repair cron. Once readers are deployed, a job or money check on the production deploy rewrites a mirror that disagrees with the window, so every instance enforces a committed phase within one 15-second period ([convergence decision](../decisions/2026-12-08-maintenance-phase-convergence.md)).
 
 ## 9. Database rollout and rollback boundaries
 

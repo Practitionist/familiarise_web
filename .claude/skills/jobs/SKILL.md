@@ -79,6 +79,15 @@ handling when confirmation fails. Plan-material removal commits its row first,
 so unresolved vendor cleanup remains a separate obligation; see
 `docs/storage/01-storage-map-and-buckets.md`.
 
+Maintenance phase convergence (`docs/decisions/2026-12-08-maintenance-phase-convergence.md`):
+every cache that enforces the phase uses `MAINTENANCE_CACHE_MS` (15 s, `lib/maintenance-keys.ts`),
+so every instance enforces a committed phase within one period. Never add a longer phase
+cache or a second constant. `readMaintenancePhase()` reads the Postgres window and the Redis
+mirror together; the window decides and a disagreeing mirror is rewritten through
+`publishMaintenanceMirror()`. Write the mirror only through that function: one `MSET` of
+the committed window under the `platform-maintenance` advisory lock. The edge reads it with
+one `MGET`. `__tests__/maintenance/phase-convergence.test.ts` simulates separate instances.
+
 Maintenance bypass cookies remain short-lived HMAC-SHA256 tokens verified via Web
 Crypto. Follow the active maintenance implementation and recovery instructions;
 never infer that a cached phase quiesces work already in flight. See the linked

@@ -1,0 +1,125 @@
+# ADR: Every instance enforces a published maintenance phase within one 15-second cache period
+
+- **Status**: Accepted for review. Built in the pull request for issue #2770 part B ("OFFLINE convergence"). It composes with pull request #3268, which adds the Postgres fallback for jobs and the money gate.
+- **Date**: 2026-12-08
+- **Author**: Platform engineering
+- **Related**: issue #2770 (finding 1, "Maintenance convergence and the OFFLINE barrier"); tracker issue #3265 (section 1, rows "Redis outage" and "Infra scope"); [maintenance architecture](../maintenance/01-architecture.md); [DEGRADED and OFFLINE](../maintenance/02-degraded-vs-offline.md); [before maintenance](../maintenance/05-pre-maintenance-checklist.md).
+- **Supersedes**: the three-minute edge cache and the one-minute job cache described in [the money gate and recovery reference](../finance/70-operations/03-maintenance-gate-and-recovery.md).
+
+## Context
+
+The `MaintenanceWindow` row in Postgres is the platform's maintenance state. The admin control (`/api/admin/maintenance`) commits the row and its audit inside one transaction, then copies the phase and its configuration to two Upstash keys, `maintenance:phase` and `maintenance:config`, which the edge middleware reads because it has no database client. Before this change, four caches stood between that commit and the code that enforces it:
+
+| Layer                          | Where                                                                                                                | Worst-case staleness before this change                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Edge isolate memory            | `getMaintenanceState()` in `lib/maintenance-edge.ts`, called by `middleware.ts`                                      | 180 seconds after its last successful read; a failed read was held 30 seconds |
+| The same module in Node memory | the money and booking doors (`lib/backoffice/maintenance-gate.ts`) and the System Jobs run door                      | 180 seconds, the same module and cache                                        |
+| Node job memory                | `readMaintenancePhase()` in `lib/maintenance-cron.ts`, called by every cleanup twin through `assertNotInMaintenance` | 60 seconds; a failed read was held 5 seconds                                  |
+| The Redis mirror itself        | `maintenance:phase` and `maintenance:config`, written without an expiry                                              | Unbounded: a publish that failed after the commit was never repeated          |
+
+Two other layers hold the phase but do not enforce it. Next's data cache holds nothing here: the edge reads Upstash with `cache: "no-store"`, the `@upstash/redis` client defaults to `cache: "no-store"`, and Prisma reads are never cached by Next. The CDN caches a healthy `/api/health` answer for 30 seconds (plus 60 seconds of `stale-while-revalidate` on `dev` before #3268), which only delays the maintenance banner and the maintenance page's return to the site.
+
+The writer also invalidated only its own Node cache, wrote the configuration and the phase as two separate Redis commands, and wrote whatever its own transaction had returned, so a slower publisher could overwrite a newer one.
+
+### Worked timeline before this change
+
+An operator publishes OFFLINE at time t0.
+
+- Edge isolate X last read OFF at t0 − 1 s. It serves OFF until t0 + 179 s, so for about three minutes it admits every write, including checkout, and lets every page render. OFFLINE setup itself takes up to about 12 seconds, so X keeps admitting writes for more than two and a half minutes after the control reports that OFFLINE setup succeeded.
+- Job instance J last read OFF at t0 − 1 s. Its `assertNotInMaintenance` passes until t0 + 59 s, so a cleanup twin that the ticker calls in that minute runs against a database that may be mid-migration.
+- Node instance M serves a support money door through the edge module. It read OFF at t0 − 1 s, so the door stays open until t0 + 179 s.
+- If Upstash failed between the configuration write and the phase write, Postgres says OFFLINE while Redis still says OFF. The control answers 503, but until an operator retries, every edge isolate and every job reads OFF indefinitely. With #3268's fallback alone the jobs read Postgres only while Redis is failing; once Redis answers again, its stale OFF wins.
+
+Lifting is symmetrical: an edge isolate that read OFFLINE just before the operator published OFF keeps showing the maintenance page for up to three minutes.
+
+## Decision
+
+**The bound.** Once a phase is committed to Postgres, every Node gate enforces it within 15 seconds, and every edge isolate enforces it within 15 seconds of the Redis mirror holding it. On a healthy Redis the control publishes the mirror before it answers, so every instance enforces the new phase within 15 seconds of the operator's successful response. Lifting the phase converges within the same 15 seconds. The constant is `MAINTENANCE_CACHE_MS` in `lib/maintenance-keys.ts`. A request admitted before the change finishes under the old phase; admission is not cancellation.
+
+| Change                                  | Before                                              | After                                                                               | Enforced by                                            |
+| --------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| One cache period                        | 180 s at the edge, 60 s in jobs                     | 15 s everywhere; an edge failure is held 15 s too, a Node failure 5 s               | `MAINTENANCE_CACHE_MS`                                 |
+| Who decides in Node                     | The Redis mirror                                    | The Postgres window, on every refresh; the mirror answers only when Postgres cannot | `readMaintenancePhase()`                               |
+| A mirror that disagrees with the window | Stays wrong until an operator retries               | The next Node phase read rewrites it                                                | `readMaintenancePhase()`, `publishMaintenanceMirror()` |
+| How the mirror is written               | Two `SET`s from the writer's own transaction result | One `MSET` of the committed window, read under the transition's advisory lock       | `publishMaintenanceMirror()` in `lib/maintenance.ts`   |
+| How the edge reads it                   | Two `GET`s per refresh                              | One `MGET` per refresh                                                              | `readMaintenanceState()` in `lib/maintenance-edge.ts`  |
+
+### 1. One short cache period
+
+Every cache that enforces the phase holds a successful read for 15 seconds. The edge isolate, the Node instances that use the edge module, and the job reader all use the same constant, so the bound is one number. The edge holds a failed read for 15 seconds before it tries Upstash again; the job reader holds a failed read for 5 seconds, as before.
+
+Worked example after the change: X reads OFF at t0 − 1 s. The operator publishes OFFLINE at t0, and the mirror holds OFFLINE at about t0 + 0.2 s. X's cache expires at t0 + 14 s, and the first request after that reads OFFLINE and is refused. J's cache expires at t0 + 14 s as well, and its next job call reads the Postgres window and holds.
+
+### 2. Postgres decides in Node, and Node keeps the mirror honest
+
+On each refresh, `readMaintenancePhase()` reads the Postgres window (through `getMaintenanceState()`, the same query #3268 uses for its fallback) and the Redis mirror in parallel, with the Redis read cut off after one second. The window's phase is the answer. When the mirror disagrees with the window, the reader rewrites it through `publishMaintenanceMirror()` before it returns. When Postgres cannot be read, the mirror's phase answers and is held for 5 seconds; when neither can be read, the answer is `null`, which refuses the job with 503 `MAINTENANCE_STATE_UNREADABLE`.
+
+This keeps the owner's decision of 7 December: when Redis is down, jobs and money checks use the Postgres window. It goes one step further than #3268's fallback, because a Redis that answers can still be wrong. A publish that failed while Upstash was down leaves Redis holding the old phase after it recovers, and only a reader that also sees Postgres can notice.
+
+Comparing content is enough; no version number is needed. Postgres is the only authority and every mirror write copies the committed window, so "the mirror says what the window says" is the whole condition. With the phase at OFF, the configuration is ignored, because the edge ignores it too.
+
+### 3. One locked writer
+
+`publishMaintenanceMirror()` opens a transaction, takes the same advisory lock as a transition (`pg_advisory_xact_lock(hashtext('platform-maintenance'))`), reads the committed window, and writes the phase and configuration in one `MSET` with a one-second deadline. Every mirror write, from the control or from a reader's repair, therefore copies the latest committed window, and two writers cannot interleave. A write whose reply timed out but which Upstash applied later is the one case the lock cannot order; the next Node read finds the mismatch and rewrites it. Off the production deploy the function writes nothing, as `setMaintenanceState` already did, because previews and development share the production Redis.
+
+`setMaintenanceState()` commits the window, then calls `publishMaintenanceMirror()`, then invalidates its own Node cache. If the publish fails, the control still answers 503 "incomplete", the window stays committed, and the operator's retry republishes it.
+
+### 4. A Redis outage during the publish
+
+Worked example: Upstash is down when the operator publishes OFFLINE at t0. The window commits; the `MSET` fails; the control answers 503.
+
+- Every Node gate reads the window at its next refresh, so all of them hold OFFLINE by t0 + 15 s.
+- The edge cannot read Postgres. Its refresh fails, so it serves its last confirmed state marked `unreadable`, which keeps the money and booking writes on `WRITE_BLOCKED_IN_DEGRADED` closed (the owner's rule for an unreadable edge state). Other writes and pages follow that last confirmed state until the mirror is readable again.
+- Upstash recovers at t1, still holding OFF. The first Node phase read on the production deploy after t1 sees OFF in the mirror and OFFLINE in the window and rewrites the mirror. While the edge still believes OFF, the ticker's cleanup calls pass it, and each one reads the phase, so with the fleet running this happens within one five-minute tick. A money gate, a System Jobs run, or the operator's retry of the 503 does it sooner.
+- Every edge isolate enforces OFFLINE within 15 seconds of that repair.
+
+The edge bound after an outage is therefore "15 seconds after the first Node phase read that follows Redis recovery". With the job fleet paused, as before launch, that read comes from a money gate, a System Jobs run or the operator's retry; the control's 503 is the prompt to retry.
+
+### 5. What each caller receives
+
+| Caller                                                                                          | Reads                                                     | Converges within                                        |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------- |
+| `middleware.ts`                                                                                 | Edge module, Redis mirror only                            | 15 s after the mirror holds the phase                   |
+| `assertMoneyDoorsOpen` and `assertBookingDoorsOpen` (`lib/backoffice/maintenance-gate.ts`)      | Edge module in Node memory; unreadable Redis refuses      | 15 s after the mirror holds the phase                   |
+| System Jobs run door (`app/api/admin/system-jobs/run/route.ts`)                                 | Edge module for its DEGRADED pre-check, then the job gate | 15 s after the mirror; the job itself 15 s after commit |
+| Cleanup twins and the remediation worker (`assertNotInMaintenance`)                             | `readMaintenancePhase()`: the window, mirror repaired     | 15 s after the commit                                   |
+| Health, admin maintenance, reconcile, incident settle and refund-now routes, the meeting action | `getMaintenanceState()`, Postgres directly, uncached      | Immediately                                             |
+| Maintenance banner and maintenance page                                                         | `/api/health` through the CDN                             | Presentation only: up to the CDN's 30 seconds           |
+
+The two back-office doors and the System Jobs pre-check still read the mirror rather than the window. They converge with the edge, and a mirror left stale by a failed publish is repaired by the job reader. Moving them to the window would change their documented refusal while Redis is unreadable, which #3268 keeps; that is a separate change.
+
+## Cost
+
+Each refresh of an edge isolate that is receiving traffic now costs one Upstash command every 15 seconds, against two every 180 seconds before: about four commands a minute per busy isolate instead of two-thirds of one. One isolate busy all month costs about 172,800 commands, about $0.35 at the pay-as-you-go price of $0.20 per 100,000 commands. An idle isolate costs nothing, because it refreshes only when a request arrives. A Node refresh costs one indexed window query and one `MGET` every 15 seconds per instance that runs a gated job or a money check; a repair adds one short transaction.
+
+## Alternatives not chosen
+
+- **A version or epoch on the published state, with readers rejecting an older one.** Rejected: Postgres is the only authority and every mirror write copies the committed window under the transition lock, so comparing content already tells a reader that the mirror is behind. A version would need a new column or a Lua compare-and-set on Upstash and would still need a reader that sees Postgres to notice a failed publish.
+- **Writing Redis before the Postgres commit, inside the transaction, so a Redis failure rolls the transition back.** Rejected: an operator could not enter maintenance while Upstash was down, which is when maintenance is often needed; a publish during a Redis outage must still take effect through Postgres.
+- **A scheduled repair job that copies the window to Redis every tick.** Rejected: it adds a job, it would be held by its own maintenance gate during OFFLINE, and it would not run while the fleet is paused. The job reader already runs on every tick and every money check, and sees both stores.
+- **Keeping Redis first in Node, as #3268 does, and falling back to Postgres only when Redis fails.** Rejected for this part: a Redis that answers but holds a stale phase is never noticed, so the jobs would return to the wrong phase as soon as Upstash recovered. The fallback query stays the same query; it now runs on every refresh instead of only on a Redis error.
+- **Letting the edge read Postgres.** Rejected, as in #3268: the edge middleware has no database client, and a database read per request is the cost the mirror exists to avoid.
+- **A cache period of 30 or 60 seconds to save commands.** Rejected: the cost at 15 seconds is cents a month per busy isolate, and an operator waits for the bound before starting schema work, so a shorter bound is worth it.
+
+## Verification
+
+`__tests__/maintenance/phase-convergence.test.ts` loads two edge isolates and two Node instances as separate module copies with their own memory, sharing only an in-memory Postgres window and Redis, and moves the clock:
+
+- "an OFFLINE publish reaches every instance within one cache period": each instance read OFF just before the publish; 15 seconds after it, all four read OFFLINE.
+- "lifting maintenance converges within the same period": the reverse, OFFLINE to OFF.
+- "a Redis outage during the publish still converges through Postgres": the Node instances read OFFLINE through Postgres within 15 seconds while the edge reports the state unreadable; after Redis recovers holding OFF, the next Node read rewrites it, and 15 seconds later every instance reads OFFLINE.
+- "publishes phase and configuration together, and the edge reads them in one command".
+
+Each case failed on `dev` before the change. `__tests__/maintenance/assert-not-in-maintenance.test.ts` pins the job reader: the window decides, a disagreeing mirror is rewritten, a matching one is left alone, a stalled Redis read is cut off after one second, the mirror answers when Postgres cannot, and both failing refuses the job.
+
+## Consequences
+
+- An operator waits 15 seconds after a successful publish before checking enforcement or starting schema work; see [before maintenance](../maintenance/05-pre-maintenance-checklist.md).
+- A control request that answers 503 "incomplete" has still committed the window. Node gates already enforce it; retry the control, or let the next job or money check repair the mirror, before relying on the edge.
+- A Node phase read writes Redis when the mirror is wrong. It writes only on the production deploy and only what Postgres holds, so it can also restore a missing `maintenance:phase` key from the window.
+
+## Deprecated & Superseded Approaches
+
+- **A 180-second edge cache and a 60-second job cache.** Replaced by one 15-second period.
+- **The job reader trusting Redis while it answered.** Replaced by the Postgres window deciding on every refresh.
+- **Two `SET`s from the writer's own transaction result, configuration first.** Replaced by one locked `MSET` of the committed window.

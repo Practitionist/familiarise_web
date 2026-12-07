@@ -8,7 +8,13 @@ The ADMIN maintenance page calls `/api/admin/maintenance`. POST requires an expl
 
 Starting OFFLINE drains active Stream calls, freezes group channels and pauses discount codes. It **does not cancel bookings**. Repeated activation preserves the first discount snapshot and the existing bypass secret. Completed offline setup is recorded on the window; partially completed setup can be retried. Better Stack create/resolve requests have a three-second timeout. An absent key or vendor failure does not become an indefinite control request.
 
-State publishing writes config before phase. A Redis publishing failure is an unsuccessful control request; the database row remains available for operator inspection and retry. Edge readers cache confirmed state, but mark stale fallback state unreadable after a failed refresh. Unreadable state denies non-exempt mutation requests; cron entry guards also refuse unreadable state. Authentication, webhooks and maintenance control retain their explicit exemptions. A missing phase is not proof that maintenance is OFF.
+## Publishing and convergence
+
+After the transition commits, `publishMaintenanceMirror()` (`lib/maintenance.ts`) takes the same advisory lock, reads the committed window and writes phase and configuration to Redis in one `MSET`, so a slower publisher cannot leave an older window behind a newer one. A Redis publishing failure is an unsuccessful control request, but the window stays committed and Node gates already enforce it; retry the control to republish.
+
+Every instance enforces a committed phase within one cache period of 15 seconds (`MAINTENANCE_CACHE_MS` in `lib/maintenance-keys.ts`). The edge middleware reads phase and configuration in one `MGET` and holds a read for 15 seconds, so it enforces a phase within 15 seconds of the mirror holding it. In Node, `readMaintenancePhase()` (`lib/maintenance-cron.ts`) reads the Postgres window and the mirror together on each 15-second refresh: the window decides, and a mirror that disagrees with it is rewritten before the read returns. A mirror left stale by a failed publish is therefore repaired by the next job or money check on the production deploy, and the edge follows within one more period. The [convergence decision](../decisions/2026-12-08-maintenance-phase-convergence.md) has the worked timelines and what each caller reads.
+
+Edge readers mark stale fallback state unreadable after a failed refresh. Unreadable state denies non-exempt mutation requests; the job gate follows the Postgres window and refuses only when neither the window nor the mirror can be read. Authentication, webhooks and maintenance control retain their explicit exemptions. A missing phase is not proof that maintenance is OFF.
 
 ## Explicit booking remediation
 
@@ -46,4 +52,4 @@ for deadlines, replay races, continuation and the configured scheduler owner.
 
 ## Deprecated & Superseded Approaches
 
-OFFLINE previously cancelled overlapping bookings implicitly and guessed a four-hour horizon when no ETA was supplied. Explicit preview and durable confirmation replace that coupling. ETA-based Redis expiry previously reopened an unattended maintenance window; active state now requires explicit recovery. Recovery previously launched six reconciliation jobs in parallel inside the request; scheduled bounded jobs own those obligations instead.
+OFFLINE previously cancelled overlapping bookings implicitly and guessed a four-hour horizon when no ETA was supplied. Explicit preview and durable confirmation replace that coupling. ETA-based Redis expiry previously reopened an unattended maintenance window; active state now requires explicit recovery. The edge cached a confirmed phase for three minutes and the job gate for one, and the writer copied its own transaction result to Redis as two commands, configuration first; one locked `MSET` of the committed window and a 15-second period replace them. Recovery previously launched six reconciliation jobs in parallel inside the request; scheduled bounded jobs own those obligations instead.
