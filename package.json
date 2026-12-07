@@ -84,7 +84,7 @@
     "@stream-io/video-react-sdk": "1.44.1",
     "@supabase/supabase-js": "^2.118.0",
     "@tanstack/react-query": "^5.105.0",
-    "@upstash/ratelimit": "^2.2.0",
+    "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.39.0",
     "bad-words": "^4.1.5",
     "bcrypt": "^6.0.0",
