@@ -6,7 +6,10 @@ import { toInputJson, type WebhookClaim } from "@/lib/webhooks/event-log";
 const STALE_PROCESSING_THRESHOLD_MS = 5 * 60 * 1000;
 const MAX_STALE_RECLAIM_RETRIES = 5;
 
-/** Re-claims an unprocessed row only if its `claimedAt` still equals the snapshot the caller selected. */
+/**
+ * Re-claims an unprocessed row only if its `claimedAt` still equals the snapshot
+ * the caller selected. The row keeps its last failure until an attempt succeeds.
+ */
 export async function reclaimStaleProcessingWebhookEvent(
   eventId: string,
   priorClaimedAt: Date | null,
@@ -14,7 +17,7 @@ export async function reclaimStaleProcessingWebhookEvent(
   const claimedAt = new Date();
   const claimed = await prisma.webhookEvent.updateMany({
     where: { eventId, processed: false, claimedAt: priorClaimedAt },
-    data: { claimedAt, error: null, deferCount: { increment: 1 } },
+    data: { claimedAt, deferCount: { increment: 1 } },
   });
   return {
     reclaimed: claimed.count > 0,

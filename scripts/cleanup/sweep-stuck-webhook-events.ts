@@ -17,7 +17,9 @@ import {
   SWEEP_FAILED_PREFIX,
   TERMINAL_ERROR_PREFIXES,
   type WebhookClaim,
+  webhookFailureKind,
 } from "@/lib/webhooks/event-log";
+import { BATCH_KINDS_EXTRA } from "@/lib/observability/batch-kinds";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 
@@ -257,10 +259,13 @@ async function settleDispatchedEventOutcome(
 ): Promise<void> {
   const after = await prisma.webhookEvent.findUnique({
     where: { eventId: ev.eventId },
-    select: { error: true, processed: true },
+    select: { error: true, processed: true, claimedAt: true },
   });
+  // An attempt that wrote an outcome moved the claim; an untouched claim keeps only the prior failure.
+  const wroteOutcome =
+    after?.claimedAt?.getTime() !== claim.claimedAt?.getTime();
 
-  if (after?.error !== null && after?.error !== undefined) {
+  if (wroteOutcome && after?.error !== null && after?.error !== undefined) {
     if (ev.provider !== "razorpay" && !isTerminalWebhookError(after.error)) {
       await prisma.webhookEvent
         .updateMany({
@@ -325,14 +330,14 @@ async function settleDispatchedEventOutcome(
 }
 
 /**
- * One Sentry error for the run's new failures. The first failure's text is in
- * the message, so the per-process throttle keys on the kind, not on the count.
+ * One Sentry error for the run's new failures. It lists their kinds, and the
+ * per-process throttle sends it when any of those kinds is new to the process.
  */
 function reportNewFailures(counts: SweepCounters): void {
   if (counts.newFailures.length === 0) return;
   const sample = counts.newFailures.slice(0, NEW_FAILURE_ID_LIMIT);
   reportSentryMessage(
-    `sweep-stuck-webhook-events: ${counts.newFailures.length} re-driven webhook event(s) failing in a new way; first: ${sample[0].error.slice(0, 120)}`,
+    `sweep-stuck-webhook-events: ${counts.newFailures.length} re-driven webhook event(s) failing in a new way`,
     {
       subsystem: "jobs",
       op: "sweep-stuck-webhook-events",
@@ -342,6 +347,11 @@ function reportNewFailures(counts: SweepCounters): void {
       extra: {
         newFailures: counts.newFailures.length,
         repeatFailures: counts.repeatFailures,
+        [BATCH_KINDS_EXTRA]: [
+          ...new Set(
+            counts.newFailures.map((f) => webhookFailureKind(f.error)),
+          ),
+        ].sort((a, b) => Number(a > b) - Number(a < b)),
         ids: sample.map((f) => f.eventId),
         errors: sample.slice(0, 20).map((f) => `${f.eventId}: ${f.error}`),
       },

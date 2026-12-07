@@ -54,6 +54,10 @@ import prisma from "../../lib/prisma";
 import { reportSentryMessage } from "../../lib/observability/report";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
 import { sweepStuckWebhookEvents } from "../../scripts/cleanup/sweep-stuck-webhook-events";
+import {
+  applyErrorBudget,
+  resetSentryBudgetState,
+} from "../../sentry.shared.config";
 
 const mockWe = {
   findMany: prisma.webhookEvent.findMany as jest.Mock,
@@ -91,7 +95,7 @@ describe("sweepStuckWebhookEvents", () => {
     expect(result.recovered).toBe(0);
   });
 
-  it("the claim CAS keys strictly on processed: false and exact claimedAt, resetting error to null", async () => {
+  it("the claim CAS keys strictly on processed: false and exact claimedAt, keeping the last failure", async () => {
     const ev = stuckRow();
     mockWe.findMany.mockResolvedValue([ev]);
     mockWe.updateMany.mockResolvedValue({ count: 1 });
@@ -106,7 +110,6 @@ describe("sweepStuckWebhookEvents", () => {
     });
     expect(claim[0].data).toEqual({
       claimedAt: expect.any(Date),
-      error: null,
       deferCount: { increment: 1 },
     });
     expect(claim[0].where.receivedAt).toBeUndefined();
@@ -193,7 +196,7 @@ describe("sweepStuckWebhookEvents", () => {
     });
   });
 
-  it("names the first new failure in the run report, so the throttle keys on its kind", async () => {
+  it("lists the new failures' kinds, ids and errors in the run report", async () => {
     mockWe.findMany.mockResolvedValue([stuckRow()]);
     mockProcess.mockResolvedValue(undefined);
     mockWe.findUnique.mockResolvedValue({
@@ -204,14 +207,53 @@ describe("sweepStuckWebhookEvents", () => {
     await sweepStuckWebhookEvents({ staleMinutes: 6 });
 
     expect(reportSentryMessage).toHaveBeenCalledWith(
-      expect.stringContaining("first: Query read timeout"),
+      expect.stringContaining(
+        "1 re-driven webhook event(s) failing in a new way",
+      ),
       expect.objectContaining({
         extra: expect.objectContaining({
+          failureKinds: ["Query read timeout"],
           ids: ["payment.captured:pay_1"],
           errors: ["payment.captured:pay_1: Query read timeout"],
         }),
       }),
     );
+  });
+
+  it("the real budget filter sends a run whose new kind is not its first error", async () => {
+    resetSentryBudgetState();
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    const run = async (failures: Array<[string, string]>) => {
+      mockWe.findMany.mockResolvedValueOnce(
+        failures.map(([eventId]) => stuckRow({ eventId })),
+      );
+      mockProcess.mockResolvedValue(undefined);
+      for (const [, error] of failures) {
+        mockWe.findUnique.mockResolvedValueOnce({ error, processed: false });
+      }
+      (reportSentryMessage as jest.Mock).mockClear();
+      await sweepStuckWebhookEvents({ staleMinutes: 6 });
+      const [message, opts] = (reportSentryMessage as jest.Mock).mock.calls[0];
+      // The event as report.ts hands it to beforeSend.
+      return applyErrorBudget({
+        message,
+        level: opts.level,
+        tags: { subsystem: opts.subsystem, op: opts.op, expected: "false" },
+        extra: opts.extra,
+        fingerprint: opts.fingerprint,
+      });
+    };
+    const notFound = "Payment record not found for intent: order_A";
+
+    expect(await run([["payment.captured:pay_1", notFound]])).not.toBeNull();
+    expect(
+      await run([
+        ["payment.captured:pay_2", notFound],
+        ["payment.captured:pay_3", "Query read timeout"],
+      ]),
+    ).not.toBeNull();
+    // The throttle still holds a run whose kinds were all sent already.
+    expect(await run([["payment.captured:pay_4", notFound]])).toBeNull();
   });
 
   it("leaves a terminal stamp to the dispatch that wrote it", async () => {

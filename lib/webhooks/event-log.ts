@@ -88,7 +88,8 @@ export type WebhookRedrive = {
 /** The prefix the stuck-event sweeper writes when a re-drive itself throws. */
 export const SWEEP_FAILED_PREFIX = "sweep-failed: ";
 
-function failureKind(error: string): string {
+/** A failure's kind: its text without the sweep prefix, uuids, long hex ids and numbers. */
+export function webhookFailureKind(error: string): string {
   return (
     error.startsWith(SWEEP_FAILED_PREFIX)
       ? error.slice(SWEEP_FAILED_PREFIX.length)
@@ -112,7 +113,7 @@ export function isNewWebhookFailure(
 ): boolean {
   if (next === null || next === undefined) return false;
   if (prior === null || prior === undefined) return true;
-  return failureKind(prior) !== failureKind(next);
+  return webhookFailureKind(prior) !== webhookFailureKind(next);
 }
 
 /** Returns true when `error` carries a terminal prefix that must never be retried. */
@@ -160,7 +161,18 @@ async function resolveExistingWebhookEvent(
     return { isNew: false, eventRecordId: existing.id };
   }
 
+  const STALE_THRESHOLD_MS = 5 * 60 * 1000;
+  const claimStamp = existing.claimedAt ?? existing.receivedAt;
+  const age = Date.now() - new Date(claimStamp).getTime();
+
   if (existing.error !== null) {
+    // A claimed row keeps its last failure, so a fresh claim may be an attempt still in flight.
+    if (age <= STALE_THRESHOLD_MS) {
+      console.log(
+        `⚠️ Webhook event ${eventId} failed or was claimed under ${Math.round(age / 1000)}s ago, skipping`,
+      );
+      return { isNew: false, eventRecordId: existing.id };
+    }
     const claimedAt = new Date();
     const claimed = await prisma.webhookEvent.updateMany({
       where: {
@@ -175,7 +187,6 @@ async function resolveExistingWebhookEvent(
       data: {
         processed: false,
         processedAt: null,
-        error: null,
         claimedAt,
         payload: toInputJson(payload),
       },
@@ -198,9 +209,6 @@ async function resolveExistingWebhookEvent(
     };
   }
 
-  const STALE_THRESHOLD_MS = 5 * 60 * 1000;
-  const claimStamp = existing.claimedAt ?? existing.receivedAt;
-  const age = Date.now() - new Date(claimStamp).getTime();
   if (age > STALE_THRESHOLD_MS) {
     const claimedAt = new Date();
     const claimed = await prisma.webhookEvent.updateMany({

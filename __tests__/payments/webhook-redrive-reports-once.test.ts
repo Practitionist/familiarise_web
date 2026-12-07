@@ -72,7 +72,11 @@ jest.mock("../../lib/prisma", () => ({
       ),
       findUnique: jest.fn(async () =>
         store.row
-          ? { error: store.row.error, processed: store.row.processed }
+          ? {
+              error: store.row.error,
+              processed: store.row.processed,
+              claimedAt: store.row.claimedAt,
+            }
           : null,
       ),
       updateMany: jest.fn(
@@ -160,6 +164,8 @@ jest.mock("../../lib/observability/standing-finding", () => ({
 import * as Sentry from "@sentry/nextjs";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
 import { sweepStuckWebhookEvents } from "../../scripts/cleanup/sweep-stuck-webhook-events";
+import { reclaimStaleProcessingWebhookEvent } from "../../lib/stream/webhook-receipt";
+import { CaptureTimeUnknownError } from "../../lib/payments/webhooks/capture-time";
 
 const ORDER = "order_Unmatched00001";
 const EVENT_ID = `order.paid:${ORDER}:evt_1`;
@@ -312,5 +318,32 @@ describe("re-driving an unmatched capture", () => {
     );
 
     expect(sentryEvents()).toBe(0);
+  });
+
+  it("a worker that claims a reported event and dies leaves its failure for the next worker", async () => {
+    const reported = `Payment record not found for intent: ${ORDER}`;
+    storeRow({ error: reported });
+
+    // Claimed, then the instance froze before writing any outcome.
+    await reclaimStaleProcessingWebhookEvent(EVENT_ID, null);
+    expect(store.row?.error).toBe(reported);
+    const run = await tick();
+
+    expect(sentryEvents()).toBe(0);
+    expect(run.repeatFailures).toBe(1);
+  });
+
+  it("a failure, a deferral, then the same failure pages once", async () => {
+    storeRow();
+    await tick();
+    handlePaymentSuccess.mockRejectedValueOnce(
+      new CaptureTimeUnknownError(ORDER),
+    );
+    const deferredRun = await tick();
+    const lastRun = await tick();
+
+    expect(deferredRun).toMatchObject({ deferred: 1, stillFailing: 0 });
+    expect(lastRun.repeatFailures).toBe(1);
+    expect(sentryEvents()).toBe(1);
   });
 });
