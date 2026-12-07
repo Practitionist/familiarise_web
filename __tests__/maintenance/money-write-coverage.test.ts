@@ -54,7 +54,7 @@ const WRITE_EXPORT =
   /export\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/g;
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const VALUE_IMPORT = /^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms;
+const VALUE_IMPORT = /^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm;
 
 /** Repo-relative files this route imports values from (`@/` and relative specifiers). */
 function importedModules(file: string, source: string): string[] {
