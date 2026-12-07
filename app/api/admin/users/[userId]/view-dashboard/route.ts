@@ -20,13 +20,13 @@ export const POST = withOpsAction(
         where: { id: params.userId },
         select: {
           consultantProfile: { select: { id: true } },
-          consulteeProfile: { select: { id: true } },
+          learnerProfile: { select: { id: true } },
         },
       });
       const profileId =
         body.facet === "consultant"
           ? user?.consultantProfile?.id
-          : user?.consulteeProfile?.id;
+          : user?.learnerProfile?.id;
       if (!profileId) {
         throw new OpsRefusal(
           "NO_SUCH_DASHBOARD",

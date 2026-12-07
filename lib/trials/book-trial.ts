@@ -69,7 +69,7 @@ export class TrialPairHeldError extends Error {
 }
 
 export const TRIAL_CREATED_INCLUDE = {
-  consulteeProfile: {
+  learnerProfile: {
     include: {
       user: { select: { id: true, name: true, email: true, image: true } },
     },

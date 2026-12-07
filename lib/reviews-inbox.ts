@@ -66,7 +66,7 @@ const ROW_SELECT = {
   repliedAt: true,
   replyDeletedAt: true,
   replyRemovedBy: true,
-  consulteeProfile: {
+  learnerProfile: {
     select: { user: { select: { name: true, image: true } } },
   },
   appointment: {
@@ -117,8 +117,8 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
     reviewer: r.isAnonymous
       ? null
       : {
-          name: r.consulteeProfile.user.name,
-          image: r.consulteeProfile.user.image,
+          name: r.learnerProfile.user.name,
+          image: r.learnerProfile.user.image,
         },
     offeringTitle: r.isAnonymous ? null : offeringTitle(r.appointment),
     reply: replyLive

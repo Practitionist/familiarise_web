@@ -289,7 +289,7 @@ export async function getStaffAppointments(
         },
       },
       { trial: { consultantProfile: { user: people } } },
-      { trial: { consulteeProfile: { user: people } } },
+      { trial: { learnerProfile: { user: people } } },
     ];
   }
 

@@ -47,7 +47,7 @@ jest.mock("../../../../../lib/compliance/dpdp", () => ({
 
 /** The buyer row checkout's pricing step reads. */
 export function buyerRow(id = "buyer") {
-  return { id, consulteeProfile: { id: "cp-buyer", billingStateCode: null } };
+  return { id, learnerProfile: { id: "cp-buyer", billingStateCode: null } };
 }
 
 /** A checkout body with the route's defaults; each test names only what it varies. */

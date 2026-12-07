@@ -376,7 +376,7 @@ describe("a payment with no declared state", () => {
             email: "buyer@example.com",
             address: null,
             city: null,
-            consulteeProfile: { billingStateCode: "27" },
+            learnerProfile: { billingStateCode: "27" },
           },
         })),
       },
@@ -468,7 +468,7 @@ describe("the mint gate stays out of Sentry", () => {
         email: "buyer@example.com",
         address: null,
         city: null,
-        consulteeProfile: { billingStateCode: "29" },
+        learnerProfile: { billingStateCode: "29" },
       },
     };
     const tx = {

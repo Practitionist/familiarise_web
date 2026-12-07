@@ -158,7 +158,7 @@ export async function GET(request: NextRequest) {
                   some: {
                     ...liveParticipant(),
                     ...NOT_COLLABORATOR_ROW,
-                    user: { consulteeProfile: { id: consulteeProfileId } },
+                    user: { learnerProfile: { id: consulteeProfileId } },
                   },
                 },
               },
@@ -191,7 +191,7 @@ export async function GET(request: NextRequest) {
               // A group appointment carries every attendee's Payment; return only this consultee's.
               payment: {
                 where: {
-                  user: { consulteeProfile: { id: consulteeProfileId } },
+                  user: { learnerProfile: { id: consulteeProfileId } },
                 },
               },
             },

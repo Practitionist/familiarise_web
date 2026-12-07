@@ -72,7 +72,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
       },
       // The trial's own host, who may not be the plan's author.
       consultantProfile: USER_ID,
-      consulteeProfile: USER_ID,
+      learnerProfile: USER_ID,
     },
   },
   webinar: {
@@ -171,7 +171,7 @@ interface HeadlineTrial {
     trialDurationMinutes: number;
   };
   consultantProfile: UserRef;
-  consulteeProfile: UserRef;
+  learnerProfile: UserRef;
 }
 
 function attendeeLabel(count: number, noun: string): string {
@@ -190,7 +190,7 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
       row.webinar?.webinarPlan.consultantProfile?.userId,
       row.class?.classPlan.consultantProfile?.userId,
       row.trial?.consultantProfile.userId,
-      row.trial?.consulteeProfile.userId,
+      row.trial?.learnerProfile.userId,
     ]) {
       if (id) ids.add(id);
     }
@@ -230,7 +230,7 @@ export function appointmentHeadline(
         ...empty,
         title: t.subscriptionPlan.title,
         expert: userOf(t.consultantProfile.userId),
-        learner: userOf(t.consulteeProfile.userId),
+        learner: userOf(t.learnerProfile.userId),
         lifecycleStatus: t.status,
         durationMinutes: t.subscriptionPlan.trialDurationMinutes,
       };

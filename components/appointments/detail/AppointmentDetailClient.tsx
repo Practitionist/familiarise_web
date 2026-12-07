@@ -646,7 +646,7 @@ export function AppointmentDetailClient({
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
     detail.appointment.subscription?.requestedBy?.userId ??
-    detail.appointment.trial?.consulteeProfile?.userId;
+    detail.appointment.trial?.learnerProfile?.userId;
   const hostUserId =
     detail.appointment.consultation?.consultationPlan?.consultantProfile
       ?.userId ??

@@ -284,7 +284,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
             {
               id: "trial-row-1",
               status: "SCHEDULED",
-              consulteeProfile: {
+              learnerProfile: {
                 id: "ce-1",
                 user: {
                   id: "u-ce-1",
@@ -334,7 +334,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
         trial: {
           id: "tr-1",
           status: "SCHEDULED",
-          consulteeProfile: {
+          learnerProfile: {
             user: { name: "Learner Jane", image: "https://img.example/j.png" },
           },
           subscriptionPlan: {

@@ -139,7 +139,7 @@ export async function PATCH(
       buyerCountry: true,
       consumerStateCode: true,
       user: {
-        select: { consulteeProfile: { select: { billingStateCode: true } } },
+        select: { learnerProfile: { select: { billingStateCode: true } } },
       },
     },
   });
@@ -175,7 +175,7 @@ export async function PATCH(
     });
     if (
       written.count === 1 &&
-      consumerStateCode !== payment.user.consulteeProfile?.billingStateCode
+      consumerStateCode !== payment.user.learnerProfile?.billingStateCode
     ) {
       await tx.learnerProfile.updateMany({
         where: { userId },

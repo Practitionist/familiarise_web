@@ -262,7 +262,7 @@ function queryUpcomingOccurrences(
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -419,9 +419,9 @@ function prepareSlotReminder(
     planTitle = apt.trial.subscriptionPlan?.title ?? "Trial";
     consultantName =
       apt.trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.trial.consulteeProfile?.user?.name ?? "Consultee";
+    consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
     const cId = apt.trial.subscriptionPlan?.consultantProfile?.userId;
-    const eId = apt.trial.consulteeProfile?.userId;
+    const eId = apt.trial.learnerProfile?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);

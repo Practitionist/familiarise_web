@@ -44,7 +44,7 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId } } },
     { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
+    { trial: { learnerProfile: { userId } } },
     {
       participants: {
         some: { userId, role: "CONSULTEE", status: { in: [...ENTITLED_SEAT] } },
@@ -194,7 +194,7 @@ const sessionSelect = {
   },
   trial: {
     select: {
-      consulteeProfile: userName,
+      learnerProfile: userName,
       consultantProfile: userName,
       subscriptionPlan: { select: { title: true } },
     },
@@ -236,7 +236,7 @@ function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
   const learnerName =
     row.consultation?.requestedBy.user.name ??
     row.subscription?.requestedBy.user.name ??
-    row.trial?.consulteeProfile.user.name ??
+    row.trial?.learnerProfile.user.name ??
     null;
   return {
     appointmentId: row.id,

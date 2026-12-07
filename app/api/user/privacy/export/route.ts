@@ -155,7 +155,7 @@ export async function GET() {
               marketingEmails: true,
             },
           },
-          consulteeProfile: {
+          learnerProfile: {
             select: {
               id: true,
               aboutMe: true,
@@ -449,7 +449,7 @@ export async function GET() {
           adultConfirmedAt: user.adultConfirmedAt,
           pseudonymousTelemetryToken: sentryPseudonymousToken,
         },
-        consulteeProfile: user.consulteeProfile,
+        learnerProfile: user.learnerProfile,
         consultantProfile: user.consultantProfile,
         professionalBackground: {
           workExperiences: user.workExperiences,

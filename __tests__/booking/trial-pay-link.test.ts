@@ -64,7 +64,7 @@ function awaitingTrial() {
     pendingPaymentUrl: null,
     paymentDueAt: IN_AN_HOUR,
     subscriptionPlanId: "plan-1",
-    consulteeProfile: { userId: "user-1" },
+    learnerProfile: { userId: "user-1" },
     appointment: {
       id: "appt-1",
       occurrences: [{ startsAt: IN_AN_HOUR, endsAt: IN_AN_HOUR }],

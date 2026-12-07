@@ -78,7 +78,7 @@ describe("extractOverlapTitleAndParticipant", () => {
       id: "appt-trial",
       appointmentType: "TRIAL",
       occurrences: [],
-      trial: { consulteeProfile: { user: { name: "Charlotte Reid" } } },
+      trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
     });
     expect(result).toEqual({ title: "Trial session", with: "Charlotte Reid" });
   });

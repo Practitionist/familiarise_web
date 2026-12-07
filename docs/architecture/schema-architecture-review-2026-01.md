@@ -39,7 +39,7 @@ You have:
 role UserRole? @default(CONSULTEE)
 
 consultantProfile ConsultantProfile?
-consulteeProfile LearnerProfile?
+learnerProfile LearnerProfile?
 staffProfile StaffProfile?
 adminProfile AdminProfile?
 ```
@@ -50,7 +50,7 @@ adminProfile AdminProfile?
 - A user could have:
 
   - role = CONSULTANT
-  - but only `consulteeProfile` filled
+  - but only `learnerProfile` filled
 
 **Suggestion**
 Either:

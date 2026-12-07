@@ -713,7 +713,7 @@ describe("a trial on the host's detail grid", () => {
         consultation: null,
         subscription: null,
         payment: [],
-        trial: { consulteeProfile: { user: { name: "Charlotte Reid" } } },
+        trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [
           {
             id: "occ-trial",
@@ -745,7 +745,7 @@ describe("a trial on the host's detail grid", () => {
     const detailQuery = mockedAppointments.mock.calls[0][0];
     expect(detailQuery.include.trial).toEqual({
       select: {
-        consulteeProfile: { select: { user: { select: { name: true } } } },
+        learnerProfile: { select: { user: { select: { name: true } } } },
       },
     });
 

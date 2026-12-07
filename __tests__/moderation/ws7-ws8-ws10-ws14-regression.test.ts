@@ -308,7 +308,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       rating: 1,
       appointment: { organizationId: "org-1" },
       consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
 
@@ -651,7 +651,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       rating: 1,
       appointment: { organizationId: "org-1" },
       consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     mockModerationReport.findFirst.mockResolvedValue(null);

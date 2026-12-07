@@ -50,7 +50,7 @@ it("an October payment healed on 2 November is issued on 2 November with October
           email: "buyer@example.com",
           address: null,
           city: null,
-          consulteeProfile: null,
+          learnerProfile: null,
         },
       })),
     },

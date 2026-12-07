@@ -5,7 +5,7 @@ import { StarIcon } from "lucide-react";
 import React from "react";
 
 const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
-  consulteeProfile,
+  learnerProfile,
   consultantProfile,
   createdAt,
   rating,
@@ -19,8 +19,8 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   // review being welded to a paid, attended session, and that is worth saying
   // out loud when the name is withheld. The server has already removed the
   // name — this is the label for that, not the mechanism.
-  const reviewerName = consulteeProfile?.user?.name || "Verified client";
-  const reviewerImage = consulteeProfile?.user?.image || null;
+  const reviewerName = learnerProfile?.user?.name || "Verified client";
+  const reviewerImage = learnerProfile?.user?.image || null;
   const consultantName = consultantProfile?.user?.name || null;
 
   // Same radius, border and padding as the composer above it: a flat list of
