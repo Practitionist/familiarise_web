@@ -84,17 +84,15 @@ The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Val
 
 #### Organisation money paths
 
-| Route pattern (writes only)                            | Blocked in DEGRADED | Closed when the phase is unreadable |
-| ------------------------------------------------------ | ------------------- | ----------------------------------- |
-| `/api/organizations/*/billing-account/wallet/top-ups`  | yes                 | yes                                 |
-| `/api/organizations/*/billing-account/invoices`        | yes                 | yes                                 |
-| `/api/organizations/*/billing-account/purchase-orders` | yes                 | yes                                 |
-| `/api/organizations/*/programs`                        | yes                 | yes                                 |
-| `/api/organizations/*/contracts`                       | yes                 | yes                                 |
-| `/api/organizations/*/rate-cards`                      | yes                 | yes                                 |
-| `/api/organizations/*/payouts`                         | yes                 | yes                                 |
-| `/api/organizations/*/payout-account`                  | yes                 | yes                                 |
-| `/api/organizations/*/expert-payout-routing`           | yes                 | yes                                 |
+| Route pattern (writes only)                                                                                                             | Blocked in DEGRADED | Closed when the phase is unreadable |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------- |
+| `/api/organizations/*/billing-account` (the account settings, wallet top-ups and their verify, invoices and their pay, purchase orders) | yes                 | yes                                 |
+| `/api/organizations/*/programs`                                                                                                         | yes                 | yes                                 |
+| `/api/organizations/*/contracts`                                                                                                        | yes                 | yes                                 |
+| `/api/organizations/*/rate-cards`                                                                                                       | yes                 | yes                                 |
+| `/api/organizations/*/payouts`                                                                                                          | yes                 | yes                                 |
+| `/api/organizations/*/payout-account`                                                                                                   | yes                 | yes                                 |
+| `/api/organizations/*/expert-payout-routing`                                                                                            | yes                 | yes                                 |
 
 The remaining 33 blocked patterns are booking, scheduling, meeting, onboarding and membership writes. Several of them (cancel, reschedule, the booking writes, trials, seat removal) can end in a refund or a charge, so DEGRADED blocks them too; the booking documents own their behaviour: `/api/appointments/*/cancel`, `/api/appointments/*/reschedule`, `/api/appointments/*/retime`, `/api/appointments/*/retime-series`, `/api/appointments/*/documents`, `/api/appointments/*/feedback`, `/api/bookings/consultations`, `/api/bookings/subscriptions`, `/api/bookings/webinars`, `/api/bookings/classes`, `/api/bookings/*/allocate`, `/api/bookings/*/abandon`, `/api/trials`, `/api/plans/*/materials`, `/api/stream/meetings`, `/form/onboarding`, `/onboarding/gate`, `/api/verification/documents`, `/api/verification/submit`, `/api/verification/resubmit`, `/api/scheduling/request-for-approval`, `/api/scheduling/availability`, `/api/newsletter`, `/api/referrals`, `/api/collaborations`, `/api/participants`, `/api/meetings/*/join`, `/api/meetings/*/end`, `/api/meetings/*/extend`, `/api/appointments/*/occurrences`, `/api/organizations/*/appointments/*/allocate`, `/api/organizations/*/members`, `/api/organizations/*/invitations`.
 
@@ -141,4 +139,4 @@ Then read [the money runbooks](05-money-runbooks.md) for any symptom that remain
 
 4. **A selected unreadable-state allowlist.** Replaced first by denying every non-exempt mutation on unknown state, and since 7 December 2026 by denying exactly the DEGRADED write list, so a Redis outage no longer stops profile edits or job calls ([decision](../../decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md)).
 5. **Jobs refused whenever Redis failed.** They now read the Postgres window.
-6. **The standalone sale and payout-account writes open in DEGRADED.** The digital-product purchase, claim and capture verify, the expert payout-account writes and the organisation expert-payout routing were missing from the list; they were added on 7 December 2026, with the guard test above.
+6. **The standalone sale and payout-account writes open in DEGRADED.** The digital-product purchase, claim and capture verify, the expert payout-account writes and the organisation expert-payout routing were missing from the list; they were added on 7 December 2026, with the guard test above. The tenant billing-account settings write (`PATCH /api/organizations/[orgId]/billing-account`) joined at the same time, matching its admin twin, and one prefix pattern replaced the three under it.
