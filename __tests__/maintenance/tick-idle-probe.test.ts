@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const create = jest.fn();
 const updateMany = jest.fn();
+const findUnique = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -11,6 +12,7 @@ jest.mock("../../lib/prisma", () => ({
     systemJobExecution: {
       create: (...a: unknown[]) => create(...a),
       updateMany: (...a: unknown[]) => updateMany(...a),
+      findUnique: (...a: unknown[]) => findUnique(...a),
     },
   },
 }));
@@ -35,7 +37,7 @@ jest.mock("../../lib/cron/cleanup-registry", () => ({
   },
 }));
 
-import { POST } from "../../app/api/health/jobs/tick/route";
+import { PATCH, POST } from "../../app/api/health/jobs/tick/route";
 import { probeTick } from "../../lib/cron/idle-probe";
 import prisma from "../../lib/prisma";
 import { CLEANUP_JOB_BUILDERS } from "../../lib/cron/cleanup-registry";
@@ -57,6 +59,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   create.mockReset().mockResolvedValue({ id: "tick" });
   updateMany.mockReset().mockResolvedValue({ count: 1 });
+  findUnique.mockReset().mockResolvedValue({
+    result: { reason: "tick-claim", slot: "2026-11-01T10:00:00.000Z" },
+  });
   process.env.CRON_SECRET = "s3cret";
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -134,5 +139,67 @@ describe("tick claim idle probe", () => {
     );
     expect(await (await call(due)).json()).toEqual({ claim: "duplicate" });
     expect(probeOf("maintenance-booking-remediation")).not.toHaveBeenCalled();
+  });
+});
+
+describe("tick finish report", () => {
+  const counts = {
+    claim: "owned",
+    admitted: 9,
+    idle: 3,
+    deferred: 0,
+    ok: 7,
+    accepted: 1,
+    held: 0,
+    failed: 1,
+    durationMs: 4_200,
+  };
+  const finish = (body: unknown) =>
+    PATCH(
+      new NextRequest(
+        "https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000",
+        {
+          method: "PATCH",
+          headers: { authorization: "Bearer s3cret" },
+          body: JSON.stringify(body),
+        },
+      ),
+    );
+
+  it("adds the dispatch counts and finish time to the claim row and samples the gauges", async () => {
+    const res = await finish(counts);
+    const body = await res.json();
+    expect(body).toEqual({
+      recorded: true,
+      pendingAges: null,
+      sampledAt: null,
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "00000000-0000-8000-8000-000000000000",
+        jobName: "cron-tick",
+      },
+      data: {
+        result: {
+          reason: "tick-claim",
+          slot: "2026-11-01T10:00:00.000Z",
+          dispatch: { ...counts, finishedAt: expect.any(String) },
+        },
+      },
+    });
+  });
+
+  it("records nothing for a claim that never committed, and still samples", async () => {
+    findUnique.mockResolvedValueOnce(null);
+    expect(
+      await (await finish({ ...counts, claim: "uncertain" })).json(),
+    ).toMatchObject({
+      recorded: false,
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a malformed report", async () => {
+    expect((await finish({ ...counts, ok: -1 })).status).toBe(400);
   });
 });

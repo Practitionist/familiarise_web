@@ -90,9 +90,9 @@ export async function POST(request: NextRequest) {
     return unavailable();
   }
   // A probe that cannot run skips nothing; the slot stays claimed.
-  const { idle, pendingAges } = await import("@/lib/cron/idle-probe")
+  const { idle } = await import("@/lib/cron/idle-probe")
     .then(({ probeTick }) => probeTick(due, prisma))
-    .catch(() => ({ idle: [], pendingAges: null }));
+    .catch(() => ({ idle: [] }));
   const recorded =
     idle.length === 0 ||
     (await prisma.systemJobExecution
@@ -105,10 +105,83 @@ export async function POST(request: NextRequest) {
       .then(({ count }) => count === 1)
       .catch(() => false));
   return NextResponse.json(
+    { claim: "owned", idle: recorded ? idle : [] },
+    { headers: HEADERS },
+  );
+}
+
+const count = z.number().int().nonnegative();
+const finishSchema = z
+  .object({
+    claim: z.enum(["owned", "uncertain"]),
+    admitted: count,
+    idle: count,
+    deferred: count,
+    ok: count,
+    accepted: count,
+    held: count,
+    failed: count,
+    durationMs: count,
+  })
+  .strict();
+const finishQuerySchema = z.object({ tickId: z.string().uuid() });
+const claimRowSchema = z.record(z.string(), z.unknown());
+
+/**
+ * The tick's finish report: its dispatch counts join the claim row, and the
+ * queue gauges are sampled here, outside slot admission. A claim row that is
+ * missing (an uncertain claim that never committed) records nothing.
+ */
+export async function PATCH(request: NextRequest) {
+  const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+  if (!secret || !bearerMatches(request.headers.get("authorization"), secret)) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: HEADERS },
+    );
+  }
+  const query = finishQuerySchema.safeParse(
+    Object.fromEntries(request.nextUrl.searchParams),
+  );
+  const report = finishSchema.safeParse(await request.json().catch(() => null));
+  if (!query.success || !report.success) {
+    return NextResponse.json(
+      { error: "INVALID_TICK_FINISH" },
+      { status: 400, headers: HEADERS },
+    );
+  }
+  const { tickId } = query.data;
+  const { default: prisma } = await import("@/lib/prisma").catch(() => ({
+    default: null,
+  }));
+  if (!prisma) return unavailable();
+  const finishedAt = new Date().toISOString();
+  const recorded = await prisma.systemJobExecution
+    .findUnique({ where: { id: tickId }, select: { result: true } })
+    .then(async (row) => {
+      const prior = claimRowSchema.safeParse(row?.result);
+      if (!prior.success) return false;
+      const { toInputJson } = await import("@/lib/webhooks/event-log");
+      const { count: written } = await prisma.systemJobExecution.updateMany({
+        where: { id: tickId, jobName: TICK_CLAIM_JOB },
+        data: {
+          result: toInputJson({
+            ...prior.data,
+            dispatch: { ...report.data, finishedAt },
+          }),
+        },
+      });
+      return written === 1;
+    })
+    .catch(() => false);
+  const pendingAges = await import("@/lib/cron/idle-probe")
+    .then(({ samplePendingAges }) => samplePendingAges(prisma))
+    .catch(() => null);
+  return NextResponse.json(
     {
-      claim: "owned",
-      idle: recorded ? idle : [],
-      ...(pendingAges ? { pendingAges } : {}),
+      recorded,
+      pendingAges,
+      sampledAt: pendingAges ? new Date().toISOString() : null,
     },
     { headers: HEADERS },
   );

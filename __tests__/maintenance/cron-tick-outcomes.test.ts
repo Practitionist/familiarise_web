@@ -103,8 +103,8 @@ describe("ticker execution outcomes", () => {
     const response = await ticker.default(new Request("https://tick.test"));
     expect(response.status).toBe(200);
     const expectedTargets = dueTargets(new Date());
-    // Targets, the slot claim, the background outcome read and the check-in.
-    expect(fetchImpl).toHaveBeenCalledTimes(expectedTargets.length + 3);
+    // Targets, the slot claim, the background outcome read, the finish report and the check-in.
+    expect(fetchImpl).toHaveBeenCalledTimes(expectedTargets.length + 4);
     expect(error).toHaveBeenCalledWith(
       JSON.stringify({ event: "cron-checkin-rejected", status: 403 }),
     );
@@ -170,6 +170,71 @@ describe("ticker execution outcomes", () => {
     });
     expect(claims[0].searchParams.get("host")).toBe("netlify");
     expect(claims[0].searchParams.get("release")).toBe("deploy-42");
+  });
+
+  it("reports its dispatch counts after fan-out and carries the sampled gauges, or marks them unknown", async () => {
+    const ages = {
+      refundsOwed: 60,
+      payoutsStuck: 0,
+      dunningNotices: 0,
+      disputesDue: 0,
+      webhookEvents: 0,
+      emailRetries: 0,
+      notificationRetries: 0,
+      parkedCaptures: 0,
+    };
+    const reports: unknown[] = [];
+    const ticker = (finish: () => Response) =>
+      load(
+        jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url = new URL(String(input));
+          if (url.pathname === "/api/health/jobs/tick") {
+            if (init?.method === "PATCH") {
+              reports.push(JSON.parse(String(init.body)));
+              return finish();
+            }
+            return new Response(JSON.stringify({ claim: "owned", idle: [] }));
+          }
+          return new Response("{}", {
+            status: url.pathname.includes("-background") ? 202 : 200,
+          });
+        }),
+      );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    const sampled = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: ages,
+              sampledAt: "2026-10-22T06:00:03.000Z",
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(reports[0]).toMatchObject({
+      claim: "owned",
+      admitted: dueTargets(new Date()).length,
+      idle: 0,
+      deferred: 0,
+    });
+    expect(sampled.oldestPendingAgeS).toEqual(ages);
+    expect(sampled.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
+
+    const unknown = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: null,
+              sampledAt: null,
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(unknown.oldestPendingAgeS).toBeUndefined();
   });
 
   it("stands down on an already-claimed slot and retries a connection failure once", async () => {
@@ -333,6 +398,7 @@ describe("ticker execution outcomes", () => {
       const payload = JSON.parse(String(summary?.[1]?.body));
       expect(payload.level).toBe("error");
       expect(payload.error).toMatch(/CRON_SECRET is not set/);
+      expect(payload.pendingAgesUnknown).toBe(true);
     });
   });
 });

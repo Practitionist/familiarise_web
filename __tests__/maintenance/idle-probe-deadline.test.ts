@@ -46,6 +46,7 @@ import {
   IDLE_PROBE_BUDGET_MS,
   IDLE_PROBE_STATEMENT_TIMEOUT_MS,
   probeTick,
+  samplePendingAges,
 } from "../../lib/cron/idle-probe";
 
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
@@ -182,18 +183,17 @@ describe("pending-age gauges", () => {
     notificationRetries: 0,
   };
 
-  it("returns the gauges after every probe finishes", async () => {
+  it("reads the gauges in their own bounded transaction", async () => {
     gaugeRows = () => [ages];
-    const { idle, pendingAges } = await probeTick(
-      due,
+    const pendingAges = await samplePendingAges(
       fakeDb(() => 10) as never,
       new Date(),
     );
 
-    expect(idle).toEqual(due);
     // No parked capture: the fake finds no payment.
     expect(pendingAges).toEqual({ ...ages, parkedCaptures: 0 });
     expect(gaugeReads).toBe(1);
+    expect(settings).toEqual([String(IDLE_PROBE_STATEMENT_TIMEOUT_MS)]);
     expect(starts.filter((s) => s.model === "payment")).toHaveLength(1);
   });
 
@@ -202,40 +202,34 @@ describe("pending-age gauges", () => {
       clock = IDLE_PROBE_BUDGET_MS;
       return [ages];
     };
-    const { idle, pendingAges } = await probeTick(
-      due,
+    const pendingAges = await samplePendingAges(
       fakeDb(() => 10) as never,
       new Date(),
     );
 
-    expect(idle).toEqual(due);
     expect(gaugeReads).toBe(1);
     expect(starts.map((s) => s.model)).not.toContain("payment");
     expect(pendingAges).toBeNull();
   });
 
-  it("keeps the idle answers and reports no gauges when the gauge read fails", async () => {
+  it("is null when the gauge read fails", async () => {
     gaugeRows = () => {
       throw new Error("gauge query failed");
     };
-    const { idle, pendingAges } = await probeTick(
+    await expect(
+      samplePendingAges(fakeDb(() => 10) as never, new Date()),
+    ).resolves.toBeNull();
+  });
+
+  it("is never read by the idle probe, so slot admission does not wait on it", async () => {
+    gaugeRows = () => [ages];
+    const { idle } = await probeTick(
       due,
       fakeDb(() => 10) as never,
       new Date(),
     );
 
     expect(idle).toEqual(due);
-    expect(pendingAges).toBeNull();
-  });
-
-  it("skips the gauge read when a probe failed", async () => {
-    gaugeRows = () => [ages];
-    const db = fakeDb((model) =>
-      model === "appointmentOccurrence" ? new Error("probe failed") : 10,
-    );
-    const { pendingAges } = await probeTick(due, db as never, new Date());
-
-    expect(pendingAges).toBeNull();
     expect(gaugeReads).toBe(0);
   });
 });

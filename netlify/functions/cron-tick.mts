@@ -79,8 +79,9 @@ interface TickBody {
   /** Due targets past the per-tick cap; each runs on its next due tick. */
   deferred: string[];
   durationMs: number;
-  /** Queue gauges from the slot claim; absent when the claim could not read them. */
+  /** Queue gauges sampled by the finish report, with their sample time; absent when unknown. */
   oldestPendingAgeS?: PendingAges;
+  pendingAgesSampledAt?: string;
 }
 
 /**
@@ -604,7 +605,6 @@ const tickClaimReply = z.discriminatedUnion("claim", [
   z.object({
     claim: z.literal("owned"),
     idle: z.array(z.string()),
-    pendingAges: pendingAgesSchema.optional(),
   }),
   z.object({ claim: z.literal("duplicate") }),
 ]);
@@ -631,7 +631,6 @@ export async function claimTickSlot(
 ): Promise<{
   claim: TickClaim;
   idle: ReadonlySet<string>;
-  pendingAges?: PendingAges;
 }> {
   const runAll = { claim: "uncertain" as const, idle: new Set<string>() };
   const controller = new AbortController();
@@ -666,12 +665,68 @@ export async function claimTickSlot(
           scheduled.some((target) => target === name),
         ),
       ),
-      ...(parsed.data.pendingAges
-        ? { pendingAges: parsed.data.pendingAges }
-        : {}),
     };
   } catch {
     return runAll;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const FINISH_REPORT_TIMEOUT_MS = 3_000;
+const finishReply = z.object({
+  pendingAges: pendingAgesSchema.nullable(),
+  sampledAt: z.string().datetime().nullable(),
+});
+
+/**
+ * Reports the dispatch counts onto the claim row and gets the queue gauges back,
+ * sampled after fan-out so they never spend the admission budget. Null when the
+ * report or the sample failed: the summary then marks the gauges unknown.
+ */
+export async function reportTickFinish(
+  baseUrl: string,
+  secret: string,
+  tickId: string,
+  report: {
+    claim: "owned" | "uncertain";
+    admitted: number;
+    idle: number;
+    deferred: number;
+    ok: number;
+    accepted: number;
+    held: number;
+    failed: number;
+    durationMs: number;
+  },
+  deadline: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ pendingAges: PendingAges; sampledAt: string } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    Math.max(1, Math.min(FINISH_REPORT_TIMEOUT_MS, deadline - Date.now())),
+  );
+  try {
+    const res = await fetchImpl(
+      `${baseUrl}/api/health/jobs/tick?tickId=${encodeURIComponent(tickId)}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(report),
+        signal: controller.signal,
+      },
+    );
+    if (!res.ok) return null;
+    const parsed = finishReply.safeParse(await res.json());
+    if (!parsed.success) return null;
+    const { pendingAges, sampledAt } = parsed.data;
+    return pendingAges && sampledAt ? { pendingAges, sampledAt } : null;
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -843,6 +898,26 @@ export default async function cronTick(
   }
 
   const durationMs = Date.now() - started;
+  const sample =
+    claim.claim === "duplicate"
+      ? null
+      : await reportTickFinish(
+          baseUrl,
+          secret,
+          tickId,
+          {
+            claim: claim.claim,
+            admitted: targets.length,
+            idle: skippedIdle.length,
+            deferred: deferred.length,
+            ok: ok.length,
+            accepted: accepted.length,
+            held: lockHeld.length,
+            failed: failed.length,
+            durationMs,
+          },
+          started + 26_000,
+        );
   const body: TickBody = {
     event: "cron-tick",
     tickId,
@@ -857,7 +932,12 @@ export default async function cronTick(
     skippedIdle,
     deferred,
     durationMs,
-    ...(claim.pendingAges ? { oldestPendingAgeS: claim.pendingAges } : {}),
+    ...(sample
+      ? {
+          oldestPendingAgeS: sample.pendingAges,
+          pendingAgesSampledAt: sample.sampledAt,
+        }
+      : {}),
   };
   console.log(JSON.stringify(body));
   // Check-in and alert waiting share the remaining ticker budget; aborts do not cancel target work.
@@ -895,9 +975,13 @@ async function emitTickSummary(body: TickBody, error?: string): Promise<void> {
       lockUnavailable: body.lockUnavailable,
       failed: body.failed,
       skippedIdleCount: body.skippedIdle.length,
+      pendingAgesUnknown: body.oldestPendingAgeS === undefined,
       deferred: body.deferred,
-      ...(body.oldestPendingAgeS
-        ? { oldestPendingAgeS: body.oldestPendingAgeS }
+      ...(body.oldestPendingAgeS && body.pendingAgesSampledAt
+        ? {
+            oldestPendingAgeS: body.oldestPendingAgeS,
+            pendingAgesSampledAt: body.pendingAgesSampledAt,
+          }
         : {}),
       ...(error ? { error } : {}),
     },

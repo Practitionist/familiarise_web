@@ -70,6 +70,9 @@ const telemetryEventSchema = z
     deferred: targetNames.optional(),
     error: z.string().max(MESSAGE_MAX_CHARS).optional(),
     oldestPendingAgeS: pendingAgesSchema.optional(),
+    pendingAgesSampledAt: z.string().datetime().optional(),
+    // True when the tick has no fresh gauge sample, so an alert can tell unknown from zero.
+    pendingAgesUnknown: z.boolean().optional(),
   })
   .strict();
 
