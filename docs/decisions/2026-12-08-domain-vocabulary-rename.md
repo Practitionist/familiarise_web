@@ -29,11 +29,19 @@ Each renamed model and enum carries `@@map("<old name>")`, and each renamed fiel
 
 ### Wire keys and routes are renamed end to end
 
-A JSON key or route path that carries an old word is renamed in the same pull request as the Prisma field or model it mirrors, with its route, its zod schema or hand-written type and every caller. There is no alias and no redirect, the same rule as rename B. Each pull request posts an old-to-new table for the mobile repository in its body. URLs are not redirected: the platform is pre-launch. Word 2 is the one exception to "the same pull request": its four pull requests rename each surface where the compiler forces it, so a wire key follows its Prisma field (relation and foreign-key keys in pull requests 2 and 3) and a route or URL follows in pull request 4.
+A JSON key or route path that carries an old word is renamed in the same pull request as the Prisma field or model it mirrors, with its route, its zod schema or hand-written type and every caller. There is no alias and no redirect, the same rule as rename B. Each pull request posts an old-to-new table for the mobile repository in its body. URLs are not redirected: the platform is pre-launch. Word 2 is the one exception to "the same pull request": its pull requests rename each surface where the compiler forces it, so a wire key follows its Prisma field (relation keys in pull request 2, `consulteeProfileId` keys in pull request 3, role values in pull request 4), and route paths and URLs wait for the post-cutover sweep described below.
 
 ### Vendor ids are renamed and re-synced by the owner
 
 A vendor-facing identifier that contains an old word is renamed where code defines it. The re-sync of the vendor side (a Novu sync, a renamed Resend object, a Sentry tag filter) is a step the owner runs after merge and is listed in the pull request body under "Owner steps after merge". An agent never runs the Novu sync.
+
+### Scope before the cutover: names the database baseline and the wire carry
+
+Before the cutover a word renames only what the database baseline and the wire carry: models, enums and their values, relation fields, foreign keys, the session field, and the JSON and query keys that mirror them, each with `@map` or `@@map` to the old database name. Code identifiers, file and folder names, URLs, route parameters (`consulteeId`) and prose are a post-cutover sweep, because they do not change what the schema or a client sees. Words 3 and 4 follow the same scope. A pull request of this kind may pass 150 files when the compiler forces every reader of the renamed field to change; each body states the count and the reason, the same exception as the money-field rename.
+
+### Sonar on rename pull requests
+
+A rename touches one line in many files, and Sonar counts every touched line as new code. When the quality gate fails only on "Duplicated Lines on New Code" and every flagged block is an existing duplicate in a file the rename touched, the owner accepts the gate. The pull request body lists the flagged files and blocks and says why they are accepted, and one follow-up issue tracks removing the duplicates.
 
 ## Word 1: the newsletter list
 
@@ -64,14 +72,16 @@ The back-office page still says "Subscribers" for the people on the list, becaus
 
 ## Word 2: the learner
 
-Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every other name that means a consultee. It touches about 1,400 files and 8,000 occurrences, so the owner split it by Prisma surface into four pull requests. Each is compiler-atomic and green on its own; they do not stack, and each branches from `dev` after the one before merged.
+Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every name the schema or the wire carries for a consultee. It touches about 1,400 files and 8,000 occurrences, so it lands in four pull requests by Prisma surface, each compiler-atomic and green on its own. They do not stack: each branches from `dev` after the one before merged.
 
-| Pull request | Surface                                                                                                                                                                                                                               | State |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names                                                         | Built |
-| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile`, `Trial.consulteeProfile` become `learnerProfile`, and the session's `consulteeProfileId` becomes `learnerProfileId` | Next  |
-| 3            | The foreign-key fields: `consulteeProfileId` and `consulteeId` become `learnerProfileId` and `learnerId`, each with `@map` to the old column                                                                                          | After |
-| 4            | Everything else: the `CONSULTEE` role values, URLs and route segments (no redirect), components, functions, constants, file and folder names, vendor names, copy and the remaining docs                                               | Last  |
+| Pull request | Surface                                                                                                                                                                                    | State |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
+| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names              | Built |
+| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Next  |
+| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | After |
+| 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `UserRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last  |
+
+The schema has no `consulteeId` column: the foreign keys are all `consulteeProfileId`, and `consulteeId` is only a route parameter and a variable name, so it follows the post-cutover sweep below.
 
 ### Pull request 1: what changed
 
