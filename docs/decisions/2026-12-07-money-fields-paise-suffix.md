@@ -55,6 +55,10 @@ Each renamed field carries `@map("<old column>")`. The database does not change:
 
 A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
 
+### Group 2b: the referral fields
+
+Group 2b renames the ten referral money fields in the table above, and with them the JSON keys the referral credit and referral list screens read: `amountPaise`, `usedAmountPaise`, `remainingAmountPaise`, `originalAmountPaise`, `restoredAmountPaise`, `totalEarnedPaise`, `referrerRewardAmountPaise` and `refereeRewardAmountPaise`. `ReferralCode.referrerReward` and `refereeReward` are renamed too, although nothing reads or writes them: the expand-and-contract plan removes them later ([referrals overview](../referrals/00-overview.md)), and until then every `BigInt` field keeps the one suffix.
+
 ### Left for the cutover on purpose
 
 - `CreditPoolConfig.creditBudgetPerCycle` becomes `creditBudgetPaise BigInt` at the cutover. It is an `Int` in rupees today, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit.
