@@ -12,8 +12,11 @@ import { seedUnpaidMemberOverage } from "./harness-overage";
 
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 }));
 
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";

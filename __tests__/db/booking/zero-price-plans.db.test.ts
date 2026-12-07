@@ -30,8 +30,11 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 }));
 jest.mock("../../../lib/observability/report", () => {
   const actual = jest.requireActual("../../../lib/observability/report");
