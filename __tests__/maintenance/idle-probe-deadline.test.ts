@@ -46,8 +46,8 @@ import {
   IDLE_PROBE_BUDGET_MS,
   IDLE_PROBE_STATEMENT_TIMEOUT_MS,
   probeTick,
-  samplePendingAges,
 } from "../../lib/cron/idle-probe";
+import { samplePendingAges } from "../../lib/cron/pending-ages";
 
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
 const due = [

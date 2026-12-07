@@ -1,7 +1,6 @@
-import type { Db, Tx } from "@/lib/prisma";
+import type { Db } from "@/lib/prisma";
 import { CLEANUP_JOB_BUILDERS } from "@/lib/cron/cleanup-registry";
-import { readPendingAges } from "@/lib/cron/pending-ages";
-import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import { withStatementBudget } from "@/lib/cron/pending-ages";
 
 /** No probe statement starts after this budget; a target the budget never reached is dispatched. */
 export const IDLE_PROBE_BUDGET_MS = 2_000;
@@ -42,17 +41,22 @@ export async function probeTick(
   const result: TickProbe = { idle: [] };
   const failed: string[] = [];
   try {
-    await boundedTransaction(db, deadline, async (tx) => {
-      for (const { name, hasWork } of probes) {
-        if (outOfTime()) break;
-        try {
-          if (!(await hasWork(tx, now, outOfTime))) result.idle.push(name);
-        } catch {
-          failed.push(name);
-          break;
+    await withStatementBudget(
+      db,
+      deadline,
+      IDLE_PROBE_STATEMENT_TIMEOUT_MS,
+      async (tx) => {
+        for (const { name, hasWork } of probes) {
+          if (outOfTime()) break;
+          try {
+            if (!(await hasWork(tx, now, outOfTime))) result.idle.push(name);
+          } catch {
+            failed.push(name);
+            break;
+          }
         }
-      }
-    });
+      },
+    );
   } catch {
     // Every answer read before the failure stands; the rest are dispatched.
   }
@@ -62,44 +66,4 @@ export async function probeTick(
     );
   }
   return result;
-}
-
-/**
- * The queue gauges, read in their own bounded transaction outside slot
- * admission; null when the budget ran out or a statement failed.
- */
-export async function samplePendingAges(
-  db: Db,
-  now = new Date(),
-  deadline = Date.now() + IDLE_PROBE_BUDGET_MS,
-): Promise<PendingAges | null> {
-  const outOfTime = () => Date.now() >= deadline;
-  try {
-    return await boundedTransaction(db, deadline, (tx) =>
-      readPendingAges(tx, now, outOfTime),
-    );
-  } catch {
-    console.warn(JSON.stringify({ event: "pending-ages-failed" }));
-    return null;
-  }
-}
-
-/** One transaction that starts nothing past `deadline` and cancels any statement after the statement timeout. */
-async function boundedTransaction<T>(
-  db: Db,
-  deadline: number,
-  fn: (tx: Tx) => Promise<T | null>,
-): Promise<T | null> {
-  if (Date.now() >= deadline) return null;
-  const remaining = Math.max(1, deadline - Date.now());
-  return db.$transaction(
-    async (tx) => {
-      await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(IDLE_PROBE_STATEMENT_TIMEOUT_MS)}, true)`;
-      return fn(tx);
-    },
-    {
-      maxWait: remaining,
-      timeout: remaining + IDLE_PROBE_STATEMENT_TIMEOUT_MS,
-    },
-  );
 }

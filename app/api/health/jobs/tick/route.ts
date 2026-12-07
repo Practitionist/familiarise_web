@@ -174,7 +174,7 @@ export async function PATCH(request: NextRequest) {
       return written === 1;
     })
     .catch(() => false);
-  const pendingAges = await import("@/lib/cron/idle-probe")
+  const pendingAges = await import("@/lib/cron/pending-ages")
     .then(({ samplePendingAges }) => samplePendingAges(prisma))
     .catch(() => null);
   return NextResponse.json(

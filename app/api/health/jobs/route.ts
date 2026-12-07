@@ -52,6 +52,24 @@ async function readDigestVerdicts(db: Db, environment: string, now: Date) {
   };
 }
 
+/**
+ * The queue gauges read now, uncached. Published beside the verdict, never in it:
+ * backlog age pages through its own alerts, and a failed sample reads as unknown.
+ */
+async function readBacklog(db: Db, now: Date) {
+  const { gaugesOverLimit, samplePendingAges } =
+    await import("@/lib/cron/pending-ages");
+  const ages = await samplePendingAges(db, now);
+  return ages
+    ? {
+        status: "sampled" as const,
+        sampledAt: now.toISOString(),
+        ages,
+        overLimit: gaugesOverLimit(ages),
+      }
+    : { status: "unknown" as const, sampledAt: null };
+}
+
 /** Read-only external absence probe; never invokes or repairs a job. */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
@@ -109,6 +127,7 @@ export async function GET(request: NextRequest) {
       at: row.createdAt.toISOString(),
     }));
     const digest = await readDigestVerdicts(prisma, environment, now);
+    const backlog = await readBacklog(prisma, now);
     const healthy = report.healthy && digest.reasons.length === 0;
     return NextResponse.json(
       {
@@ -121,6 +140,7 @@ export async function GET(request: NextRequest) {
         configSkips,
         standingConfigSkips: digest.standingConfigSkips,
         releaseLag: digest.releaseLag,
+        backlog,
         buildSha: process.env.BUILD_SHA ?? null,
       },
       {

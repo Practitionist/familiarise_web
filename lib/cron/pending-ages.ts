@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import type { Tx } from "@/lib/prisma";
+import type { Db, Tx } from "@/lib/prisma";
 import {
   PARKED_CAPTURE_WHERE,
   parkedCaptureOrder,
@@ -140,4 +140,59 @@ export async function readPendingAges(
         )
       : 0,
   };
+}
+
+/** The gauge sample's start budget and per-statement ceiling. */
+export const GAUGE_BUDGET_MS = 2_000;
+const GAUGE_STATEMENT_TIMEOUT_MS = 750;
+
+/**
+ * One transaction that starts nothing past `deadline` and whose `SET LOCAL
+ * statement_timeout` cancels any statement after `statementTimeoutMs`; null when already late.
+ */
+export async function withStatementBudget<T>(
+  db: Db,
+  deadline: number,
+  statementTimeoutMs: number,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T | null> {
+  if (Date.now() >= deadline) return null;
+  const remaining = Math.max(1, deadline - Date.now());
+  return db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(statementTimeoutMs)}, true)`;
+      return fn(tx);
+    },
+    { maxWait: remaining, timeout: remaining + statementTimeoutMs },
+  );
+}
+
+/**
+ * The queue gauges, read in their own bounded transaction outside slot
+ * admission; null when the budget ran out or a statement failed.
+ */
+export async function samplePendingAges(
+  db: Db,
+  now = new Date(),
+  deadline = Date.now() + GAUGE_BUDGET_MS,
+): Promise<PendingAges | null> {
+  const outOfTime = () => Date.now() >= deadline;
+  try {
+    return await withStatementBudget(
+      db,
+      deadline,
+      GAUGE_STATEMENT_TIMEOUT_MS,
+      (tx) => readPendingAges(tx, now, outOfTime),
+    );
+  } catch {
+    console.warn(JSON.stringify({ event: "pending-ages-failed" }));
+    return null;
+  }
+}
+
+/** The gauges past their alert limit, by name. */
+export function gaugesOverLimit(ages: PendingAges): (keyof PendingAges)[] {
+  return pendingAgesSchema
+    .keyof()
+    .options.filter((key) => ages[key] * 1000 > PENDING_AGE_LIMITS_MS[key]);
 }
