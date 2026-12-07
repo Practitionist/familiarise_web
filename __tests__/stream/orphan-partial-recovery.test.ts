@@ -12,11 +12,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _job: string,
-    _opts: unknown,
-    run: (lease: { signal: AbortSignal }) => unknown,
-  ) => run({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   readJobCheckpoint: () => mockCheckpoint(),
 }));
 jest.mock("../../lib/stream-client", () => ({

@@ -68,11 +68,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _k: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",

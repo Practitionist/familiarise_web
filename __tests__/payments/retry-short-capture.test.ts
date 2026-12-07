@@ -43,11 +43,7 @@ jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _k: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/payments/webhooks/handlers", () => ({
   releaseBlockedBookingHold: jest.fn(),

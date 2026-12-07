@@ -13,11 +13,7 @@
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (
-    _n: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 jest.mock("../../lib/payments/discovery/dispute-discovery", () =>
@@ -40,10 +36,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
         (mockRazorpayPaymentsFetch as jest.Mock)(...a),
     },
   }),
-  withRazorpaySdkTimeout: (
-    _op: string,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withRazorpaySdkTimeout: (_op: string, fn: () => unknown) => fn(),
 }));
 
 const mockSettleLostDispute = jest.fn();

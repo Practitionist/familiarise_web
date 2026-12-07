@@ -22,11 +22,7 @@ jest.mock("../../lib/prisma", () =>
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (
-    _key: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 const driveRefundOwed = jest.fn(async (..._a: unknown[]) => ({

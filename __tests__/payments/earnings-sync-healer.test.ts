@@ -71,11 +71,7 @@ jest.mock("../../lib/observability/report", () => ({
 // behaviour is what is under test.
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (
-    _name: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { syncPaymentEarnings } from "@/scripts/earnings/sync-payment-earnings";

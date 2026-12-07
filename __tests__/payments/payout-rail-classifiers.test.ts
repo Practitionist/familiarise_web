@@ -26,11 +26,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
       >("../../lib/payments/payouts/razorpay-payouts")
       .debitAccountFingerprint(),
   ),
-  withCronLock: (
-    _name: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},

@@ -32,11 +32,7 @@ jest.mock("../../lib/stream/webhook-dispatch", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn(
-    (
-      _job: string,
-      _opts: unknown,
-      fn: (lease: { signal: AbortSignal }) => unknown,
-    ) => fn({ signal: new AbortController().signal }),
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},

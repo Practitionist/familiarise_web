@@ -116,11 +116,7 @@ jest.mock("../../lib/stream-client", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: (
-    _name: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 describe("Stream security, consent gates, and organization boundaries", () => {

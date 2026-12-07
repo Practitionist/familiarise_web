@@ -70,11 +70,7 @@ jest.mock("../../lib/prisma", () => {
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../lib/cron/with-cron-lock"),
-  withCronLock: (
-    _name: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 jest.mock("../../lib/observability/ops-chat", () => ({

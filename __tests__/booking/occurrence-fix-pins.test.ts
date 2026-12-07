@@ -43,16 +43,10 @@ jest.mock("../../lib/prisma", () => ({
 }));
 // The #830 sweep's own plumbing; the pin below reads its selector only.
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _k: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: (
-    fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
-  ) => fn({ signal: new AbortController().signal }),
+  withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
 }));
 jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
   ensureChannelsForAppointment: jest.fn(),

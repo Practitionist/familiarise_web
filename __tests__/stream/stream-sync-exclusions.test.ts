@@ -20,11 +20,7 @@ jest.mock("stream-chat", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
   withCronLock: jest.fn(
-    async (
-      _job: string,
-      _opts: unknown,
-      fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
-    ) => fn({ signal: new AbortController().signal }),
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
 }));
 jest.mock("../../lib/prisma", () => ({

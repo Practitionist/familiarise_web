@@ -143,11 +143,7 @@ jest.mock("../../lib/booking/backup-interest", () => ({
   ) => stageNoticesForFreedWindows(tx, host, rows),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _key: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { expireStaleRequests } from "@/scripts/appointments/expire-stale-requests";

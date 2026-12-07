@@ -40,11 +40,7 @@ jest.mock("../../lib/booking/subscription-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _k: string,
-    _o: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   // The run trail: what the previous tick left for this one.
   readJobCheckpoint: async () => state.checkpoint,
 }));
@@ -64,10 +60,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: async () => {},
 }));
 jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: (
-    _id: string,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
 
 const NOW = new Date("2026-05-20T06:00:00Z");

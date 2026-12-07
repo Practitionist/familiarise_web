@@ -13,11 +13,7 @@ jest.mock("../../lib/storage/private-finance-object", () => ({
   uploadPrivateFinanceObject: (a: { storagePath: string }) => mockUpload(a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (
-    _name: string,
-    _opts: unknown,
-    fn: (lease: { signal: AbortSignal }) => unknown,
-  ) => fn({ signal: new AbortController().signal }),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 jest.mock("../../lib/observability/report", () => ({
