@@ -1,125 +1,174 @@
-# Design: running migrations from CI
+# Running migrations from CI
 
-This is a design for a future workflow, `.github/workflows/db-migrate.yml`. The
-workflow file does not exist and this reference does not add it. Everything below
-is **(planned)**. The cutover step that adds it is in `runbook-cutover.md`.
+Three pieces keep a migration history safe from the pull request to the live
+database. All three are on `dev` and **inert until the cutover**: each one
+checks for `prisma/migrations/migration_lock.toml`, which does not exist until
+the baseline lands. The decision record is
+`docs/decisions/2026-12-08-migration-cutover-tooling.md`.
 
-## Triggers
+| Piece                                | Runs                                              | Today                                         |
+| ------------------------------------ | ------------------------------------------------- | --------------------------------------------- |
+| `scripts/ci/check-migrations.ts`     | CI's database job, on every run that sets `db`    | Prints "inert" and exits 0                    |
+| `scripts/ci/migrate-gate.ts --build` | The Netlify build command, before `npm run build` | Never started: the shell guard is false       |
+| `.github/workflows/db-migrate.yml`   | `workflow_dispatch` only, from `dev` only         | Refuses at its first step, before any install |
 
-- A push to the release branch, filtered to `paths: prisma/migrations/**`.
-- `workflow_dispatch`, used for contract migrations (see below) and for re-runs.
+## 1. The history gate (pull request time)
 
-## Job settings
+`scripts/ci/check-migrations.ts [<base-ref>]` fails the job when any of these
+holds:
 
-- `permissions: contents: read` and nothing else.
-- One concurrency group for the whole workflow with `cancel-in-progress: false`,
-  so a second run waits for the first instead of killing a migration midway
-  ([control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
-- An explicit `timeout-minutes`, so a stuck advisory-lock wait cannot run for the
-  default six hours.
-- The database URL is the Supabase **session pooler**, because GitHub-hosted
-  runners are IPv4-only (`supabase.md`).
+- **Shape.** A file is not `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`.
+  It also fails when a file opens a second transaction, or sets a session-level
+  value (`SET`, `RESET`, `set_config(…, false)`). Prisma 7.10.1 commits each
+  statement separately, so the wrapper is what makes a file atomic, and only
+  inside it does `SET LOCAL` take effect. A file with a `CONCURRENTLY`
+  statement holds only that statement, unwrapped.
+- **Destructive DDL outside a `_contract` folder.** This covers `DROP` (unless
+  the same file creates the same name again), `RENAME`, a column type change,
+  `SET NOT NULL`, `ADD COLUMN … NOT NULL` with no default, `TRUNCATE`, and
+  dynamic SQL in a `DO` block. A reviewed exception goes in
+  `scripts/ci/migration-ddl-exceptions.json` (`migration`, `statement`,
+  `reason`). An exception that matches nothing fails the check.
+- **An unpinned trigger function.** This is a `CREATE FUNCTION … RETURNS
+trigger` without `SET search_path`.
+- **History against the base.** A new folder sorts before the base's newest
+  folder, or a folder the base already has is edited or deleted.
+  `migrate status` notices neither.
+- **History against the schema.** `migrate diff --from-migrations
+prisma/migrations --to-schema prisma/schema.prisma` proposes anything other
+  than dropping a `NULLS NOT DISTINCT` unique index the history keeps (the
+  schema cannot declare those). This runs on `SHADOW_DATABASE_URL`, which must
+  be a localhost container: `prisma.config.ts` passes it as the shadow
+  database, and every diff wipes it.
 
-## Steps
+The gate cannot see a tightened `CHECK` predicate or a tightened guard function
+body, because both are re-created under the same name. Review reads those.
 
-1. Check out the repository.
-2. `npm ci --ignore-scripts`, so no dependency install script runs with the
-   database secret in the environment.
-3. `npx prisma migrate status`, to find the pending migrations and to stop early
-   on a failed or diverged history. Prisma 7 exits 1 when migrations are pending
-   as well as when one failed, the history diverged or the database is
-   unreachable ([CLI reference](https://www.prisma.io/docs/orm/v7/reference/prisma-cli-reference)),
-   so the exit code alone cannot gate the job. Exit 0 means nothing is pending
-   and the run stops successfully. Exit 1 continues only when the output reports
-   unapplied migrations and nothing else; any other exit 1 fails the run. The
-   exact output strings are UNVERIFIED and are pinned in the rehearsal
-   (`runbook-cutover.md`).
-4. The contract gate (below) compares the pending folders with the dispatch
-   input.
-5. pgfence, a static analyser for risky Postgres migrations
-   ([Prisma guide](https://www.prisma.io/docs/guides/integrations/pgfence)), runs
-   on the pending folders from step 3 only, never on the whole history, so an
-   already-applied high-risk migration cannot block later runs. Each pending
-   folder is analysed with
-   `npx @flvmnt/pgfence analyze --ci --max-risk medium <folder>/migration.sql`,
-   except the `_contract` folder whose name was typed into the dispatch input,
-   which is analysed with `--max-risk high`. pgfence classifies `DROP COLUMN` as
-   high risk ([pgfence](https://github.com/flvmnt/pgfence)), so this lets a
-   reviewed drop through while a critical-risk statement still fails. That a
-   high result passes at `--max-risk high` is UNVERIFIED; confirm it in the
-   rehearsal. It is third-party, so pin its exact version.
-6. `npx prisma migrate deploy`. If it times out on the 10-second advisory lock
-   wait, the run fails and a human re-runs it.
-7. `npx prisma migrate status` again, which must now exit 0: nothing pending,
-   nothing failed, no divergence.
-8. `npx tsx scripts/ci/check-db-sidecars.ts`, the post-deploy catalog assertion.
+## 2. The build check (deploy time)
 
-pgfence also supports an inline `-- pgfence-ignore: <ruleId>` comment that
-suppresses one rule for the next statement only
-([pgfence](https://github.com/flvmnt/pgfence)). Use it only for a reviewed false
-positive, with a comment beside it saying why, and never in place of the
-`_contract` path, because an ignore stays in the file and hides the risk from
-every later report.
+`netlify.toml`'s build command runs `scripts/ci/migrate-gate.ts --build` once
+the lock file exists. It runs a read-only `prisma migrate status`. That command
+exits 1 for "pending", "failed" and "unreachable" alike, so the gate reads the
+output:
+
+- **Refuses the build** on any pending migration, a failed one, an engine
+  error, or output it does not recognise.
+- **Passes** only on "Database schema is up to date!".
+
+The strings were pinned on Prisma 7.10.1 in the rehearsal and are in
+`__tests__/db/migration-gates.test.ts`. Re-pin them on a Prisma bump.
+
+Prisma prints "Following migration have not yet been applied:" for one folder
+and "migrations" for several, and "Following migration have failed:" for a
+failure.
+
+The check needs `DIRECT_URL` in the build environment of every Netlify context;
+without it the placeholder URL fails with `P1001`, which refuses the build.
+Only Netlify runs it. Another host that serves traffic needs the same check.
+
+## 3. The migration workflow
+
+`db-migrate.yml`:
+
+- runs on `workflow_dispatch` from `dev`;
+- has one concurrency group with `cancel-in-progress: false`;
+- has `timeout-minutes: 15` and `contents: read`;
+- never retries on its own.
+
+Its steps, in order:
+
+1. Refuse unless `prisma/migrations/migration_lock.toml` exists and
+   `DIRECT_URL` is set. This runs before anything is installed.
+2. `npm ci --ignore-scripts`, so no install script runs with the database
+   secret in the environment, then `prisma generate`.
+3. `migrate-gate.ts` (deploy mode). Only a pending-only history proceeds. A
+   pending `_contract` folder proceeds only when the `migration` input names it
+   exactly; an empty input applies expand migrations only.
+4. `prisma migrate deploy`.
+5. `prisma migrate status`, which must now exit 0.
+6. `scripts/ci/check-db-sidecars.ts`. It checks the declared objects and the UTC
+   session, database and role zones.
+7. A `POST` to `NETLIFY_BUILD_HOOK_URL`. A build that started before the
+   migration was refused by the build check, so this hook starts it again
+   against the migrated database.
+8. On failure, `scripts/ci/notify-ops-failure.sh "db-migrate"`.
+
+The URL is the Supabase **session pooler** on port 5432, because GitHub-hosted
+runners are IPv4-only (`supabase.md`).
+
+## Ordering, end to end
+
+```mermaid
+sequenceDiagram
+  participant PR as Pull request
+  participant CI as CI db job
+  participant Dev as dev branch
+  participant N as Netlify build
+  participant W as db-migrate.yml
+  participant DB as Database
+  PR->>CI: check-migrations.ts (shape, DDL classes, search_path, history, diff)
+  PR->>Dev: merge
+  Dev->>N: build starts
+  N->>DB: migrate status (read-only)
+  DB-->>N: pending
+  N-->>N: build refused
+  Dev->>W: workflow_dispatch (owner)
+  W->>DB: migrate-gate, migrate deploy, migrate status, check-db-sidecars
+  W->>N: build hook
+  N->>DB: migrate status: up to date
+  N-->>N: npm run build
+```
+
+## Approval: environments with required reviewers
+
+The repository is public, so GitHub's required reviewers and deployment-branch
+rules are available on the Free plan
+([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+
+**Recommended, before the cutover PR.** Create an environment named `database`
+with the owner as required reviewer. Allow only the `dev` branch to deploy to
+it, and move `DIRECT_URL` and `NETLIFY_BUILD_HOOK_URL` into it as environment
+secrets. Then name it in the job (`environment: database`). A dispatch from any
+other branch would get no secret, and each run would wait for approval.
+
+The workflow does not reference it yet, because GitHub creates an unprotected
+environment on first use. Until then, the dispatch input naming a `_contract`
+folder is the approval. Dispatching needs write access to the repository.
+
+## One database serves dev and prod, until the split
+
+While one project serves both, a migration applied from `dev` reaches
+production immediately. So:
+
+- Only **expand** migrations run without a typed contract name.
+- A **contract** migration runs only after the release that stopped using the
+  object is live and drained (`expand-contract.md`).
+
+After the split (`docs/deployment/db-split-plan.md`), production is the new,
+empty project built with `migrate deploy`, and the workflow's secrets and
+trigger are revisited in the cutover PR.
 
 ## On failure
 
-Notify ops with `scripts/ci/notify-ops-failure.sh`. Do not retry automatically:
-a retry of a half-applied migration can make it worse. Recovery is a human
-running `prisma migrate resolve` after inspecting the database
-([patching and hotfixing](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/patching-and-hotfixing);
-the failure procedure is at the end of `runbook-cutover.md`).
-
-## No approval environments, so the folder name is the gate
-
-GitHub Free cannot configure deployment environments with required reviewers on
-a private repository
-([managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)),
-and this organisation is on the free plan. So the approval for a destructive
-migration is built from what Free does offer:
-
-- A destructive (contract) migration carries the folder suffix `_contract`, for
-  example `20261201090000_drop_referral_reward_columns_contract`.
-- The push-triggered job **refuses** to apply a pending `_contract` migration and
-  fails with a message naming it.
-- Only a `workflow_dispatch` run, with the migration folder name typed into an
-  input that must match, applies it. Dispatch requires write access to the
-  repository, and that is the approval.
-
-Enforcer: step 4 of the job compares the pending folders from step 3 with the
-typed input and exits non-zero on any mismatch. This check is planned with the workflow.
-
-## One database serves dev and prod
-
-While a single database serves both environments (`this-repo.md`), a migration
-merged to `dev` reaches production immediately, because the push trigger runs on
-the release branch that feeds it and the database is the same. So:
-
-- Only **expand** migrations may run on the `dev` merge.
-- A **contract** migration runs only after the release that stopped using the
-  object is live and drained (`expand-contract.md`).
-- After the database split (`docs/deployment/db-split-plan.md`), `dev` migrates
-  the dev project and the release branch migrates production.
-
-## Ordering against Netlify
-
-Netlify can lock production auto-publish, so a build can finish without going
-live ([deploy overview](https://docs.netlify.com/deploy/deploy-overview/)). Whether
-a Netlify build can be made to wait for an Actions job is UNVERIFIED. The options
-to evaluate in the rehearsal:
-
-1. Migrate first (expand-only), then let Netlify build and publish. Safe because
-   expand migrations are N-1 compatible, so the old code keeps working.
-2. Lock auto-publish and publish by hand after the migration job is green.
-3. Trigger the Netlify build from the end of the migration job (a build hook).
-   Whether this fits the hot-standby arrangement in `docs/deployment/README.md`
-   is UNVERIFIED.
-
-Option 1 needs no Netlify change, which is why the runbook prefers it.
+Do not retry automatically: re-running a half-applied migration can make it
+worse. Because every file is one transaction, a failed file leaves nothing
+behind. The recovery is in `runbook-cutover.md`, "When a migration fails".
 
 ## Sources
 
-- [Concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) and [environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
-- [pgfence with Prisma](https://www.prisma.io/docs/guides/integrations/pgfence) and [the pgfence repository](https://github.com/flvmnt/pgfence) — risk levels, `--max-risk` and inline ignores.
-- [Prisma CLI reference (v7)](https://www.prisma.io/docs/orm/v7/reference/prisma-cli-reference) — `migrate status` exit codes.
+- [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments): required reviewers on public repositories on every plan.
+- [Concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+- [Prisma CLI reference (v7)](https://www.prisma.io/docs/orm/v7/reference/prisma-cli-reference): `migrate status` exit codes.
 - [Patching and hotfixing (v7)](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/patching-and-hotfixing).
-- [Netlify deploy overview](https://docs.netlify.com/deploy/deploy-overview/).
+- [Netlify build hooks](https://docs.netlify.com/build/configure-builds/build-hooks/).
+
+## Deprecated & Superseded Approaches
+
+- **pgfence on the pending folders.** Replaced by the repository's own DDL
+  classification. That needs no third-party analyser in the job holding the
+  database secret, and its exceptions live in a reviewed file rather than inline
+  ignores.
+- **The folder name as the only contract gate.** A wrapped `DROP COLUMN` in an
+  ordinary folder passed it. The DDL classes above close that gap.
+- **"Migrate first, then let Netlify publish on its own."** Two independent
+  workflows gave no ordering. The build check plus the build hook does.

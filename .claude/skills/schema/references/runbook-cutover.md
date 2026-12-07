@@ -2,7 +2,8 @@
 
 This is the ordered checklist for the day this repository stops using
 `prisma db push` and starts using Prisma Migrate. It is **(planned)**: none of it
-has been run. Steps marked **[O]** are owner-only; an agent never runs them,
+has been run against a real project, and the tooling it names is built but
+inert. Steps marked **[O]** are owner-only; an agent never runs them,
 because every one of them writes to or configures the shared database
 (root `AGENTS.md` section 2.3). The decision and the freeze table behind it are in
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`; this file is the
@@ -40,30 +41,47 @@ operational order.
      whether `migrate diff` stays clean (`sidecars-as-migrations.md`).
    - `@ignore` test: see how Migrate treats an `@ignore`d column
      (`expand-contract.md`).
-   - CI gate test: record the `migrate status` output for a pending-only history
-     and for a failed one, and confirm that pgfence passes a `DROP COLUMN` at
-     `--max-risk high` and fails it at `--max-risk medium` (`ci-migrations.md`).
-6. **Pin the Prisma version and add the guards.** `prisma` and every `@prisma/*`
-   package are already pinned exactly to 7.10.1 in `package.json`. Add pgfence
-   (`ci-migrations.md`) and the linear-history check (`conflicts.md`). Re-run this
-   rehearsal on every Prisma bump.
+   - CI gate test: record the `migrate status` output for a pending-only history,
+     a failed one and an unreachable database, and run `check-migrations.ts` and
+     `migrate-gate.ts` (both modes) against them (`ci-migrations.md`). The
+     2026-12-08 run is recorded in
+     `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
+6. **Pin the Prisma version; the guards are already built.** `prisma` and every
+   `@prisma/*` package are pinned exactly to 7.10.1 in `package.json`.
+   `scripts/ci/check-migrations.ts`, `scripts/ci/migrate-gate.ts` and
+   `.github/workflows/db-migrate.yml` are on `dev` and inert until
+   `prisma/migrations/migration_lock.toml` exists (`ci-migrations.md`). Re-run
+   this rehearsal on every Prisma bump.
 7. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
-   an idempotent migration.** Baseline with `migrate diff --from-empty --to-schema`
-   (`prisma-mechanics.md`). Add one migration per sidecar object group after it
-   (`sidecars-as-migrations.md`), each idempotent, so a rebuilt database has the
-   money invariants and the overlap constraint.
-8. **`prisma migrate resolve --applied 0_baseline` on live, then
-   `prisma migrate status`. [O]** The baseline must be marked applied, not run.
-   Do the same for each sidecar migration whose objects already exist.
-9. **Create the dev project, deploy and seed. [O]** Follow
-   `docs/deployment/db-split-plan.md`: `migrate deploy` builds the dev schema from
-   history, then the guarded seed runs against it.
-10. **Add the GitHub secrets and merge `db-migrate.yml`. [O]** The design is
-    `ci-migrations.md`.
-11. **Decide the Netlify ordering. [O]** Pick one of the options in
-    `ci-migrations.md`.
-12. **Point previews, local and CI at the dev project. [O]** Per the table in
-    `docs/deployment/db-split-plan.md`.
+   idempotent migrations.** Baseline with `migrate diff --from-empty --to-schema`
+   (`prisma-mechanics.md`), after renames C and D. Add one migration per sidecar
+   object group after it (`sidecars-as-migrations.md`). Each file is
+   `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, and every trigger function
+   pins `search_path`; `check-migrations.ts` fails the pull request otherwise.
+   The refund-cap trigger carries its tightened body from the first migration.
+8. **Create the production project in Mumbai, empty. [O]** Production is the
+   new project, built from the history; today's shared project becomes
+   development and previews (`docs/deployment/db-split-plan.md`). Nothing is
+   marked applied with `resolve --applied` on a live database.
+9. **Set UTC on the new project before any traffic. [O]** Run
+   `ALTER DATABASE postgres SET timezone TO 'UTC';`, then the three read-only
+   checks: the database setting (`pg_db_role_setting` for the database), the
+   connecting role's own setting (`ALTER ROLE … SET timezone`, which must be
+   absent or UTC), and `SHOW timezone` on a fresh session through the pooler.
+   Record the three readings.
+10. **Add the secrets, then deploy the history. [O]** Create the `database`
+    environment with required reviewers (`ci-migrations.md`). Holding
+    `DIRECT_URL` (session pooler, port 5432) and `NETLIFY_BUILD_HOOK_URL`, it
+    lets `db-migrate.yml` run `migrate deploy` on the empty project. Then run
+    `check-db-sidecars.ts` and `migrate status`, which must say the database
+    schema is up to date.
+11. **The Netlify ordering is decided.** Once the lock file exists, the build
+    refuses to run while a migration is pending (`migrate-gate.ts --build`), and
+    `db-migrate.yml` fires the build hook after a deploy. `DIRECT_URL` must be
+    set in every Netlify context's build environment.
+12. **Point previews, local and CI at the development project. [O]** That is
+    today's shared project, per the table in `docs/deployment/db-split-plan.md`.
+    It is rebuilt from the history at leisure.
 13. **Remove `db:push` and rewrite the rules.** Delete the `db:push` scripts and
     the sidecar replay, rewrite root `AGENTS.md` section 2.3 and
     `prisma/AGENTS.md`, and rewrite `this-repo.md` in this skill, in the same
