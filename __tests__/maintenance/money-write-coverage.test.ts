@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 
-// Every app/api write whose path names money must be refused in DEGRADED (and
-// so when the phase is unreadable), or be listed below with a reviewed reason.
+// Every app/api write whose path names money, or that imports a money or
+// booking writer module directly, must be refused in DEGRADED (and so when the
+// phase is unreadable), or be listed below with a reviewed reason.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +25,22 @@ const EXEMPT: Record<string, string> = {
     "Validates a code and writes nothing; the checkout that spends it is blocked.",
   "POST /api/incidents/remedies/[remedyId]/refund-now":
     "Only moves the remedy's due date forward; the refund runs in the settle job, which DEGRADED and OFFLINE hold.",
+  "POST /api/admin/sessions/[occurrenceId]/attendance":
+    "Re-reads Stream attendance and returns a verdict; stamps no outcome and starts no refund.",
+  "POST /api/dev/mock-webhook":
+    "Answers only when NODE_ENV is development; production refuses it.",
+  "POST /api/admin/organizations/[orgId]/verify":
+    "Verifying an org releases its sponsor trust park to READY or PENDING, which pays nobody; payouts stay held. Kept open by an earlier decision; flagged to the owner.",
+  "PUT /api/organizations/[orgId]/cancellation-policy":
+    "Imports the policy's tiers and validator only; saves terms and moves no money.",
 };
+
+/** Modules whose functions move money or change booking state; a write route importing one is a money write. */
+const WRITER_MODULES = [
+  /^lib\/payments\/(operations|payouts|webhooks|checkout)\//,
+  /^lib\/backoffice\/session-outcomes\.ts$/,
+  /^lib\/booking\/incident-rebook\.ts$/,
+];
 
 function routeFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -37,23 +53,62 @@ function routeFiles(dir: string): string[] {
 const WRITE_EXPORT =
   /export\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/g;
 
+const REPO_ROOT = path.join(__dirname, "..", "..");
+const VALUE_IMPORT = /^\s*import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gms;
+
+/** Repo-relative files this route imports values from (`@/` and relative specifiers). */
+function importedModules(file: string, source: string): string[] {
+  return [...source.matchAll(VALUE_IMPORT)].flatMap(([, spec]) => {
+    let base: string;
+    if (spec.startsWith("@/")) base = path.join(REPO_ROOT, spec.slice(2));
+    else if (spec.startsWith("."))
+      base = path.resolve(path.dirname(file), spec);
+    else return [];
+    const found = [
+      `${base}.ts`,
+      `${base}.tsx`,
+      path.join(base, "index.ts"),
+    ].find((candidate) => fs.existsSync(candidate));
+    return found
+      ? [path.relative(REPO_ROOT, found).split(path.sep).join("/")]
+      : [];
+  });
+}
+
 const moneyWrites = routeFiles(API_ROOT).flatMap((file) => {
   const route = `/api/${path
     .relative(API_ROOT, path.dirname(file))
     .split(path.sep)
     .join("/")}`;
-  if (!MONEY_WORD.test(route)) return [];
-  const url = route.replace(/\[[^\]]+\]/g, "seg1");
-  return [...fs.readFileSync(file, "utf8").matchAll(WRITE_EXPORT)].map(
-    ([, method]) => ({ key: `${method} ${route}`, method, url }),
+  const source = fs.readFileSync(file, "utf8");
+  const writesMoney = importedModules(file, source).some((module) =>
+    WRITER_MODULES.some((writer) => writer.test(module)),
   );
+  if (!MONEY_WORD.test(route) && !writesMoney) return [];
+  const url = route.replace(/\[[^\]]+\]/g, "seg1");
+  return [...source.matchAll(WRITE_EXPORT)].map(([, method]) => ({
+    key: `${method} ${route}`,
+    method,
+    url,
+  }));
 });
 
 it("finds the money writes it guards", () => {
   expect(moneyWrites.length).toBeGreaterThan(50);
 });
 
-it("refuses every money-named write in DEGRADED, or lists it with a reason", () => {
+it("counts the session-outcome and incident-rebook writes, whose paths name no money", () => {
+  const keys = moneyWrites.map((w) => w.key);
+  expect(keys).toEqual(
+    expect.arrayContaining([
+      "POST /api/admin/sessions/[occurrenceId]/confirm",
+      "POST /api/admin/sessions/[occurrenceId]/outcome",
+      "POST /api/incidents/remedies/[remedyId]/rebook",
+    ]),
+  );
+});
+
+it("refuses every money write in DEGRADED, or lists it with a reason", () => {
   const unguarded = moneyWrites
     .filter(
       ({ key, method, url }) =>

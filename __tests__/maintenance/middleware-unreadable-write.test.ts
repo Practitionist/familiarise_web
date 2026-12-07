@@ -210,3 +210,26 @@ describe("the standalone sale at the edge, by phase", () => {
     );
   });
 });
+
+describe("session outcomes and incident rebooking at the edge", () => {
+  const post = (path: string) =>
+    new NextRequest(`http://localhost${path}`, {
+      method: "POST",
+      headers: { cookie: "better-auth.session_token=signed-in" },
+    });
+  const paths = [
+    "/api/admin/sessions/occ_1/confirm",
+    "/api/admin/sessions/occ_1/outcome",
+    "/api/incidents/remedies/rem_1/rebook",
+  ];
+
+  it.each([
+    ["DEGRADED", { ...OFF, phase: "DEGRADED" }],
+    ["unreadable", { ...OFF, unreadable: true }],
+  ])("refuses each with 503 when %s", async (_, state) => {
+    fresh.mockResolvedValue(state);
+    for (const path of paths) {
+      expect((await middleware(post(path))).status).toBe(503);
+    }
+  });
+});
