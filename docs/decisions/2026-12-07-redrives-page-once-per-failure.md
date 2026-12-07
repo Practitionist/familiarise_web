@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner approval of 2026-12-07 for the change; the mechanism below is the builder's, with no schema change).
 - **Date**: 2026-12-07
 - **Author**: Platform engineering
-- **Related**: [Sentry escalations only](2026-10-31-sentry-escalations-only.md), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Webhook recovery runbook](../finance/70-operations/04-webhook-recovery.md), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md)
+- **Related**: [Sentry escalations only](2026-10-31-sentry-escalations-only.md), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Webhook recovery runbook](../finance/70-operations/04-webhook-recovery.md), [Job machinery catalog](../jobs/03-job-machinery-catalog.md)
 
 ## Context
 
