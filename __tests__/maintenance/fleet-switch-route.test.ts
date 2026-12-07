@@ -27,7 +27,9 @@ jest.mock("../../lib/auth-helpers", () => ({
 const mockAuditCreate = jest.fn(async (_args: unknown) => ({ id: "ops-1" }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { opsActionLog: { create: (args: unknown) => mockAuditCreate(args) } },
+  default: {
+    opsActionLog: { create: (args: unknown) => mockAuditCreate(args) },
+  },
 }));
 
 const mockProduction = jest.fn(() => true);

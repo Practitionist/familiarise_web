@@ -123,9 +123,7 @@ describe("assertNotInMaintenance", () => {
     it("refuses a financial job and runs a non-financial one when Postgres says DEGRADED", async () => {
       mockPostgresState.mockResolvedValue({ phase: "DEGRADED" });
 
-      const error = await assertNotInMaintenance(FINANCIAL_JOB).catch(
-        (e) => e,
-      );
+      const error = await assertNotInMaintenance(FINANCIAL_JOB).catch((e) => e);
       expect(error).toBeInstanceOf(MaintenanceActiveError);
       expect(error.phase).toBe("DEGRADED");
       await expect(assertNotInMaintenance(PLAIN_JOB)).resolves.toBeUndefined();
@@ -146,7 +144,9 @@ describe("assertNotInMaintenance", () => {
     mockGet.mockResolvedValue(null);
     mockPostgresState.mockResolvedValue({ phase: "OFF" });
 
-    await expect(assertNotInMaintenance(FINANCIAL_JOB)).resolves.toBeUndefined();
+    await expect(
+      assertNotInMaintenance(FINANCIAL_JOB),
+    ).resolves.toBeUndefined();
     expect(mockPostgresState).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +193,9 @@ describe("assertNotInMaintenance", () => {
 
     mockGet.mockResolvedValue("OFF");
     now.mockReturnValue(1_006_000);
-    await expect(assertNotInMaintenance(FINANCIAL_JOB)).resolves.toBeUndefined();
+    await expect(
+      assertNotInMaintenance(FINANCIAL_JOB),
+    ).resolves.toBeUndefined();
     expect(mockGet).toHaveBeenCalledTimes(2);
     now.mockRestore();
   });

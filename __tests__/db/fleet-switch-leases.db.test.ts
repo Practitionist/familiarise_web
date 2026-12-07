@@ -6,10 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
-import {
-  CronLockHeldError,
-  withCronLock,
-} from "../../lib/cron/with-cron-lock";
+import { CronLockHeldError, withCronLock } from "../../lib/cron/with-cron-lock";
 import { POST as claimTickSlot } from "../../app/api/health/jobs/tick/route";
 
 const LEASE = { failMode: "closed" as const, ttlMs: 90_000 };
