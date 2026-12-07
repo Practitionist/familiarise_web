@@ -321,7 +321,7 @@ async function pruneSecondaryRetentionPages(
   };
   // A sign-up never confirmed carries no consent; a re-signup restarts the window.
   const unconfirmedCutoff = unconfirmedNewsletterRetentionCutoff(now);
-  const unconfirmedWhere: Prisma.NewsletterSubscriberWhereInput = {
+  const unconfirmedWhere: Prisma.NewsletterMailingListMemberWhereInput = {
     status: "PENDING",
     createdAt: { lt: unconfirmedCutoff },
     updatedAt: { lt: unconfirmedCutoff },
@@ -369,14 +369,14 @@ async function pruneSecondaryRetentionPages(
     limit,
     deadline,
     (take) =>
-      prisma.newsletterSubscriber.findMany({
+      prisma.newsletterMailingListMember.findMany({
         where: unconfirmedWhere,
         select: { id: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take,
       }),
     (ids) =>
-      prisma.newsletterSubscriber.deleteMany({
+      prisma.newsletterMailingListMember.deleteMany({
         where: { ...unconfirmedWhere, id: { in: ids } },
       }),
   );

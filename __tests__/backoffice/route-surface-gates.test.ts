@@ -121,9 +121,9 @@ jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
 }));
 jest.mock("../../lib/newsletter/service", () => ({
-  listSubscribers: async () => ({ subscribers: [], total: 0 }),
-  exportSubscribersCsv: async () => "",
-  listSendableSubscribers: async () => [],
+  listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
+  exportMailingListMembersCsv: async () => "",
+  listSendableMailingListMembers: async () => [],
   withLiveMarketingConsent: async () => [],
 }));
 jest.mock("../../lib/email", () => ({

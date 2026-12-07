@@ -75,7 +75,7 @@ flowchart TB
         P3_CONFIRM["GET /api/newsletter/confirm\nHMAC-signed, 48h link\nPENDING → SUBSCRIBED + consent artifact, sends welcome"]
         P3_UNSUB["GET|POST /api/newsletter/unsubscribe\nHMAC-signed, timeless token\nRFC 8058 one-click, withdraws consent"]
         P3_SEND["POST /api/admin/newsletter/broadcast\nAdmin-only, audience filter, preview,\ntest and warm-up modes, 2,000 cap\n100/call, auto-appends\nunsubscribe footer + headers"]
-        P3_DB[("NewsletterSubscriber table\nemail, name, status, source, tags\nconfirmedAt, unsubscribedAt")]
+        P3_DB[("NewsletterMailingListMember model\nemail, name, status, source, tags\nconfirmedAt, unsubscribedAt")]
     end
 
     subgraph STUBS["DEFERRED — STUBS"]
@@ -251,7 +251,7 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 ```
 Subscribe (double opt-in, see lib/newsletter/service.ts):
   User enters email on site → POST /api/newsletter
-    → upserts a NewsletterSubscriber row with status PENDING (re-subscribe resets it)
+    → upserts a NewsletterMailingListMember row with status PENDING (re-subscribe resets it)
     → sendNewsletterConfirmEmail() with an HMAC-signed, 48-hour confirm link
     → returns {success: true}
 
@@ -267,7 +267,7 @@ Send:
   Admin calls POST /api/admin/newsletter/broadcast
       {mode: preview | test | warmup | all, audience?, limit?, subject, htmlBody, textBody?, reason}
     → Auth check (newsletter.send, ADMIN only; a send needs a reason and writes an OpsActionLog row)
-    → test: the admin's own address; otherwise listSendableSubscribers(audience)
+    → test: the admin's own address; otherwise listSendableMailingListMembers(audience)
       from lib/newsletter/service.ts, most recently confirmed first
     → findSuppressed() drops every address on EmailSuppression and
       heldRecipientDomain() drops every address the pre-launch guard holds
@@ -288,7 +288,7 @@ Unsubscribe:
     → Show HTML confirmation page
 ```
 
-**Database model:** the `NewsletterSubscriber` model in `prisma/schema.prisma`, stored in the `NewsletterSubscriber` table (`email`, `name`, `status`, `source`, `tags`, `userId`, `confirmedAt`, `unsubscribedAt`, consent proof). There are no token columns because both links are stateless HMACs; the model comments in `prisma/schema.prisma` describe each field.
+**Database model:** the `NewsletterMailingListMember` model in `prisma/schema.prisma`, stored in the `NewsletterSubscriber` table (kept through `@@map` until the cutover) (`email`, `name`, `status`, `source`, `tags`, `userId`, `confirmedAt`, `unsubscribedAt`, consent proof). There are no token columns because both links are stateless HMACs; the model comments in `prisma/schema.prisma` describe each field.
 
 ---
 

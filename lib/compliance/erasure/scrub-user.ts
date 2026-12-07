@@ -24,7 +24,7 @@
  *   SessionAccessLog.userId → NULL; IP, user agent and times stay until the
  *   180-day prune (CERT-In Directions, a legal obligation under DPDP s.17).
  *
- *   NewsletterSubscriber rows (by userId or address) → deleted. Queued
+ *   NewsletterMailingListMember rows (by userId or address) → deleted. Queued
  *   FailedEmail rows → DEAD_LETTER `policy:recipient_erased`, subject and
  *   bodies redacted; every FailedEmail row's recipient → an `erased:` digest;
  *   every FailedEmailBatch loses the address. EmailSuppression stays so the

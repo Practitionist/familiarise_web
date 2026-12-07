@@ -20,7 +20,7 @@ Keep `prisma/seed.ts` and `prisma/seedFiles/` compiling against the current sche
 ## Step 1 — Diff schema vs seeds
 
 1. Read `prisma/schema.prisma` — or better, `git diff` it against the last commit where seeds compiled — to list new/changed/removed models, fields, enums, and relations.
-2. Map the suite: `prisma/seed.ts` imports the numbered modules in dependency order (users → profiles/credentials → topics → plans → availability → appointments → engagement → payments → tickets → newsletter subscribers → sessions → refunds/disputes → payouts/earnings → referrals/collaborators → organizations/enterprise). The orchestrator's call order IS the FK dependency order — a new model slots in after everything it references.
+2. Map the suite: `prisma/seed.ts` imports the numbered modules in dependency order (users → profiles/credentials → topics → plans → availability → appointments → engagement → payments → tickets → newsletter mailing-list members → sessions → refunds/disputes → payouts/earnings → referrals/collaborators → organizations/enterprise). The orchestrator's call order IS the FK dependency order — a new model slots in after everything it references.
 3. Regenerate the client so types match the schema: `npx prisma generate`.
 
 ## Step 2 — Update the seed modules

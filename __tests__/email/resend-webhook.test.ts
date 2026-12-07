@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => {
     emailSuppression: {
       upsert: (...args: unknown[]) => mockSuppressionUpsert(...args),
     },
-    newsletterSubscriber: {
+    newsletterMailingListMember: {
       updateMany: (...args: unknown[]) => mockNewsletterUpdateMany(...args),
       updateManyAndReturn: (...args: unknown[]) => mockNewsletterLock(...args),
     },

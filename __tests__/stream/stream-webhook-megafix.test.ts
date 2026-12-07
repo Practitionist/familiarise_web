@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => {
     appointmentOccurrence: {
       update: jest.fn(),
     },
-    newsletterSubscriber: {
+    newsletterMailingListMember: {
       updateMany: jest.fn(),
     },
   };

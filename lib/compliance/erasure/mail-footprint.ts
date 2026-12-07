@@ -24,7 +24,7 @@ export const ERASED_BATCH_REVIEW = "review:erased_recipient";
 
 type MailTx = Pick<
   Tx,
-  | "newsletterSubscriber"
+  | "newsletterMailingListMember"
   | "failedEmail"
   | "failedEmailBatch"
   | "consentArtifact"
@@ -65,7 +65,7 @@ export async function scrubMailFootprintTx(
   };
   const now = new Date();
   const subjects = await lockNewsletterRows(tx, newsletterRows, now);
-  const newsletter = await tx.newsletterSubscriber.deleteMany({
+  const newsletter = await tx.newsletterMailingListMember.deleteMany({
     where: newsletterRows,
   });
   const consentWithdrawn = await withdrawNewsletterSubjects(tx, {
@@ -136,7 +136,7 @@ async function scrubBatches(
     "batchesNarrowed" | "batchesDeadLettered" | "settledBatchesScrubbed"
   >
 > {
-  // Batch addresses come from `NewsletterSubscriber.email`, which is stored normalised.
+  // Batch addresses come from `NewsletterMailingListMember.email`, which is stored normalised.
   const rows = await tx.failedEmailBatch.findMany({
     where: { payload: { array_contains: [{ to: email }] } },
     select: { id: true, status: true, payload: true, firstAttemptAt: true },
