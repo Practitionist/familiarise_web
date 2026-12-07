@@ -95,6 +95,20 @@ export type Target = (typeof TARGETS)[number];
 /** The ticker's per-slot claim rows; bookkeeping, not a job run, so job views exclude it. */
 export const TICK_CLAIM_JOB = "cron-tick";
 
+/** One ticker slot; every cadence and offset is a multiple of it. */
+export const SLOT_MS = 5 * 60_000;
+
+/** How early a delivery may arrive and still serve the slot it was scheduled for. */
+export const SLOT_EARLY_SKEW_MS = 60_000;
+
+/**
+ * The slot a tick delivered at `at` serves: from one minute early to four minutes
+ * late it is the scheduled boundary, so target selection and slot identity agree.
+ */
+export function slotOf(at: number): Date {
+  return new Date(Math.floor((at + SLOT_EARLY_SKEW_MS) / SLOT_MS) * SLOT_MS);
+}
+
 /** The `SystemJobExecution.jobName` a target's core writes when it differs from the target name. */
 const JOB_NAME_OVERRIDES: Partial<Record<Target, string>> = {
   "reconcile-refunds": "reconcile-pending-refunds",

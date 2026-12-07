@@ -2,12 +2,16 @@
 import { NextRequest } from "next/server";
 
 const create = jest.fn();
+const updateMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
       fn({ $queryRaw: async () => [] }),
-    systemJobExecution: { create: (...a: unknown[]) => create(...a) },
+    systemJobExecution: {
+      create: (...a: unknown[]) => create(...a),
+      updateMany: (...a: unknown[]) => updateMany(...a),
+    },
   },
 }));
 jest.mock("../../lib/cron/cleanup-route", () => ({
@@ -41,10 +45,10 @@ function probeOf(slug: string) {
   const idle = CLEANUP_JOB_BUILDERS[slug].idle;
   return "hasWork" in idle ? jest.mocked(idle.hasWork) : null;
 }
-const call = (targets: string[]) =>
+const call = (targets: string[], extra = "") =>
   POST(
     new NextRequest(
-      `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&slot=2026-11-01T10:00:00.000Z&due=${targets.join(",")}`,
+      `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&slot=2026-11-01T10:00:00.000Z&due=${targets.join(",")}${extra}`,
       { method: "POST", headers: { authorization: "Bearer s3cret" } },
     ),
   );
@@ -52,20 +56,62 @@ const call = (targets: string[]) =>
 beforeEach(() => {
   jest.clearAllMocks();
   create.mockReset().mockResolvedValue({ id: "tick" });
+  updateMany.mockReset().mockResolvedValue({ count: 1 });
   process.env.CRON_SECRET = "s3cret";
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 describe("tick claim idle probe", () => {
-  it("skips only a probed job with no work, recording it on the claim row first", async () => {
+  it("claims the slot before any probe, then records the idle skips on the claim row", async () => {
+    probeOf("maintenance-booking-remediation")?.mockImplementationOnce(
+      async () => {
+        expect(create).toHaveBeenCalledTimes(1);
+        return false;
+      },
+    );
     const res = await call(due);
     expect(await res.json()).toEqual({
-      claimed: true,
+      claim: "owned",
       idle: ["maintenance-booking-remediation"],
     });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "00000000-0000-8000-8000-000000000000",
+        jobName: "cron-tick",
+      },
+      data: {
+        result: expect.objectContaining({
+          idle: ["maintenance-booking-remediation"],
+          idleCount: 1,
+        }),
+      },
+    });
+  });
+
+  it("records the host, both releases and the receipt skew on the claim row", async () => {
+    process.env.BUILD_SHA = "app-sha";
+    jest.useFakeTimers({ now: new Date("2026-11-01T10:00:07Z") });
+    try {
+      await call([], "&host=netlify&release=deploy-42");
+    } finally {
+      jest.useRealTimers();
+      delete process.env.BUILD_SHA;
+    }
     expect(create.mock.calls[0][0].data.result).toMatchObject({
-      idle: ["maintenance-booking-remediation"],
-      idleCount: 1,
+      reason: "tick-claim",
+      slot: "2026-11-01T10:00:00.000Z",
+      host: "netlify",
+      tickerRelease: "deploy-42",
+      appRelease: "app-sha",
+      receiptSkewMs: 7_000,
+    });
+  });
+
+  it("dispatches every target when the idle list cannot be recorded", async () => {
+    updateMany.mockRejectedValueOnce(new Error("connection reset"));
+    expect(await (await call(due)).json()).toEqual({
+      claim: "owned",
+      idle: [],
     });
   });
 
@@ -82,10 +128,11 @@ describe("tick claim idle probe", () => {
     expect(probeOf("maintenance-booking-remediation")).not.toHaveBeenCalled();
   });
 
-  it("answers claimed:false to a second dispatch of the slot", async () => {
+  it("answers a second dispatch of the slot as a duplicate without probing", async () => {
     create.mockRejectedValueOnce(
       Object.assign(new Error("dup"), { code: "P2002" }),
     );
-    expect(await (await call(due)).json()).toEqual({ claimed: false });
+    expect(await (await call(due)).json()).toEqual({ claim: "duplicate" });
+    expect(probeOf("maintenance-booking-remediation")).not.toHaveBeenCalled();
   });
 });

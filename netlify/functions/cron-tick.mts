@@ -32,6 +32,7 @@ import {
   capToTick,
   scheduledTargets,
   scheduleFor,
+  slotOf,
   targetRequest,
   isFirstDueTickOfHour,
   TARGET_WINDOWS,
@@ -46,7 +47,10 @@ import {
   type StreakReport,
 } from "../../lib/cron/failure-streak";
 import { jobOutcomeSchema, type JobOutcome } from "../../lib/cron/job-outcome";
-import { offProductionDeploy } from "../../lib/cron/deploy-context";
+import {
+  netlifyDeploy,
+  offProductionDeploy,
+} from "../../lib/cron/deploy-context";
 import {
   emitTelemetryLog,
   pendingAgesSchema,
@@ -59,6 +63,11 @@ interface TickBody {
   event: "cron-tick";
   /** Sent to every target as `x-tick-id`, so each run row names the tick that dispatched it. */
   tickId: string;
+  /** The slot this tick serves, and how far from its boundary it was delivered (negative when early). */
+  slot: string;
+  skewMs: number;
+  /** `uncertain`: the claim gave no readable answer and every target ran. */
+  claim: TickClaim | "unclaimed";
   ok: string[];
   accepted: string[];
   lockHeld: string[];
@@ -578,8 +587,6 @@ export async function otherActivePlatform(
   }
 }
 
-const SLOT_MS = 5 * 60_000;
-
 /** The tick's id: a custom (version 8) UUID hashed from the five-minute slot, so a second dispatch carries the same id. */
 export function tickIdForSlot(slot: Date): string {
   const hex = createHash("sha256")
@@ -591,17 +598,25 @@ export function tickIdForSlot(slot: Date): string {
 
 /** Covers a cold start plus the app's idle probes and queue gauges (2.75 s worst case), its commit and the claim insert. */
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
-const tickClaimReply = z.object({
-  claimed: z.boolean(),
-  idle: z.array(z.string()).optional(),
-  pendingAges: pendingAgesSchema.optional(),
-});
+const tickClaimReply = z.discriminatedUnion("claim", [
+  z.object({
+    claim: z.literal("owned"),
+    idle: z.array(z.string()),
+    pendingAges: pendingAgesSchema.optional(),
+  }),
+  z.object({ claim: z.literal("duplicate") }),
+]);
+
+/**
+ * `owned`: this dispatch holds the slot. `duplicate`: another does. `uncertain`:
+ * no readable answer, so the claim may or may not have committed.
+ */
+export type TickClaim = "owned" | "duplicate" | "uncertain";
 
 /**
  * Claims the slot in Postgres through the app, which also names the scheduled
- * targets its probes found idle and the queue gauges. `claimed` is false only
- * when another dispatch holds the slot; an unreachable or unreadable reply runs
- * every target and carries no gauges.
+ * targets its probes found idle and the queue gauges. An uncertain claim runs
+ * every target (the single-host fail-open policy) and says so on the summary.
  */
 export async function claimTickSlot(
   baseUrl: string,
@@ -609,17 +624,28 @@ export async function claimTickSlot(
   tickId: string,
   slot: Date,
   scheduled: readonly Target[],
+  provenance: { host: string; release: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{
-  claimed: boolean;
+  claim: TickClaim;
   idle: ReadonlySet<string>;
   pendingAges?: PendingAges;
 }> {
-  const runAll = { claimed: true, idle: new Set<string>() };
+  const runAll = { claim: "uncertain" as const, idle: new Set<string>() };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TICK_CLAIM_TIMEOUT_MS);
   try {
-    const query = `tickId=${encodeURIComponent(tickId)}&slot=${encodeURIComponent(slot.toISOString())}&due=${scheduled.map(encodeURIComponent).join(",")}`;
+    const query = [
+      `tickId=${encodeURIComponent(tickId)}`,
+      `slot=${encodeURIComponent(slot.toISOString())}`,
+      `host=${encodeURIComponent(provenance.host)}`,
+      provenance.release
+        ? `release=${encodeURIComponent(provenance.release)}`
+        : null,
+      `due=${scheduled.map(encodeURIComponent).join(",")}`,
+    ]
+      .filter((part): part is string => part !== null)
+      .join("&");
     const res = await fetchImpl(`${baseUrl}/api/health/jobs/tick?${query}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}` },
@@ -628,10 +654,13 @@ export async function claimTickSlot(
     if (!res.ok) return runAll;
     const parsed = tickClaimReply.safeParse(await res.json());
     if (!parsed.success) return runAll;
+    if (parsed.data.claim === "duplicate") {
+      return { claim: "duplicate", idle: new Set() };
+    }
     return {
-      claimed: parsed.data.claimed,
+      claim: "owned",
       idle: new Set(
-        (parsed.data.idle ?? []).filter((name) =>
+        parsed.data.idle.filter((name) =>
           scheduled.some((target) => target === name),
         ),
       ),
@@ -692,8 +721,9 @@ export default async function cronTick(
     );
     return jsonResponse({ skipped: true, deployContext }, 200);
   }
-  const tickDate = new Date(Math.round(started / 60_000) * 60_000);
-  const slot = new Date(Math.floor(tickDate.getTime() / SLOT_MS) * SLOT_MS);
+  // Selection, window starts and identity all read the slot, never the delivery second.
+  const slot = slotOf(started);
+  const skewMs = started - slot.getTime();
   const tickId = tickIdForSlot(slot);
   const otherPlatform = await otherActivePlatform();
   if (otherPlatform !== null) {
@@ -714,6 +744,9 @@ export default async function cronTick(
         {
           event: "cron-tick",
           tickId,
+          slot: slot.toISOString(),
+          skewMs,
+          claim: "unclaimed",
           ok: [],
           accepted: [],
           lockHeld: [],
@@ -736,9 +769,12 @@ export default async function cronTick(
   // backtracking; strip one slash at a time instead.
   let baseUrl = process.env.CRON_TICK_BASE_URL || process.env.URL || "";
   while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
-  const scheduled = scheduledTargets(tickDate);
-  const claim = await claimTickSlot(baseUrl, secret, tickId, slot, scheduled);
-  if (!claim.claimed) {
+  const scheduled = scheduledTargets(slot);
+  const claim = await claimTickSlot(baseUrl, secret, tickId, slot, scheduled, {
+    host: THIS_PLATFORM,
+    release: netlifyDeploy(context)?.id ?? null,
+  });
+  if (claim.claim === "duplicate") {
     console.log(
       JSON.stringify({ event: "cron-tick", duplicate: true, tickId }),
     );
@@ -749,14 +785,7 @@ export default async function cronTick(
 
   const settled = await Promise.allSettled(
     targets.map((name) =>
-      hitTargetOnceMore(
-        baseUrl,
-        secret,
-        name,
-        tickDate,
-        started + 24_000,
-        tickId,
-      ),
+      hitTargetOnceMore(baseUrl, secret, name, slot, started + 24_000, tickId),
     ),
   );
 
@@ -812,6 +841,9 @@ export default async function cronTick(
   const body: TickBody = {
     event: "cron-tick",
     tickId,
+    slot: slot.toISOString(),
+    skewMs,
+    claim: claim.claim,
     ok,
     accepted,
     lockHeld,
@@ -829,7 +861,7 @@ export default async function cronTick(
     pingHeartbeat(),
     boundedAlert(
       failedForAlert.filter((f) => reportableToSentry(f.name)),
-      tickDate,
+      slot,
       started + 27_000,
       { baseUrl, secret },
     ),
@@ -847,6 +879,8 @@ async function emitTickSummary(body: TickBody, error?: string): Promise<void> {
       message: "cron-tick summary",
       category: "CRON",
       tickId: body.tickId,
+      skewMs: body.skewMs,
+      claim: body.claim,
       durationMs: body.durationMs,
       okCount: body.ok.length,
       acceptedCount: body.accepted.length,

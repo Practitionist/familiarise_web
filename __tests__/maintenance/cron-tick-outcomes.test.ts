@@ -124,10 +124,58 @@ describe("ticker execution outcomes", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("serves the intended slot when delivered up to a minute early or four minutes late", async () => {
+    const claimedSlots: string[] = [];
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") {
+          claimedSlots.push(url.searchParams.get("slot") ?? "");
+          return new Response(JSON.stringify({ claim: "duplicate" }));
+        }
+        return new Response("{}");
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    for (const at of [
+      "2026-10-22T06:04:20Z",
+      "2026-10-22T06:05:02Z",
+      "2026-10-22T06:08:50Z",
+    ]) {
+      jest.setSystemTime(new Date(at));
+      const body = await (
+        await ticker.default(new Request("https://tick.test"))
+      ).json();
+      expect(body.tickId).toBe(
+        ticker.tickIdForSlot(new Date("2026-10-22T06:05:00Z")),
+      );
+    }
+    expect(claimedSlots).toEqual(
+      Array.from({ length: 3 }, () => "2026-10-22T06:05:00.000Z"),
+    );
+  });
+
+  it("sends its host and deploy with the claim, so the slot row says who claimed it", async () => {
+    const claims: URL[] = [];
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") claims.push(url);
+        return new Response(JSON.stringify({ claim: "duplicate" }));
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    await ticker.default(new Request("https://tick.test"), {
+      deploy: { context: "production", id: "deploy-42" },
+    });
+    expect(claims[0].searchParams.get("host")).toBe("netlify");
+    expect(claims[0].searchParams.get("release")).toBe("deploy-42");
+  });
+
   it("stands down on an already-claimed slot and retries a connection failure once", async () => {
     const duplicate = jest.fn(async (input: string | URL | Request) =>
       String(input).includes("/api/health/jobs/tick")
-        ? new Response(JSON.stringify({ claimed: false }))
+        ? new Response(JSON.stringify({ claim: "duplicate" }))
         : new Response("{}"),
     );
     const skipped = await load(duplicate).default(
@@ -183,13 +231,15 @@ describe("ticker execution outcomes", () => {
       await ticker(
         () =>
           new Response(
-            JSON.stringify({ claimed: true, idle: [idleName, "not-due"] }),
+            JSON.stringify({ claim: "owned", idle: [idleName, "not-due"] }),
           ),
       ).default(new Request("https://tick.test"))
     ).json();
     expect(skipping.skippedIdle).toEqual([idleName]);
     expect(dispatched).not.toContain(idleName);
     expect(dispatched).toHaveLength(due.length - 1);
+
+    expect(skipping.claim).toBe("owned");
 
     dispatched.length = 0;
     const failOpen = await (
@@ -198,6 +248,7 @@ describe("ticker execution outcomes", () => {
       }).default(new Request("https://tick.test"))
     ).json();
     expect(failOpen.skippedIdle).toEqual([]);
+    expect(failOpen.claim).toBe("uncertain");
     expect(dispatched).toHaveLength(due.length);
   });
 

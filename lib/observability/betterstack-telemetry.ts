@@ -54,6 +54,8 @@ const telemetryEventSchema = z
     rejected: count.optional(),
     // The ticker's per-tick summary.
     tickId: z.string().uuid().optional(),
+    skewMs: z.number().int().optional(),
+    claim: z.enum(["owned", "duplicate", "uncertain", "unclaimed"]).optional(),
     durationMs: count.optional(),
     okCount: count.optional(),
     acceptedCount: count.optional(),
