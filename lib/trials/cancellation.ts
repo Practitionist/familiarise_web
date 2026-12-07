@@ -244,7 +244,7 @@ export async function quoteTrialRefund(
       deletedAt: null,
       paymentStatus: PaymentStatus.SUCCEEDED,
       // #1161 — NO `amount: { gt: 0 }` here. That filter made a credit-funded
-      // trial (a `free_` intent, `Payment.amount === 0`) unquotable, so the
+      // trial (a `free_` intent, `Payment.amountPaise === 0`) unquotable, so the
       // cancel dialog read "nothing was paid for this" and `refundCancelledTrial`
       // returned before ever touching the credits rail: the referral credits the
       // buyer spent were consumed and never restored. The filter is exactly the
@@ -258,7 +258,7 @@ export async function quoteTrialRefund(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
@@ -267,7 +267,7 @@ export async function quoteTrialRefund(
 
   if (!payment) return null;
 
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const refundablePaise = refundableBalancePaise(grossPaise, payment);
   // Same notice, ladder and clamp as every other booking; a trial with no
   // appointment yet has no session at all, which reads as full notice.

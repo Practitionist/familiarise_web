@@ -140,7 +140,7 @@ const tx = (
 function payment() {
   return {
     id: PAYMENT_ID,
-    amount: GROSS,
+    amountPaise: GROSS,
     originalAmount: GROSS,
     organizationId: null,
     billingAccountId: null,

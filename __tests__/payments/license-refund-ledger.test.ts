@@ -102,7 +102,7 @@ const ORG_SHARE = 200_000;
 function paymentRow(overrides: Record<string, unknown> = {}) {
   return {
     id: PAYMENT_ID,
-    amount: GROSS,
+    amountPaise: GROSS,
     originalAmount: GROSS,
     taxAmount: TAX,
     createdAt: new Date(),
@@ -473,7 +473,7 @@ describe("a digital product sale's access", () => {
 describe("a past-cutoff refund of a taxed member overage side-payment", () => {
   it("reverses the capture's own credits; the platform bears the kept GST", async () => {
     payment = paymentRow({
-      amount: 29_500,
+      amountPaise: 29_500,
       originalAmount: 25_000,
       taxAmount: 4_500,
       createdAt: new Date("2020-01-01T00:00:00Z"),

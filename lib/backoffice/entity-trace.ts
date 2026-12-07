@@ -250,7 +250,7 @@ class TraceCollector {
 
 const PAYMENT_SELECT = {
   id: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   paymentStatus: true,
   paymentGateway: true,
@@ -365,7 +365,7 @@ async function readRootPayments(
 }
 
 function paymentRows(p: RootPayment): TraceRow[] {
-  const money = { amountPaise: p.amount, currency: p.currency };
+  const money = { amountPaise: p.amountPaise, currency: p.currency };
   return [
     ...makeRow("payment", p.id, "created", p.createdAt, {
       status: "Created",
@@ -1356,7 +1356,7 @@ export async function readTraceCandidates(
         take: TRACE_PAYMENT_CAP,
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           paymentStatus: true,
           createdAt: true,
@@ -1381,7 +1381,7 @@ export async function readTraceCandidates(
     name: user.name,
     payments: user.Payment.map((p) => ({
       id: p.id,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       currency: p.currency,
       status: p.paymentStatus,
       createdAt: p.createdAt.toISOString(),

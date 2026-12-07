@@ -44,7 +44,7 @@ function fakeDb(occurrences: Occ[]) {
     payment: {
       findFirst: jest.fn(async () => ({
         id: "pay-1",
-        amount: 50_000,
+        amountPaise: 50_000,
         currency: "INR",
         paymentIntent: "order_trial",
         refunds: [],

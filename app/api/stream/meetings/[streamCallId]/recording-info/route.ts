@@ -219,7 +219,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             },
           },
           select: {
-            amount: true,
+            amountPaise: true,
             refunds: { select: { amountPaise: true, status: true } },
           },
         });

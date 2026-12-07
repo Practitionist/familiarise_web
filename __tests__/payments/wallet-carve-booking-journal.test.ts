@@ -52,7 +52,7 @@ type Txn = { idempotencyKey: string; entries: { create: Entry[] } };
 function makeWorld(legPaise: number) {
   const txns: Txn[] = [];
   const leg = { source: "WALLET", amountPaise: legPaise };
-  const payment = { amount: legPaise, taxAmount: TAX };
+  const payment = { amountPaise: legPaise, taxAmount: TAX };
   const holds = createEarningsHoldStore();
   const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
@@ -107,12 +107,16 @@ function makeWorld(legPaise: number) {
     payment: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn(
-        async ({ data }: { data: { amount?: { decrement?: number } } }) => {
-          payment.amount -= data.amount?.decrement ?? 0;
+        async ({
+          data,
+        }: {
+          data: { amountPaise?: { decrement?: number } };
+        }) => {
+          payment.amountPaise -= data.amountPaise?.decrement ?? 0;
         },
       ),
       findUnique: jest.fn(async () => ({
-        amount: payment.amount,
+        amountPaise: payment.amountPaise,
         billingAccountId: "ba-iitm",
       })),
       create: jest.fn(async () => ({ id: "side-1" })),
@@ -162,7 +166,7 @@ function makeWorld(legPaise: number) {
     createEarningsFromPayment({
       payment: {
         id: PAYMENT_ID,
-        amount: payment.amount,
+        amountPaise: payment.amountPaise,
         originalAmount: ORIGINAL,
         taxAmount: TAX,
         organizationId: ORG,

@@ -394,7 +394,7 @@ describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {
       id: "pay_b2c",
       paymentIntent: "order_b2c",
       userId: "user_2",
-      amount: 10000,
+      amountPaise: 10000,
     });
 
     await handleRefundCreated(
@@ -416,7 +416,7 @@ describe("PM-13 — handleRefundCreated drops orphan refund.failed", () => {
       // A refund is booked only on a payment that was captured.
       paymentStatus: "SUCCEEDED",
       userId: "user_3",
-      amount: 10000,
+      amountPaise: 10000,
       organizationId: null,
     });
 

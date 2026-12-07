@@ -203,7 +203,7 @@ const {
 const pendingPayment = {
   id: "pay1",
   paymentIntent: "pi_capture_1",
-  amount: 10000,
+  amountPaise: 10000,
   paymentStatus: "PENDING",
   userId: "u1",
   currency: "INR",

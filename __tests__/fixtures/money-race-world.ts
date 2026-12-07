@@ -264,7 +264,7 @@ export function seedPayment(id = "pay-1"): Row {
     userId: "u-buyer",
     paymentIntent: `order_${id}`,
     gatewayPaymentId: `gw_${id}`,
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     paymentStatus: "SUCCEEDED",
     organizationId: null,
     disputes: [] as Row[],

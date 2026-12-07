@@ -56,7 +56,7 @@ it("tombstones the loser's hold in the capture commit and the sweep leaves it al
   await handlePaymentSuccess(
     payment.paymentIntent,
     hold.captureMetadata,
-    Number(payment.amount),
+    Number(payment.amountPaise),
   );
 
   const row = await prisma.appointmentOccurrence.findUniqueOrThrow({

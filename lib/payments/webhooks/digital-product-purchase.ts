@@ -302,7 +302,7 @@ async function settleProductSale(
       });
     }
     payment = await settleOrderPayment(tx, orderPayment, {
-      amount: chargedPaise,
+      amountPaise: chargedPaise,
       originalAmount: charge.originalAmount,
       taxAmount: charge.taxAmount,
       gstRegime: charge.gstRegime,
@@ -318,7 +318,7 @@ async function settleProductSale(
       data: {
         userId: purchase.buyerId,
         appointmentId: null,
-        amount: chargedPaise,
+        amountPaise: chargedPaise,
         originalAmount: charge.originalAmount,
         taxAmount: charge.taxAmount,
         gstRegime: charge.gstRegime,
@@ -571,7 +571,7 @@ export async function handleDigitalProductPurchaseSuccess(
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
+        amountPaise: true,
         gatewayPaymentId: true,
       },
     }),
@@ -579,7 +579,7 @@ export async function handleDigitalProductPurchaseSuccess(
   ]);
   if (
     existing?.paymentStatus === "SUCCEEDED" &&
-    (capturedPaise === undefined || capturedPaise === existing.amount) &&
+    (capturedPaise === undefined || capturedPaise === existing.amountPaise) &&
     (!gatewayPaymentId ||
       !existing.gatewayPaymentId ||
       existing.gatewayPaymentId === gatewayPaymentId)

@@ -152,7 +152,12 @@ function txStub() {
         for (const r of state.refunds) {
           if (where.id && r.id !== where.id) continue;
           // cascadedAt: null matches an unset (undefined/null) stamp.
-          if (where.cascadedAt === null && r.cascadedAt != null) continue;
+          if (
+            where.cascadedAt === null &&
+            r.cascadedAt !== null &&
+            r.cascadedAt !== undefined
+          )
+            continue;
           Object.assign(r, data);
           count++;
         }
@@ -602,7 +607,7 @@ function seedSinglePartyWalletPayment({
 }>) {
   state.payments.set(paymentId, {
     id: paymentId,
-    amount,
+    amountPaise: amount,
     originalAmount: amount,
     // #812 — realistic payments always carry taxAmount (0 here); omitting it made
     // the refund posting's gstRev NaN and the (now-blocking) ledger reject it.
@@ -804,7 +809,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
   function seedMultiCollaborator() {
     state.payments.set("pay-mc", {
       id: "pay-mc",
-      amount: 10000,
+      amountPaise: 10000,
       originalAmount: 10000,
       taxAmount: 0,
       currency: "INR",
@@ -1188,7 +1193,7 @@ describe("refundPayment — multi-leg WALLET + REFERRAL_CREDIT", () => {
   it("reverses each leg proportionally, last leg absorbs remainder", async () => {
     state.payments.set("pay-2", {
       id: "pay-2",
-      amount: 10001, // odd amount forces a remainder
+      amountPaise: 10001, // odd amount forces a remainder
       originalAmount: 10001,
       taxAmount: 0, // #812 — realistic payments carry taxAmount
       currency: "INR",
@@ -1391,7 +1396,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
   it("posts a balanced txn with a PLATFORM_FEE credit absorbing the negative plug", async () => {
     state.payments.set("pay-neg", {
       id: "pay-neg",
-      amount: 8000,
+      amountPaise: 8000,
       originalAmount: 10000,
       taxAmount: 0,
       currency: "INR",
@@ -1464,7 +1469,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
   function seedInvoiceFundedPayment(amount = 10000) {
     state.payments.set("pay-inv", {
       id: "pay-inv",
-      amount,
+      amountPaise: amount,
       originalAmount: amount,
       taxAmount: 0,
       currency: "INR",
@@ -1782,7 +1787,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
   it("returns the clawed-back shares to PLATFORM_FEE, not ORG_RECEIVABLE, and reverses no GST", async () => {
     state.payments.set("pay-fv", {
       id: "pay-fv",
-      amount: 11800,
+      amountPaise: 11800,
       originalAmount: 10000,
       taxAmount: 1800,
       currency: "INR",

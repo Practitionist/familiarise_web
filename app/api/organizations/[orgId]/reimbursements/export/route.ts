@@ -121,7 +121,7 @@ export async function GET(
   ];
   const rows: string[] = [header.join(",")];
   for (const p of items) {
-    const grossPaise = sumPaise(p.amount);
+    const grossPaise = sumPaise(p.amountPaise);
     const refundedPaise = p.refunds.reduce(
       (acc, r) => acc + sumPaise(r.amountPaise),
       0,

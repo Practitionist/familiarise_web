@@ -293,6 +293,7 @@ Where every file lives, how it is keyed, who can read it and which job cleans it
 - [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
 - [03-file-runbooks.md](./storage/03-file-runbooks.md) - Operator steps for a stuck upload, a recording that needs attention, a video that will not play and an erasure that left files
 - [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - The storage rule, the eight owner decisions on files and media, the Elluminar boundary, what the replay research found and what changed while building
+- [2026-12-07-money-fields-paise-suffix.md](./decisions/2026-12-07-money-fields-paise-suffix.md) - Every INR money field ends in `Paise`: the 30 fields, the five pull requests by model group, the column kept with `@map` until the cutover, JSON wire keys renamed end to end, and the options not chosen
 
 ---
 

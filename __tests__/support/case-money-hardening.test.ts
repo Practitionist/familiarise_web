@@ -223,7 +223,7 @@ beforeEach(() => {
   mockStore.creditUsedPaise = 0;
   mockStore.payment = {
     id: "pay-1",
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     originalAmount: 1_000_000,
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
@@ -323,7 +323,7 @@ describe("bounded staff refunds", () => {
   it("counts a credit restoration at the referral credit it returns", async () => {
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 600_000,
       paymentIntent: "free_1",
       creditUsages: [{ amount: 600_000 }],
@@ -366,7 +366,7 @@ describe("maker and checker", () => {
   });
 
   it("prices a split remedy cumulatively, so the second-admin threshold still applies", async () => {
-    mockStore.payment.amount = 10_000_000;
+    mockStore.payment.amountPaise = 10_000_000;
     mockStore.recommendations = [
       recommendation({ amountPaise: 1_000_000 }),
       recommendation({
@@ -744,7 +744,7 @@ describe("refund execution correctness", () => {
   it("ends a 100% discount booking at ₹0: recommend, preview and approval accept it", async () => {
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
@@ -796,7 +796,7 @@ describe("refund execution correctness", () => {
     // Approved before recommendations had to release the seat on the credits rail.
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
@@ -823,7 +823,7 @@ describe("refund execution correctness", () => {
   it("refuses a credit-funded recommendation that would keep the seat, since the credits rail ends it", async () => {
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
@@ -870,7 +870,7 @@ describe("refund execution correctness", () => {
   it("refuses to recommend ending a 100% discount booking Ops already ended at ₹0", async () => {
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 500_000,
       paymentIntent: "free_discount",
       creditUsages: [],
@@ -895,7 +895,7 @@ describe("refund execution correctness", () => {
   it("gives a price-free seat no remedy: recommend, preview, pricing and approval all refuse", async () => {
     mockStore.payment = {
       ...mockStore.payment,
-      amount: 0,
+      amountPaise: 0,
       originalAmount: 0,
       paymentIntent: "free_seat",
       creditUsages: [],

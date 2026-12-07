@@ -116,7 +116,7 @@ beforeEach(() => {
   mockStore.nonRemedyRefunds = [];
   mockStore.payment = {
     id: "pay-1",
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
     refunds: [],

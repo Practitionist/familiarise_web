@@ -172,7 +172,7 @@ function consultation(
       payment: [
         {
           id: "pay-1",
-          amount: 150000,
+          amountPaise: 150000,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
         },

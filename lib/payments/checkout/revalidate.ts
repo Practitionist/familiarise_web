@@ -113,7 +113,7 @@ export async function revalidateInsideLock(
     // outside the pre-lock gate, so `fundingSource` stayed whatever it was
     // seconds earlier. The dangerous direction is LICENSE → WALLET: `isOrgLicensedPayment`
     // stays true, so the leg is written as a 0-value LICENSE leg while
-    // `Payment.amount` holds the full price — and `payment_legs_sum_to_amount`
+    // `Payment.amountPaise` holds the full price — and `payment_legs_sum_to_amount`
     // explicitly carves that shape out, so the booking commits, earnings accrue
     // at full value and the org is never charged. Everything below is derived
     // from what this read returns.

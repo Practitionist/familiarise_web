@@ -23,12 +23,12 @@ const STATUS_ROWS = [
   {
     paymentStatus: "SUCCEEDED",
     _count: { _all: 3 },
-    _sum: { amount: BigInt(150000) },
+    _sum: { amountPaise: BigInt(150000) },
   },
   {
     paymentStatus: "PENDING",
     _count: { _all: 1 },
-    _sum: { amount: BigInt(20000) },
+    _sum: { amountPaise: BigInt(20000) },
   },
 ];
 
@@ -56,7 +56,7 @@ describe("getOperatorDashboardStats", () => {
       by: ["paymentStatus"],
       where: { paymentStatus: { in: ["SUCCEEDED", "PENDING", "EXPIRED"] } },
       _count: { _all: true },
-      _sum: { amount: true },
+      _sum: { amountPaise: true },
     });
     expect(mockPrisma.payment.aggregate).not.toHaveBeenCalled();
     expect(stats).toMatchObject({

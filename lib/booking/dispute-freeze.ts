@@ -388,7 +388,7 @@ export async function flushFreezeNotices(
 const VERDICT_SELECT = {
   id: true,
   userId: true,
-  amount: true,
+  amountPaise: true,
   paymentIntent: true,
   createdAt: true,
   refunds: REFUNDABLE_BALANCE_SELECT.refunds,

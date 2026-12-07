@@ -20,7 +20,7 @@ import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 it("records the alarm with the transaction client it was handed", async () => {
   const payment = (id: string) => ({
     id,
-    amount: 50_000,
+    amountPaise: 50_000,
     paymentIntent: `order_${id}`,
     refunds: [],
     disputes: [],

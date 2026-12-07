@@ -141,7 +141,7 @@ export async function GET(req: NextRequest) {
         createdAt: d.createdAt,
         payment: {
           id: d.payment.id,
-          amount: d.payment.amount,
+          amountPaise: d.payment.amountPaise,
           user: d.payment.user,
           appointment: d.payment.appointment,
         },

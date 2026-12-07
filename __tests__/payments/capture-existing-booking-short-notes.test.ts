@@ -259,7 +259,7 @@ function primePayment(booked: BookedType | null) {
   const row = {
     id: "pay1",
     paymentIntent: "order_1",
-    amount: 599400,
+    amountPaise: 599400,
     currency: "INR",
     paymentStatus: "PENDING",
     gatewayPaymentId: null,

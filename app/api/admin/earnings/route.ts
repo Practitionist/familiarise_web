@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
           payment: {
             select: {
               id: true,
-              amount: true,
+              amountPaise: true,
               currency: true,
               user: { select: { id: true, name: true, email: true } },
               appointment: { select: BOOKING_TITLE_SELECT },

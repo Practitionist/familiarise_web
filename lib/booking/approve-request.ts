@@ -310,7 +310,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         ),
         paymentId: paymentResult.paymentId,
         appointmentId: row.appointment?.id ?? row.id,
-        amount: paymentResult.amount,
+        amount: paymentResult.amountPaise,
         currency: paymentResult.currency,
         consultantName,
         appointmentType: "CONSULTATION",
@@ -333,7 +333,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         name: row.requestedBy.user.name || "User",
         consultantName,
         appointmentType: args.kind,
-        amount: paymentResult.amount,
+        amount: paymentResult.amountPaise,
         currency: paymentResult.currency,
         paymentUrl,
         expiresAt,
@@ -354,7 +354,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
   return {
     status: "minted",
     paymentUrl,
-    paymentAmount: paymentResult.amount,
+    paymentAmount: paymentResult.amountPaise,
     paymentCurrency: paymentResult.currency,
     payExpiresAt: expiresAt,
   };

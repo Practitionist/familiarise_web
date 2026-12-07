@@ -127,7 +127,7 @@ const mockedRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function payment() {
   return {
     id: PAYMENT_ID,
-    amount: 100_000,
+    amountPaise: 100_000,
     originalAmount: 100_000,
     createdAt: new Date("2026-07-30T00:00:00Z"),
     appointment: {

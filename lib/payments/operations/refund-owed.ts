@@ -331,7 +331,7 @@ async function endEmptyDrive(
           const row = await tx.payment.findUnique({
             where: { id: marker.paymentId },
             select: {
-              amount: true,
+              amountPaise: true,
               refundOwedKey: true,
               refundOwedPaise: true,
               ...REFUNDABLE_BALANCE_SELECT,
@@ -359,7 +359,7 @@ async function endEmptyDrive(
           }
           if (
             mode === "rest" ||
-            refundableBalancePaise(Number(row.amount), row) > 0
+            refundableBalancePaise(Number(row.amountPaise), row) > 0
           ) {
             return changed;
           }
@@ -849,7 +849,7 @@ async function topUpOwedPaise(
   if (held.paise === null) return 0;
   const payment = await tx.payment.findUnique({
     where: { id: marker.paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
@@ -861,7 +861,8 @@ async function topUpOwedPaise(
     select: { id: true },
   });
   const left =
-    owedBalancePaise(Number(payment.amount), payment) - (sent ? 0 : held.paise);
+    owedBalancePaise(Number(payment.amountPaise), payment) -
+    (sent ? 0 : held.paise);
   return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
 
@@ -1154,9 +1155,9 @@ async function refundUpToBalance(
 async function refundablePaiseOf(paymentId: string): Promise<number> {
   const row = await prisma.payment.findUnique({
     where: { id: paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return row ? refundableBalancePaise(Number(row.amount), row) : 0;
+  return row ? refundableBalancePaise(Number(row.amountPaise), row) : 0;
 }
 
 /** Clears the marker by CAS on its key; a lost clear is re-settled by the sweep's replay. */

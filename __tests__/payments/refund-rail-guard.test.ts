@@ -25,7 +25,7 @@ describe("refundPayment — gateway rail only", () => {
     async (paymentIntent) => {
       paymentFindUnique.mockResolvedValueOnce({
         id: "pay-1",
-        amount: 10_000,
+        amountPaise: 10_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentGateway: "RAZORPAY",

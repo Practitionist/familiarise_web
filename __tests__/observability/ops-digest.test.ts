@@ -112,7 +112,9 @@ const mockDb = {
     aggregate: jest.fn(async () => ({ _max: { receivedAt: null } })),
   },
   payment: {
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0, taxAmount: 0 } })),
+    aggregate: jest.fn(async () => ({
+      _sum: { amountPaise: 0, taxAmount: 0 },
+    })),
     findFirst: jest.fn(async () => null),
   },
   referralCreditUsage: {

@@ -232,7 +232,7 @@ export async function GET() {
         take: 200,
         select: {
           id: true,
-          amount: true,
+          amountPaise: true,
           currency: true,
           paymentStatus: true,
           paymentGateway: true,

@@ -369,14 +369,14 @@ export async function webinarHold(at: {
 function atGateway(
   appointmentId: string,
   buyer: { userId: string },
-  order: { id: string; paymentIntent: string; amount: number },
+  order: { id: string; paymentIntent: string; amountPaise: number },
   notes: Record<string, string>,
   at: { paymentStartedAt: Date },
 ) {
   const payment = capturedPayment({
     orderId: order.paymentIntent,
     paymentId: `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
-    amountPaise: order.amount,
+    amountPaise: order.amountPaise,
     notes,
     startedAt: at.paymentStartedAt,
   });

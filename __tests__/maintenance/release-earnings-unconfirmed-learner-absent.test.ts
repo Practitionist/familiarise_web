@@ -54,7 +54,7 @@ function seed(
   };
   const payment: Row = {
     id: "pay_1",
-    amount: 100_000,
+    amountPaise: 100_000,
     organizationId: "org_sponsor",
     appointmentId: "apt_1",
     refunds: [],
@@ -110,7 +110,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
     });
     const payment: Row = {
       id: "pay_plan",
-      amount: 400_000,
+      amountPaise: 400_000,
       organizationId: null,
       appointmentId: "apt_plan",
       refunds: [],

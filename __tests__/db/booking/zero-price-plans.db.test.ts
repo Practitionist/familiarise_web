@@ -97,7 +97,7 @@ async function expectFreeSettledPayment(userId: string) {
   expect(gateway.createPaymentIntent).not.toHaveBeenCalled();
   const payment = await prisma.payment.findFirstOrThrow({ where: { userId } });
   expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
+  expect(Number(payment.amountPaise)).toBe(0);
   expect(payment.appointmentId).not.toBeNull();
   expect(
     await prisma.ledgerTransaction.count({ where: { paymentId: payment.id } }),
@@ -262,7 +262,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
   const buyer = await seedBuyer();
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(9_000),
+      amountPaise: BigInt(9_000),
       originalAmount: BigInt(0),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

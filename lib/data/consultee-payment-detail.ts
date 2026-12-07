@@ -135,7 +135,7 @@ export async function readConsulteePaymentDetail(args: {
     .filter((c) => !isSponsoredPayment(c))
     .map((c) => ({
       id: c.id,
-      amountPaise: Number(c.amount),
+      amountPaise: Number(c.amountPaise),
       currency: c.currency,
     }));
 

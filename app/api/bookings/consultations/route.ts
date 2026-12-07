@@ -379,7 +379,7 @@ export async function PATCH(request: NextRequest) {
               select: {
                 id: true,
                 paymentStatus: true,
-                amount: true,
+                amountPaise: true,
                 currency: true,
               },
             },

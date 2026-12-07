@@ -360,7 +360,7 @@ describe("the batched loader and library pages", () => {
       participants: [],
       payment: [
         {
-          amount: 50_000,
+          amountPaise: 50_000,
           refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
         },
       ],
@@ -539,7 +539,7 @@ describe("co-host playback scope", () => {
 
 describe("the recordings list's 1:1 previews", () => {
   const refunded = (amountPaise: number) => ({
-    amount: 50_000,
+    amountPaise: 50_000,
     paymentIntent: "order_1",
     refunds: [{ amountPaise, status: "SUCCEEDED", metadata: null }],
   });

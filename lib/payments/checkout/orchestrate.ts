@@ -500,7 +500,7 @@ export async function handleCheckout(
           id: reusableOrder.paymentIntent,
           client_secret: null,
         },
-        amount: Number(reusableOrder.amount),
+        amount: Number(reusableOrder.amountPaise),
         currency: reusableOrder.currency,
         isMockPayment: reusableOrder.isMockPayment,
         // #1437 — PENDING reuse is always a real gateway hold (mock/zero/

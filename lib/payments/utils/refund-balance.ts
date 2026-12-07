@@ -36,10 +36,10 @@ export function refundedPaise(refunds: RefundLike[]): number {
  * revocation (disputes LOST/CHARGE_REFUNDED) is deferred.
  */
 export function isPaymentEntitled(payment: {
-  amount: number;
+  amountPaise: number;
   refunds: RefundLike[];
 }): boolean {
-  return refundedPaise(payment.refunds) < payment.amount;
+  return refundedPaise(payment.refunds) < payment.amountPaise;
 }
 
 /** A refund that moved or is moving value back; FAILED/CANCELLED never did. */
@@ -73,19 +73,19 @@ type RefundWithMetadata = RefundLike & { metadata: Prisma.JsonValue | null };
  */
 export function isFullyRefundedPurchase(
   payments: readonly {
-    amount: number;
+    amountPaise: number;
     paymentIntent: string;
     refunds: RefundWithMetadata[];
   }[],
 ): boolean {
   const bought = payments.filter(
     (payment) =>
-      payment.amount > 0 || isFreeCreditIntent(payment.paymentIntent),
+      payment.amountPaise > 0 || isFreeCreditIntent(payment.paymentIntent),
   );
   return (
     bought.length > 0 &&
     bought.every((payment) =>
-      payment.amount > 0
+      payment.amountPaise > 0
         ? !isPaymentEntitled(payment)
         : payment.refunds.some(
             (refund) =>

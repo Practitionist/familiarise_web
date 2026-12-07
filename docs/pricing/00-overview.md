@@ -29,7 +29,7 @@ The display is computed by `buyerDisplayPricePaise()` in `lib/payments/pricing/d
 1. Start from `basePaise`, the list price (stored as `Payment.originalAmount`).
 2. Subtract the discount: the code discount (`computeDiscountPaise()`) plus the welcome discount. A welcome discount is dropped whenever a code is present, so at most one pre-tax modifier applies.
 3. Charge GST on the discounted base (`determineTax()`); stored as `Payment.taxAmount`.
-4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amount`, the gateway charge.
+4. Subtract referral credits from the tax-inclusive total; the result is `Payment.amountPaise`, the gateway charge.
 
 ### Discount codes
 
@@ -49,7 +49,7 @@ A buyer who signed up through a consumer referral gets a pre-tax discount on the
 
 ### Referral credits
 
-Credits are money a referrer has earned, spent after tax. `creditCapPaise()` (`lib/referrals/promo-math.ts`) limits credits plus the welcome discount to `creditCapBps` of the list price, where `creditCapBps = min(ReferralProgramConfig.redemptionCapBps, platform fee bps)`. Credits are redeemable only when the tax-inclusive total reaches `MIN_CREDIT_REDEMPTION_PAISE` (₹500, `lib/referrals/constants.ts`). A spent credit is a `REFERRAL_CREDIT` payment leg. The leg is excluded from the `payment_legs_sum_to_amount` trigger sum because `Payment.amount` is already net of it (`prisma/sql/payment-legs-triggers.sql`). Credits do not reduce the GST base: they are consideration, so GST stays on the pre-credit value.
+Credits are money a referrer has earned, spent after tax. `creditCapPaise()` (`lib/referrals/promo-math.ts`) limits credits plus the welcome discount to `creditCapBps` of the list price, where `creditCapBps = min(ReferralProgramConfig.redemptionCapBps, platform fee bps)`. Credits are redeemable only when the tax-inclusive total reaches `MIN_CREDIT_REDEMPTION_PAISE` (₹500, `lib/referrals/constants.ts`). A spent credit is a `REFERRAL_CREDIT` payment leg. The leg is excluded from the `payment_legs_sum_to_amount` trigger sum because `Payment.amountPaise` is already net of it (`prisma/sql/payment-legs-triggers.sql`). Credits do not reduce the GST base: they are consideration, so GST stays on the pre-credit value.
 
 ### The platform fee: two rates and attribution
 
