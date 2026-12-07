@@ -42,6 +42,18 @@ const EXEMPT: Record<string, string> = {
     "Joins a waitlist; the seat checks it imports only read.",
   "DELETE /api/scheduling/event-waitlist":
     "Leaves a waitlist; the seat checks it imports only read.",
+  "POST /api/staff/moderation/reports/[reportId]/action":
+    "Its ban and suspension cancel bookings and refund after commit, so its handler refuses them in maintenance before the commit; other actions refund nothing.",
+  "PATCH /api/admin/team/members/[userId]":
+    "A suspension cancels bookings and refunds after commit, so its handler refuses it in maintenance before the commit; reactivation refunds nothing.",
+  "POST /api/staff/moderation/reports/[reportId]/unban":
+    "Lifts a ban and restores Stream access; refunds nothing.",
+  "POST /api/support/cases/[caseId]/actions":
+    "Its refunding branches are gated inside: refund review through its money door, a conduct-removal overturn in performCaseAction; other actions refund nothing.",
+  "POST /api/support/appeals":
+    "Opens an appeal case; imports only the case error type.",
+  "POST /api/support/evidence/[requestId]":
+    "Answers an evidence request; imports only the recipients helper.",
   "POST /api/meetings/[meetingId]/remove": REMOVAL,
   "POST /api/participants/class/[classId]/remove": REMOVAL,
   "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
@@ -101,10 +113,43 @@ const BOOKING_WRITERS = new Set(
     .map((file) => path.relative(REPO_ROOT, file).split(path.sep).join("/")),
 );
 
+function libFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return libFiles(full);
+    return entry.name.endsWith(".ts") ? [full] : [];
+  });
+}
+const repoPath = (file: string) =>
+  path.relative(REPO_ROOT, file).split(path.sep).join("/");
+
+/** Modules that call the refund front door, `driveRefundOwed`, often after their own commit. */
+const REFUND_DOOR_IMPORT =
+  /import\s*{[^}]*\bdriveRefundOwed\b[^}]*}\s*from\s*["'][^"']*refund-owed["']/;
+const REFUND_CALLERS = new Set(
+  libFiles(path.join(REPO_ROOT, "lib"))
+    .filter((file) => REFUND_DOOR_IMPORT.test(fs.readFileSync(file, "utf8")))
+    .map(repoPath),
+);
+
+/** Domain orchestrators one step in front of a refund caller, as moderation side effects are. */
+const REFUND_FRONTS = new Set(
+  ["moderation", "support", "booking", "api"]
+    .flatMap((domain) => libFiles(path.join(REPO_ROOT, "lib", domain)))
+    .filter((file) =>
+      importedModules(file, fs.readFileSync(file, "utf8")).some((module) =>
+        REFUND_CALLERS.has(module),
+      ),
+    )
+    .map(repoPath),
+);
+
 const isWriterModule = (module: string) =>
   PAYMENT_WRITERS.test(module) ||
   module === SESSION_OUTCOMES ||
-  BOOKING_WRITERS.has(module);
+  BOOKING_WRITERS.has(module) ||
+  REFUND_CALLERS.has(module) ||
+  REFUND_FRONTS.has(module);
 
 const moneyWrites = routeFiles(API_ROOT).flatMap((file) => {
   const route = `/api/${path
@@ -124,6 +169,17 @@ const moneyWrites = routeFiles(API_ROOT).flatMap((file) => {
 
 it("finds the money writes it guards", () => {
   expect(moneyWrites.length).toBeGreaterThan(50);
+});
+
+it("counts the writes that reach the refund door after their commit", () => {
+  expect(REFUND_CALLERS).toContain("lib/moderation/cancel-user-engagements.ts");
+  expect(REFUND_FRONTS).toContain("lib/moderation/side-effects.ts");
+  expect(moneyWrites.map((w) => w.key)).toEqual(
+    expect.arrayContaining([
+      "POST /api/staff/moderation/reports/[reportId]/action",
+      "PATCH /api/admin/team/members/[userId]",
+    ]),
+  );
 });
 
 it("counts the session-outcome and incident-rebook writes, whose paths name no money", () => {
