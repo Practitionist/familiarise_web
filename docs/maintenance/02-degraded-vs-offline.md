@@ -11,7 +11,7 @@
 | Booking cancellations                    | Never implicit          | Never implicit                                  |
 | Better Stack                             | No new incident         | Best-effort incident with bounded request       |
 
-`lib/maintenance-edge.ts` defines the current route exemptions and DEGRADED write patterns. Auth, webhook ingestion, health and ADMIN maintenance control remain exempt. Bypass credentials are privileged operational access; browser cookies use signed expiry tokens. Keep the raw bypass secret out of browser cookie values.
+`lib/maintenance-edge.ts` defines the current route exemptions and DEGRADED write patterns. Every money write is on that list: booking checkout, the digital-product purchase, free claim and capture verify, the expert payout-account writes, the organisation payout and expert-payout routing writes, and the admin money doors. `__tests__/maintenance/money-write-coverage.test.ts` fails when an `app/api` write whose path names money is neither on the list nor on its short, reasoned exemption list. Auth, webhook ingestion, health and ADMIN maintenance control remain exempt. Bypass credentials are privileged operational access; browser cookies use signed expiry tokens. Keep the raw bypass secret out of browser cookie values.
 
 DEGRADED also blocks the admin money-write surfaces: manual capture/refund/payout actions, wallet and earning repairs, financial freezes/releases, and support actions that move money or release payout holds. The current deny patterns and named support gates remain in lib/maintenance-edge.ts and the canonical support services. A maintenance bypass does not bypass those financial write guards.
 
@@ -33,4 +33,4 @@ The ETA is informational. Only successful ADMIN recovery publishes OFF. Failed h
 
 ## Deprecated & Superseded Approaches
 
-An absent Redis phase used to be treated as OFF, and an unreadable cron phase allowed jobs to proceed. After that, unreadable state refused every guarded job and every non-exempt write; the Postgres fallback for jobs and the money-and-booking-only edge rule replaced it. Active keys formerly expired after ETA plus grace. OFFLINE used to call the booking freeze automatically. These behaviors are replaced by explicit state, fail-closed mutation gates and separate confirmed remediation.
+An absent Redis phase used to be treated as OFF, and an unreadable cron phase allowed jobs to proceed. After that, unreadable state refused every guarded job and every non-exempt write; the Postgres fallback for jobs and the money-and-booking-only edge rule replaced it. The standalone sale and the payout-account writes were once open in DEGRADED; they joined the list with the coverage test. Active keys formerly expired after ETA plus grace. OFFLINE used to call the booking freeze automatically. These behaviors are replaced by explicit state, fail-closed mutation gates and separate confirmed remediation.

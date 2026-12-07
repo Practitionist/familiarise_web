@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 7 December 2026 (tracker issue #3265, section 1, rows "Health", "Redis outage" and "Fleet switch"). Built in pull request #3268.
 - **Date**: 2026-12-07
 - **Author**: Platform engineering
-- **Related**: issue #3257, section 5.3 "3b. Readiness and Redis-outage pull request"; issue #2707 (the earlier combined pull request this replaces in part).
+- **Related**: issue #3257, section 5.3 "3b. Readiness and Redis-outage pull request"; issue #2707 (the earlier combined pull request this replaces in part); issue #3007 (the standalone sale open in DEGRADED).
 - **Supersedes**: the fail-closed-everywhere rule for unreadable maintenance state in [DEGRADED and OFFLINE](../maintenance/02-degraded-vs-offline.md) and [the money gate](../finance/70-operations/03-maintenance-gate-and-recovery.md).
 
 ## Context
@@ -79,9 +79,9 @@ The drills the owner's 4 December review asked for are automated:
 - (e): `__tests__/maintenance/cron-tick-outcomes.test.ts`, "drill (e): an unreadable fleet switch still runs the tick, logs it and counts it in the summary".
 - (f): `__tests__/db/fleet-switch-leases.db.test.ts` on real Postgres: a second host cannot take a lease the first holds, two hosts racing for a free lease run the job once, and two dispatches of one five-minute slot get one tick claim.
 
-## Open question for the owner
+### 6. Every money write is on the DEGRADED list, and a test keeps it so
 
-The edge rule closes exactly `WRITE_BLOCKED_IN_DEGRADED`, and that list misses some money writes, which therefore now proceed while the state is unreadable (as they already did in a readable DEGRADED): `POST /api/digital-products/[productId]/purchase`, `POST /api/digital-products/[productId]/claim`, `POST /api/digital-products/purchases/[purchaseId]/verify` (which can confirm a capture), the payout-account writes under `/api/consultant/payout-accounts` (create, change, delete, freeze, reverse penny drop) and `PATCH /api/organizations/[orgId]/expert-payout-routing`. None of these routes checks maintenance itself. Adding them to the list would also block them in DEGRADED; that is a money rule for the owner, so this pull request does not change the list.
+Review found money writes missing from `WRITE_BLOCKED_IN_DEGRADED`, which the narrower edge rule would have opened while the state is unreadable, and which were already open in a readable DEGRADED: `POST /api/digital-products/[productId]/purchase`, `POST /api/digital-products/[productId]/claim`, `POST /api/digital-products/purchases/[purchaseId]/verify` (which can confirm a capture), every write under `/api/consultant/payout-accounts` (create, change, delete, freeze, reverse penny drop) and `PATCH /api/organizations/[orgId]/expert-payout-routing`. None checks maintenance itself. The owner decided on 7 December to add them to the list, so they are refused in DEGRADED, in OFFLINE and while the phase is unreadable. `__tests__/maintenance/money-write-coverage.test.ts` walks every `app/api` route file that exports `POST`, `PUT`, `PATCH` or `DELETE` under a path naming money and fails unless the write is on the list, is maintenance-exempt (webhooks), or is on a three-entry exemption list with a reviewed reason: `POST /api/payments/discounts/validate` (writes nothing), `POST /api/incidents/remedies/[remedyId]/refund-now` (only brings the remedy's due date forward; the settle job that refunds is held) and `PATCH /api/organizations/[orgId]/billing-account` (account settings that move no money).
 
 ## Consequences
 
