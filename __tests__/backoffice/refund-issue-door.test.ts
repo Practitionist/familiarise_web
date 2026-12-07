@@ -18,11 +18,24 @@ jest.mock("../../lib/backoffice/money-limit", () =>
 jest.mock("../../lib/backoffice/refund-eligibility", () =>
   jest.requireActual("../fixtures/ops-door-mocks").openRefundDoorModule(),
 );
+/** Today's figures: the refundable balance and the ladder quote the run re-prices against. */
+const mockRefundable = jest.fn(async (_paymentId: string) => 0);
+const mockLadder = jest.fn(async (_paymentId: string, _pct: number) => ({
+  amountPaise: 0,
+  proratedBasePaise: 0,
+}));
+jest.mock("../../lib/backoffice/refund-doors", () => ({
+  ...jest.requireActual("../../lib/backoffice/refund-doors"),
+  refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
+  ladderOverrideAmount: (paymentId: string, pct: number) =>
+    mockLadder(paymentId, pct),
+}));
 const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: (a: unknown) => create(a) },
+    opsActionProposal: { updateMany: async () => ({ count: 1 }) },
     refund: {
       findUnique: async () => ({
         metadata: {
@@ -65,6 +78,8 @@ jest.mock("../../lib/payments/operations/refund", () => {
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/refunds/issue/route";
+import { POST as legacy } from "../../app/api/admin/refunds/route";
+import { assertRefundDoorOpen } from "../../lib/backoffice/refund-eligibility";
 import { RefundGatewayError } from "../../lib/payments/operations/refund";
 import { TOP_UP_PRESET_BODY } from "../fixtures/top-up-preset";
 
@@ -137,4 +152,166 @@ it("refuses a held top-up of another payment, before any refund", async () => {
   });
   expect(res.status).toBe(400);
   expect(refundBookingPayment.mock.calls.length).toBe(calls);
+});
+
+describe("a refund sends the figure its second-approver check cleared", () => {
+  const KEY = "31111111-2222-4333-8444-555555555555";
+  const lastSent = () => refundBookingPayment.mock.calls.at(-1)?.[0];
+  const direct = (body: Record<string, unknown>) =>
+    POST(
+      new NextRequest("https://x.test/api/admin/refunds/issue", {
+        method: "POST",
+        body: JSON.stringify({
+          paymentId: "pay_1",
+          idempotencyKey: KEY,
+          reason: "learner asked for a refund",
+          ...body,
+        }),
+      }),
+      { params: Promise.resolve({}) },
+    );
+  /** A proposal a second admin approved at `amountPaise`, replayed through the door. */
+  const approved = (body: Record<string, unknown>, amountPaise: number) =>
+    POST.executeApproved({
+      proposal: {
+        id: "prop_1",
+        action:
+          body.tierOverridePct === undefined
+            ? "refund.issue"
+            : "refund.override",
+        requestBody: {
+          paymentId: "pay_1",
+          idempotencyKey: KEY,
+          reason: "learner asked for a refund",
+          ...body,
+        },
+        routeParams: {},
+        proposedById: "admin_a",
+        amountPaise,
+      },
+      actor: { userId: "admin_b", role: "ADMIN" },
+    });
+
+  beforeEach(() => {
+    refundBookingPayment.mockReset();
+    refundBookingPayment.mockResolvedValue({
+      refundId: "ref_9",
+      amountRefundedPaise: 0,
+      status: "SUCCEEDED",
+    });
+    mockRefundable.mockReset();
+    mockLadder.mockReset();
+  });
+
+  it("an unheld full refund sends the balance it was priced at", async () => {
+    mockRefundable.mockResolvedValue(2_000_000);
+    expect((await direct({})).status).toBe(200);
+    expect(lastSent()).toMatchObject({
+      amountPaise: 2_000_000,
+      replayOnly: false,
+    });
+  });
+
+  it("an approved full refund sends the approved amount", async () => {
+    mockRefundable.mockResolvedValue(3_000_000);
+    await approved({}, 3_000_000);
+    expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
+  });
+
+  it.each([
+    ["grew", 4_000_000],
+    ["shrank", 1_500_000],
+  ])(
+    "an approved full refund whose balance %s is refused, sending nothing",
+    async (_moved, quotePaise) => {
+      mockRefundable.mockResolvedValue(quotePaise);
+      await expect(approved({}, 3_000_000)).rejects.toMatchObject({
+        code: "REFUND_QUOTE_CHANGED",
+        detail: { clearedPaise: 3_000_000, quotePaise },
+      });
+      expect(refundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it("an unheld override whose quote moved since it was priced is refused", async () => {
+    mockLadder
+      .mockResolvedValueOnce({ amountPaise: 10_000, proratedBasePaise: 0 })
+      .mockResolvedValueOnce({ amountPaise: 3_000_000, proratedBasePaise: 0 });
+    const res = await direct({ tierOverridePct: 60 });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "REFUND_QUOTE_CHANGED",
+      clearedPaise: 10_000,
+      quotePaise: 3_000_000,
+    });
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+
+    mockLadder.mockResolvedValue({ amountPaise: 10_000, proratedBasePaise: 0 });
+    expect((await direct({ tierOverridePct: 60 })).status).toBe(200);
+    expect(lastSent()).toMatchObject({ amountPaise: 10_000 });
+  });
+
+  it("an approved override sends the approved quote, and is refused when today's quote differs", async () => {
+    mockLadder.mockResolvedValue({
+      amountPaise: 3_000_000,
+      proratedBasePaise: 0,
+    });
+    await approved({ tierOverridePct: 60 }, 3_000_000);
+    expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
+
+    refundBookingPayment.mockClear();
+    mockLadder.mockResolvedValue({
+      amountPaise: 2_000_000,
+      proratedBasePaise: 0,
+    });
+    await expect(
+      approved({ tierOverridePct: 60 }, 3_000_000),
+    ).rejects.toMatchObject({ code: "REFUND_QUOTE_CHANGED" });
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("an explicit amount is sent as given, without re-pricing", async () => {
+    expect((await direct({ amountPaise: 100 })).status).toBe(200);
+    expect(lastSent()).toMatchObject({ amountPaise: 100 });
+    expect(mockRefundable).not.toHaveBeenCalled();
+  });
+
+  it("a credit-funded full refund, priced at ₹0, sends no amount", async () => {
+    mockRefundable.mockResolvedValue(0);
+    expect((await direct({})).status).toBe(200);
+    expect(lastSent()).toMatchObject({ amountPaise: undefined });
+  });
+
+  it("a replay sends no amount and may only answer the stored refund", async () => {
+    jest
+      .mocked(assertRefundDoorOpen)
+      .mockResolvedValueOnce({ amountPaise: 2_000_000 })
+      .mockResolvedValueOnce({ amountPaise: 2_000_000 });
+    expect((await direct({})).status).toBe(200);
+    expect(lastSent()).toMatchObject({
+      amountPaise: undefined,
+      replayOnly: true,
+    });
+    expect(mockRefundable).not.toHaveBeenCalled();
+  });
+
+  it("the legacy door's approved full refund sends the approved amount", async () => {
+    mockRefundable.mockResolvedValue(3_000_000);
+    await legacy.executeApproved({
+      proposal: {
+        id: "prop_2",
+        action: "refund.issue",
+        requestBody: {
+          paymentId: "pay_1",
+          idempotencyKey: "admin-refund-key-0001",
+          reason: "learner asked for a refund",
+        },
+        routeParams: {},
+        proposedById: "admin_a",
+        amountPaise: 3_000_000,
+      },
+      actor: { userId: "admin_b", role: "ADMIN" },
+    });
+    expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
+  });
 });

@@ -17,6 +17,8 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
+  assertQuoteUnchanged,
+  clearedRefundPaise,
   refundableEventPaise,
   refundablePaymentPaise,
   refundInFlightOr,
@@ -211,9 +213,20 @@ const refundDoor = withOpsAction(
           body.amountPaise,
         );
         if (priced?.replay && !replay) throw new RefundReplayExpiredError();
+        let amountPaise = body.amountPaise;
+        if (!replay && amountPaise === undefined) {
+          // A full refund sends what was priced or approved, refused if the balance moved since.
+          const cleared = clearedRefundPaise(priced);
+          assertQuoteUnchanged(
+            cleared,
+            await refundablePaymentPaise(paymentId),
+          );
+          // A credit-funded booking prices at ₹0, and its rail takes no amount.
+          amountPaise = cleared || undefined;
+        }
         const result = await refundBookingPayment({
           paymentId,
-          amountPaise: body.amountPaise,
+          amountPaise,
           reason: `admin refund: ${body.reason}`,
           initiatedByUserId: actor.userId,
           dedupeKey,
@@ -224,10 +237,7 @@ const refundDoor = withOpsAction(
           // Priced unheld as a replay, so the writer may only answer the stored refund.
           replayOnly: priced?.replay === true,
         }).catch((err: unknown) =>
-          refundInFlightOr(err, dedupeKey, {
-            paymentId,
-            amountPaise: body.amountPaise,
-          }),
+          refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
         );
         return {
           target: refundTarget(body),

@@ -74,13 +74,13 @@ export async function seedSeatBuyer() {
   return { userId };
 }
 
-/** A seat already held on the webinar with its own payment (e.g. a buyer mid-checkout). */
+/** A seat already held on the webinar with its own payment (e.g. a buyer mid-checkout), ₹500 unless priced. */
 export async function seedHeldSeat(
   webinar: SeededWebinar,
-  args: { status: PaymentStatus; expiresAt: Date | null },
+  args: { status: PaymentStatus; expiresAt: Date | null; pricePaise?: number },
 ) {
   const buyer = await seedSeatBuyer();
-  const price = BigInt(50_000);
+  const price = BigInt(args.pricePaise ?? 50_000);
   const payment = await prisma.payment.create({
     data: {
       amountPaise: price,

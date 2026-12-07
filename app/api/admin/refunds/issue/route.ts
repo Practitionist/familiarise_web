@@ -1,10 +1,15 @@
 import { z } from "zod";
 
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  withOpsAction,
+  type PricedRequest,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
+  assertQuoteUnchanged,
   assertSessionRefundable,
+  clearedRefundPaise,
   ladderOverrideAmount,
   refundablePaymentPaise,
   refundInFlightOr,
@@ -41,6 +46,30 @@ function replayAmount(body: {
   occurrenceId?: string;
 }): number | undefined {
   return body.occurrenceId ? undefined : body.amountPaise;
+}
+
+/**
+ * What a non-replay run sends: the figure its second-approver check cleared, refused when the
+ * same rule prices it differently now. An explicit amount is the writer's to check against the balance.
+ */
+async function clearedIssueAmount(
+  body: { paymentId: string; amountPaise?: number; tierOverridePct?: number },
+  priced: PricedRequest | undefined,
+): Promise<number | undefined> {
+  if (body.amountPaise !== undefined) return body.amountPaise;
+  const cleared = clearedRefundPaise(priced);
+  if (body.tierOverridePct !== undefined) {
+    // An approved override whose ladder quote has moved is refused, never re-priced or capped.
+    const today = await ladderOverrideAmount(
+      body.paymentId,
+      body.tierOverridePct,
+    );
+    assertQuoteUnchanged(cleared, today.amountPaise);
+    return cleared;
+  }
+  assertQuoteUnchanged(cleared, await refundablePaymentPaise(body.paymentId));
+  // A credit-funded booking prices at ₹0, and its rail takes no amount.
+  return cleared || undefined;
 }
 
 /**
@@ -94,19 +123,18 @@ export const POST = withOpsAction(
         replayAmount(body),
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-      // A replayed override keeps the amount it sent, not one priced on today's balance.
-      const override =
-        body.tierOverridePct === undefined
-          ? null
-          : (replay ??
-            (await ladderOverrideAmount(body.paymentId, body.tierOverridePct)));
-      if (override && override.amountPaise <= 0) {
+      // A replayed override keeps the amount it sent; anything else sends what was cleared.
+      const amountPaise = replay
+        ? body.tierOverridePct === undefined
+          ? body.amountPaise
+          : replay.amountPaise
+        : await clearedIssueAmount(body, priced);
+      if (body.tierOverridePct !== undefined && (amountPaise ?? 0) <= 0) {
         throw new OpsRefusal(
           "NOTHING_TO_REFUND",
           "At that percentage nothing is owed on this booking.",
         );
       }
-      const amountPaise = override?.amountPaise ?? body.amountPaise;
       if (body.occurrenceId) {
         await assertSessionRefundable({
           paymentId: body.paymentId,

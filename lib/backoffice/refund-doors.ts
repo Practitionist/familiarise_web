@@ -18,6 +18,7 @@ import {
 } from "@/lib/payments/operations/refund";
 import { handSettledOwedSchema } from "@/lib/payments/operations/owed-refund-failure";
 import { OpsRefusal } from "./ops-refusal-error";
+import type { PricedRequest } from "./ops-action-log";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -216,6 +217,31 @@ export async function refundablePaymentPaise(
   return payment
     ? refundableBalancePaise(Number(payment.amountPaise), payment)
     : 0;
+}
+
+/** The most a non-replay refund run may send: what its second-approver check priced, or a second admin approved. */
+export function clearedRefundPaise(priced: PricedRequest | undefined): number {
+  if (!priced) {
+    throw new OpsRefusal(
+      "PROPOSAL_INVALID",
+      "This refund has no approved amount. Open it again.",
+    );
+  }
+  return priced.amountPaise;
+}
+
+/** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
+export function assertQuoteUnchanged(
+  clearedPaise: number,
+  quotePaise: number,
+): void {
+  if (clearedPaise === quotePaise) return;
+  throw new OpsRefusal(
+    "REFUND_QUOTE_CHANGED",
+    "The refundable amount changed since this refund was priced or approved. Open the refund again to see the new figure.",
+    409,
+    { clearedPaise, quotePaise },
+  );
 }
 
 /** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */

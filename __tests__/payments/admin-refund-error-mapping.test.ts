@@ -48,6 +48,7 @@ jest.mock("../../lib/payments/operations/refund", () => {
   };
 });
 jest.mock("../../lib/backoffice/refund-doors", () => ({
+  ...jest.requireActual("../../lib/backoffice/refund-doors"),
   refundInFlightOr: async (err: unknown) => {
     throw err;
   },
