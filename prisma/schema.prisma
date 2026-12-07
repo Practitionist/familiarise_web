@@ -78,8 +78,8 @@ model User {
   rescheduleRequestsResolved  RescheduleRequest[]      @relation("RescheduleResolver")
   rescheduleTimesProposed     RescheduleProposedTime[] @relation("ProposedTimeAuthor")
 
-  // Newsletter signup, when the subscriber was signed in at the time.
-  newsletterSubscriptions NewsletterSubscriber[]
+  // Newsletter signup, when the member was signed in at the time.
+  newsletterMailingListMemberships NewsletterMailingListMember[]
 
   // Platform feedback and support
   platformFeedback    PlatformFeedback[]
@@ -1653,7 +1653,7 @@ model BillingAccount {
   fundingSource FundingSource
 
   // WALLET funding (GLG-style)
-  walletBalancePaise BigInt? @map("walletBalance")
+  walletBalancePaise BigInt?       @map("walletBalance")
   walletTopUps       WalletTopUp[]
 
   // INVOICE funding
@@ -4797,15 +4797,15 @@ model Topic {
   updatedAt DateTime @updatedAt
 }
 
-// Newsletter subscribers: the marketing email list.
-model NewsletterSubscriber {
+// The newsletter mailing list: one row per address that asked for product news.
+model NewsletterMailingListMember {
   id    String  @id @default(uuid())
   email String  @unique
   name  String?
 
-  status NewsletterStatus @default(PENDING)
-  source NewsletterSource @default(FOOTER)
-  tags   String[]         @default([])
+  status NewsletterMailingListMemberStatus @default(PENDING)
+  source NewsletterMailingListMemberSource @default(FOOTER)
+  tags   String[]                          @default([])
 
   // Set when a signed-in user subscribes. SetNull so deleting the account does
   // not resurrect an address that had already been suppressed.
@@ -4828,21 +4828,26 @@ model NewsletterSubscriber {
   @@index([status, createdAt])
   @@index([source])
   @@index([userId])
+  @@map("NewsletterSubscriber")
 }
 
-enum NewsletterStatus {
+enum NewsletterMailingListMemberStatus {
   PENDING // Signed up, confirmation email sent, not yet confirmed
   SUBSCRIBED
   UNSUBSCRIBED
   BOUNCED
+
+  @@map("NewsletterStatus")
 }
 
-enum NewsletterSource {
+enum NewsletterMailingListMemberSource {
   LANDING_PAGE
   FOOTER
   BLOG
   USE_CASE_PAGE
   IMPORT
+
+  @@map("NewsletterSource")
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window

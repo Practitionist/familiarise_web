@@ -8,7 +8,11 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
-import { Prisma, NewsletterSource, NewsletterStatus } from "@prisma/client";
+import {
+  Prisma,
+  NewsletterMailingListMemberSource,
+  NewsletterMailingListMemberStatus,
+} from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { canSignLinks } from "@/lib/auth/link-signing";
 import {
@@ -33,7 +37,7 @@ import {
 export type SubscribeInput = {
   email: string;
   name?: string | null;
-  source?: NewsletterSource;
+  source?: NewsletterMailingListMemberSource;
   tags?: string[];
   /** The signed-in account; the row is linked only when it owns the submitted address. */
   sessionUser?: { id: string; email: string; emailVerified: boolean } | null;
@@ -78,12 +82,12 @@ export async function subscribe(
     return { outcome: "CONFIRMATION_FAILED" };
   }
 
-  const existing = await prisma.newsletterSubscriber.findUnique({
+  const existing = await prisma.newsletterMailingListMember.findUnique({
     where: { email },
     select: { status: true },
   });
 
-  if (existing?.status === NewsletterStatus.SUBSCRIBED) {
+  if (existing?.status === NewsletterMailingListMemberStatus.SUBSCRIBED) {
     return { outcome: "ALREADY_SUBSCRIBED" };
   }
 
@@ -92,19 +96,19 @@ export async function subscribe(
     consentUserAgent: input.userAgent?.slice(0, 500) ?? null,
   };
 
-  await prisma.newsletterSubscriber.upsert({
+  await prisma.newsletterMailingListMember.upsert({
     where: { email },
     create: {
       email,
       name: input.name ?? null,
-      status: NewsletterStatus.PENDING,
-      source: input.source ?? NewsletterSource.FOOTER,
+      status: NewsletterMailingListMemberStatus.PENDING,
+      source: input.source ?? NewsletterMailingListMemberSource.FOOTER,
       tags: input.tags ?? [],
       userId,
       ...consent,
     },
     update: {
-      status: NewsletterStatus.PENDING,
+      status: NewsletterMailingListMemberStatus.PENDING,
       unsubscribedAt: null,
       confirmedAt: null,
       // A re-signup from a different surface retags the row; the original
@@ -125,7 +129,7 @@ export async function subscribe(
   if (!sent.success) {
     // The row is written and the address is on the list; only the email
     // failed. Report it rather than claiming a confirmation went out — the
-    // subscriber is otherwise stuck at PENDING with no way to advance.
+    // member is otherwise stuck at PENDING with no way to advance.
     // The reason is carried through so every failure isn't one flat warning;
     // neither the address nor the signed link is included.
     const reason = sent.error;
@@ -168,12 +172,12 @@ export async function confirmSubscription(params: {
 
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
-    const existing = await tx.newsletterSubscriber.findUnique({
+    const existing = await tx.newsletterMailingListMember.findUnique({
       where: { email },
       select: { status: true, name: true, consentSubjectId: true },
     });
     if (!existing) return { outcome: "INVALID" } as const;
-    if (existing.status === NewsletterStatus.SUBSCRIBED) {
+    if (existing.status === NewsletterMailingListMemberStatus.SUBSCRIBED) {
       return { outcome: "ALREADY_CONFIRMED" } as const;
     }
     // Kept once written, so a later key rotation still finds the artifact.
@@ -186,10 +190,13 @@ export async function confirmSubscription(params: {
           select: { id: true },
         })
       )?.id ?? null;
-    const { count } = await tx.newsletterSubscriber.updateMany({
-      where: { email, status: { not: NewsletterStatus.SUBSCRIBED } },
+    const { count } = await tx.newsletterMailingListMember.updateMany({
+      where: {
+        email,
+        status: { not: NewsletterMailingListMemberStatus.SUBSCRIBED },
+      },
       data: {
-        status: NewsletterStatus.SUBSCRIBED,
+        status: NewsletterMailingListMemberStatus.SUBSCRIBED,
         confirmedAt: now,
         unsubscribedAt: null,
         userId,
@@ -225,9 +232,15 @@ export async function unsubscribe(params: {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     const [row] = await lockNewsletterRows(tx, { email }, now);
-    await tx.newsletterSubscriber.updateMany({
-      where: { email, status: { not: NewsletterStatus.UNSUBSCRIBED } },
-      data: { status: NewsletterStatus.UNSUBSCRIBED, unsubscribedAt: now },
+    await tx.newsletterMailingListMember.updateMany({
+      where: {
+        email,
+        status: { not: NewsletterMailingListMemberStatus.UNSUBSCRIBED },
+      },
+      data: {
+        status: NewsletterMailingListMemberStatus.UNSUBSCRIBED,
+        unsubscribedAt: now,
+      },
     });
     await withdrawNewsletterConsent(tx, {
       email,
@@ -239,17 +252,17 @@ export async function unsubscribe(params: {
   return { ok: true };
 }
 
-export type SubscriberFilters = {
-  status?: NewsletterStatus;
-  source?: NewsletterSource;
+export type MailingListMemberFilters = {
+  status?: NewsletterMailingListMemberStatus;
+  source?: NewsletterMailingListMemberSource;
   search?: string;
   page?: number;
   perPage?: number;
 };
 
 function buildWhere(
-  filters: SubscriberFilters,
-): Prisma.NewsletterSubscriberWhereInput {
+  filters: MailingListMemberFilters,
+): Prisma.NewsletterMailingListMemberWhereInput {
   return {
     ...(filters.status ? { status: filters.status } : {}),
     ...(filters.source ? { source: filters.source } : {}),
@@ -268,13 +281,15 @@ function buildWhere(
   };
 }
 
-export async function listSubscribers(filters: SubscriberFilters) {
+export async function listMailingListMembers(
+  filters: MailingListMemberFilters,
+) {
   const page = Math.max(1, filters.page ?? 1);
   const perPage = Math.min(100, Math.max(1, filters.perPage ?? 50));
   const where = buildWhere(filters);
 
   const [items, total, byStatus] = await prisma.$transaction([
-    prisma.newsletterSubscriber.findMany({
+    prisma.newsletterMailingListMember.findMany({
       where,
       // Newest first; the id breaks a tie so a page never repeats a row.
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
@@ -292,26 +307,26 @@ export async function listSubscribers(filters: SubscriberFilters) {
         createdAt: true,
       },
     }),
-    prisma.newsletterSubscriber.count({ where }),
-    prisma.newsletterSubscriber.groupBy({
+    prisma.newsletterMailingListMember.count({ where }),
+    prisma.newsletterMailingListMember.groupBy({
       by: ["status"],
       _count: { _all: true },
     }),
   ]);
 
   const stats = Object.fromEntries(
-    Object.values(NewsletterStatus).map((status) => [
+    Object.values(NewsletterMailingListMemberStatus).map((status) => [
       status,
       byStatus.find((row) => row.status === status)?._count._all ?? 0,
     ]),
-  ) as Record<NewsletterStatus, number>;
+  ) as Record<NewsletterMailingListMemberStatus, number>;
 
   return { items, total, page, perPage, stats };
 }
 
 function roleWhere(
   role: BroadcastAudience["role"],
-): Prisma.NewsletterSubscriberWhereInput {
+): Prisma.NewsletterMailingListMemberWhereInput {
   switch (role) {
     case "EXPERT":
       return { user: { is: { consultantProfile: { isNot: null } } } };
@@ -326,9 +341,9 @@ function roleWhere(
 
 export function audienceWhere(
   audience: BroadcastAudience,
-): Prisma.NewsletterSubscriberWhereInput {
+): Prisma.NewsletterMailingListMemberWhereInput {
   return {
-    status: NewsletterStatus.SUBSCRIBED,
+    status: NewsletterMailingListMemberStatus.SUBSCRIBED,
     ...(audience.sources?.length ? { source: { in: audience.sources } } : {}),
     ...(audience.tags?.length ? { tags: { hasSome: audience.tags } } : {}),
     ...roleWhere(audience.role),
@@ -340,11 +355,11 @@ export function audienceWhere(
  * 100-recipient batch, and so its idempotency key, unchanged when new rows arrive;
  * `recentFirst` is for the warm-up only.
  */
-export function listSendableSubscribers(
+export function listSendableMailingListMembers(
   audience: BroadcastAudience,
   order: "stable" | "recentFirst",
 ) {
-  return prisma.newsletterSubscriber.findMany({
+  return prisma.newsletterMailingListMember.findMany({
     where: audienceWhere(audience),
     select: { email: true, userId: true, consentSubjectId: true },
     orderBy:
@@ -355,7 +370,7 @@ export function listSendableSubscribers(
 }
 
 /**
- * The subscribers that still hold a live `MARKETING_COMMS` artifact, on the linked
+ * The members that still hold a live `MARKETING_COMMS` artifact, on the linked
  * account or on the row's pseudonymous subject; order is kept. One read for the batch.
  */
 export async function withLiveMarketingConsent<
@@ -401,10 +416,10 @@ function csvCell(value: string | null | undefined = ""): string {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-export async function exportSubscribersCsv(
-  filters: SubscriberFilters,
+export async function exportMailingListMembersCsv(
+  filters: MailingListMemberFilters,
 ): Promise<string> {
-  const rows = await prisma.newsletterSubscriber.findMany({
+  const rows = await prisma.newsletterMailingListMember.findMany({
     where: buildWhere(filters),
     orderBy: { createdAt: "desc" },
     select: {

@@ -30,7 +30,7 @@ const tx = {
     updateMany: jest.fn(),
     findUniqueOrThrow: jest.fn(async () => ({ email: "Invitee@Example.com" })),
   },
-  newsletterSubscriber: { upsert: jest.fn() },
+  newsletterMailingListMember: { upsert: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -157,7 +157,7 @@ describe("completeOnboardingGateAction", () => {
         "MARKETING_COMMS",
       ]),
     );
-    expect(tx.newsletterSubscriber.upsert).toHaveBeenCalledWith(
+    expect(tx.newsletterMailingListMember.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { email: "invitee@example.com" },
         update: expect.objectContaining({

@@ -77,6 +77,7 @@ jest.mock("../../schemas/webhooks/metadata", () => ({
   validateWebhookMetadata: jest.fn(),
 }));
 
+import * as Sentry from "@sentry/nextjs";
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
 import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 import { isLockTimeout } from "../../lib/db/pg-errors";
@@ -159,4 +160,18 @@ it("re-takes the order's lock under the same rule when a write conflict replays 
     "order_lock",
   );
   expect(statements.slice(0, 2)).toEqual(statements.slice(2, 4));
+});
+
+it("throws an unkeyed capture on an order no row names to its door, with no Sentry event of its own", async () => {
+  txPaymentFindUnique.mockResolvedValue(null);
+
+  await expect(
+    handlePaymentSuccess("order_lock", {}, 10_000, undefined, {
+      currency: "INR",
+    }),
+  ).rejects.toThrow("Payment record not found for intent: order_lock");
+
+  // The door pages it, once per event and failure kind.
+  expect(Sentry.captureException).not.toHaveBeenCalled();
+  expect(Sentry.captureMessage).not.toHaveBeenCalled();
 });

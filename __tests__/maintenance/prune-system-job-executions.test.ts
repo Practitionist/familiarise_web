@@ -56,7 +56,7 @@ jest.mock("../../lib/prisma", () => ({
       [
         "orgDataExportJob",
         "cookiePreference",
-        "newsletterSubscriber",
+        "newsletterMailingListMember",
         "meetingPresence",
         "meetingAttendance",
         "streamRevocationRetry",
@@ -165,12 +165,12 @@ it("pins every retention window", () => {
 
 it("deletes only never-confirmed sign-ups 30 days after the sign-up, rechecked in the write", async () => {
   findSecondary.mockImplementation(async (model: string) =>
-    model === "newsletterSubscriber" ? [{ id: "pending-1" }] : [],
+    model === "newsletterMailingListMember" ? [{ id: "pending-1" }] : [],
   );
   deleteSecondary.mockResolvedValue({ count: 1 });
   const result = await pruneSystemJobExecutions();
   const cutoff = { lt: unconfirmedNewsletterRetentionCutoff(NOW) };
-  expect(deleteSecondary).toHaveBeenCalledWith("newsletterSubscriber", {
+  expect(deleteSecondary).toHaveBeenCalledWith("newsletterMailingListMember", {
     where: {
       status: "PENDING",
       createdAt: cutoff,

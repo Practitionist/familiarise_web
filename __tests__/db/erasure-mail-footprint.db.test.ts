@@ -66,7 +66,7 @@ describe("erasure mailing footprint", () => {
     const email = `${userId}@db-tier.example.invalid`;
     const other = `${randomUUID()}@db-tier.example.invalid`;
 
-    await prisma.newsletterSubscriber.createMany({
+    await prisma.newsletterMailingListMember.createMany({
       data: [
         { email: `linked-${userId}@db-tier.example.invalid`, userId },
         { email, status: "SUBSCRIBED" },
@@ -127,7 +127,7 @@ describe("erasure mailing footprint", () => {
       settledBatchesScrubbed: 2,
     });
     expect(
-      await prisma.newsletterSubscriber.findMany({
+      await prisma.newsletterMailingListMember.findMany({
         where: { OR: [{ userId }, { email }, { email: other }] },
         select: { email: true },
       }),

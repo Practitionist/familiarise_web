@@ -29,7 +29,7 @@ import {
   broadcastAudienceSchema,
 } from "@/lib/newsletter/broadcast-audience";
 import {
-  listSendableSubscribers,
+  listSendableMailingListMembers,
   withLiveMarketingConsent,
 } from "@/lib/newsletter/service";
 import { buildUnsubscribeUrl } from "@/lib/newsletter/tokens";
@@ -77,7 +77,7 @@ async function resolveRecipients(
   const subscribed =
     input.mode === "test"
       ? null
-      : await listSendableSubscribers(input.audience, order);
+      : await listSendableMailingListMembers(input.audience, order);
   // A SUBSCRIBED row is mailable only while its MARKETING_COMMS artifact is live.
   const candidates = subscribed
     ? (await withLiveMarketingConsent(subscribed, new Date())).map(
