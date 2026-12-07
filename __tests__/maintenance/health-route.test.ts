@@ -56,6 +56,7 @@ import * as Sentry from "@sentry/nextjs";
 
 import { getMaintenanceState } from "../../lib/maintenance";
 import { GET } from "../../app/api/health/route";
+import { GET as LIVE } from "../../app/api/health/live/route";
 import prisma from "@/lib/prisma";
 import redis, { isMockRedis, isRedisCircuitOpen } from "@/lib/redis";
 
@@ -92,6 +93,7 @@ describe("GET /api/health", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("public, s-maxage=30");
     expect(body.status).toBe("healthy");
     expect(body.database).toBe("connected");
     // No wall-clock upper bound: the route's own verdict is the Sentry warn below.
@@ -133,13 +135,14 @@ describe("GET /api/health", () => {
     );
   });
 
-  it("a database that really fails is still degraded, and says why", async () => {
+  it("answers 503, uncached, when the database really fails, and says why", async () => {
     findFirst.mockRejectedValue(new Error("connection refused"));
 
     const res = await GET(request());
     const body = await res.json();
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(body.status).toBe("degraded");
     expect(body.database).toBe("unreachable");
     expect(body.platform.databaseProbeRetried).toBe(false);
@@ -166,7 +169,7 @@ describe("GET /api/health", () => {
       expect(body.status).toBe("healthy");
     });
 
-    it("reports degraded with the error class, and degrades the overall status, on a Redis failure", async () => {
+    it("answers 200 degraded with the error class on a Redis failure (jobs and the edge fall back)", async () => {
       mockIsMockRedis.mockReturnValue(false);
       mockRedisGet.mockRejectedValueOnce(
         Object.assign(new Error("ERR max requests limit exceeded"), {
@@ -245,6 +248,16 @@ describe("GET /api/health", () => {
         stale: true,
       });
     });
+  });
+
+  it("drill (d): liveness answers 200 while readiness answers 503 with the database down", async () => {
+    findFirst.mockRejectedValue(new Error("connection refused"));
+
+    const readiness = await GET(request());
+    const liveness = LIVE();
+
+    expect(readiness.status).toBe(503);
+    expect(liveness.status).toBe(200);
   });
 
   it("degrades instead of throwing when the maintenance read fails", async () => {

@@ -326,9 +326,13 @@ export async function GET(request: Request) {
       ? "degraded"
       : "healthy";
 
+  // Readiness: only an unreachable database is 503; Redis-only faults stay 200 because jobs and the edge fall back.
+  const httpStatus = database === "unreachable" ? 503 : 200;
+
+  // Only a healthy answer is cached, for 30 s and never served stale, so a 503 reaches the monitor within 30 s.
   const cacheControl =
     status === "healthy" && !includeBetterStack
-      ? "public, s-maxage=30, stale-while-revalidate=60"
+      ? "public, s-maxage=30"
       : "no-store";
 
   return NextResponse.json(
@@ -355,6 +359,7 @@ export async function GET(request: Request) {
       timestamp: new Date().toISOString(),
     },
     {
+      status: httpStatus,
       headers: {
         "Cache-Control": cacheControl,
         // Keyed on the flag, or a cached plain probe answers a `?includeBetterStack=1` call.
