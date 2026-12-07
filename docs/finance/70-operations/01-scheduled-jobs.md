@@ -76,7 +76,7 @@ uses the canonical invoice settlement transaction; existing relays deliver the
 staged notices. These spare phases preserve every existing cadence and the
 calendar's twelve-target bound. Five candidates per slot is at most thirty reads
 per day; measure cohort size and recovery age before treating this as adequate
-capacity. See [worker recovery](../../maintenance/12-worker-recovery.md#invoice-captures-and-uncertain-checkout-state).
+capacity. See [worker recovery](../../jobs/04-worker-recovery.md#invoice-captures-and-uncertain-checkout-state).
 
 #### Calendar windows
 

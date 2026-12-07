@@ -9,7 +9,7 @@ last-reviewed: 2026-10-31
 
 # Observability system design
 
-This page explains how the platform finds out that something went wrong, what it keeps so that a person can work out why, and which tool answers which question. It is the high-level design for the whole subsystem. The detail lives in the Sentry set (`sentry/01` to `sentry/08`), in the [job machinery catalog](../maintenance/11-job-machinery-catalog.md) and in the [2026-10-26 decisions record](../decisions/2026-10-26-launch-sweep-observability-and-money-holds.md). Behaviour that is not on `dev` yet is labelled **(arrives with #N)**, **(pending)** or **(planned)**. The run record, run id, tick id, outcome vocabulary, counters and freshness tiers below are Phase 1 of the operations console.
+This page explains how the platform finds out that something went wrong, what it keeps so that a person can work out why, and which tool answers which question. It is the high-level design for the whole subsystem. The detail lives in the Sentry set (`sentry/01` to `sentry/08`), in the [job machinery catalog](../jobs/03-job-machinery-catalog.md) and in the [2026-10-26 decisions record](../decisions/2026-10-26-launch-sweep-observability-and-money-holds.md). Behaviour that is not on `dev` yet is labelled **(arrives with #N)**, **(pending)** or **(planned)**. The run record, run id, tick id, outcome vocabulary, counters and freshness tiers below are Phase 1 of the operations console.
 
 ## 1. Three questions, three layers
 

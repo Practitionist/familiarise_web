@@ -38,7 +38,7 @@ it("counts executable builder properties, ignoring marker comments and documenta
 it("documents every real builder", () => {
   const jobs = registryJobs(registry, ROOT);
   const document = fs.readFileSync(
-    path.join(ROOT, "docs/maintenance/04-cron-jobs-reference.md"),
+    path.join(ROOT, "docs/jobs/01-cron-jobs-reference.md"),
     "utf8",
   );
   const table = document

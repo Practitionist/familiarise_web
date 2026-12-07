@@ -5,7 +5,7 @@ type: explanation
 
 # Target architecture and roadmap for the jobs subsystem
 
-This page opens with an executive summary of the problems, the experiments and the contenders, then describes a greenfield target design and the reversible path from today to it. The target design is a **proposal, not a decision**. The decision stays as the owner recorded it in [the evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md): launch on the Netlify ticker plus Background Functions, then choose between Vercel `bom1` with Workflows and a Mumbai VM with DBOS after two tests. Labels follow [page 14](./14-background-job-runtime-options.md): MEASURED, DOCS, ESTIMATE and UNVERIFIED. Anything described as planned does not exist in the repository yet.
+This page opens with an executive summary of the problems, the experiments and the contenders, then describes a greenfield target design and the reversible path from today to it. The target design is a **proposal, not a decision**. The decision stays as the owner recorded it in [the evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md): launch on the Netlify ticker plus Background Functions, then choose between Vercel `bom1` with Workflows and a Mumbai VM with DBOS after two tests. Labels follow [page 6](./06-background-job-runtime-options.md): MEASURED, DOCS, ESTIMATE and UNVERIFIED. Anything described as planned does not exist in the repository yet.
 
 ## 1. Executive summary
 
@@ -17,7 +17,7 @@ About 80 scheduled targets (`TARGETS` in `lib/cron/schedule.ts` is the exact lis
 
 1. **Distance to the database (MEASURED).** 62–64 ms per statement from Singapore to Mumbai, and about 700 ms of row-lock hold for a ten-statement transaction.
 2. **One database connection per function.** The database path saturates at about 300–500 concurrent users (issue #2466).
-3. **Ticker capacity.** The schedule keeps every tick under 12 jobs only through hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 16](./16-job-machinery-and-portability.md)).
+3. **Ticker capacity.** The schedule keeps every tick under 12 jobs only through hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 8](./08-job-machinery-and-portability.md)).
 4. **Time limits.** Roughly 26–30 s for synchronous functions. Few jobs are long: typical p50 durations are 79–490 ms and the worst tick took 18.5 s.
 5. **RazorpayX needs a static IP**, which today means the F1 egress proxy (`RAZORPAYX_EGRESS_PROXY_URL`).
 
@@ -60,7 +60,7 @@ The evidence points to four principles: put compute next to the database in Mumb
  │   - Fluid compute, pooled conns          - DBOS (or pg-boss) runtime      │
  │   - 1-2 ms per SQL statement             - cron schedules (DB-deduped)    │
  │   - a user request writes the row        - queues with GLOBAL limits      │
- │     AND enqueues the job in the          - durable steps (no re-run)      │
+ │     AND enqueues the job in the          - durable steps (checkpointed)   │
  │     SAME transaction                     - no time limit, no slicing      │
  │                                   |                                       │
  │                                   v      claims with SKIP LOCKED          │
@@ -103,7 +103,7 @@ flowchart LR
 
 ### 2.4 The request-to-heartbeat sequence
 
-The diagram shows the flow in the proposal: a user request writes the row and enqueues the job in one transaction, a worker claims it, runs durable steps and sends a heartbeat. The measured basis is in [page 14](./14-background-job-runtime-options.md): transactional enqueue (rollback leaves no job), a crash recovery of about 3 s for DBOS, and no step re-run.
+The diagram shows the flow in the proposal: a user request writes the row and enqueues the job in one transaction, a worker claims it, runs durable steps and sends a heartbeat. The measured basis is in [page 6](./06-background-job-runtime-options.md): transactional enqueue (rollback leaves no job), a crash recovery of about 3 s for DBOS, and no re-run of a step that had already checkpointed its output. A step that crashes after its vendor call but before its checkpoint runs again, so every step that touches Razorpay, Stream or Resend stays idempotent ([page 6, section 9.3](./06-background-job-runtime-options.md#93-do-vendor-side-effects-become-exactly-once-on-a-better-runtime) explains why vendor calls stay at-least-once on every runtime).
 
 ```mermaid
 sequenceDiagram
@@ -129,20 +129,20 @@ sequenceDiagram
 
 The table compares each concern today and in the proposal, with the reason.
 
-| Concern                | Today                                                         | From scratch                                                                        | Why                                                                                                  |
-| ---------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Where code runs        | Netlify Singapore                                             | Mumbai, next to the database                                                        | 62 ms against 1–3 ms per statement; about 700 ms against about 20 ms lock hold (ESTIMATE for the VM) |
-| Job runtime            | Serverless, sliced under 30 s                                 | One long-lived worker with 2 replicas                                               | Deletes about 1,500–2,000 lines of machinery (ESTIMATE)                                              |
-| Queue                  | Business rows polled by sweeps                                | A Postgres-native queue (DBOS or pg-boss)                                           | Transactional enqueue (MEASURED)                                                                     |
-| Time-based work        | 15-minute polls                                               | Delayed jobs created with the row, plus a slow backstop sweep                       | On time; 99.8 percent of runs today find nothing to do                                               |
-| Vendor reconcilers     | Ticker targets                                                | Cron jobs in the worker                                                             | They must poll the vendor                                                                            |
-| Scheduler              | Netlify Scheduled Function, HTTP fan-out and the fleet switch | The worker's own cron, deduplicated by the database                                 | One scheduler, no fan-out                                                                            |
-| Multi-step money flows | Hand-written state and reconcilers                            | DBOS durable steps                                                                  | About 3 s resume with no step re-run (MEASURED)                                                      |
-| Correctness            | CAS, leases, constraints, triggers                            | The same                                                                            | It works                                                                                             |
-| Static IP              | F1 proxy                                                      | The worker's own IP                                                                 | Free on a VM (DOCS)                                                                                  |
-| Observability          | Run rows, Sentry, Better Stack and the console                | The same, plus a per-item run log and oldest-pending-age alerts                     | Starvation (issue #2492)                                                                             |
-| Environments           | One database for production, dev and previews                 | A separate database for preview and dev                                             | Safe experiments                                                                                     |
-| Failover               | Netlify hot standby and a DNS flip                            | 2 worker replicas (a database lease elects the cron leader) plus a managed web tier | Simpler                                                                                              |
+| Concern                | Today                                                         | From scratch                                                                        | Why                                                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where code runs        | Netlify Singapore                                             | Mumbai, next to the database                                                        | 62 ms against 1–3 ms per statement; about 700 ms against about 20 ms lock hold (ESTIMATE for the VM)                                                        |
+| Job runtime            | Serverless, sliced under 30 s                                 | One long-lived worker with 2 replicas                                               | Deletes about 1,500–2,000 lines of machinery (ESTIMATE)                                                                                                     |
+| Queue                  | Business rows polled by sweeps                                | A Postgres-native queue (DBOS or pg-boss)                                           | Transactional enqueue (MEASURED)                                                                                                                            |
+| Time-based work        | 15-minute polls                                               | Delayed jobs created with the row, plus a slow backstop sweep                       | On time; 99.8 percent of runs today find nothing to do                                                                                                      |
+| Vendor reconcilers     | Ticker targets                                                | Cron jobs in the worker                                                             | They must poll the vendor                                                                                                                                   |
+| Scheduler              | Netlify Scheduled Function, HTTP fan-out and the fleet switch | The worker's own cron, deduplicated by the database                                 | One scheduler, no fan-out                                                                                                                                   |
+| Multi-step money flows | Hand-written state and reconcilers                            | DBOS durable steps                                                                  | About 3 s resume that skips checkpointed steps (MEASURED); a step that crashes between its vendor call and its checkpoint repeats, so steps stay idempotent |
+| Correctness            | CAS, leases, constraints, triggers                            | The same                                                                            | It works                                                                                                                                                    |
+| Static IP              | F1 proxy                                                      | The worker's own IP                                                                 | Free on a VM (DOCS)                                                                                                                                         |
+| Observability          | Run rows, Sentry, Better Stack and the console                | The same, plus a per-item run log and oldest-pending-age alerts                     | Starvation (issue #2492)                                                                                                                                    |
+| Environments           | One database for production, dev and previews                 | A separate database for preview and dev                                             | Safe experiments                                                                                                                                            |
+| Failover               | Netlify hot standby and a DNS flip                            | 2 worker replicas (a database lease elects the cron leader) plus a managed web tier | Simpler                                                                                                                                                     |
 
 ### 2.6 Deleted and kept
 
@@ -152,7 +152,7 @@ The table compares each concern today and in the proposal, with the reason.
 ### 2.7 Concrete choices, costs and trade-offs
 
 - **Worker:** a Lightsail VM in Mumbai ($12–24 a month, static IP included, no SLA) or ECS/Fargate in `ap-south-1`. See [Mumbai VM provider research](../infrastructure/05-mumbai-vm-provider-research.md).
-- **Engine:** DBOS, with pg-boss as the fallback. Both need the caveats on page 14 (a DBOS pool floor, pg-boss `supervise()` in drain mode).
+- **Engine:** DBOS, with pg-boss as the fallback. Both need the caveats on page 6 (a DBOS pool floor, pg-boss `supervise()` in drain mode).
 - **Web:** Vercel `bom1` after a spike, or the same image on the worker host. The real-app attempt shows the Vercel move needs code and build changes.
 - **Cost:** about $60–90 a month at launch (ESTIMATE).
 - **Trade-offs:** you run a server (about 1–2 hours a month, ESTIMATE), DBOS brings mild lock-in (it is an open-source library), and the migration is about 5–7 days plus a web spike (ESTIMATE). It should not happen before launch.
@@ -177,12 +177,12 @@ The merge order agreed on 2026-11-01, with the status in section 3.4. First this
 
 ### 3.2 Design options and their outcomes
 
-The table lists every design option weighed in the 2026-10-31 and 2026-11-01 sessions and what happened to it. SELECTED means it is the choice for now, REJECTED means do not build or adopt it, and DEFERRED means it stays open until the named trigger. The `SystemJobRunItem` table was proposed first and later rejected, so it appears as REJECTED with that history. The evidence for each option is on [page 14](./14-background-job-runtime-options.md) and the reports it links.
+The table lists every design option weighed in the 2026-10-31 and 2026-11-01 sessions and what happened to it. SELECTED means it is the choice for now, REJECTED means do not build or adopt it, and DEFERRED means it stays open until the named trigger. The `SystemJobRunItem` table was proposed first and later rejected, so it appears as REJECTED with that history. The evidence for each option is on [page 6](./06-background-job-runtime-options.md) and the reports it links.
 
 | Option                                                                               | Outcome  | Reason and trigger                                                                                                                                                      |
 | ------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Netlify ticker plus Background Functions, with the skip-idle change                  | SELECTED | Correct today, no migration. Launches as is (#2494).                                                                                                                    |
-| Per-item history as current state on the entity row plus Better Stack events         | SELECTED | Bounded retention, no DDL ([section 6 of page 18](./18-monitoring-and-tracing-failures.md#6-decision-no-systemjobrunitem-table-2026-11-01)).                            |
+| Per-item history as current state on the entity row plus Better Stack events         | SELECTED | Bounded retention, no DDL ([section 6 of page 10](./10-monitoring-and-tracing-failures.md#6-decision-no-systemjobrunitem-table-2026-11-01)).                            |
 | Needs-attention inbox plus oldest-pending-age alerts (gaps PR 1)                     | SELECTED | Closes the starvation and poison-row gap with no DDL.                                                                                                                   |
 | Vercel `bom1` plus Workflows                                                         | DEFERRED | Decide after the real-app test; about 40 times faster database path, but the real app did not run on Vercel without code changes.                                       |
 | Mumbai VM plus a DBOS worker                                                         | DEFERRED | Decide after the Mumbai VM probe, which is blocked on the owner's AWS login.                                                                                            |
@@ -199,37 +199,37 @@ The table lists every design option weighed in the 2026-10-31 and 2026-11-01 ses
 
 ### 3.3 Build order
 
-The flowchart shows the order. The two green boxes are merged, and the rest are open or planned.
+The flowchart shows the order. The green boxes are merged, and the rest are planned.
 
 ```mermaid
 flowchart LR
   A["#2486 docs (merged)"] --> B["#2494 skip-idle ticker (merged)"]
-  B --> C["#2497 observability ownership docs"]
-  C --> D["PR A #2489 dunning"]
-  D --> E["PR B #2490 durable run requests (db:push preflight)"]
-  E --> F["Gaps PR 1: needs-attention inbox plus oldest-pending alerts"]
+  B --> C["#2497 observability ownership docs (merged)"]
+  C --> D["PR A #2489 dunning (merged as #2500)"]
+  D --> E["PR B #2490 durable run requests (merged as #2501)"]
+  E --> F["Gaps PR 1: needs-attention inbox plus oldest-pending alerts (merged as #2504)"]
   F --> G["Gaps PR 2: per-item Better Stack events plus Entity trace link"]
   G --> H["Post-launch: #2491 portable runJob, #2492 backlog starvation, #2493 Postgres patterns, #2496 retention audit"]
   classDef merged fill:#d4edda,stroke:#2e7d32
-  class A,B merged
+  class A,B,C,D,E,F merged
 ```
 
-The table gives the same order with what each step changes. Nothing after #2494 is on `dev` yet (planned).
+The table gives the same order with what each step changes. Steps 1 to 6 are on `dev`; steps 7 and 8 are planned.
 
-| Step | Change                                                             | Status on 2026-11-01                               |
-| ---: | ------------------------------------------------------------------ | -------------------------------------------------- |
-|    1 | #2486 job-runtime documentation                                    | Merged                                             |
-|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                             |
-|    3 | #2497 observability ownership documentation                        | Open pull request                                  |
-|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Planned, issue open                                |
-|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Planned, issue open, needs the `db:push` preflight |
-|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Planned, built after steps 1–5 merge               |
-|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned, after gaps PR 1                           |
-|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                              |
+| Step | Change                                                             | Status on 2026-12-07                                                       |
+| ---: | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+|    1 | #2486 job-runtime documentation                                    | Merged                                                                     |
+|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                                                     |
+|    3 | #2497 observability ownership documentation                        | Merged                                                                     |
+|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Merged as #2500 (`stageOverdueNotices` in `jobs/billing/dunning.ts`)       |
+|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Merged as #2501 (`AdminRunRequest`, drained by `drain-admin-run-requests`) |
+|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Merged as #2504                                                            |
+|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned; no pull request found on `dev`                                    |
+|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                                                      |
 
 ### 3.4 Merge-train status and the post-release check
 
-On 2026-11-01 the first two steps are merged: #2486 at 14:56 IST and #2494 at 15:06 IST. #2497 is open, and PR A and PR B are issues with no pull request yet. Two things to watch once #2494 is released to production:
+The first two steps merged on 2026-11-01: #2486 at 14:56 IST and #2494 at 15:06 IST. #2497, PR A (#2500) and PR B (#2501) merged the same day, and gaps PR 1 (#2504) followed. Two things to watch after #2494 is released to production:
 
 - **`skippedIdle` in the tick logs.** The console line and the tick body carry `skippedIdle` (`netlify/functions/cron-tick.mts`), and the Better Stack summary carries `skippedIdleCount`. Idle ticks should list the probed jobs there. If it is always empty, the probe is failing open and dispatching everything.
 - **Netlify usage after about a week (measured 2026-11-03/04).** The ticker makes about 57,000 invocations a month, not the estimated 22,450 ([the decision record](../decisions/2026-11-01-ticker-skip-idle-targets.md)): eight probes that almost never report idle and duplicate scheduled dispatches keep it up. Both are tracked in #2613; re-measure after that lands.
@@ -249,4 +249,4 @@ The skip-idle change (#2494, merged) wrote the billing details into `docs/deploy
 
 ## Deprecated & Superseded Approaches
 
-- **Framing hosted vendors as job engines only.** Early comparisons treated QStash, Inngest and Trigger.dev as engines that run the jobs. As a clock they are viable ([page 14, section 9.7](./14-background-job-runtime-options.md)); as engines they lose on latency and complexity.
+- **Framing hosted vendors as job engines only.** Early comparisons treated QStash, Inngest and Trigger.dev as engines that run the jobs. As a clock they are viable ([page 6, section 9.7](./06-background-job-runtime-options.md)); as engines they lose on latency and complexity.
