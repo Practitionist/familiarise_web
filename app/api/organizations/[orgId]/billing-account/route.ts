@@ -48,7 +48,7 @@ const PatchBodySchema = z
     billingEmail: z.string().email().optional(),
     currency: CurrencySchema.optional(),
     fundingSource: FundingSourceSchema.optional(),
-    creditLimit: z.coerce.number().int().min(0).nullable().optional(),
+    creditLimitPaise: z.coerce.number().int().min(0).nullable().optional(),
     minBalancePaise: z.coerce.number().int().min(0).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {
@@ -149,8 +149,8 @@ export async function PATCH(
       }
 
       if (
-        body.creditLimit !== undefined &&
-        !isCreditLimitLowering(ba.creditLimit, body.creditLimit)
+        body.creditLimitPaise !== undefined &&
+        !isCreditLimitLowering(ba.creditLimitPaise, body.creditLimitPaise)
       ) {
         throw Object.assign(
           new Error(
@@ -183,7 +183,7 @@ export async function PATCH(
       // Moving away from WALLET with a balance, or away from INVOICE with
       // outstanding invoices, would orphan money in the old mode.
       if (body.fundingSource && body.fundingSource !== ba.fundingSource) {
-        if (ba.fundingSource === "WALLET" && (ba.walletBalance ?? 0) > 0) {
+        if (ba.fundingSource === "WALLET" && (ba.walletBalancePaise ?? 0) > 0) {
           throw Object.assign(
             new Error(
               "Cannot switch funding source with a non-zero wallet balance. Drain or refund the wallet first.",
@@ -217,12 +217,12 @@ export async function PATCH(
       const cas = await tx.billingAccount.updateMany({
         where: {
           id: ba.id,
-          ...(body.creditLimit !== undefined && {
-            creditLimit: ba.creditLimit,
+          ...(body.creditLimitPaise !== undefined && {
+            creditLimitPaise: ba.creditLimitPaise,
           }),
           ...(body.fundingSource !== undefined && {
             fundingSource: ba.fundingSource,
-            walletBalance: ba.walletBalance,
+            walletBalancePaise: ba.walletBalancePaise,
           }),
         },
         data: {
@@ -232,14 +232,16 @@ export async function PATCH(
           ...(body.currency !== undefined && { currency: body.currency }),
           ...(body.fundingSource !== undefined && {
             fundingSource: body.fundingSource,
-            // Initialize walletBalance when moving TO wallet, clear
+            // Initialize walletBalancePaise when moving TO wallet, clear
             // when moving AWAY. Keeps the column NULL for non-wallet
             // accounts so callers can't accidentally read it.
-            walletBalance:
-              body.fundingSource === "WALLET" ? (ba.walletBalance ?? 0) : null,
+            walletBalancePaise:
+              body.fundingSource === "WALLET"
+                ? (ba.walletBalancePaise ?? 0)
+                : null,
           }),
-          ...(body.creditLimit !== undefined && {
-            creditLimit: body.creditLimit,
+          ...(body.creditLimitPaise !== undefined && {
+            creditLimitPaise: body.creditLimitPaise,
           }),
           ...(body.minBalancePaise !== undefined && {
             minBalancePaise: body.minBalancePaise,

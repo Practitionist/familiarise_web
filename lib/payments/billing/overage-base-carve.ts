@@ -322,10 +322,10 @@ async function debitWalletUpTo(
 
   const acct = await tx.billingAccount.findUniqueOrThrow({
     where: { id: billingAccountId },
-    select: { walletBalance: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const available = Math.min(
-    Math.max(Number(acct.walletBalance ?? 0), 0),
+    Math.max(Number(acct.walletBalancePaise ?? 0), 0),
     amountPaise,
   );
   const debited = available > 0 && (await tryDebit(available)) ? available : 0;
@@ -622,7 +622,7 @@ async function recarveWalletBase(
   // A no-op write row-locks the account, as confirmTopUp does, so a racing top-up settles first or after.
   const { ownerOrgId } = await tx.billingAccount.update({
     where: { id: parent.billingAccountId },
-    data: { walletBalance: { increment: 0 } },
+    data: { walletBalancePaise: { increment: 0 } },
     select: { ownerOrgId: true },
   });
   const receivableBackPaise = Math.min(

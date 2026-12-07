@@ -2,7 +2,7 @@
  * #777 §C — WALLET low-balance cron. NOTIFY-ONLY floor.
  *
  * Candidates: WALLET BillingAccounts with a configured minBalancePaise whose
- * live walletBalance has dipped below it, that haven't fired in the last 24h.
+ * live walletBalancePaise has dipped below it, that haven't fired in the last 24h.
  * `autoTopUpLastFiredAt` doubles as the notify cooldown — one alert per
  * account per day, claimed via a conditional updateMany so two cron replicas
  * (or a same-day re-run) can't double-notify.
@@ -46,7 +46,7 @@ async function walletLowBalance(opts: {
   const now = new Date();
   const cooldownCutoff = new Date(now.getTime() - COOLDOWN_MS);
 
-  // walletBalance < minBalancePaise can't be expressed as a column compare in
+  // walletBalancePaise < minBalancePaise can't be expressed as a column compare in
   // the Prisma filter, so we narrow on the cooldown + non-null floor here and
   // do the balance comparison in JS below.
   const candidates = await prisma.billingAccount.findMany({
@@ -61,7 +61,7 @@ async function walletLowBalance(opts: {
     select: {
       id: true,
       ownerOrgId: true,
-      walletBalance: true,
+      walletBalancePaise: true,
       minBalancePaise: true,
       currency: true,
       autoTopUpLastFiredAt: true,
@@ -71,7 +71,7 @@ async function walletLowBalance(opts: {
 
   for (const ba of candidates) {
     if (opts.limit !== undefined && stats.scanned >= opts.limit) break;
-    const balance = ba.walletBalance ?? 0;
+    const balance = ba.walletBalancePaise ?? 0;
     const minimum = ba.minBalancePaise ?? 0;
     if (balance >= minimum) continue;
     stats.scanned += 1;

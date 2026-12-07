@@ -48,7 +48,7 @@ export async function GET(
       id: true,
       fundingSource: true,
       currency: true,
-      walletBalance: true,
+      walletBalancePaise: true,
       // #777 §C — balance-alert config surfaced so the wallet tab can render
       // its config section off the same fetch.
       minBalancePaise: true,
@@ -165,7 +165,7 @@ export async function GET(
     billingAccount: {
       id: ba.id,
       currency: ba.currency,
-      walletBalance: ba.walletBalance ?? 0,
+      walletBalancePaise: ba.walletBalancePaise ?? 0,
       minBalancePaise: ba.minBalancePaise,
     },
     ledger,

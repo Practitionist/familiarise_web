@@ -47,7 +47,7 @@ export interface OrgFundingContext {
  * The org money state RE-READ under the lock. Everything rail-dependent is
  * derived from this, never from the pre-lock value: `PATCH
  * /api/organizations/[orgId]/billing-account` can flip `fundingSource` and
- * resize `creditLimit` at any moment behind a FINANCE_MUTATORS permission, with
+ * resize `creditLimitPaise` at any moment behind a FINANCE_MUTATORS permission, with
  * no coordination with a checkout in flight.
  */
 export interface OrgFundingRead {
@@ -147,7 +147,7 @@ export async function revalidateInsideLock(
       // the account even if one appeared (or vanished) between the two reads.
       const billingAccount = await tx.billingAccount.findFirst({
         where: { ownerOrgId: orgContext.organizationId },
-        select: { id: true, fundingSource: true, creditLimit: true },
+        select: { id: true, fundingSource: true, creditLimitPaise: true },
       });
       // An account that was there pre-lock and is gone now (sponsorship turned
       // off mid-flight) would otherwise leave the caller debiting and stamping
@@ -166,12 +166,12 @@ export async function revalidateInsideLock(
       }
       // Same fold as the pre-lock gate (#687): the explicit ceiling, capped by
       // the governance ceiling while the org is unverified. Recomputed rather
-      // than carried, because `creditLimit` is editable at any moment too — and
+      // than carried, because `creditLimitPaise` is editable at any moment too — and
       // the in-transaction re-check compares the org's accrual against exactly
       // this number, so a stale one is a credit-limit hole, not a cosmetic one.
       const freshGovernanceLimit =
         org.status === "ACTIVE" ? null : getInvoiceCreditLimitPaise();
-      const freshExplicitLimit = billingAccount?.creditLimit ?? null;
+      const freshExplicitLimit = billingAccount?.creditLimitPaise ?? null;
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,

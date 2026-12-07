@@ -260,7 +260,7 @@ export function walletDriftFindings(scope: {
         },
         select: {
           id: true,
-          walletBalance: true,
+          walletBalancePaise: true,
           ownerOrgId: true,
           currency: true,
         },
@@ -277,7 +277,7 @@ export function walletDriftFindings(scope: {
       for (const acct of accounts) {
         const walletTotal =
           totals.get(`${acct.ownerOrgId}:${acct.currency}`) ?? 0;
-        const bal = acct.walletBalance ?? 0;
+        const bal = acct.walletBalancePaise ?? 0;
         if (walletTotal === bal) {
           inSync.push({
             billingAccountId: acct.id,

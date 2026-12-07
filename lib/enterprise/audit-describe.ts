@@ -80,7 +80,7 @@ const RoleSnapshotSchema = z.object({
 const BillingSnapshotSchema = z.object({
   fundingSource: z.string().optional().catch(undefined),
   currency: z.string().optional().catch(undefined),
-  creditLimit: z.number().nullable().optional().catch(undefined),
+  creditLimitPaise: z.number().nullable().optional().catch(undefined),
   minBalancePaise: z.number().nullable().optional().catch(undefined),
 });
 
@@ -486,9 +486,9 @@ function describeBillingChange(d: Details): string | null {
       `funding ${labelOf(FUNDING_SOURCE_LABEL, a.fundingSource) ?? "none"} → ${labelOf(FUNDING_SOURCE_LABEL, b.fundingSource) ?? "none"}`,
     );
   }
-  if (a.creditLimit !== b.creditLimit) {
+  if (a.creditLimitPaise !== b.creditLimitPaise) {
     changes.push(
-      `credit limit ${money(a.creditLimit, "no limit")} → ${money(b.creditLimit, "no limit")}`,
+      `credit limit ${money(a.creditLimitPaise, "no limit")} → ${money(b.creditLimitPaise, "no limit")}`,
     );
   }
   if (a.minBalancePaise !== b.minBalancePaise) {

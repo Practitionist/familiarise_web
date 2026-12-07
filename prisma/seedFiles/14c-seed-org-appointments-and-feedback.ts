@@ -592,7 +592,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       });
       await prisma.billingAccount.update({
         where: { id: iitMadras.billingAccountId },
-        data: { walletBalance: { decrement: pricePaise } },
+        data: { walletBalancePaise: { decrement: pricePaise } },
       });
     }
 

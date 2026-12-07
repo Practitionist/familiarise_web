@@ -78,7 +78,7 @@ export interface OrgAnalyticsPayload {
     canSponsor: boolean;
     canHost: boolean;
     fundingSource: FundingSource | null;
-    walletBalance: number | null;
+    walletBalancePaise: number | null;
     currency: string | null;
   };
   activation: Awaited<ReturnType<typeof resolveActivationSignals>>;
@@ -138,7 +138,7 @@ export async function getOrgAnalytics(
         select: {
           id: true,
           fundingSource: true,
-          walletBalance: true,
+          walletBalancePaise: true,
           minBalancePaise: true,
           currency: true,
         },
@@ -465,7 +465,7 @@ export async function getOrgAnalytics(
       canSponsor: org.canSponsor,
       canHost: org.canHost,
       fundingSource: org.billingAccount?.fundingSource ?? null,
-      walletBalance: org.billingAccount?.walletBalance ?? null,
+      walletBalancePaise: org.billingAccount?.walletBalancePaise ?? null,
       currency: org.billingAccount?.currency ?? null,
     },
     activation: activationSignals,
@@ -487,7 +487,7 @@ export async function getOrgAnalytics(
     wallet:
       org.billingAccount?.fundingSource === "WALLET"
         ? {
-            balancePaise: org.billingAccount.walletBalance ?? 0,
+            balancePaise: org.billingAccount.walletBalancePaise ?? 0,
             minBalancePaise: org.billingAccount.minBalancePaise,
             recent: recentWallet.map((r) => ({
               reason: r.reason,
@@ -547,7 +547,7 @@ export function orgAnalyticsForRole(
   if (!hasOrgPermission(role, "billing.read")) {
     return {
       ...payload,
-      capabilities: { ...payload.capabilities, walletBalance: null },
+      capabilities: { ...payload.capabilities, walletBalancePaise: null },
       // #1527 review — pendingOveragePaise is a paise figure too; keep the
       // non-money activation signals a SUPPORT viewer still needs.
       activation: { ...payload.activation, pendingOveragePaise: 0 },

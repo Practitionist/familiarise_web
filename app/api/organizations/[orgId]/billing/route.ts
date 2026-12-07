@@ -58,8 +58,8 @@ export async function GET(
 
   const billingAccount = await prisma.billingAccount.findFirst({
     where: { ownerOrgId: orgId },
-    // #777 §B — creditLimit drives the INVOICE credit-limit visibility line.
-    select: { id: true, fundingSource: true, creditLimit: true },
+    // creditLimitPaise drives the INVOICE credit-limit visibility line.
+    select: { id: true, fundingSource: true, creditLimitPaise: true },
   });
 
   const startOfMonth = new Date();
@@ -182,7 +182,7 @@ export async function GET(
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
     fundingSource: billingAccount?.fundingSource ?? null,
     // null = unlimited (#777 §B credit-limit visibility).
-    creditLimitPaise: billingAccount?.creditLimit ?? null,
+    creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
     monthToDate: {
       net:
         sumPaise(monthAgg._sum.amount) -

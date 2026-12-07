@@ -44,7 +44,7 @@ export interface OperatorOrgRow {
     logo: string | null;
     billingAccount: {
       fundingSource: FundingSource;
-      walletBalance: number | null;
+      walletBalancePaise: number | null;
       minBalancePaise: number | null;
       currency: string;
     } | null;
@@ -73,7 +73,7 @@ export async function getOperatorOrganizations(
           billingAccount: {
             select: {
               fundingSource: true,
-              walletBalance: true,
+              walletBalancePaise: true,
               minBalancePaise: true,
               currency: true,
             },
@@ -163,7 +163,7 @@ export async function getWorkspaceBillingRollup(
           billingAccount: {
             select: {
               id: true,
-              walletBalance: true,
+              walletBalancePaise: true,
               currency: true,
               fundingSource: true,
             },
@@ -228,7 +228,7 @@ export async function getWorkspaceBillingRollup(
       organizationStatus: m.organization.status,
       fundingSource: ba?.fundingSource ?? null,
       currency: ba?.currency ?? "INR",
-      walletBalancePaise: ba?.walletBalance ?? 0,
+      walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,
       activeMembers: membersByOrg.get(m.organization.id) ?? 0,
