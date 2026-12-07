@@ -5,7 +5,7 @@
  */
 
 import { createHmac } from "node:crypto";
-import { NewsletterStatus, type Prisma } from "@prisma/client";
+import { NewsletterMailingListMemberStatus, type Prisma } from "@prisma/client";
 import { deriveAuthKey } from "@/lib/auth/link-signing";
 import {
   buildConsentArtifact,
@@ -32,16 +32,16 @@ export function hashIp(ip: string | null | undefined): string | null {
 }
 
 /**
- * Row-locks the matching subscribers and returns their linkage as committed after the
+ * Row-locks the matching members and returns their linkage as committed after the
  * lock, so a confirmation racing this transaction is seen, never a stale snapshot.
- * Lock order for every consent withdrawal: NewsletterSubscriber rows first, then ConsentArtifact rows.
+ * Lock order for every consent withdrawal: NewsletterMailingListMember rows first, then ConsentArtifact rows.
  */
 export function lockNewsletterRows(
-  tx: Pick<Tx, "newsletterSubscriber">,
-  where: Prisma.NewsletterSubscriberWhereInput,
+  tx: Pick<Tx, "newsletterMailingListMember">,
+  where: Prisma.NewsletterMailingListMemberWhereInput,
   now: Date,
 ) {
-  return tx.newsletterSubscriber.updateManyAndReturn({
+  return tx.newsletterMailingListMember.updateManyAndReturn({
     where,
     data: { updatedAt: now },
     select: { email: true, userId: true, consentSubjectId: true },
@@ -64,7 +64,7 @@ export function normalizeNewsletterEmail(email: string): string {
 /** Marks a row first created by an account's consent grant rather than a public sign-up form. */
 export const ACCOUNT_CONSENT_TAG = "account-consent";
 
-type NewsletterTx = Pick<Tx, "newsletterSubscriber">;
+type NewsletterTx = Pick<Tx, "newsletterMailingListMember">;
 
 /** The request a consent grant came from; the IP is the middleware-stamped one. */
 export interface ConsentProvenance {
@@ -97,13 +97,13 @@ export async function subscribeForMarketingConsent(
   const email = normalizeNewsletterEmail(input.email);
   const fields = {
     userId: input.userId,
-    status: NewsletterStatus.SUBSCRIBED,
+    status: NewsletterMailingListMemberStatus.SUBSCRIBED,
     confirmedAt: input.now,
     unsubscribedAt: null,
     consentIpHash: hashIp(input.provenance.ip),
     consentUserAgent: input.provenance.userAgent?.slice(0, 500) ?? null,
   };
-  await tx.newsletterSubscriber.upsert({
+  await tx.newsletterMailingListMember.upsert({
     where: { email },
     create: { email, tags: [ACCOUNT_CONSENT_TAG], ...fields },
     update: fields,
@@ -115,7 +115,7 @@ export async function subscribeForMarketingConsent(
  * pseudonymous newsletter consent in the withdrawal's transaction.
  */
 export async function unsubscribeForWithdrawnConsent(
-  tx: Pick<Tx, "newsletterSubscriber" | "consentArtifact">,
+  tx: Pick<Tx, "newsletterMailingListMember" | "consentArtifact">,
   input: { userId: string; email: string; now: Date },
 ): Promise<number> {
   const where = {
@@ -125,12 +125,20 @@ export async function unsubscribeForWithdrawnConsent(
     ],
   };
   const rows = await lockNewsletterRows(tx, where, input.now);
-  const { count } = await tx.newsletterSubscriber.updateMany({
+  const { count } = await tx.newsletterMailingListMember.updateMany({
     where: {
       ...where,
-      status: { in: [NewsletterStatus.PENDING, NewsletterStatus.SUBSCRIBED] },
+      status: {
+        in: [
+          NewsletterMailingListMemberStatus.PENDING,
+          NewsletterMailingListMemberStatus.SUBSCRIBED,
+        ],
+      },
     },
-    data: { status: NewsletterStatus.UNSUBSCRIBED, unsubscribedAt: input.now },
+    data: {
+      status: NewsletterMailingListMemberStatus.UNSUBSCRIBED,
+      unsubscribedAt: input.now,
+    },
   });
   await withdrawNewsletterSubjects(tx, {
     email: input.email,

@@ -178,7 +178,7 @@ const ROWS: Record<string, unknown[]> = {
       updatedAt: AT,
     },
   ],
-  newsletterSubscriber: [
+  newsletterMailingListMember: [
     {
       id: "s-1",
       email: "priya@example.test",
@@ -257,7 +257,7 @@ import {
   feedbackPageSchema,
   feeSchedulePageSchema,
   organizationListPageSchema,
-  subscriberPageSchema,
+  mailingListMemberPageSchema,
   userListPageSchema,
   verificationQueuePageSchema,
 } from "../../lib/backoffice/people-list-schemas";
@@ -340,10 +340,10 @@ const cases: ListCase[] = [
     corrupt: (b) => delete firstOf(b, "feedbacks").user,
   },
   {
-    name: "newsletter subscribers",
-    model: "newsletterSubscriber",
+    name: "newsletter mailing-list members",
+    model: "newsletterMailingListMember",
     call: () => newsletterGet(req("/api/admin/newsletter")),
-    schema: subscriberPageSchema,
+    schema: mailingListMemberPageSchema,
     maxTake: 100,
     corrupt: (b) => delete firstOf(b, "items").email,
   },

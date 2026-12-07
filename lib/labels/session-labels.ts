@@ -41,7 +41,7 @@ import type {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   ParticipantStatus,
-  NewsletterStatus,
+  NewsletterMailingListMemberStatus,
   PlatformFeedbackStatus,
   WebinarStatus,
 } from "@prisma/client";
@@ -153,11 +153,11 @@ export const slotStatusBadge = (
   status: OccurrenceCompletionStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(SLOT_STATUS_BADGE, status);
 
-// ───────────────────────────── NewsletterStatus ─────────────────────────────
+// ───────────────────────────── NewsletterMailingListMemberStatus ─────────────────────────────
 // Newsletter subscription lifecycle, not event capacity.
 
 export const NEWSLETTER_STATUS_BADGE: Record<
-  NewsletterStatus,
+  NewsletterMailingListMemberStatus,
   StatusBadgeStyle
 > = {
   PENDING: {
@@ -182,8 +182,8 @@ export const NEWSLETTER_STATUS_BADGE: Record<
   },
 };
 
-export const newsletterStatusBadge = (
-  status: NewsletterStatus | string | null | undefined,
+export const mailingListMemberStatusBadge = (
+  status: NewsletterMailingListMemberStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(NEWSLETTER_STATUS_BADGE, status);
 
 // ───────────────────────────── DocumentReviewStatus ─────────────────────────────

@@ -7,8 +7,8 @@
 import {
   FundingSource,
   LeadStatus,
-  NewsletterSource,
-  NewsletterStatus,
+  NewsletterMailingListMemberSource,
+  NewsletterMailingListMemberStatus,
   OrgStatus,
   PlatformFeedbackStatus,
   ProfileVerificationStatus,
@@ -133,14 +133,14 @@ export const organizationListPageSchema = z.object({
 });
 export type OrganizationListPage = z.infer<typeof organizationListPageSchema>;
 
-export const subscriberPageSchema = z.object({
+export const mailingListMemberPageSchema = z.object({
   items: z.array(
     z.object({
       id: z.string(),
       email: z.string(),
       name: z.string().nullable(),
-      status: z.nativeEnum(NewsletterStatus),
-      source: z.nativeEnum(NewsletterSource),
+      status: z.nativeEnum(NewsletterMailingListMemberStatus),
+      source: z.nativeEnum(NewsletterMailingListMemberSource),
       tags: z.array(z.string()),
       confirmedAt: z.string().nullable(),
       unsubscribedAt: z.string().nullable(),
@@ -155,9 +155,9 @@ export const subscriberPageSchema = z.object({
     SUBSCRIBED: z.number(),
     UNSUBSCRIBED: z.number(),
     BOUNCED: z.number(),
-  } satisfies Record<NewsletterStatus, z.ZodNumber>),
+  } satisfies Record<NewsletterMailingListMemberStatus, z.ZodNumber>),
 });
-export type SubscriberPage = z.infer<typeof subscriberPageSchema>;
+export type MailingListMemberPage = z.infer<typeof mailingListMemberPageSchema>;
 
 /** `POST /api/admin/newsletter/broadcast` with `mode: "preview"`. */
 export const audiencePreviewSchema = z.object({
