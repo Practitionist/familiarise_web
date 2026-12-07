@@ -282,7 +282,7 @@ it("orders each list a consumer reads first or truncates", async () => {
     select: Record<string, { orderBy?: unknown }>;
   };
   expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
-  expect(home.select.subscriptionPlans.orderBy).toEqual({ price: "asc" });
+  expect(home.select.subscriptionPlans.orderBy).toEqual({ pricePaise: "asc" });
 
   calls.length = 0;
   await fetchOrgBySlug("acme");

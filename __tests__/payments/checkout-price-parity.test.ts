@@ -41,7 +41,7 @@ type ServerInputs = {
   basePaise: number;
   buyerCountry: string;
   discount?:
-    | { type: "PERCENTAGE"; value: number; maxDiscount?: number | null }
+    | { type: "PERCENTAGE"; value: number; maxDiscountPaise?: number | null }
     | { type: "FIXED_AMOUNT"; value: number };
   creditsAvailablePaise?: number;
 };
@@ -69,9 +69,9 @@ async function serverAmount(input: ServerInputs): Promise<Amounts> {
       ? {
           discountType: input.discount.type,
           discountValue: input.discount.value,
-          maxDiscount:
+          maxDiscountPaise:
             input.discount.type === "PERCENTAGE"
-              ? (input.discount.maxDiscount ?? null)
+              ? (input.discount.maxDiscountPaise ?? null)
               : null,
         }
       : null,
@@ -98,7 +98,7 @@ function clientAmount(input: ServerInputs): Amounts {
     isInternational: input.buyerCountry !== "IN",
     exportZeroRated,
     discountPercent:
-      input.discount?.type === "PERCENTAGE" && !input.discount.maxDiscount
+      input.discount?.type === "PERCENTAGE" && !input.discount.maxDiscountPaise
         ? input.discount.value / 100
         : 0,
     // The pages prefer the API's pre-computed `discountAmount` whenever the
@@ -106,10 +106,11 @@ function clientAmount(input: ServerInputs): Amounts {
     discountAmount:
       input.discount?.type === "FIXED_AMOUNT"
         ? input.discount.value
-        : input.discount?.type === "PERCENTAGE" && input.discount.maxDiscount
+        : input.discount?.type === "PERCENTAGE" &&
+            input.discount.maxDiscountPaise
           ? Math.min(
               Math.round((input.basePaise * input.discount.value) / 100),
-              input.discount.maxDiscount,
+              input.discount.maxDiscountPaise,
             )
           : undefined,
     creditsApplied: input.creditsAvailablePaise ?? 0,
@@ -155,11 +156,11 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     },
   },
   {
-    name: "percentage discount hitting its maxDiscount cap",
+    name: "percentage discount hitting its maxDiscountPaise cap",
     input: {
       basePaise: 500000,
       buyerCountry: "IN",
-      discount: { type: "PERCENTAGE", value: 50, maxDiscount: 100000 },
+      discount: { type: "PERCENTAGE", value: 50, maxDiscountPaise: 100000 },
     },
   },
   {
@@ -219,7 +220,7 @@ const FIXTURES: Array<{ name: string; input: ServerInputs }> = [
     input: {
       basePaise: 900000,
       buyerCountry: "GB",
-      discount: { type: "PERCENTAGE", value: 40, maxDiscount: 120000 },
+      discount: { type: "PERCENTAGE", value: 40, maxDiscountPaise: 120000 },
     },
   },
   {

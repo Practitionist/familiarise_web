@@ -780,8 +780,10 @@ export async function removalRejoinPathTx(
       },
       appointment: {
         select: {
-          webinar: { select: { webinarPlan: { select: { price: true } } } },
-          class: { select: { classPlan: { select: { price: true } } } },
+          webinar: {
+            select: { webinarPlan: { select: { pricePaise: true } } },
+          },
+          class: { select: { classPlan: { select: { pricePaise: true } } } },
         },
       },
     },
@@ -801,7 +803,7 @@ export async function removalRejoinPathTx(
       amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }) &&
-    Number(plan?.price ?? 0) === 0
+    Number(plan?.pricePaise ?? 0) === 0
     ? "REGISTER"
     : "SUPPORT";
 }

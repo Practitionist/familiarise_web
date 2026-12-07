@@ -24,7 +24,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(shape.price),
+      pricePaise: BigInt(shape.price),
       totalSessions: shape.sessions,
       consultantProfileId: host.consultantProfileId,
     },

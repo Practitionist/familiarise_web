@@ -230,7 +230,7 @@ function GridCard({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-4 border-t border-border">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <div className="whitespace-nowrap text-xl font-bold text-foreground">
-              <BuyerPrice paise={program.price} />
+              <BuyerPrice paise={program.pricePaise} />
             </div>
             {rating !== null && (
               <div className="flex items-center gap-0.5">
@@ -328,7 +328,7 @@ function ListCard({
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mt-4">
           <div className="flex items-center gap-2">
             <div className="whitespace-nowrap text-xl font-bold text-foreground">
-              <BuyerPrice paise={program.price} />
+              <BuyerPrice paise={program.pricePaise} />
             </div>
             {rating !== null && (
               <div className="flex items-center gap-0.5 ml-1">
@@ -402,7 +402,7 @@ function CarouselCard({
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div className="whitespace-nowrap text-lg font-bold text-foreground">
-              <BuyerPrice paise={program.price} />
+              <BuyerPrice paise={program.pricePaise} />
             </div>
             {workExperiences.length > 0 && (
               <div className="flex items-center gap-1">

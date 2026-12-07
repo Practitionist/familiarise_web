@@ -76,7 +76,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     visibility: "PUBLIC",
     archivedAt: null,
     organizationId: null,
-    price: listPaise,
+    pricePaise: listPaise,
     priceCurrency: "INR",
     consultantProfile: {
       id: HOST.profileId,

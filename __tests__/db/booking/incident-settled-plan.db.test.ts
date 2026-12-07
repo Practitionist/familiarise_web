@@ -183,7 +183,7 @@ describe("an incident after the plan was settled", () => {
     const plan = await prisma.classPlan.create({
       data: {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 10,
         consultantProfileId: host.consultantProfileId,
       },

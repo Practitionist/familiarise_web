@@ -102,7 +102,7 @@ describe("the buyer's GST state at checkout", () => {
       ...buyerPaidWebinar,
       "webinar.findUnique": () => ({
         ...webinar,
-        webinarPlan: { ...webinar.webinarPlan, price: 0 },
+        webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
       }),
     });
     const result = await handleCheckout(webinarInput(), "buyer");

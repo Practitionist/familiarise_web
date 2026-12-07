@@ -205,11 +205,11 @@ async function unpaidTrialHold(host: SeededHost) {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Trial plan",
-      price: BigInt(400_000),
+      pricePaise: BigInt(400_000),
       consultantProfileId: host.consultantProfileId,
       trialEnabled: true,
       trialDurationMinutes: 30,
-      trialPriceInPaise: BigInt(20_000),
+      trialPricePaise: BigInt(20_000),
     },
   });
   const { trial, payment } = await seedPaidTrialHold(

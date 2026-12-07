@@ -149,7 +149,7 @@ export async function handleClassCheckout(
   const heldAt = new Date();
   const enrolment = assertClassEnrolmentOpen(
     classEnrolmentFrom({
-      pricePaise: plan.price,
+      pricePaise: plan.pricePaise,
       N: plan.totalSessions,
       lateJoinUntilSession: plan.lateJoinUntilSession,
       sessions: sessionRows,

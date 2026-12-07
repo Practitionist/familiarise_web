@@ -118,7 +118,7 @@ const invitation = (
   webinarPlan: {
     id: "plan-1",
     title: "Intro to SIPs",
-    price: 1_000_000,
+    pricePaise: 1_000_000,
     durationInHours: 1,
     maxParticipants: 50,
     language: null,

@@ -47,9 +47,9 @@ import {
   searchParamsKey,
 } from "./shared";
 
-// price arrives as number: extended client + JSON serialization
-export type CheckoutWebinarPlanData = Omit<WebinarPlan, "price"> & {
-  price: number;
+// pricePaise arrives as number: extended client + JSON serialization
+export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
+  pricePaise: number;
   consultantProfile:
     | (ConsultantProfile & {
         user: User & {
@@ -326,7 +326,7 @@ export function useWebinarCheckout(
       </>
     ),
     groupDisclosure: true,
-    basePricePaise: planDetails?.price || 0,
+    basePricePaise: planDetails?.pricePaise || 0,
     pricingTitle: "Webinar Pricing",
     feeLabel: "Registration Fee",
     includes: planIncludes(planDetails?.whatsIncluded, [

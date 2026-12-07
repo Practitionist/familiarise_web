@@ -42,7 +42,7 @@ interface DiscountCodeResponse {
   discountType?: DiscountType;
   discountValue?: number;
   discountAmount?: number; // Calculated discount amount
-  maxDiscount?: number | null;
+  maxDiscountPaise?: number | null;
   message?: string;
   /** Set on a typed refusal, e.g. DISCOUNT_NOT_APPLICABLE. */
   errorCode?: string;
@@ -221,7 +221,7 @@ export async function POST(request: NextRequest) {
         computeDiscountPaise(amount, {
           discountType: discountCode.discountType,
           discountValue: discountCode.discountValue,
-          maxDiscount: discountCode.maxDiscount,
+          maxDiscountPaise: discountCode.maxDiscountPaise,
         }),
         cap,
       );
@@ -233,7 +233,7 @@ export async function POST(request: NextRequest) {
       discountType: discountCode.discountType,
       discountValue: discountCode.discountValue,
       discountAmount,
-      maxDiscount: discountCode.maxDiscount,
+      maxDiscountPaise: discountCode.maxDiscountPaise,
       message: "Discount code applied successfully",
     });
   } catch (error) {

@@ -18,7 +18,6 @@ import {
   seedConsultee,
   seedDualRole,
   seedHost,
-  type SeededConsultee,
   type SeededHost,
 } from "./harness";
 
@@ -124,7 +123,7 @@ describe("allocator × checkout on one host time", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Instant consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: host.consultantProfileId,
         durationInHours: 1,
       },
@@ -228,7 +227,7 @@ describe("dual-role U books expert E while U's own client books U", () => {
     const planOfE = await prisma.consultationPlan.create({
       data: {
         title: "E's consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: expertE.consultantProfileId,
         durationInHours: 1,
       },
@@ -236,7 +235,7 @@ describe("dual-role U books expert E while U's own client books U", () => {
     const planOfU = await prisma.consultationPlan.create({
       data: {
         title: "U's consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: dualU.consultantProfileId,
         durationInHours: 1,
       },
@@ -390,7 +389,7 @@ describe("consultant-as-client × own allocator", () => {
     const planOfE = await prisma.consultationPlan.create({
       data: {
         title: "E's consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: expertE.consultantProfileId,
         durationInHours: 1,
       },

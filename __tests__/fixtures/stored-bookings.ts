@@ -72,7 +72,7 @@ export const wrapper = (over: Row) => ({
 export const plan = {
   id: "plan-1",
   title: "Strategy call",
-  price: 50_000,
+  pricePaise: 50_000,
   priceCurrency: "INR",
   durationInHours: 1,
   consultantProfileId: "cp-1",
@@ -178,7 +178,7 @@ export function storedTrial(open: boolean) {
       id: "plan-1",
       title: "Mentorship",
       trialDurationMinutes: 30,
-      trialPriceInPaise: 10_000,
+      trialPricePaise: 10_000,
       consultantProfile: expert,
     },
     consulteeProfile: learner,

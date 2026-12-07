@@ -97,7 +97,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
         webinarPlan: {
           id: "plan-1",
           title: "Design Systems Live",
-          price: 30_000,
+          pricePaise: 30_000,
           priceCurrency: "INR",
           consultantProfile: {
             id: "cp-host",

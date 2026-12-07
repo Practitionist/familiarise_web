@@ -86,7 +86,7 @@ const rows = [
         consultationPlan: {
           id: "cp1",
           title: "Career chat",
-          price: 50_000,
+          pricePaise: 50_000,
           priceCurrency: "INR",
           durationInHours: 1,
           consultantProfile: { userId: "u-expert" },
@@ -118,7 +118,7 @@ const rows = [
         webinarPlan: {
           id: "wp1",
           title: "Live Q&A",
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
           maxParticipants: 50,
           consultantProfile: { userId: "u-expert" },

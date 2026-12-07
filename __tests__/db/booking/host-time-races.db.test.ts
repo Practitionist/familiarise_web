@@ -163,7 +163,7 @@ async function seedHostWebinar(
   const plan = await prisma.webinarPlan.create({
     data: {
       title: `Race webinar ${randomUUID().slice(0, 8)}`,
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       maxParticipants: 20,
       durationInHours: 1,
       consultantProfileId: host.consultantProfileId,
@@ -289,7 +289,7 @@ describe("request-for-approval × webinar publish", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Requestable consultation",
-        price: BigInt(100_000),
+        pricePaise: BigInt(100_000),
         consultantProfileId: host.consultantProfileId,
         durationInHours: 1,
       },

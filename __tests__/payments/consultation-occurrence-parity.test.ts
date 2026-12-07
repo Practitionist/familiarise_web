@@ -280,7 +280,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
     consultationPlan: {
       findUnique: jest.fn().mockResolvedValue({
         id: "plan-1",
-        price: 10000,
+        pricePaise: 10000,
         consultantProfileId: CONSULTANT_PROFILE,
         consultantProfile: {
           userId: CONSULTANT_USER,

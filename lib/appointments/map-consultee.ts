@@ -370,7 +370,7 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     occurrences,
     group: null,
     meta: trialMeta(
-      t.subscriptionPlan.trialPriceInPaise,
+      t.subscriptionPlan.trialPricePaise,
       t.subscriptionPlan.trialDurationMinutes,
     ),
     organizationId: t.appointment?.organizationId ?? null,

@@ -125,7 +125,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const plan = await seedConsultationPlan(host, "Wallet consultation");
   await prisma.consultationPlan.update({
     where: { id: plan.id },
-    data: { price: BigInt(150_000) },
+    data: { pricePaise: BigInt(150_000) },
   });
   const buyer = await seedBuyer();
   const { orgId, billingAccountId } = await seedWalletMember(

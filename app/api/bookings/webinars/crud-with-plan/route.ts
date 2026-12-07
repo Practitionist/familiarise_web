@@ -32,7 +32,7 @@ import { faqCreateNested, faqReplaceNested } from "@/lib/api/plans/content";
 import { NextRequest, NextResponse } from "next/server";
 import { eventEndOf, eventTimeRefusal } from "@/lib/booking/event-time-rules";
 import { z } from "zod";
-import { WebinarPlanSchema } from "@/schemas/plans";
+import { WebinarPlanBodySchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
 import { Prisma } from "@prisma/client";
@@ -98,9 +98,9 @@ const LIVE_SLOTS_INCLUDE = {
 import { getSession } from "@/lib/auth-server";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
-// Schema for POST request body based on WebinarPlanSchema
+// Schema for POST request body based on WebinarPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
-const PostWebinarWithPlanBodySchema = WebinarPlanSchema.omit({
+const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
   consultantProfile: true,
   topics: true,
   scheduledAt: true,
@@ -189,7 +189,7 @@ export async function POST(request: NextRequest) {
       title,
       description,
       durationInHours,
-      price,
+      pricePaise,
       maxParticipants,
       refundWindowHours,
       language,
@@ -237,7 +237,7 @@ export async function POST(request: NextRequest) {
     console.log("Validated fields:", {
       title,
       durationInHours,
-      price,
+      pricePaise,
       maxParticipants,
       consultantProfileId,
       scheduledAt,
@@ -313,7 +313,7 @@ export async function POST(request: NextRequest) {
                 title,
                 description,
                 durationInHours,
-                price,
+                pricePaise,
                 maxParticipants,
                 consultantProfileId,
                 topicIds,
@@ -325,7 +325,7 @@ export async function POST(request: NextRequest) {
                   title,
                   description,
                   durationInHours,
-                  price,
+                  pricePaise,
                   priceCurrency,
                   maxParticipants,
                   refundWindowHours,
@@ -577,7 +577,7 @@ export async function PATCH(request: NextRequest) {
       title,
       description,
       durationInHours,
-      price,
+      pricePaise,
       maxParticipants,
       refundWindowHours,
       language,
@@ -866,7 +866,8 @@ export async function PATCH(request: NextRequest) {
                     updateData.description = description;
                   if (durationInHours !== undefined)
                     updateData.durationInHours = durationInHours;
-                  if (price !== undefined) updateData.price = price;
+                  if (pricePaise !== undefined)
+                    updateData.pricePaise = pricePaise;
                   if (priceCurrency !== undefined)
                     updateData.priceCurrency = priceCurrency;
                   // The editor shows a webinar's effective capacity, so an edit moves

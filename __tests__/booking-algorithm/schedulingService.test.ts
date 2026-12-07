@@ -3926,7 +3926,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
     expect(casWhere(0).status).toEqual({
       in: ["PENDING", "APPROVED_PENDING_PAYMENT", "APPROVED"],
     });
-    expect(JSON.stringify(casWhere(0))).toContain('"price":0');
+    expect(JSON.stringify(casWhere(0))).toContain('"pricePaise":0');
   });
 
   it("re-allocating an APPROVED_PENDING_PAYMENT row keeps it awaiting payment (self-edge), never APPROVED", async () => {

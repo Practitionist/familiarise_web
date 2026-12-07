@@ -351,7 +351,7 @@ const trialSection: SectionSpec = {
       span: 3,
     },
     {
-      name: "trialPriceInPaise",
+      name: "trialPrice",
       kind: "number",
       label: "Trial price (₹)",
       min: 0,

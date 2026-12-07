@@ -53,7 +53,7 @@ interface SubscriptionPlanDetails {
   // #780 result extension already made this a number in paise by the time it
   // crosses the RSC boundary; the fetcher `include`s it, it was simply never
   // declared here and so never rendered (#1167).
-  trialPriceInPaise?: number | null;
+  trialPricePaise?: number | null;
   subscriptionContents?: SubscriptionContentItem[] | null;
   targetAudience?: string[];
   whatsIncluded?: string[];
@@ -143,7 +143,7 @@ export default function SubscriptionPricingToggle({
   }, [selectedOption, consultantDetails]);
 
   // The trial button names the trial's price.
-  const trialPaise = selectedPlanDetails?.trialPriceInPaise ?? 0;
+  const trialPaise = selectedPlanDetails?.trialPricePaise ?? 0;
   const trialCtaPrice =
     trialPaise > 0 ? formatBuyerPriceLabel(trialPaise) : "Free";
 
@@ -365,11 +365,13 @@ export default function SubscriptionPricingToggle({
 
               <div className="flex items-end gap-2 my-5">
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatBuyerPrice(option.price)}
+                  {formatBuyerPrice(option.pricePaise)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   for {planDurationText(option)}
-                  {noteFor(option.price) ? ` · ${noteFor(option.price)}` : ""}
+                  {noteFor(option.pricePaise)
+                    ? ` · ${noteFor(option.pricePaise)}`
+                    : ""}
                 </span>
               </div>
 
@@ -510,7 +512,7 @@ export default function SubscriptionPricingToggle({
                 trialDurationMinutes={
                   selectedPlanDetails.trialDurationMinutes ?? 0
                 }
-                trialPriceInPaise={selectedPlanDetails.trialPriceInPaise ?? 0}
+                trialPricePaise={selectedPlanDetails.trialPricePaise ?? 0}
                 zone={timezone}
                 onBack={() => setStep("start")}
                 onDone={() => {

@@ -90,15 +90,25 @@ async function seedPlans(host: SeededHost, organizationId: string | null) {
   const owner = { consultantProfileId: host.consultantProfileId };
   const [consultation, subscription, webinar] = await Promise.all([
     prisma.consultationPlan.create({
-      data: { title: "1:1", price: BigInt(100_000), organizationId, ...owner },
+      data: {
+        title: "1:1",
+        pricePaise: BigInt(100_000),
+        organizationId,
+        ...owner,
+      },
     }),
     prisma.subscriptionPlan.create({
-      data: { title: "Plan", price: BigInt(400_000), organizationId, ...owner },
+      data: {
+        title: "Plan",
+        pricePaise: BigInt(400_000),
+        organizationId,
+        ...owner,
+      },
     }),
     prisma.webinarPlan.create({
       data: {
         title: `Webinar ${randomUUID().slice(0, 8)}`,
-        price: BigInt(50_000),
+        pricePaise: BigInt(50_000),
         maxParticipants: 20,
         organizationId,
         ...owner,
@@ -269,11 +279,11 @@ describe("an unverified expert's plans", () => {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Hidden trial plan",
-        price: BigInt(400_000),
+        pricePaise: BigInt(400_000),
         consultantProfileId: rejected.consultantProfileId,
         trialEnabled: true,
         trialDurationMinutes: 30,
-        trialPriceInPaise: BigInt(20_000),
+        trialPricePaise: BigInt(20_000),
       },
     });
     const learner = await seedConsultee();
@@ -314,7 +324,7 @@ describe("an unverified expert's plans", () => {
     await prisma.subscriptionPlan.create({
       data: {
         title: "Listed trial plan",
-        price: BigInt(400_000),
+        pricePaise: BigInt(400_000),
         consultantProfileId: verified.consultantProfileId,
         trialEnabled: true,
         trialDurationMinutes: 30,
@@ -335,7 +345,7 @@ describe("an unverified expert's plans", () => {
     const plan = await prisma.subscriptionPlan.create({
       data: {
         title: "Members' trial plan",
-        price: BigInt(400_000),
+        pricePaise: BigInt(400_000),
         consultantProfileId: expert.consultantProfileId,
         organizationId: org.id,
         visibility: "ORG_ONLY",
@@ -520,7 +530,7 @@ describe("an unverified expert's plans", () => {
     const classPlan = await prisma.classPlan.create({
       data: {
         title: `Class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(90_000),
+        pricePaise: BigInt(90_000),
         consultantProfileId: owner.consultantProfileId,
       },
     });

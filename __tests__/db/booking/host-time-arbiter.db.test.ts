@@ -454,7 +454,7 @@ describe("allocator × class creation on one host", () => {
           description:
             "A weekly class whose first session races an allocation for the host's time.",
           durationInMonths: 1,
-          price: 50_000,
+          pricePaise: 50_000,
           maxParticipants: 10,
           level: "BEGINNER",
           learningOutcomes: ["Understand how host time is arbitrated"],

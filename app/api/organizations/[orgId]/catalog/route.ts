@@ -113,8 +113,14 @@ export async function GET(
   // BigInt is not JSON-serializable — paise cross the wire as strings, matching
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
-    webinars: webinars.map((w) => ({ ...w, price: w.price.toString() })),
-    classes: classes.map((c) => ({ ...c, price: c.price.toString() })),
+    webinars: webinars.map((w) => ({
+      ...w,
+      pricePaise: w.pricePaise.toString(),
+    })),
+    classes: classes.map((c) => ({
+      ...c,
+      pricePaise: c.pricePaise.toString(),
+    })),
   });
 }
 
@@ -169,7 +175,7 @@ export async function POST(
         title: body.title,
         subtitle: body.subtitle ?? null,
         description: body.description,
-        price: BigInt(body.pricePaise),
+        pricePaise: BigInt(body.pricePaise),
         priceCurrency: "INR" as const,
         consultantProfileId: body.consultantProfileId,
         organizationId: orgId,
@@ -255,7 +261,7 @@ export async function POST(
 
     await purgePlanSurfaces(created);
     return NextResponse.json(
-      { plan: { ...created, price: created.price.toString() } },
+      { plan: { ...created, pricePaise: created.pricePaise.toString() } },
       { status: 201 },
     );
   } catch (err) {

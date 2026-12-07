@@ -81,12 +81,12 @@ export async function freezeConsultationPrice(
 ): Promise<void> {
   const plan = await tx.consultationPlan.findUnique({
     where: { id: consultationPlanId },
-    select: { price: true },
+    select: { pricePaise: true },
   });
   if (!plan) return;
   await tx.consultation.updateMany({
     where: { consultationPlanId, agreedPricePaise: null },
-    data: { agreedPricePaise: plan.price },
+    data: { agreedPricePaise: plan.pricePaise },
   });
 }
 
@@ -100,29 +100,31 @@ export async function freezeTrialPrice(
 ): Promise<void> {
   const plan = await tx.subscriptionPlan.findUnique({
     where: { id: subscriptionPlanId },
-    select: { trialPriceInPaise: true },
+    select: { trialPricePaise: true },
   });
   if (!plan) return;
   await tx.trial.updateMany({
     where: { subscriptionPlanId, agreedPricePaise: null },
-    data: { agreedPricePaise: plan.trialPriceInPaise },
+    data: { agreedPricePaise: plan.trialPricePaise },
   });
 }
 
 /** The price a 1:1 request runs on, in paise: agreed at request, else the plan's. */
 export function agreedConsultationPricePaise(consultation: {
   agreedPricePaise: number | null;
-  consultationPlan: { price: number };
+  consultationPlan: { pricePaise: number };
 }): number {
-  return consultation.agreedPricePaise ?? consultation.consultationPlan.price;
+  return (
+    consultation.agreedPricePaise ?? consultation.consultationPlan.pricePaise
+  );
 }
 
 /** The price a trial runs on, in paise: agreed at request, else the plan's. */
 export function agreedTrialPricePaise(trial: {
   agreedPricePaise: number | null;
-  subscriptionPlan: { trialPriceInPaise: number };
+  subscriptionPlan: { trialPricePaise: number };
 }): number {
-  return trial.agreedPricePaise ?? trial.subscriptionPlan.trialPriceInPaise;
+  return trial.agreedPricePaise ?? trial.subscriptionPlan.trialPricePaise;
 }
 
 /** Live buyers of a plan: the clients a plan edit leaves on their own terms. */

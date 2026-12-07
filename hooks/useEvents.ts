@@ -40,7 +40,7 @@ export type TTrialWithPlan = {
     id: string;
     title: string;
     trialDurationMinutes: number;
-    trialPriceInPaise: number;
+    trialPricePaise: number;
     consultantProfile: {
       id: string;
       user: {

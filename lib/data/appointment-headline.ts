@@ -29,7 +29,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
         select: {
           id: true,
           title: true,
-          price: true,
+          pricePaise: true,
           priceCurrency: true,
           durationInHours: true,
           consultantProfile: USER_ID,
@@ -50,7 +50,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
         select: {
           id: true,
           title: true,
-          price: true,
+          pricePaise: true,
           priceCurrency: true,
           durationInMonths: true,
           consultantProfile: USER_ID,
@@ -66,7 +66,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
       subscriptionPlan: {
         select: {
           title: true,
-          trialPriceInPaise: true,
+          trialPricePaise: true,
           trialDurationMinutes: true,
         },
       },
@@ -83,7 +83,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
         select: {
           id: true,
           title: true,
-          price: true,
+          pricePaise: true,
           priceCurrency: true,
           maxParticipants: true,
           consultantProfile: USER_ID,
@@ -99,7 +99,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
         select: {
           id: true,
           title: true,
-          price: true,
+          pricePaise: true,
           priceCurrency: true,
           maxParticipants: true,
           consultantProfile: USER_ID,
@@ -167,7 +167,7 @@ interface HeadlineTrial {
   agreedPricePaise: number | bigint | null;
   subscriptionPlan: {
     title: string;
-    trialPriceInPaise: number | bigint;
+    trialPricePaise: number | bigint;
     trialDurationMinutes: number;
   };
   consultantProfile: UserRef;
@@ -201,7 +201,7 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
 /** The trial price the buyer agreed to, else the plan's (rows from before the column). */
 export function trialPricePaise(trial: HeadlineTrial): number {
   return Number(
-    trial.agreedPricePaise ?? trial.subscriptionPlan.trialPriceInPaise,
+    trial.agreedPricePaise ?? trial.subscriptionPlan.trialPricePaise,
   );
 }
 
