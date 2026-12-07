@@ -134,8 +134,7 @@ const topicNames = (value: unknown): string[] => {
 };
 
 /**
- * The API returns `price` in paise (#780 money model) while the form edits
- * rupees — same convention as every other price field in the product. Each
+ * The API returns `pricePaise` while the form edits rupees under `price`. Each
  * adapter's `planOf` divides on the way IN; the services multiply on the way
  * OUT. Everything else passes through untouched.
  */
@@ -165,7 +164,10 @@ const toFormValues = (
     targetAudience: Array.isArray(plan.targetAudience)
       ? plan.targetAudience
       : [],
-    price: typeof plan.price === "number" ? plan.price / 100 : plan.price,
+    price:
+      typeof plan.pricePaise === "number"
+        ? plan.pricePaise / 100
+        : plan.pricePaise,
     topics: topicNames(plan.topics),
   };
 };
@@ -277,14 +279,14 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       recordingEnabled: false,
       trialEnabled: false,
       trialDurationMinutes: 30,
-      trialPriceInPaise: 0,
+      trialPrice: 0,
     },
     planOf: (event) => {
       const plan = (event as { subscriptionPlan?: Record<string, unknown> })
         ?.subscriptionPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
-      const trialPaise = plan.trialPriceInPaise;
+      const trialPaise = plan.trialPricePaise;
       let sessionsPerWeek = 1;
       if (typeof plan.sessionsPerWeek === "number") {
         sessionsPerWeek = plan.sessionsPerWeek;
@@ -300,7 +302,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ...toFormValues(plan),
         sessionsPerWeek,
         sessionDurationInHours,
-        trialPriceInPaise:
+        trialPrice:
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },

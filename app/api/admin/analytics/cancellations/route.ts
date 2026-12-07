@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
         createdAt: true,
         consultationPlan: {
           select: {
-            price: true,
+            pricePaise: true,
             priceCurrency: true,
           },
         },
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
         createdAt: true,
         subscriptionPlan: {
           select: {
-            price: true,
+            pricePaise: true,
             priceCurrency: true,
           },
         },
@@ -84,13 +84,13 @@ export async function GET(req: NextRequest) {
       ...cancelledConsultations.map((c) => ({
         ...c,
         type: "CONSULTATION" as const,
-        price: c.consultationPlan.price,
+        pricePaise: c.consultationPlan.pricePaise,
         currency: c.consultationPlan.priceCurrency,
       })),
       ...cancelledSubscriptions.map((s) => ({
         ...s,
         type: "SUBSCRIPTION" as const,
-        price: s.subscriptionPlan.price,
+        pricePaise: s.subscriptionPlan.pricePaise,
         currency: s.subscriptionPlan.priceCurrency,
       })),
     ];
@@ -167,7 +167,7 @@ export async function GET(req: NextRequest) {
 
     // Calculate potential refund amount (sum of cancelled booking values)
     const potentialRefundAmount = allCancellations.reduce(
-      (sum, c) => sum + (c.price || 0),
+      (sum, c) => sum + (c.pricePaise || 0),
       0,
     );
 

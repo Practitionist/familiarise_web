@@ -32,9 +32,9 @@ import {
   releasedSession,
 } from "./host-calendar";
 
-// #780 — the extended client reads plan money columns (price,
-// trialPriceInPaise) as number; the raw model types still say bigint.
-type PlanRead<T extends { price: bigint }> = {
+// The extended client reads plan money columns (pricePaise,
+// trialPricePaise) as number; the raw model types still say bigint.
+type PlanRead<T extends { pricePaise: bigint }> = {
   [K in keyof T]: T[K] extends bigint ? number : T[K];
 };
 
@@ -334,17 +334,17 @@ const eventParticipants = (
  */
 const checkoutHold = (
   consultee: UserWithProfiles,
-  plan: { price: number; title: string },
+  plan: { pricePaise: number; title: string },
   now: Date,
 ): Prisma.PaymentCreateNestedManyWithoutAppointmentInput => {
   const paymentIntent = `order_seed_${faker.string.uuid()}`;
-  const legs = buildSeedPaymentLegs(plan.price, paymentIntent);
+  const legs = buildSeedPaymentLegs(plan.pricePaise, paymentIntent);
   return {
     create: [
       {
         user: { connect: { id: consultee.id } },
-        amount: plan.price,
-        originalAmount: plan.price,
+        amount: plan.pricePaise,
+        originalAmount: plan.pricePaise,
         currency: Currency.INR,
         description: `Checkout hold for ${plan.title}`,
         paymentMethod: "CARD",
@@ -666,17 +666,17 @@ export const QA_COHORT_NOTE = "QA cohort:";
 /** A captured payment as checkout leaves it: SUCCEEDED, its CARD leg, no hold clock. */
 const capturedPayment = (
   consultee: UserWithProfiles,
-  plan: { price: number; title: string },
+  plan: { pricePaise: number; title: string },
   now: Date,
 ): Prisma.PaymentCreateNestedManyWithoutAppointmentInput => {
   const paymentIntent = `order_seed_${faker.string.uuid()}`;
-  const legs = buildSeedPaymentLegs(plan.price, paymentIntent);
+  const legs = buildSeedPaymentLegs(plan.pricePaise, paymentIntent);
   return {
     create: [
       {
         user: { connect: { id: consultee.id } },
-        amount: plan.price,
-        originalAmount: plan.price,
+        amount: plan.pricePaise,
+        originalAmount: plan.pricePaise,
         currency: Currency.INR,
         description: `Payment for ${plan.title}`,
         paymentMethod: "CARD",

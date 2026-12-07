@@ -900,7 +900,7 @@ async function calculateAmount(
 ): Promise<ApprovalAmount> {
   if (params.appointmentType === "TRIAL") {
     // A trial is priced at the trial price it was requested on (the plan's
-    // trialPriceInPaise for a row that predates the column), not the plan price.
+    // trialPricePaise for a row that predates the column), not the plan price.
     const trial = await prisma.trial.findUnique({
       where: { id: params.trialId },
       select: {
@@ -908,7 +908,7 @@ async function calculateAmount(
         subscriptionPlan: {
           select: {
             title: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
             trialEnabled: true,
             priceCurrency: true,
             consultantProfile: {
@@ -942,7 +942,7 @@ async function calculateAmount(
 
     return {
       ...(await priceWithTax(
-        planPricePaise(trialPricePaise, "trialPriceInPaise"),
+        planPricePaise(trialPricePaise, "trialPricePaise"),
         buyerCountry,
         params.appointmentType,
       )),
@@ -962,7 +962,7 @@ async function calculateAmount(
       consultationPlan: {
         select: {
           title: true,
-          price: true,
+          pricePaise: true,
           priceCurrency: true,
           consultantProfile: { select: { id: true, ...publicProfileFacts } },
         },

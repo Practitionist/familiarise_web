@@ -350,15 +350,18 @@ export default async function OrgProfilePage({
                         >
                           {plan.planType.toLowerCase()}
                         </Badge>
-                        {plan.price > 0 && (
+                        {plan.pricePaise > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">
                             {formatCurrencyAmountDroppingZeroFraction(
-                              buyerDisplayPricePaise(plan.price, gstRegistered),
+                              buyerDisplayPricePaise(
+                                plan.pricePaise,
+                                gstRegistered,
+                              ),
                               "INR",
                             )}
-                            {buyerPriceNote(plan.price, gstRegistered) && (
+                            {buyerPriceNote(plan.pricePaise, gstRegistered) && (
                               <span className="ml-1 font-normal">
-                                {buyerPriceNote(plan.price, gstRegistered)}
+                                {buyerPriceNote(plan.pricePaise, gstRegistered)}
                               </span>
                             )}
                           </span>

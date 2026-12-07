@@ -66,7 +66,7 @@ const PRICED_TRIAL = {
     { agreedPricePaise: { gt: 0 } },
     {
       agreedPricePaise: null,
-      subscriptionPlan: { trialPriceInPaise: { gt: 0 } },
+      subscriptionPlan: { trialPricePaise: { gt: 0 } },
     },
   ],
 } satisfies Prisma.TrialWhereInput;
@@ -438,8 +438,8 @@ export async function getStaffAppointments(
     else
       free =
         Number(
-          apt.consultation?.consultationPlan.price ??
-            apt.subscription?.subscriptionPlan.price ??
+          apt.consultation?.consultationPlan.pricePaise ??
+            apt.subscription?.subscriptionPlan.pricePaise ??
             -1,
         ) === 0;
     // A removed booking is listed as removed, never hidden.

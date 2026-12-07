@@ -127,7 +127,7 @@ export interface ConsulteePaymentsPayload {
 const planSelect = {
   select: {
     title: true,
-    price: true,
+    pricePaise: true,
     priceCurrency: true,
     consultantProfile: {
       select: { user: { select: { name: true } } },
@@ -308,7 +308,7 @@ export function paymentRowSelect(userId: string) {
             requestedAt: true,
             paymentDueAt: true,
             subscriptionPlan: {
-              select: { ...planSelect.select, trialPriceInPaise: true },
+              select: { ...planSelect.select, trialPricePaise: true },
             },
           },
         },

@@ -68,7 +68,7 @@ export const getHomeExperts = unstable_cache(
           select: {
             id: true,
             title: true,
-            price: true,
+            pricePaise: true,
             priceCurrency: true,
             durationInMonths: true,
             sessionsPerWeek: true,
@@ -77,10 +77,10 @@ export const getHomeExperts = unstable_cache(
             // Same shape as lib/data/explore-experts.ts — both feed
             // IConsultantCardData, so both must carry the trial fields.
             trialEnabled: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
           },
           // Cheapest-first like lib/data/explore-experts.ts, so the take of five is deterministic.
-          orderBy: { price: "asc" },
+          orderBy: { pricePaise: "asc" },
           take: 5,
         },
       },

@@ -26,7 +26,7 @@ import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 type ClientWebinarRegistrationProps = {
   webinarPlanId: string; // The WebinarPlan ID (for URL path)
   webinarId?: string; // The actual Webinar instance ID (for eventId query param)
-  price: number;
+  pricePaise: number;
   currency?: string | null;
   nextSessionDate?: Date;
   sessionStatus: TSessionStatus;
@@ -51,7 +51,7 @@ type ClientWebinarRegistrationProps = {
 export function ClientWebinarRegistration({
   webinarPlanId,
   webinarId,
-  price,
+  pricePaise,
   currency: _currency,
   nextSessionDate,
   sessionStatus,
@@ -159,7 +159,7 @@ export function ClientWebinarRegistration({
   }
 
   // Logic for buttonText and buttonDisabled
-  let buttonText = `Pay ${formatBuyerPriceLabel(price)} & Register Now`;
+  let buttonText = `Pay ${formatBuyerPriceLabel(pricePaise)} & Register Now`;
   let buttonDisabled = false;
 
   if (sessionStatus === "Completed") {

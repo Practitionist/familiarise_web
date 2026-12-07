@@ -124,7 +124,7 @@ export async function GET(
           consultationPlan: {
             select: {
               title: true,
-              price: true,
+              pricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -152,7 +152,7 @@ export async function GET(
           subscriptionPlan: {
             select: {
               title: true,
-              price: true,
+              pricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -242,7 +242,7 @@ export async function GET(
           subscriptionPlan: {
             select: {
               title: true,
-              trialPriceInPaise: true,
+              trialPricePaise: true,
               priceCurrency: true,
               consultantProfile: PROFILE_WITH_USER_SELECT,
             },
@@ -297,7 +297,8 @@ export async function GET(
           consultantName:
             consultation.consultationPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (consultation.consultationPlan?.price || 0),
+          amount:
+            frozen?.amount ?? (consultation.consultationPlan?.pricePaise || 0),
           currency:
             (frozen?.currency ??
               consultation.consultationPlan?.priceCurrency) ||
@@ -333,7 +334,8 @@ export async function GET(
           consultantName:
             subscription.subscriptionPlan?.consultantProfile?.user?.name ||
             "Consultant",
-          amount: frozen?.amount ?? (subscription.subscriptionPlan?.price || 0),
+          amount:
+            frozen?.amount ?? (subscription.subscriptionPlan?.pricePaise || 0),
           currency:
             (frozen?.currency ??
               subscription.subscriptionPlan?.priceCurrency) ||
@@ -370,7 +372,7 @@ export async function GET(
             "Consultant",
           amount:
             frozen?.amount ??
-            Number(trial.subscriptionPlan?.trialPriceInPaise ?? 0),
+            Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
           currency:
             (frozen?.currency ?? trial.subscriptionPlan?.priceCurrency) ||
             "INR",

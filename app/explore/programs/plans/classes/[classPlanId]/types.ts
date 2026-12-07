@@ -35,10 +35,10 @@ export type TClassPlanDetailsData = Omit<
       faqs: true;
     };
   }>,
-  "classes" | "price"
+  "classes" | "pricePaise"
 > & {
-  // price is number at runtime via the extended client (#780)
-  price: number;
+  // pricePaise is number at runtime via the extended client
+  pricePaise: number;
   classes: TClassSessionWithSchedule[];
   type: "class";
   imageUrl: string;

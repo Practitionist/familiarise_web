@@ -481,7 +481,7 @@ export default function EventParticipantsPage() {
   const pendingSeat = pendingRemoval
     ? seatPayments.get(pendingRemoval.id)
     : undefined;
-  const removingFree = removingFreeSeat(pendingSeat, Number(plan.price));
+  const removingFree = removingFreeSeat(pendingSeat, Number(plan.pricePaise));
 
   const renderRegisteredActions = (participant: RegisteredParticipant) => (
     <Button

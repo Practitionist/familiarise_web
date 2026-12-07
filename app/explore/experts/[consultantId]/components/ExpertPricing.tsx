@@ -68,7 +68,7 @@ export function ExpertPricing({
   >(autoOpenTrial ? "subscriptions" : "consultations");
 
   const formatPricingOptions = (
-    // Rows from the detail fetcher, not raw Prisma types — keeps price: number (#780)
+    // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
       | ConsultantDetailData["consultationPlans"][number]
       | ConsultantDetailData["subscriptionPlans"][number]
@@ -144,7 +144,7 @@ export function ExpertPricing({
             plan.subtitle ||
             plan.title ||
             `${plan.durationInHours} hour consultation`,
-          price: plan.price,
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
           features: features,
@@ -159,7 +159,7 @@ export function ExpertPricing({
           title: durationLabel,
           description:
             plan.title || `${plan.durationInMonths} month subscription`,
-          price: plan.price,
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
           durationInWeeks: plan.durationInWeeks,

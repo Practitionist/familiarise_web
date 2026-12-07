@@ -48,7 +48,7 @@ export function ClientClassRegistration({
   waitlistEnabled,
   batch,
 }: ClientClassRegistrationProps) {
-  const { id: classId, price, classes } = plan;
+  const { id: classId, pricePaise, classes } = plan;
   const batchClass =
     classes?.find((c) => c.id === batch?.classId) ?? classes?.[0];
   const startDate = batch?.startsAt ?? batchClass?.schedulingPeriodStartsAt;
@@ -103,7 +103,7 @@ export function ClientClassRegistration({
   // #1819 — a batch past its host's cutoff, or finished, is not for sale.
   const isClosed = !!batch && !batch.canEnrol && !isFull;
   const payPaise =
-    batch?.enrolment.state === "open" ? batch.enrolment.basePaise : price;
+    batch?.enrolment.state === "open" ? batch.enrolment.basePaise : pricePaise;
 
   const checkoutUrl = batch
     ? `/checkout/plans/class/${classId}?eventId=${batch.classId}`

@@ -8,7 +8,10 @@ import fs from "fs";
 import path from "path";
 
 const root = path.join(__dirname, "..", "..");
-const schema = fs.readFileSync(path.join(root, "prisma", "schema.prisma"), "utf8");
+const schema = fs.readFileSync(
+  path.join(root, "prisma", "schema.prisma"),
+  "utf8",
+);
 const client = fs.readFileSync(
   path.join(root, "lib", "prisma-extensions.ts"),
   "utf8",
@@ -44,5 +47,31 @@ describe("#780 money-boundary extension drift", () => {
       return !entry.test(client);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names the four plan prices, the trial prices and the discount cap ...Paise on the unchanged columns", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    for (const model of [
+      "ConsultationPlan",
+      "SubscriptionPlan",
+      "WebinarPlan",
+      "ClassPlan",
+    ]) {
+      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt\s+@map\("price"\)/m);
+      expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
+    }
+    expect(body("SubscriptionPlan")).toMatch(
+      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("trialPriceInPaise"\)/m,
+    );
+    expect(body("PlatformPricingConfig")).toMatch(
+      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("minTrialPriceInPaise"\)/m,
+    );
+    expect(body("DiscountCode")).toMatch(
+      /^\s*maxDiscountPaise\s+BigInt\?\s+@map\("maxDiscount"\)/m,
+    );
+    expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
   });
 });

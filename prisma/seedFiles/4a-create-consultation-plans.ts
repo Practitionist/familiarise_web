@@ -29,7 +29,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             description:
               "A focused one-hour session designed to address your immediate questions and provide actionable guidance. Ideal for first-time clients looking for expert advice on a specific topic.",
             durationInHours: 1,
-            price: faker.number.int({ min: 200000, max: 500000 }), // ₹2000-₹5000 in paise
+            pricePaise: faker.number.int({ min: 200000, max: 500000 }), // ₹2000-₹5000 in paise
             priceCurrency: "INR",
             language: "English",
             level: faker.helpers.arrayElement([
@@ -57,7 +57,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             description:
               "An in-depth two-hour session for clients who need a thorough review of their goals and a detailed action plan. Includes follow-up notes and personalised recommendations.",
             durationInHours: 2,
-            price: faker.number.int({ min: 400000, max: 1000000 }), // ₹4000-₹10000 in paise
+            pricePaise: faker.number.int({ min: 400000, max: 1000000 }), // ₹4000-₹10000 in paise
             priceCurrency: "INR",
             language: "English",
             level: faker.helpers.arrayElement([
@@ -69,7 +69,8 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
             prerequisites: "Basic familiarity with the subject area",
-            materialProvided: "Detailed action plan, session recording, and curated reading list",
+            materialProvided:
+              "Detailed action plan, session recording, and curated reading list",
             learningOutcomes: faker.helpers.arrayElements(
               [
                 "Master advanced techniques",
@@ -85,15 +86,20 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             description:
               "A half-day deep-dive session covering strategy, implementation, and review. Best suited for clients ready to commit to significant progress and needing hands-on expert guidance.",
             durationInHours: 4,
-            price: faker.number.int({ min: 750000, max: 2000000 }), // ₹7500-₹20000 in paise
+            pricePaise: faker.number.int({ min: 750000, max: 2000000 }), // ₹7500-₹20000 in paise
             priceCurrency: "INR",
             language: "English",
-            level: faker.helpers.arrayElement([PlanLevel.INTERMEDIATE, PlanLevel.ADVANCED]),
+            level: faker.helpers.arrayElement([
+              PlanLevel.INTERMEDIATE,
+              PlanLevel.ADVANCED,
+            ]),
             subtitle: pick(PLAN_SUBTITLES, i),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
-            prerequisites: "Prior consultation or intermediate-level knowledge recommended",
-            materialProvided: "Comprehensive strategy document, session recording, templates, and 7-day email follow-up",
+            prerequisites:
+              "Prior consultation or intermediate-level knowledge recommended",
+            materialProvided:
+              "Comprehensive strategy document, session recording, templates, and 7-day email follow-up",
             learningOutcomes: faker.helpers.arrayElements(
               [
                 "Develop expertise in the field",

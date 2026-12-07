@@ -27,20 +27,24 @@ import { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
 export type WebinarEvent = Omit<TWebinar, "webinarPlan"> & {
   type: "webinar";
   scheduledAt?: Date;
-  // price is number at runtime via the extended client (#780)
-  webinarPlan: Omit<TWebinar["webinarPlan"], "topics" | "price"> & {
+  // pricePaise is number at runtime via the extended client; `price` is the
+  // editor form's rupees and is absent on rows read from the API.
+  webinarPlan: Omit<TWebinar["webinarPlan"], "topics" | "pricePaise"> & {
     topics: string[];
-    price: number;
+    pricePaise: number;
+    price?: number;
     faqs?: PlanFaqInput[];
   };
 };
 
 export type ClassEvent = Omit<TClass, "classPlan"> & {
   type: "class";
-  // price is number at runtime via the extended client (#780)
-  classPlan: Omit<TClass["classPlan"], "topics" | "price"> & {
+  // pricePaise is number at runtime via the extended client; `price` is the
+  // editor form's rupees and is absent on rows read from the API.
+  classPlan: Omit<TClass["classPlan"], "topics" | "pricePaise"> & {
     topics: string[];
-    price: number;
+    pricePaise: number;
+    price?: number;
     faqs?: PlanFaqInput[];
   };
   // #1346 — the planner route's slot include is windowed to ±24h of now, so
@@ -67,6 +71,8 @@ export type ConsultationPlanEvent = {
   id?: string;
   consultationPlan: ConsultationPlan & {
     id?: string;
+    // From the API; `price` is the editor form's rupees.
+    pricePaise: number;
     consultantProfileId: string;
     consultantProfile?: ConsultantProfileSummary | null;
     consultations?: TConsultation[];
@@ -82,11 +88,14 @@ export type SubscriptionPlanEvent = {
   id?: string;
   subscriptionPlan: SubscriptionPlan & {
     id?: string;
+    // From the API; `price` and `trialPrice` are the editor form's rupees.
+    pricePaise: number;
+    trialPricePaise?: number;
     consultantProfileId: string;
     consultantProfile?: ConsultantProfileSummary | null;
     subscriptions?: TSubscription[];
     sessionDurationInHours?: number;
-    // trialEnabled/trialDurationMinutes/trialPriceInPaise come from
+    // trialEnabled/trialDurationMinutes/trialPrice come from
     // SubscriptionPlanSchema
     subscriptionContents?: SubscriptionContentInput[];
     // #1494 — sole-owner archive/restore toggle.

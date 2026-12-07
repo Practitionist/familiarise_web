@@ -256,7 +256,7 @@ export function mapAppointmentDetail(
       : null,
     meta: appointment.trial
       ? trialMeta(
-          appointment.trial.subscriptionPlan?.trialPriceInPaise ?? null,
+          appointment.trial.subscriptionPlan?.trialPricePaise ?? null,
           appointment.trial.subscriptionPlan?.trialDurationMinutes ?? null,
         )
       : null,
