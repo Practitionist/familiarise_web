@@ -283,7 +283,7 @@ describe("a refund of a payment that is not parked takes the path it always took
     const row = await prisma.payment.create({
       data: {
         amountPaise: BigInt(SEAT_PRICE),
-        originalAmount: BigInt(SEAT_PRICE),
+        originalAmountPaise: BigInt(SEAT_PRICE),
         paymentMethod: "card",
         paymentIntent: payment.order_id,
         paymentGateway: "RAZORPAY",

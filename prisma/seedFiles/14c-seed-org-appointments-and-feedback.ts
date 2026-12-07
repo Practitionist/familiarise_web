@@ -93,8 +93,8 @@ async function seedCompletedOrgConsultation(
   const payment = await prisma.payment.create({
     data: {
       amountPaise: args.totalPricePaise,
-      originalAmount: args.totalPricePaise,
-      taxAmount: 0,
+      originalAmountPaise: args.totalPricePaise,
+      taxAmountPaise: 0,
       currency: Currency.INR,
       paymentMethod: args.paymentMethod,
       paymentIntent: `pi_seed_${args.seedTag}_${shortAppointmentId}`,
@@ -592,7 +592,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       });
       await prisma.billingAccount.update({
         where: { id: iitMadras.billingAccountId },
-        data: { walletBalance: { decrement: pricePaise } },
+        data: { walletBalancePaise: { decrement: pricePaise } },
       });
     }
 

@@ -32,8 +32,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       select: {
         id: true,
         amountPaise: true,
-        originalAmount: true,
-        taxAmount: true,
+        originalAmountPaise: true,
+        taxAmountPaise: true,
         welcomeDiscountPaise: true,
         currency: true,
         description: true,

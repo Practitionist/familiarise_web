@@ -62,7 +62,7 @@ const API = "app/api/organizations/[orgId]";
 
 describe("org-details money redaction (P0-1)", () => {
   const row = {
-    billingAccount: { walletBalance: 5_000, creditLimit: 9_000 },
+    billingAccount: { walletBalancePaise: 5_000, creditLimitPaise: 9_000 },
     payoutAccount: { bankName: "HDFC", accountNumberLast4: "1234" },
   };
 
@@ -74,8 +74,8 @@ describe("org-details money redaction (P0-1)", () => {
     ["LEARNER", false, false],
   ])("%s wallet=%s payout=%s", (role, wallet, payout) => {
     const out = redactOrgDetailsForRole(row, role);
-    expect(out.billingAccount?.walletBalance !== null).toBe(wallet);
-    expect(out.billingAccount?.creditLimit !== null).toBe(wallet);
+    expect(out.billingAccount?.walletBalancePaise !== null).toBe(wallet);
+    expect(out.billingAccount?.creditLimitPaise !== null).toBe(wallet);
     expect(out.payoutAccount?.bankName !== null).toBe(payout);
     expect(out.payoutAccount?.accountNumberLast4 !== null).toBe(payout);
   });
@@ -206,12 +206,12 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
     expect(hasOrgPermission("MANAGER", "payouts.read")).toBe(false);
     const out = redactOrgDetailsForRole(
       {
-        billingAccount: { walletBalance: 1, creditLimit: 2 },
+        billingAccount: { walletBalancePaise: 1, creditLimitPaise: 2 },
         payoutAccount: { bankName: "HDFC", accountNumberLast4: "1234" },
       },
       "MANAGER",
     );
-    expect(out.billingAccount?.walletBalance).toBe(1);
+    expect(out.billingAccount?.walletBalancePaise).toBe(1);
     expect(out.payoutAccount?.bankName).toBeNull();
   });
 

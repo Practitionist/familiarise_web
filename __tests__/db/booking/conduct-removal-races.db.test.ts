@@ -83,7 +83,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
   const payment = await prisma.payment.create({
     data: {
       amountPaise: amount,
-      originalAmount: amount,
+      originalAmountPaise: amount,
       paymentMethod: paid ? "card" : "credits",
       paymentIntent: paid
         ? `order_dbtier_${randomUUID()}`

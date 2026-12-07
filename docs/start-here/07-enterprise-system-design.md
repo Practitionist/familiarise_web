@@ -774,7 +774,7 @@ The program API still refuses meaningless or unsafe combinations. assertMergedOv
 
 ### 3.2. Runtime reachability matrix
 
-The matrix is explicitly enumerated in REACHABLE_ORG_FUNDING_PATHS. There are eight funding/program pairs for SPONSOR and the same eight for HYBRID. HOST and PERSONAL_TAG have no funded program; all four capability labels can have the null/null programless form.
+REACHABLE_ORG_FUNDING_PATHS builds the matrix from one list of eight funding/program pairs, applied once to SPONSOR and once to HYBRID. HOST and PERSONAL_TAG have no funded program; all four capability labels can have the null/null programless form.
 
 | Capability   | PERSONAL                   | WALLET                     | INVOICE                    | LICENSE                    |
 | ------------ | -------------------------- | -------------------------- | -------------------------- | -------------------------- |
@@ -798,7 +798,7 @@ This table does not imply that every overage behavior has the same settlement ra
 
 PERSONAL is a reporting and allowance path. It is not an organization debit. An organization may meter a member's use through a ProgramAssignment while that member pays the regular checkout card amount. PERSONAL_TAG means no Program is being used.
 
-WALLET is a cash-backed prepaid liability. The booking spends rupees from BillingAccount.walletBalance, and the same movement is reflected in the WALLET ledger account. A seat meter can limit counts while wallet balance still pays the actual covered amount.
+WALLET is a cash-backed prepaid liability. The booking spends rupees from BillingAccount.walletBalancePaise, and the same movement is reflected in the WALLET ledger account. A seat meter can limit counts while wallet balance still pays the actual covered amount.
 
 INVOICE accrues booking value to an org receivable. A credit pool caps the amount accumulated per cycle; a licensed-seat program caps the number of engagements. The invoice and purchase-order controls are downstream payment controls and do not replace the per-member entitlement.
 
@@ -928,7 +928,7 @@ A class with eight scheduled occurrences consumes eight engagements at enrollmen
 
 Assume a monthly budget of 10,000 credits and current spend of ₹9,200. A ₹1,500 booking has ₹800 left under the pool. Without a per-engagement cap, ₹800 is covered and ₹700 is base overage. With 1,000 bps surcharge, the surcharge is ₹70; the tax-exclusive marginal is ₹770. If the cycle breaker has only ₹750 remaining, the mapper blocks because ₹770 exceeds the breaker.
 
-These examples use a single assignment. If members each have a distinct ProgramAssignment, each has their own counter and breaker. Organization-level invoice creditLimit and PO values do not replace member assignment budgets.
+These examples use a single assignment. If members each have a distinct ProgramAssignment, each has their own counter and breaker. Organization-level invoice creditLimitPaise and PO values do not replace member assignment budgets.
 
 ### 3.11. Configuration validation matrix
 
@@ -1073,7 +1073,7 @@ Funding source is checked again while holding the checkout lock. A source change
 
 The program assignment lookup and program preview are advisory on the client side. The protected checkout transaction rechecks the charge authority, meter and wallet balance. A previously rendered overage preview is not a reservation.
 
-The invoice rail has a separate credit exposure check. Current outstanding invoice receivables plus the new amount must remain within BillingAccount.creditLimit when configured. The PurchaseOrder limit is checked later when an invoice is issued. These controls address different times and should be documented separately.
+The invoice rail has a separate credit exposure check. Current outstanding invoice receivables plus the new amount must remain within BillingAccount.creditLimitPaise when configured. The PurchaseOrder limit is checked later when an invoice is issued. These controls address different times and should be documented separately.
 
 ### 4.3. Payment creation and funding legs
 
@@ -1214,7 +1214,7 @@ If a parent Payment has already been billed, do not edit its legs or amount. Bas
 
 #### 4.8.2. WALLET parent
 
-The initial wallet debit already collected the whole booking price, including the over-cap pass-through. With no surcharge, the event is recorded CHARGED immediately and has no invoice line. If a surcharge exists, the org receives a second wallet debit for surcharge plus GST, and the WALLET leg, Payment.amountPaise and Payment.taxAmount increase by that amount.
+The initial wallet debit already collected the whole booking price, including the over-cap pass-through. With no surcharge, the event is recorded CHARGED immediately and has no invoice line. If a surcharge exists, the org receives a second wallet debit for surcharge plus GST, and the WALLET leg, Payment.amountPaise and Payment.taxAmountPaise increase by that amount.
 
 When a wallet-funded booking is allocated lazily, the path also posts a separate BOOKING journal for the surcharge/GST because the original booking journal may already exist. `__tests__/payments/org-invoice-journal.test.ts` and `__tests__/enterprise/overage-settlement-legsum.test.ts` pin these details.
 
@@ -1329,7 +1329,7 @@ The enterprise money model has three related but distinct records:
 
 1. Payment legs say which source funds a booking or accrues its buyer debt.
 2. Ledger entries say which accounts were debited and credited for that event.
-3. Cached operational rows such as BillingAccount.walletBalance and earnings amount columns make common reads cheaper.
+3. Cached operational rows such as BillingAccount.walletBalancePaise and earnings amount columns make common reads cheaper.
 
 The journal is money truth. Caches and snapshots must agree with the journal but do not replace it. Payment status describes checkout/capture lifecycle; it is not a ledger account. OrganizationInvoice describes a formal receivable document, not the original booking's revenue recognition.
 
@@ -1370,9 +1370,9 @@ For a synchronous org rail, appointment, SUCCEEDED Payment, leg, wallet or recei
 
 ### 5.4. Wallet balance and top-ups
 
-BillingAccount.walletBalance is a nullable derived cache of the organization-scoped WALLET ledger account. NULL marks an account that has not yet had a balance initialized. This matters because SQL arithmetic preserves NULL: incrementing a null cache without seeding would leave the cache null while the journal credited funds.
+BillingAccount.walletBalancePaise is a nullable derived cache of the organization-scoped WALLET ledger account. NULL marks an account that has not yet had a balance initialized. This matters because SQL arithmetic preserves NULL: incrementing a null cache without seeding would leave the cache null while the journal credited funds.
 
-walletDebit() and walletCredit() in `lib/api/organizations/wallet.ts` seed NULL to zero inside the current transaction. Debit is an atomic conditional update where walletBalance >= amount. If no row matches, the wallet cannot cover the charge and the booking transaction fails. The sidecar CHECK permits NULL or nonnegative values, preventing an alternate writer from making the cache negative.
+walletDebit() and walletCredit() in `lib/api/organizations/wallet.ts` seed NULL to zero inside the current transaction. Debit is an atomic conditional update where walletBalancePaise >= amount. If no row matches, the wallet cannot cover the charge and the booking transaction fails. The sidecar CHECK permits NULL or nonnegative values, preventing an alternate writer from making the cache negative.
 
 A confirmed top-up is represented by WalletTopUp and journal transaction Dr CASH / Cr WALLET(org). The gateway capture timestamp is preserved separately so a failed journal transaction can be recovered by the orphaned-capture reconciler. A booking debit posts Dr WALLET in the booking journal. A refund or member-overage carve credits the wallet cache and is mirrored by the appropriate WALLET ledger credit.
 
@@ -1388,7 +1388,7 @@ INVOICE funding commits an INVOICE_ACCRUAL leg and books ORG_RECEIVABLE at booki
 
 rollupOrgInvoiceAccruals() in `lib/payments/billing/invoice-rollup.ts` selects succeeded org-tagged Payment rows that have an unbilled INVOICE_ACCRUAL or OVERAGE_INVOICE_ACCRUAL leg. It also reads reversal siblings so amounts already refunded before invoice issue are netted. The Payment row is stamped with billableToOrgInvoiceId in the same Serializable transaction that creates the invoice. Concurrent rollups either serialize/retry or read no unstamped rows after the winner.
 
-The booking journal has already recognized the organization receivable and output GST. The rollup does not rebook those booking amounts. It creates the invoice line items and document fields, taking tax from Payment.taxAmount and prorating when reversal legs reduced the net charge.
+The booking journal has already recognized the organization receivable and output GST. The rollup does not rebook those booking amounts. It creates the invoice line items and document fields, taking tax from Payment.taxAmountPaise and prorating when reversal legs reduced the net charge.
 
 An issued organization invoice can also include subscription or manual program fees that had no booking journal. Those charges post at invoice issue. The org invoice journal and booking accrual journal are separate cases; do not apply the “invoice issue never posts” rule to an invoice with no booking-backed accrual.
 
@@ -1427,7 +1427,7 @@ Monthly invoice rollup selects the oldest active unexpired PO that covers the co
 
 Organization.requiresPO adds a required document relationship at contract signing and manual invoice creation. The rollup has a distinct unbacked PO result when no covering PO exists; do not flatten this to “all invoices always refuse without a PO” without checking that path.
 
-BillingAccount.creditLimit is a different guard. It limits outstanding invoice exposure while new bookings accrue. A PO gates invoice issuance and procurement authorization; creditLimit gates the amount of receivable risk outstanding. An organization can have both.
+BillingAccount.creditLimitPaise is a different guard. It limits outstanding invoice exposure while new bookings accrue. A PO gates invoice issuance and procurement authorization; creditLimitPaise gates the amount of receivable risk outstanding. An organization can have both.
 
 Seeded Wipro combines both: ₹1 crore invoice credit limit and ₹50 lakh PO. The PO does not mean the org can necessarily accrue ₹1 crore without limit; it is a separate invoice issuance ceiling.
 
@@ -1437,7 +1437,7 @@ The current finance doctrine treats the platform as principal supplier for GST. 
 
 For program or subscription charges that are not in a booking journal, invoice issue creates the receivable/platform fee/GST journal. Voiding such a fee invoice reverses that journal. Refunds write credit notes and reverse the appropriate fee and tax according to the cumulative refund cap and statutory credit-note cutoff.
 
-Overage is special only for the tax base: the base is an already-taxed slice of the parent's booking price, while the surcharge is new consideration. Hence output GST is charged once on base and once on surcharge, never twice on base. For invoices, the surcharge tax is carried in Payment.taxAmount and the tax-inclusive accrual leg.
+Overage is special only for the tax base: the base is an already-taxed slice of the parent's booking price, while the surcharge is new consideration. Hence output GST is charged once on base and once on surcharge, never twice on base. For invoices, the surcharge tax is carried in Payment.taxAmountPaise and the tax-inclusive accrual leg.
 
 For a LICENSE booking whose CHARGE_ORG overage was minted as a child accrual, a full booking reversal before invoice issue reverses that child with a negative `OVERAGE_INVOICE_ACCRUAL_REVERSAL` leg and the exact mirror journal, including GST_PAYABLE. The rollup nets the reversal before creating an invoice. If the child was already attached to an issued invoice, it remains intact for the credit-note path and the reversal records an operational warning with the affected invoice IDs; this code does not issue that credit note itself. See [checkout and overage](#4-checkout-and-overage) for the ₹1,118 example and race sequence.
 

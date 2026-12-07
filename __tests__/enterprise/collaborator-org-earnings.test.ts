@@ -211,7 +211,7 @@ function makePayment(overrides: Partial<{ id: string; amount: number }> = {}) {
   return {
     id: overrides.id ?? PAYMENT_ID,
     amountPaise: overrides.amount ?? 100_000,
-    originalAmount: overrides.amount ?? 100_000,
+    originalAmountPaise: overrides.amount ?? 100_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {
       consultantProfile: { id: PRIMARY_PROFILE },
@@ -297,7 +297,7 @@ describe("per-collaborator HOST-org earnings", () => {
       [COLLAB_INDEP_PROFILE]: null, // independent, no HOST membership
     });
 
-    // Pre-fee gross slices sum to exact payment.originalAmount (100_000):
+    // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
     // 50_000 owner + 30_000 hosted collab + 20_000 independent collab.
     mockedCalculateSplit.mockResolvedValue([
       { consultantProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },

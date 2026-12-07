@@ -136,7 +136,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           userId: user.id,
           amountPaise: -1000, // Negative amount - should fail
-          originalAmount: -1000,
+          originalAmountPaise: -1000,
           currency: "INR",
           paymentMethod: "card",
           paymentIntent: faker.string.uuid(),
@@ -171,7 +171,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           userId: user.id,
           amountPaise: 10000, // 100 INR
-          originalAmount: 10000,
+          originalAmountPaise: 10000,
           currency: "INR",
           paymentMethod: "card",
           paymentIntent: faker.string.uuid(),

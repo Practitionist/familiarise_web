@@ -87,7 +87,7 @@ const doorPayment = jest.fn(async (_a: unknown): Promise<unknown> => ({
   paymentStatus: "SUCCEEDED",
   paymentIntent: "order_card_1",
   amountPaise: 250_000,
-  originalAmount: 250_000,
+  originalAmountPaise: 250_000,
   refunds: [],
   disputes: [],
   creditUsages: [],
@@ -202,7 +202,7 @@ describe("the door's own guards", () => {
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_seat_1",
       amountPaise: 0,
-      originalAmount: 0,
+      originalAmountPaise: 0,
       refunds: [],
       disputes: [],
       creditUsages: [],
@@ -221,7 +221,7 @@ describe("the door's own guards", () => {
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_discount_1",
       amountPaise: 0,
-      originalAmount: 250_000,
+      originalAmountPaise: 250_000,
       refunds: [],
       disputes: [],
       creditUsages: [],
@@ -396,7 +396,7 @@ describe("the credits rail's door rule", () => {
     paymentStatus: "SUCCEEDED" as const,
     paymentIntent: "free_1",
     amountPaise: 0,
-    originalAmount: 50_000,
+    originalAmountPaise: 50_000,
     refunds: [] as { amountPaise: number; status: string }[],
     disputes: [],
     creditUsages: [] as { amount: number }[],
@@ -422,8 +422,10 @@ describe("the credits rail's door rule", () => {
       code: "ALREADY_FULLY_REFUNDED",
       message: "The credits behind this booking were already returned.",
     });
-    expect(refundDoorRefusal(credit({ originalAmount: 0 }))).toMatchObject({
-      code: "PRICE_FREE_PAYMENT",
-    });
+    expect(refundDoorRefusal(credit({ originalAmountPaise: 0 }))).toMatchObject(
+      {
+        code: "PRICE_FREE_PAYMENT",
+      },
+    );
   });
 });

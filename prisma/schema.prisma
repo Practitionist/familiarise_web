@@ -1653,11 +1653,11 @@ model BillingAccount {
   fundingSource FundingSource
 
   // WALLET funding (GLG-style)
-  walletBalance BigInt? // paise
-  walletTopUps  WalletTopUp[]
+  walletBalancePaise BigInt? @map("walletBalance")
+  walletTopUps       WalletTopUp[]
 
   // INVOICE funding
-  creditLimit BigInt? // paise; null = unlimited
+  creditLimitPaise BigInt? @map("creditLimit") // null = unlimited
 
   /// Notify-only floor: the wallet-low-balance cron alerts finance below it.
   minBalancePaise      BigInt?
@@ -1786,12 +1786,12 @@ enum BillingCycle {
 }
 
 // Immutable ledger replacing OrgCreditPool + OrgCreditLedger + OrgCreditPurchase trio.
-// Raw-SQL conditional UPDATE on BillingAccount.walletBalance provides atomicity.
+// Raw-SQL conditional UPDATE on BillingAccount.walletBalancePaise provides atomicity.
 
 // #772 B3 — WalletEntry removed. The wallet is a credit-normal liability in the
 // double-entry journal (the org's WALLET LedgerAccount); per-movement history is
 // LedgerEntry on that account, top-up lifecycle is WalletTopUp, and
-// BillingAccount.walletBalance is the derived cache. WalletReason is retained as
+// BillingAccount.walletBalancePaise is the derived cache. WalletReason is retained as
 // the domain classifier for walletCredit/walletDebit's `reason` argument.
 enum WalletReason {
   TOPUP
@@ -2997,7 +2997,7 @@ model UsageLedgerEntry {
 // SettlementLedgerEntry) collapse into this one journal: every cash event is a
 // balanced transaction (Σ DEBIT == Σ CREDIT), balances are DERIVED (sum of
 // entries on an account), and the GRANT carve-out + "audience" split that
-// justified the old tables become postings + views. `BillingAccount.walletBalance`
+// justified the old tables become postings + views. `BillingAccount.walletBalancePaise`
 // is retained only as a denormalized cache for the atomic-debit guard, asserted
 // equal to balance(WALLET account) by the reconcile cron.
 //
@@ -3174,7 +3174,7 @@ enum GatewaySettlementLineStatus {
 //
 // The auditor is READ-ONLY: it never mutates the journal
 // (LedgerTransaction/LedgerEntry) or the derived caches
-// (BillingAccount.walletBalance, OrganizationInvoice status). The three
+// (BillingAccount.walletBalancePaise, OrganizationInvoice status). The three
 // single-entry logs this comment used to name — FundingLedgerEntry,
 // WalletEntry, SettlementLedgerEntry — were collapsed into the journal by #772
 // and no longer exist.
@@ -6368,8 +6368,8 @@ enum Platform {
 model Payment {
   id                   String         @id @default(uuid())
   amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
-  originalAmount       BigInt // in paise — original plan price before discounts/credits/tax (for earnings)
-  taxAmount            BigInt         @default(0) // in paise — GST amount charged
+  originalAmountPaise  BigInt         @map("originalAmount") // original plan price before discounts/credits/tax (for earnings)
+  taxAmountPaise       BigInt         @default(0) @map("taxAmount") // GST amount charged
   currency             Currency       @default(INR)
   description          String?
   receiptUrl           String?

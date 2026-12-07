@@ -69,7 +69,7 @@ beforeEach(() => {
         billingAccount: {
           id: "ba-1",
           currency: "INR",
-          walletBalance: 0,
+          walletBalancePaise: 0,
           minBalancePaise: null,
         },
         ledger: [],

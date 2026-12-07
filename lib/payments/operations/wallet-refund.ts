@@ -43,7 +43,7 @@ export async function bookTopUpRefund(
   const refundAmt = Math.min(params.amountPaise, topUp.amountPaise);
   const account = await tx.billingAccount.findUniqueOrThrow({
     where: { id: topUp.billingAccountId },
-    select: { walletBalance: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   // Keyed on the gateway refund id: Razorpay allows several partial refunds per payment.
   const posted = await postLedgerTxn(tx, {
@@ -68,7 +68,7 @@ export async function bookTopUpRefund(
   }
 
   const desiredClawbackPaise = Math.min(
-    Math.max(Number(account.walletBalance ?? 0), 0),
+    Math.max(Number(account.walletBalancePaise ?? 0), 0),
     refundAmt,
   );
   // Conditional decrement: a balance that moved below the snapshot books as shortfall.
@@ -77,9 +77,9 @@ export async function bookTopUpRefund(
     const decremented = await tx.billingAccount.updateMany({
       where: {
         id: topUp.billingAccountId,
-        walletBalance: { gte: desiredClawbackPaise },
+        walletBalancePaise: { gte: desiredClawbackPaise },
       },
-      data: { walletBalance: { decrement: desiredClawbackPaise } },
+      data: { walletBalancePaise: { decrement: desiredClawbackPaise } },
     });
     if (decremented.count === 0) clawbackPaise = 0;
   }
@@ -194,10 +194,10 @@ async function spendableSnapshot(
     async (tx) => {
       const acct = await tx.billingAccount.findUniqueOrThrow({
         where: { id: billingAccountId },
-        select: { walletBalance: true, ownerOrgId: true },
+        select: { walletBalancePaise: true, ownerOrgId: true },
       });
       return {
-        balancePaise: Number(acct.walletBalance ?? 0),
+        balancePaise: Number(acct.walletBalancePaise ?? 0),
         grantedCreditPaise: await grantedWalletCreditPaise(tx, acct.ownerOrgId),
       };
     },
@@ -208,9 +208,9 @@ async function spendableSnapshot(
 async function cachedBalance(billingAccountId: string): Promise<number> {
   const acct = await prisma.billingAccount.findUniqueOrThrow({
     where: { id: billingAccountId },
-    select: { walletBalance: true },
+    select: { walletBalancePaise: true },
   });
-  return Number(acct.walletBalance ?? 0);
+  return Number(acct.walletBalancePaise ?? 0);
 }
 
 type RefundableTopUp = {

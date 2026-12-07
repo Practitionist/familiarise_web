@@ -100,7 +100,7 @@ const mockTx = {
           : {
               id: "pay-seat",
               amountPaise: mockSeat.amount,
-              originalAmount: mockSeat.listPaise,
+              originalAmountPaise: mockSeat.listPaise,
               paymentIntent: mockSeat.paymentIntent,
               createdAt: new Date(0),
               refunds: [],

@@ -65,14 +65,14 @@ Dr GATEWAY_CLEARING           sum of CARD legs
 Dr WALLET(org)                sum of WALLET legs
 Dr ORG_RECEIVABLE(org)        sum of INVOICE_ACCRUAL + OVERAGE_INVOICE_ACCRUAL legs
 Dr PLATFORM_PROMO             sum of REFERRAL_CREDIT legs
-Dr DISCOUNT                   max(0, originalAmount + taxAmount − Σ the four lines above)
+Dr DISCOUNT                   max(0, Payment.originalAmountPaise + Payment.taxAmountPaise − Σ the four lines above)
    Cr PLATFORM_FEE            platform fee (+ any overage surcharge)
    Cr CONSULTANT_PAYABLE      the consultant's share, one line per collaborator
    Cr ORG_PAYABLE(host org)   the host organisation's share, if greater than 0
-   Cr GST_PAYABLE             Payment.taxAmount
+   Cr GST_PAYABLE             Payment.taxAmountPaise
 ```
 
-`LICENSE` legs are 0 and contribute nothing. The `DISCOUNT` line is the gap between what the sale was worth and what funded it, computed from the funding debits and not from `Payment.amountPaise`; a referral credit is already excluded from `amount`, so basing the plug on `amount` would count the credit twice and the transaction would not balance. Credits are summed over the earnings parties, so a multi-collaborator booking posts one `CONSULTANT_PAYABLE` credit per collaborator. A posting failure rolls back the earnings write that wraps it, so earnings never exist without their journal: the whole checkout on the synchronous rails, and the Phase 1 savepoint on a capture, which `sync-payment-earnings` and Phase 2 then retry. The fee is `Payment.originalAmount × bps / 10,000`, with the bps taken from the fee schedule or the host organisation's rate card ([checkout and pricing](../10-money-in/01-checkout-and-pricing.md#the-platform-fee-is-not-a-flat-20-)). Examples use the seeded schedule of 2,000 bps.
+`LICENSE` legs are 0 and contribute nothing. The `DISCOUNT` line is the gap between what the sale was worth and what funded it, computed from the funding debits and not from `Payment.amountPaise`; a referral credit is already excluded from `amount`, so basing the plug on `amount` would count the credit twice and the transaction would not balance. Credits are summed over the earnings parties, so a multi-collaborator booking posts one `CONSULTANT_PAYABLE` credit per collaborator. A posting failure rolls back the earnings write that wraps it, so earnings never exist without their journal: the whole checkout on the synchronous rails, and the Phase 1 savepoint on a capture, which `sync-payment-earnings` and Phase 2 then retry. The fee is `Payment.originalAmountPaise × bps / 10,000`, with the bps taken from the fee schedule or the host organisation's rate card ([checkout and pricing](../10-money-in/01-checkout-and-pricing.md#the-platform-fee-is-not-a-flat-20-)). Examples use the seeded schedule of 2,000 bps.
 
 ### Worked examples
 

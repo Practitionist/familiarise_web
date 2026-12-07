@@ -62,7 +62,7 @@ const EMPTY: RollupResult = {
 };
 
 /**
- * The tax a booking's net accrual carries: the payment's own `taxAmount`, scaled
+ * The tax a booking's net accrual carries: the payment's own `taxAmountPaise`, scaled
  * down only when reversal legs have netted the accrual below its gross.
  */
 function accruedTaxPaise(
@@ -173,7 +173,7 @@ export async function rollupOrgInvoiceAccruals(params: {
           },
           select: {
             id: true,
-            taxAmount: true,
+            taxAmountPaise: true,
             // Bill the base accrual AND any CHARGE_ORG overage (#715) on the
             // booking, NET of refund reversal legs (#786 — refunds append
             // negative *_REVERSAL siblings instead of mutating the original).
@@ -205,7 +205,7 @@ export async function rollupOrgInvoiceAccruals(params: {
         const lines = accrued
           .map((p) => {
             const legsPaise = p.legs.reduce((s, l) => s + l.amountPaise, 0);
-            const taxPaise = accruedTaxPaise(p.taxAmount, p.legs);
+            const taxPaise = accruedTaxPaise(p.taxAmountPaise, p.legs);
             return {
               paymentId: p.id,
               description: `Sponsored session (booking ${p.id.slice(0, 8)})`,

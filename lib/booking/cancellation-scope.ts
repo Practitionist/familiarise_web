@@ -216,7 +216,7 @@ export async function resolveBookingRefundContext(
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
-          originalAmount: true,
+          originalAmountPaise: true,
           ...REFUNDABLE_BALANCE_SELECT,
         },
         orderBy: { createdAt: "asc" },
@@ -280,7 +280,7 @@ export async function resolveBookingRefundContext(
         id: payment.id,
         amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
-        listPricePaise: Number(payment.originalAmount),
+        listPricePaise: Number(payment.originalAmountPaise),
         refundablePaise: refundableBalancePaise(
           Number(payment.amountPaise),
           payment,

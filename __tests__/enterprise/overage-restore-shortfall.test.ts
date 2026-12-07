@@ -90,20 +90,20 @@ function world(balances: Record<string, number>) {
     },
     billingAccount: {
       updateMany: async (a: {
-        where: { id: string; walletBalance: null | { gte: number } };
-        data: { walletBalance: number | { decrement: number } };
+        where: { id: string; walletBalancePaise: null | { gte: number } };
+        data: { walletBalancePaise: number | { decrement: number } };
       }) => {
-        const gte = a.where.walletBalance?.gte;
+        const gte = a.where.walletBalancePaise?.gte;
         if (gte === undefined || balances[a.where.id] < gte) {
           return { count: 0 };
         }
         balances[a.where.id] -= (
-          a.data.walletBalance as { decrement: number }
+          a.data.walletBalancePaise as { decrement: number }
         ).decrement;
         return { count: 1 };
       },
       findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
-        walletBalance: balances[where.id],
+        walletBalancePaise: balances[where.id],
         ownerOrgId: "org1",
       }),
     },

@@ -240,7 +240,7 @@ test("a failed wallet freeze retries the same page without duplicating drift evi
       id: "account-1",
       ownerOrgId: "org-1",
       currency: "INR",
-      walletBalance: 100,
+      walletBalancePaise: 100,
     },
   ]);
   const onWalletDrift = jest
@@ -317,7 +317,9 @@ test("wallet surcharge GST pages whole payments without splitting one payment's 
         ]
       : [];
   });
-  reads.payment.findMany.mockResolvedValue([{ id: "pay-1", taxAmount: 1800 }]);
+  reads.payment.findMany.mockResolvedValue([
+    { id: "pay-1", taxAmountPaise: 1800 },
+  ]);
   const report = await runReconcileLedgers({ scope: "full" });
   expect(report.summary.status).toBe("COMPLETED");
   expect(report.findings).toEqual([
@@ -528,7 +530,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
           id: "account-1",
           ownerOrgId: "org-1",
           currency: "INR",
-          walletBalance: 100,
+          walletBalancePaise: 100,
         },
       ];
     });

@@ -141,7 +141,7 @@ function payment() {
   return {
     id: PAYMENT_ID,
     amountPaise: GROSS,
-    originalAmount: GROSS,
+    originalAmountPaise: GROSS,
     organizationId: null,
     billingAccountId: null,
     createdAt: new Date("2026-09-03T00:00:00Z"),

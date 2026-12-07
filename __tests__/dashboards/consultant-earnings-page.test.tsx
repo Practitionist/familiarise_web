@@ -56,7 +56,7 @@ const earning = (
   payment: {
     id: `pay_${id}`,
     amountPaise: 118_000,
-    originalAmount: 100_000,
+    originalAmountPaise: 100_000,
     currency: "INR",
     createdAt: AT,
     paymentMethod: "CARD",

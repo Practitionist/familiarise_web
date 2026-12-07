@@ -91,7 +91,7 @@ async function seedRequest(
     await prisma.payment.create({
       data: {
         amountPaise: BigInt(100_000),
-        originalAmount: BigInt(100_000),
+        originalAmountPaise: BigInt(100_000),
         paymentMethod: args.payment.method,
         paymentIntent: `org_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",

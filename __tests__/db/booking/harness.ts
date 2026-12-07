@@ -170,7 +170,7 @@ export async function seedOneToOne(
     ? await prisma.payment.create({
         data: {
           amountPaise: price,
-          originalAmount: price,
+          originalAmountPaise: price,
           paymentMethod: "card",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
@@ -271,7 +271,7 @@ export async function seedPaidSubscription(
   await prisma.payment.create({
     data: {
       amountPaise: price,
-      originalAmount: price,
+      originalAmountPaise: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

@@ -243,8 +243,8 @@ describe("founding waiver consumption", () => {
       payment: {
         findUnique: async () => ({
           amountPaise: 118_000,
-          originalAmount: 100_000,
-          taxAmount: 18_000,
+          originalAmountPaise: 100_000,
+          taxAmountPaise: 18_000,
           discountCodeId: null,
           welcomeDiscountPaise: null,
           legs: [],

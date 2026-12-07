@@ -164,8 +164,8 @@ describe("pricing levers invariants", () => {
         },
         payment: {
           findUnique: async () => ({
-            originalAmount: 100_000,
-            taxAmount: 18_000,
+            originalAmountPaise: 100_000,
+            taxAmountPaise: 18_000,
             discountCodeId: null,
             welcomeDiscountPaise: null,
             legs: [],

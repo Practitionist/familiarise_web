@@ -369,7 +369,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     const overPayment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(100_000),
-        originalAmount: BigInt(100_000),
+        originalAmountPaise: BigInt(100_000),
         paymentMethod: "card",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
@@ -405,7 +405,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
     const payment = await prisma.payment.create({
       data: {
         amountPaise: BigInt(0),
-        originalAmount: BigInt(100_000),
+        originalAmountPaise: BigInt(100_000),
         paymentMethod: "credits",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",

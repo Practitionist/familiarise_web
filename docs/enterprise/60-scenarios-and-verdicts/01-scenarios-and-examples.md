@@ -190,7 +190,7 @@ TOPUP  topup:<orderId>
      Cr WALLET(iit-madras)  5000000
 ```
 
-After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalance` cache = ₹15,00,000.
+After 3 top-ups the `WALLET` account owes ₹15,00,000; `walletBalancePaise` cache = 150_000_000 paise (₹15,00,000).
 
 **A booking (seed: 5 × ₹5,000 debits).** A student books IIT's faculty mentor for ₹5,000. IIT is **both** the sponsor (pays from wallet) **and** the host (earns the org share):
 
@@ -217,7 +217,7 @@ ORG_PAYOUT  orgpayout:<payoutId>
 
 The mentor's `CONSULTANT_PAYABLE` settles the same way via `payout:<id>`.
 
-**After the seed (5 debits):** `walletBalance = ₹15,00,000 − ₹25,000 = ₹14,75,000`, exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
+**After the seed (5 debits in `14a`, then one ₹5,000 booking in `14c`):** `walletBalancePaise = 150_000_000 − 2_500_000 − 500_000 = 147_000_000` paise (₹14,70,000), exactly `-balance(WALLET account)` — `WALLET_BALANCE_DRIFT` passes.
 
 ```mermaid
 sequenceDiagram
@@ -414,12 +414,12 @@ The reminder cadence is **7-day intervals, capped at 3 reminders**, after which 
 
 ### 5.14 Wallet auto-top-up — low-balance notify (v2, NOTIFY-ONLY)
 
-**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalance = ₹14,75,000` (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
+**Seed-grounded shape (IIT Madras), hypothetical trigger.** IIT's WALLET `BillingAccount` carries `walletBalancePaise = 147_000_000` paise, ₹14,70,000 (seed). The auto-top-up fields (`minBalancePaise`, `autoTopUpEnabled`, `autoTopUpAmountPaise`, `autoTopUpMandateId`, `autoTopUpLastFiredAt`) are all null/false on the seed — set `minBalancePaise = ₹1,00,000` to arm the floor, then imagine the balance drawn down below it.
 
 The **`wallet-low-balance`** cron (`jobs/billing/wallet-low-balance.ts`, GitHub Action `wallet-low-balance.yml`, **23:45 UTC = 05:15 IST**):
 
-1. Selects WALLET accounts with a non-null `minBalancePaise` whose `autoTopUpLastFiredAt` is null or > 24h old (the `walletBalance < minBalancePaise` compare can't be a Prisma column-compare, so it's narrowed here and checked in JS).
-2. Skips any whose live `walletBalance >= minBalancePaise`.
+1. Selects WALLET accounts with a non-null `minBalancePaise` whose `autoTopUpLastFiredAt` is null or > 24h old (the `walletBalancePaise < minBalancePaise` compare can't be a Prisma column-compare, so it's narrowed here and checked in JS).
+2. Skips any whose live `walletBalancePaise >= minBalancePaise`.
 3. **Claims** the row with a conditional `updateMany WHERE autoTopUpLastFiredAt = <value-read>` → stamp `now`. That stamp doubles as **idempotency gate + 24h notify cooldown** — a second replica / same-day re-run sees `count === 0` and skips, so the org is alerted at most once per day.
 4. Fires `notifyOrgWalletLow` (Novu) with the balance, the floor, and a deep link to the top-up surface. IIT's home action center shows "Wallet balance low → Top up."
 
@@ -455,7 +455,7 @@ Four seeded organizations cover every major org shape; use this map as a quick c
 | Org                         | Capability | Funding | Program                             | Money fact                        |
 | --------------------------- | ---------- | ------- | ----------------------------------- | --------------------------------- |
 | `wipro`                     | SPONSOR    | INVOICE | LICENSED_SEAT (200 seats, 12/cycle) | PO ₹50,00,000; seat ₹25,000/yr    |
-| `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,75,000 (3×₹5L − 5×₹5K) |
+| `iit-madras`                | HYBRID     | WALLET  | CREDIT_POOL (10,000/mo)             | wallet ₹14,70,000 (3×₹5L − 6×₹5K) |
 | `learnpro-academy`          | HOST       | —       | —                                   | 10/10/80 rate card                |
 | `arjun-anderson-coaching-…` | HOST       | —       | —                                   | solo consultant, dynamic slug     |
 

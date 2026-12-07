@@ -40,7 +40,7 @@ That is 28 fields from the brief plus the two trial fields.
 ### Five pull requests, grouped by model
 
 1. `Payment.amount` (this record's first pull request).
-2. `Payment.originalAmount` and `Payment.taxAmount`, and the referral fields.
+2. `Payment.originalAmount` and `Payment.taxAmount` (group 2a), and the referral fields (group 2b, its own pull request: the two together passed 150 files).
 3. Plan prices (four models), the two trial prices and `DiscountCode.maxDiscount`.
 4. Earnings, payouts and TDS.
 5. Organisation billing (`BillingAccount`).
@@ -54,6 +54,16 @@ Each renamed field carries `@map("<old column>")`. The database does not change:
 ### JSON wire keys are renamed end to end
 
 A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
+
+### Group 5: stored billing-account requests
+
+Group 5 renames the request key of both billing-account PATCH doors from `creditLimit` to `creditLimitPaise`. Three rules cover data written before the deploy and clients still sending the old key:
+
+- A live request that names `creditLimit` is refused with 400 before anything is written. A stripped key would otherwise switch an organisation to INVOICE funding, or save its other settings, with the requested limit silently dropped. Only `creditLimitPaise` is accepted.
+- A second-approver proposal stored under `creditLimit` is read as `creditLimitPaise` when it is approved. The door declares the rename (`renamedBodyKeys` in `withOpsAction`), and it applies only to stored proposal bodies. A null limit (unlimited) and an absent key carry over unchanged.
+- An org audit row (`BILLING_ACCOUNT_UPDATED`) stored with `creditLimit` still prints its credit-limit change. The describer reads either key. A missing limit prints nothing, and null prints as unlimited.
+
+The reverse direction is accepted, not handled (owner decision, 2026-12-07). A proposal this build stores carries only `creditLimitPaise`, and a build from before group 5 ignores that key. If such a build approves the proposal, after a rollback or a failback to an older standby SHA, it switches the organisation to INVOICE with the previous limit. Writing both keys would be an alias, which the rule above rules out. So after any rollback, every billing-account proposal younger than 24 hours is rejected or re-proposed before anyone approves it. The step is in the [failback runbook](../deployment/emergency-failback-runbook.md), section 5.
 
 ### Left for the cutover on purpose
 

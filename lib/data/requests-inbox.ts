@@ -341,7 +341,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
     legs: p.legs,
     refunds: p.refunds,
     amountPaise: p.amountPaise,
-    taxAmount: p.taxAmount,
+    taxAmountPaise: p.taxAmountPaise,
     currency: p.currency,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,

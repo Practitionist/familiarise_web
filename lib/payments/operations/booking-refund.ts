@@ -445,7 +445,7 @@ async function refundFreeCreditPayment(
       paymentGateway: true,
       paymentIntent: true,
       amountPaise: true,
-      originalAmount: true,
+      originalAmountPaise: true,
     },
   });
   if (!payment) {
@@ -465,7 +465,7 @@ async function refundFreeCreditPayment(
     isPriceFreePayment({
       paymentIntent: payment.paymentIntent,
       amountPaise: Number(payment.amountPaise),
-      listPricePaise: Number(payment.originalAmount),
+      listPricePaise: Number(payment.originalAmountPaise),
     })
   ) {
     throw new RefundValidationError(
@@ -1053,8 +1053,8 @@ async function reverseFreeCreditSettlement(
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {
-      originalAmount: true,
-      taxAmount: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
       createdAt: true,
       legs: { select: { source: true, amountPaise: true } },
       earnings: {
@@ -1107,7 +1107,9 @@ async function reverseFreeCreditSettlement(
   const discountBack =
     promoLegs > 0
       ? 0
-      : fundingStage(payment.originalAmount + (payment.taxAmount ?? 0));
+      : fundingStage(
+          payment.originalAmountPaise + (payment.taxAmountPaise ?? 0),
+        );
 
   await mintConsumerCreditNote(tx, {
     paymentId: input.paymentId,
@@ -1265,7 +1267,7 @@ async function reverseFreeCreditSettlement(
     (s, o) => s + (appliedByOrgEarning.get(o.id) ?? 0),
     0,
   );
-  const taxPaise = payment.taxAmount ?? 0;
+  const taxPaise = payment.taxAmountPaise ?? 0;
   const gstRev =
     taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
       ? 0

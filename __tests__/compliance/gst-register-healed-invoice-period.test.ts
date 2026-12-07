@@ -31,7 +31,7 @@ it("an October payment healed on 2 November is issued on 2 November with October
       findUnique: jest.fn(async () => ({
         id: "pay_oct",
         amountPaise: 118_000,
-        taxAmount: 18_000,
+        taxAmountPaise: 18_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         deletedAt: null,

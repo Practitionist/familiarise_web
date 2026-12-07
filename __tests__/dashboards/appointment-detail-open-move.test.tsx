@@ -128,7 +128,7 @@ function stored(by: "CONSULTANT" | "CONSULTEE"): Row {
     payment: [
       {
         ...payment("paid"),
-        taxAmount: 0,
+        taxAmountPaise: 0,
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
         capturedAt: later(-HOUR),

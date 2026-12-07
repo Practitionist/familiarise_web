@@ -39,8 +39,8 @@ function dn<K extends string>(field: K) {
 export const moneyResultExtensions = {
   supportFinancialRecommendation: { amountPaise: f("amountPaise") },
   billingAccount: {
-    walletBalance: fn("walletBalance"),
-    creditLimit: fn("creditLimit"),
+    walletBalancePaise: fn("walletBalancePaise"),
+    creditLimitPaise: fn("creditLimitPaise"),
     minBalancePaise: fn("minBalancePaise"),
   },
   billingSubscription: {
@@ -127,8 +127,8 @@ export const moneyResultExtensions = {
   digitalProductPurchase: { amountPaise: f("amountPaise") },
   payment: {
     amountPaise: f("amountPaise"),
-    originalAmount: f("originalAmount"),
-    taxAmount: f("taxAmount"),
+    originalAmountPaise: f("originalAmountPaise"),
+    taxAmountPaise: f("taxAmountPaise"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),
     refundOwedPaise: fn("refundOwedPaise"),
     exchangeRateAtCheckout: dn("exchangeRateAtCheckout"),

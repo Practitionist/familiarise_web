@@ -263,7 +263,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(9_000),
-      originalAmount: BigInt(0),
+      originalAmountPaise: BigInt(0),
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",

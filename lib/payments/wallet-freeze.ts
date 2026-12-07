@@ -2,7 +2,7 @@
  * #837 — wallet-spend freeze, scoped to a single drifted BillingAccount.
  *
  * When the ledger-reconcile job finds WALLET_BALANCE_DRIFT (cached
- * `BillingAccount.walletBalance` ≠ the journal's WALLET account) the balance is
+ * `BillingAccount.walletBalancePaise` ≠ the journal's WALLET account) the balance is
  * no longer trustworthy, so we must stop spending it until ops reconciles.
  *
  * There is no schema column for a per-wallet freeze and the launch schema is

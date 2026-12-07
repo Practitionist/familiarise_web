@@ -81,4 +81,33 @@ describe("#780 money-boundary extension drift", () => {
     expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
     expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
   });
+
+  it("names Payment's list price and GST ...Paise on the unchanged columns", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(
+      /^\s*originalAmountPaise\s+BigInt\s+@map\("originalAmount"\)/m,
+    );
+    expect(payment).toMatch(
+      /^\s*taxAmountPaise\s+BigInt\s+@default\(0\)\s+@map\("taxAmount"\)/m,
+    );
+    expect(payment).not.toMatch(/^\s*(originalAmount|taxAmount)\s+BigInt/m);
+    expect(client).toMatch(
+      /originalAmountPaise:\s*f\("originalAmountPaise"\),\s*taxAmountPaise:\s*f\("taxAmountPaise"\)/,
+    );
+  });
+
+  it("names BillingAccount's wallet balance and credit limit ...Paise on the unchanged columns", () => {
+    const account =
+      /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(account).toMatch(
+      /^\s*walletBalancePaise\s+BigInt\?\s+@map\("walletBalance"\)/m,
+    );
+    expect(account).toMatch(
+      /^\s*creditLimitPaise\s+BigInt\?\s+@map\("creditLimit"\)/m,
+    );
+    expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+    expect(client).toMatch(
+      /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
+    );
+  });
 });
