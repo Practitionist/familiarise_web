@@ -46,6 +46,10 @@ const EXEMPT: Record<string, string> = {
     "Its ban and suspension cancel bookings and refund after commit, so its handler refuses them in maintenance before the commit; other actions refund nothing.",
   "PATCH /api/admin/team/members/[userId]":
     "A suspension cancels bookings and refunds after commit, so its handler refuses it in maintenance before the commit; reactivation refunds nothing.",
+  "POST /api/admin/incidents/[incidentId]/settle":
+    "Runs the incident settlement now, which refunds seats, so its handler refuses it in maintenance before any refund.",
+  "POST /api/admin/reconcile/[job]":
+    "Runs a reconcile job in-process, which can confirm captures and settle refunds, so its handler refuses it in maintenance before the job starts.",
   "POST /api/staff/moderation/reports/[reportId]/unban":
     "Lifts a ban and restores Stream access; refunds nothing.",
   "POST /api/support/cases/[caseId]/actions":
@@ -144,12 +148,37 @@ const REFUND_FRONTS = new Set(
     .map(repoPath),
 );
 
-const isWriterModule = (module: string) =>
+const isLibWriter = (module: string) =>
   PAYMENT_WRITERS.test(module) ||
   module === SESSION_OUTCOMES ||
   BOOKING_WRITERS.has(module) ||
   REFUND_CALLERS.has(module) ||
   REFUND_FRONTS.has(module);
+
+/** A job core a route runs in-process (scripts/, jobs/) is the route's own code when it imports a writer. */
+const JOB_CORE_WRITERS = new Set(
+  ["scripts", "jobs"]
+    .flatMap((dir) => libFiles(path.join(REPO_ROOT, dir)))
+    .filter((file) =>
+      importedModules(file, fs.readFileSync(file, "utf8")).some(isLibWriter),
+    )
+    .map(repoPath),
+);
+
+const isWriterModule = (module: string) =>
+  isLibWriter(module) || JOB_CORE_WRITERS.has(module);
+
+/** Writes whose money step is refused in a handler before it commits; each names the file that must keep calling the gate. */
+const HANDLER_GATED: Record<string, string> = {
+  "POST /api/staff/moderation/reports/[reportId]/action":
+    "app/api/staff/moderation/reports/[reportId]/action/route.ts",
+  "PATCH /api/admin/team/members/[userId]":
+    "app/api/admin/team/members/[userId]/route.ts",
+  "POST /api/admin/incidents/[incidentId]/settle":
+    "app/api/admin/incidents/[incidentId]/settle/route.ts",
+  "POST /api/admin/reconcile/[job]": "app/api/admin/reconcile/[job]/route.ts",
+  "POST /api/support/cases/[caseId]/actions": "lib/support/case-actions.ts",
+};
 
 const moneyWrites = routeFiles(API_ROOT).flatMap((file) => {
   const route = `/api/${path
@@ -174,10 +203,14 @@ it("finds the money writes it guards", () => {
 it("counts the writes that reach the refund door after their commit", () => {
   expect(REFUND_CALLERS).toContain("lib/moderation/cancel-user-engagements.ts");
   expect(REFUND_FRONTS).toContain("lib/moderation/side-effects.ts");
+  expect(JOB_CORE_WRITERS).toContain(
+    "scripts/appointments/settle-platform-incidents.ts",
+  );
   expect(moneyWrites.map((w) => w.key)).toEqual(
     expect.arrayContaining([
       "POST /api/staff/moderation/reports/[reportId]/action",
       "PATCH /api/admin/team/members/[userId]",
+      "POST /api/admin/incidents/[incidentId]/settle",
     ]),
   );
 });
@@ -192,6 +225,17 @@ it("counts the session-outcome and incident-rebook writes, whose paths name no m
       "POST /api/bookings/[bookingId]/request-again",
     ]),
   );
+});
+
+it("keeps every handler-gated write calling the shared maintenance gate", () => {
+  for (const [key, gateFile] of Object.entries(HANDLER_GATED)) {
+    expect(Object.keys(EXEMPT)).toContain(key);
+    const source = fs.readFileSync(path.join(REPO_ROOT, gateFile), "utf8");
+    expect({
+      key,
+      gated: /\b(assertMoneyEffectMayRun|moneyEffectRefusal)\(/.test(source),
+    }).toEqual({ key, gated: true });
+  }
 });
 
 it("refuses every money write in DEGRADED, or lists it with a reason", () => {
