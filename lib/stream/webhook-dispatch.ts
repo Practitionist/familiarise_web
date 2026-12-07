@@ -199,7 +199,11 @@ async function executeValidatedStreamHandler(
     await handle(parsed.data);
   } catch (handlerError) {
     processingError = errorMessageOf(handlerError);
-    streamLogger.error(`Error processing ${eventType}`, handlerError);
+    // A warning only: the logger's error level captures, and the paging rule is below.
+    streamLogger.warn(`Error processing ${eventType}`, {
+      eventId,
+      error: processingError,
+    });
     // Paged once per event and failure kind; the sweeper pages its run's new failures together.
     if (
       !redrive.callerReports &&

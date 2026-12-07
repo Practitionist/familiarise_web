@@ -193,6 +193,63 @@ describe("sweepStuckWebhookEvents", () => {
     });
   });
 
+  it("names the first new failure in the run report, so the throttle keys on its kind", async () => {
+    mockWe.findMany.mockResolvedValue([stuckRow()]);
+    mockProcess.mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({
+      error: "Query read timeout",
+      processed: false,
+    });
+
+    await sweepStuckWebhookEvents({ staleMinutes: 6 });
+
+    expect(reportSentryMessage).toHaveBeenCalledWith(
+      expect.stringContaining("first: Query read timeout"),
+      expect.objectContaining({
+        extra: expect.objectContaining({
+          ids: ["payment.captured:pay_1"],
+          errors: ["payment.captured:pay_1: Query read timeout"],
+        }),
+      }),
+    );
+  });
+
+  it("leaves a terminal stamp to the dispatch that wrote it", async () => {
+    mockWe.findMany.mockResolvedValue([
+      stuckRow({
+        error: "schema mismatch: payment.captured — x: Required",
+        receivedAt: new Date(Date.now() - 25 * 3_600_000),
+      }),
+    ]);
+    mockProcess.mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({
+      error: "permanent: schema mismatch: payment.captured — x: Required",
+      processed: false,
+    });
+
+    const r = await sweepStuckWebhookEvents({ staleMinutes: 6 });
+
+    expect(r).toMatchObject({ stillFailing: 1, newFailures: 0 });
+    expect(reportSentryMessage).not.toHaveBeenCalled();
+  });
+
+  it("still pages the new failures when a later pass throws", async () => {
+    const full = Array.from({ length: 2 }, (_, i) =>
+      stuckRow({ eventId: `payment.captured:pay_${i}` }),
+    );
+    mockWe.findMany
+      .mockResolvedValueOnce(full)
+      .mockRejectedValueOnce(new Error("connection reset"));
+    mockProcess.mockResolvedValue(undefined);
+    mockWe.findUnique.mockResolvedValue({ error: "boom", processed: false });
+
+    await expect(
+      sweepStuckWebhookEvents({ staleMinutes: 6, limit: 2 }),
+    ).rejects.toThrow("connection reset");
+
+    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("a throw mid-dispatch is caught and CAS-updated with rotated claimedAt + error", async () => {
     mockWe.findMany.mockResolvedValue([stuckRow()]);
     mockProcess.mockRejectedValue(new Error("kaboom"));

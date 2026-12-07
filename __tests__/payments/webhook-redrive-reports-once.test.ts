@@ -88,7 +88,10 @@ jest.mock("../../lib/prisma", () => ({
         },
       ),
     },
-    payment: { findUnique: jest.fn().mockResolvedValue(null) },
+    payment: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     digitalProductPurchase: { findUnique: jest.fn().mockResolvedValue(null) },
     organizationInvoice: { findFirst: jest.fn().mockResolvedValue(null) },
     walletTopUp: { findMany: jest.fn().mockResolvedValue([]) },
@@ -96,6 +99,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 const handlePaymentSuccess = jest.fn();
+const razorpayClient: { current: unknown } = { current: null };
 jest.mock("../../app/api/webhooks/utils", () => {
   const eventLog = jest.requireActual("../../lib/webhooks/event-log");
   return {
@@ -124,7 +128,7 @@ jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
   handleFundAccountValidationWebhook: jest.fn(),
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
-  getRazorpayClient: () => null,
+  getRazorpayClient: () => razorpayClient.current,
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
 jest.mock("../../lib/payments/ledger/gateway-fee", () => ({
@@ -210,6 +214,7 @@ async function tick() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  razorpayClient.current = null;
   knownStandingIds.clear();
   handlePaymentSuccess.mockRejectedValue(
     new Error(`Payment record not found for intent: ${ORDER}`),
@@ -267,5 +272,45 @@ describe("re-driving an unmatched capture", () => {
 
     expect(sentryEvents()).toBe(0);
     expect(store.row?.error).toContain("Payment record not found");
+  });
+
+  it("a refund event's failed payment lookup on a sweeper re-drive is left to the run", async () => {
+    razorpayClient.current = {
+      payments: { fetch: jest.fn().mockRejectedValue(new Error("502")) },
+    };
+    const refundEvent = {
+      entity: "event",
+      account_id: "acc_1",
+      event: "refund.processed",
+      contains: ["refund"],
+      payload: {
+        refund: {
+          entity: {
+            id: "rfnd_1",
+            payment_id: "pay_1",
+            amount: 50_000,
+            status: "processed",
+            notes: {},
+          },
+        },
+      },
+    };
+
+    storeRow({
+      eventId: "refund.processed:rfnd_1:evt_1",
+      eventType: "refund.processed",
+      payload: refundEvent,
+    });
+
+    await processRazorpayWebhookEvent(
+      refundEvent,
+      "refund.processed",
+      "refund.processed:rfnd_1:evt_1",
+      { claimedAt: null },
+      new Date(),
+      { priorError: null, callerReports: true },
+    );
+
+    expect(sentryEvents()).toBe(0);
   });
 });

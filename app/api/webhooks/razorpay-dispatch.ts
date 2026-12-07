@@ -457,16 +457,19 @@ export async function processRazorpayWebhookEvent(
               `Failed to resolve Razorpay payment_id ${refundEvent.payment_id} to order_id:`,
               lookupError,
             );
-            Sentry.captureException(lookupError, {
-              tags: { subsystem: "payments", provider: "razorpay" },
-              contexts: {
-                refund: {
-                  refundId: refundEvent.id,
-                  paymentId: refundEvent.payment_id,
+            // A sweeper re-drive leaves it to the event's own outcome, counted on the run.
+            if (!redrive.callerReports) {
+              Sentry.captureException(lookupError, {
+                tags: { subsystem: "payments", provider: "razorpay" },
+                contexts: {
+                  refund: {
+                    refundId: refundEvent.id,
+                    paymentId: refundEvent.payment_id,
+                  },
                 },
-              },
-              level: "warning",
-            });
+                level: "warning",
+              });
+            }
           }
         }
 
@@ -517,16 +520,19 @@ export async function processRazorpayWebhookEvent(
               `Failed to resolve Razorpay payment_id ${failedRefundEvent.payment_id} to order_id:`,
               lookupError,
             );
-            Sentry.captureException(lookupError, {
-              tags: { subsystem: "payments", provider: "razorpay" },
-              contexts: {
-                refund: {
-                  refundId: failedRefundEvent.id,
-                  paymentId: failedRefundEvent.payment_id,
+            // A sweeper re-drive leaves it to the event's own outcome, counted on the run.
+            if (!redrive.callerReports) {
+              Sentry.captureException(lookupError, {
+                tags: { subsystem: "payments", provider: "razorpay" },
+                contexts: {
+                  refund: {
+                    refundId: failedRefundEvent.id,
+                    paymentId: failedRefundEvent.payment_id,
+                  },
                 },
-              },
-              level: "warning",
-            });
+                level: "warning",
+              });
+            }
           }
         }
 
