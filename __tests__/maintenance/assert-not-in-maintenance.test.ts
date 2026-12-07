@@ -10,10 +10,12 @@
  * phase rule and surface it as a 503-carrying error.
  *
  * These cases pin that rule: OFFLINE stops every job, DEGRADED stops only the
- * jobs on FINANCIAL_JOB_NAMES, and unreadable state refuses mutation.
+ * jobs on FINANCIAL_JOB_NAMES. When Redis cannot answer, the Postgres window it
+ * mirrors decides; only when both fail is the state unreadable and mutation refused.
  */
 
 const mockGet = jest.fn();
+const mockPostgresState = jest.fn();
 
 // #1822 Q-5 — readMaintenancePhase now reads through the shared node client
 // in lib/redis.ts instead of minting its own `new Redis(...)` per call.
@@ -28,6 +30,10 @@ jest.mock("../../lib/redis", () => ({
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+}));
+jest.mock("../../lib/maintenance", () => ({
+  __esModule: true,
+  getMaintenanceState: () => mockPostgresState(),
 }));
 jest.mock("../../lib/observability/job-sentry", () => ({
   flushJobSentry: jest.fn(),
@@ -100,20 +106,65 @@ describe("assertNotInMaintenance", () => {
     }
   });
 
-  it("fails closed when the Redis probe throws", async () => {
-    mockGet.mockRejectedValue(new Error("upstash unreachable"));
+  describe("drill (a): the Redis mirror is down, Postgres decides", () => {
+    beforeEach(() => {
+      mockGet.mockRejectedValue(new Error("upstash unreachable"));
+    });
 
-    await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
-      MaintenanceUnavailableError,
-    );
+    it("runs every job when Postgres has no active window (OFF)", async () => {
+      mockPostgresState.mockResolvedValue({ phase: "OFF" });
+
+      await expect(
+        assertNotInMaintenance(FINANCIAL_JOB),
+      ).resolves.toBeUndefined();
+      await expect(assertNotInMaintenance(PLAIN_JOB)).resolves.toBeUndefined();
+    });
+
+    it("refuses a financial job and runs a non-financial one when Postgres says DEGRADED", async () => {
+      mockPostgresState.mockResolvedValue({ phase: "DEGRADED" });
+
+      const error = await assertNotInMaintenance(FINANCIAL_JOB).catch(
+        (e) => e,
+      );
+      expect(error).toBeInstanceOf(MaintenanceActiveError);
+      expect(error.phase).toBe("DEGRADED");
+      await expect(assertNotInMaintenance(PLAIN_JOB)).resolves.toBeUndefined();
+    });
+
+    it("refuses every job when Postgres says OFFLINE", async () => {
+      mockPostgresState.mockResolvedValue({ phase: "OFFLINE" });
+
+      for (const job of [FINANCIAL_JOB, PLAIN_JOB]) {
+        const error = await assertNotInMaintenance(job).catch((e) => e);
+        expect(error).toBeInstanceOf(MaintenanceActiveError);
+        expect(error.phase).toBe("OFFLINE");
+      }
+    });
   });
 
-  it("fails closed when no explicit phase is recorded", async () => {
+  it("falls back to Postgres when the Redis key is absent", async () => {
     mockGet.mockResolvedValue(null);
+    mockPostgresState.mockResolvedValue({ phase: "OFF" });
 
-    await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
-      MaintenanceUnavailableError,
-    );
+    await expect(assertNotInMaintenance(FINANCIAL_JOB)).resolves.toBeUndefined();
+    expect(mockPostgresState).toHaveBeenCalledTimes(1);
+  });
+
+  it("drill (b): refuses with a 503 when Postgres is unreadable too", async () => {
+    mockGet.mockRejectedValue(new Error("upstash unreachable"));
+    mockPostgresState.mockRejectedValue(new Error("connection refused"));
+
+    const error = await assertNotInMaintenance(PLAIN_JOB).catch((e) => e);
+    expect(error).toBeInstanceOf(MaintenanceUnavailableError);
+    expect(error.httpStatus).toBe(503);
+  });
+
+  it("never reads Postgres when Redis answers", async () => {
+    mockGet.mockResolvedValue("OFF");
+
+    await assertNotInMaintenance(FINANCIAL_JOB);
+
+    expect(mockPostgresState).not.toHaveBeenCalled();
   });
 
   it("shares one Redis read across two jobs within the 60s phase cache window", async () => {
@@ -125,10 +176,33 @@ describe("assertNotInMaintenance", () => {
     expect(mockGet).toHaveBeenCalledTimes(1);
   });
 
+  it("caches a Postgres fallback for 5s only, then tries Redis again", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    mockGet.mockRejectedValueOnce(new Error("upstash unreachable"));
+    mockPostgresState.mockResolvedValue({ phase: "DEGRADED" });
+
+    await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
+      MaintenanceActiveError,
+    );
+    now.mockReturnValue(1_004_000);
+    await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
+      MaintenanceActiveError,
+    );
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockPostgresState).toHaveBeenCalledTimes(1);
+
+    mockGet.mockResolvedValue("OFF");
+    now.mockReturnValue(1_006_000);
+    await expect(assertNotInMaintenance(FINANCIAL_JOB)).resolves.toBeUndefined();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
   // Owner decision (#1822): a failed read is cached 5s, not the 60s success window.
   it("shares a failed read within 5s and re-reads Redis 6s later", async () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
     mockGet.mockRejectedValue(new Error("upstash unreachable"));
+    mockPostgresState.mockRejectedValue(new Error("connection refused"));
 
     await expect(assertNotInMaintenance(FINANCIAL_JOB)).rejects.toBeInstanceOf(
       MaintenanceUnavailableError,

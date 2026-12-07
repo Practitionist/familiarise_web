@@ -46,7 +46,8 @@ let phaseCachedValue: string | null = null;
 let phaseCacheHasValue = false;
 
 /**
- * Read `maintenance:phase` from Redis with a 60s success cache (5s failure cache).
+ * Read `maintenance:phase` from Redis with a 60s success cache. When Redis fails
+ * or the key is absent, the Postgres window it mirrors answers; null only when both fail.
  * Pass `{ bypassCache: true }` for uncached reads on admin/money-gate paths.
  */
 export async function readMaintenancePhase(
@@ -71,12 +72,14 @@ export async function readMaintenancePhase(
     phaseCacheTtlMs = PHASE_CACHE_MS;
     return phase;
   } catch (error) {
+    const fallback = await readPhaseFromPostgres();
     console.warn(
-      `[${jobName}] Could not check maintenance state (Redis error: ${
+      `[${jobName}] Could not read maintenance state from Redis (${
         error instanceof Error ? error.message : String(error)
-      }) — refusing mutation`,
+      }) — ${fallback === null ? "Postgres unreadable too, refusing mutation" : `using Postgres phase ${fallback}`}`,
     );
-    phaseCachedValue = null;
+    // A fallback answer, like a failure, is held 5s so Redis is retried soon.
+    phaseCachedValue = fallback;
     phaseCacheHasValue = true;
     phaseCachedAt = now;
     phaseCacheTtlMs = PHASE_FAILURE_CACHE_MS;
@@ -85,6 +88,16 @@ export async function readMaintenancePhase(
       error instanceof Error ? error : new Error(String(error)),
       { subsystem: "maintenance", expected: false },
     );
+    return fallback;
+  }
+}
+
+// Imported lazily: lib/maintenance imports this module's cache invalidator.
+async function readPhaseFromPostgres(): Promise<string | null> {
+  try {
+    const { getMaintenanceState } = await import("@/lib/maintenance");
+    return (await getMaintenanceState()).phase;
+  } catch {
     return null;
   }
 }
