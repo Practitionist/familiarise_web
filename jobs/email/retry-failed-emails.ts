@@ -364,6 +364,8 @@ export async function runEmailRetryTick(params: {
         continue;
       }
 
+      // The rechecks above await the database; a takeover found there starts no send.
+      if (params.signal?.aborted) break;
       let sendError: string | undefined;
       let resendId: string | null = null;
       try {
@@ -658,6 +660,8 @@ async function drainBatches(ctx: {
       continue;
     }
 
+    // The rechecks above await the database; a takeover found there starts no send.
+    if (ctx.signal?.aborted) break;
     let sendError: string | undefined;
     try {
       const response = await sender.batch.send(messages, {

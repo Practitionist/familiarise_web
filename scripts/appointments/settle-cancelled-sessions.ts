@@ -210,11 +210,13 @@ async function settleUnlocked(
       extra: { failed: failedIds.length, sample: failedIds.slice(0, 10) },
     });
   }
-  result.stamped += await settleVoidsOfEndedPlans(now);
-  if (!outOfTime()) {
-    await settleVoidsOfCompletedPlans(now, limit, result, outOfTime);
+  if (!signal.aborted) {
+    result.stamped += await settleVoidsOfEndedPlans(now);
   }
-  await settleEndedPlans(now, limit, result, outOfTime);
+  if (!outOfTime()) {
+    await settleVoidsOfCompletedPlans(now, limit, result, outOfTime, signal);
+  }
+  await settleEndedPlans(now, limit, result, outOfTime, signal);
   runFailures.flush();
   result.success = result.errors === 0;
   return result;
@@ -754,6 +756,7 @@ async function settleVoidsOfCompletedPlans(
   limit: number,
   result: SettleCancelledSessionsResult,
   outOfTime: () => boolean,
+  signal: AbortSignal,
 ): Promise<void> {
   const plans = await prisma.subscription.findMany({
     where: completedPlanWithVoidWhere(),
@@ -771,7 +774,13 @@ async function settleVoidsOfCompletedPlans(
     const appointmentId = plan.appointment?.id;
     if (!appointmentId) continue;
     try {
-      await settleCompletedPlanVoids(plan.id, appointmentId, now, result);
+      await settleCompletedPlanVoids(
+        plan.id,
+        appointmentId,
+        now,
+        result,
+        signal,
+      );
     } catch (error) {
       result.errors += 1;
       firstError ??= error;
@@ -799,6 +808,7 @@ async function settleCompletedPlanVoids(
   appointmentId: string,
   now: Date,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   await withAppointmentLock(appointmentId, async () => {
     let committed: { markers: RefundOwedMarker[]; stamped: number };
@@ -873,7 +883,7 @@ async function settleCompletedPlanVoids(
       throw error;
     }
     result.stamped += committed.stamped;
-    await driveMarkers(committed.markers, planId, result);
+    await driveMarkers(committed.markers, planId, result, signal);
   });
 }
 
@@ -1014,6 +1024,7 @@ async function settleEndedPlans(
   limit: number,
   result: SettleCancelledSessionsResult,
   outOfTime: () => boolean,
+  signal: AbortSignal,
 ): Promise<void> {
   const failedIds: string[] = [];
   let firstError: unknown;
@@ -1029,7 +1040,7 @@ async function settleEndedPlans(
       result.plansScanned += 1;
       if (subscriptionIsOver(plan, now)) {
         try {
-          if (!(await settleEndedPlan(plan, now, result))) {
+          if (!(await settleEndedPlan(plan, now, result, signal))) {
             result.plansWaiting += 1;
           }
         } catch (error) {
@@ -1131,6 +1142,7 @@ async function settleEndedPlan(
   plan: EndedPlan,
   now: Date,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<boolean> {
   const appointmentId = plan.appointment?.id;
   if (!appointmentId) return false;
@@ -1249,7 +1261,7 @@ async function settleEndedPlan(
       { bells: [committed.bell] },
       "settle-cancelled-sessions.plan-end",
     );
-    await driveMarkers(committed.markers, plan.id, result);
+    await driveMarkers(committed.markers, plan.id, result, signal);
     return true;
   });
 }
@@ -1331,13 +1343,15 @@ async function settlePlanPayments(
   return markers;
 }
 
-/** Drives each committed marker; a failure stays for the retry sweep. */
+/** Drives each committed marker; a failure, or a marker left once the lease is lost, stays for the retry sweep. */
 async function driveMarkers(
   markers: RefundOwedMarker[],
   subscriptionId: string,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   for (const marker of markers) {
+    if (signal.aborted) return;
     const outcome = await driveRefundOwed(marker);
     if (outcome.kind === "refunded" || outcome.kind === "replayed") {
       result.refunded += 1;

@@ -317,8 +317,9 @@ jest.mock("../../lib/cron/run-deadline", () => ({
     mockReportCalls.length >= mockDeadline.afterReports,
   untilAborted: (deadline: () => boolean) => deadline,
 }));
+const mockWithCronLock = jest.fn();
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (...a: unknown[]) => mockWithCronLock(...a),
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
@@ -400,6 +401,9 @@ const settledOn = (date: string) =>
   Math.floor(Date.parse(`${date}T10:00:00+05:30`) / 1000);
 
 beforeEach(() => {
+  mockWithCronLock.mockImplementation(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  );
   mockLines.length = 0;
   mockPagesByDay.clear();
   mockReportCalls.length = 0;
@@ -507,6 +511,57 @@ it("books the missing fee, flags the mismatch once, and settles the net to CASH 
     done: true,
   });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it("a run that loses its lease after storing mismatched lines still warns once: later runs skip the stored lines", async () => {
+  const now = new Date("2026-10-20T02:30:00Z");
+  const base = { settlement_id: "setl_1", settled_at: settledOn("2026-10-19") };
+  mockPagesByDay.set("2026-10-19", [
+    [
+      {
+        ...base,
+        entity_id: "pay_1",
+        type: "payment",
+        amount: 100_000,
+        fee: 2_360,
+        tax: 360,
+        credit: 97_640,
+        debit: 0,
+      },
+      {
+        ...base,
+        entity_id: "rfnd_1",
+        type: "refund",
+        amount: 10_000,
+        fee: 0,
+        tax: 0,
+        credit: 0,
+        debit: 10_000,
+      },
+    ],
+  ]);
+  mockSettlements.set("setl_1", 87_640);
+  mockWithCronLock.mockImplementationOnce(
+    async (
+      _job: string,
+      _opts: unknown,
+      fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+    ) => {
+      await fn({ signal: new AbortController().signal });
+      throw new Error("lease lost after the run stored its lines");
+    },
+  );
+
+  await expect(runReconcileGatewaySettlements(Date.now(), now)).rejects.toThrow(
+    "lease lost",
+  );
+
+  expect(mockReport).toHaveBeenCalledWith(
+    "Razorpay settlement lines disagree with the books",
+    expect.objectContaining({
+      extra: expect.objectContaining({ AMOUNT_MISMATCH: 1 }),
+    }),
+  );
 });
 
 describe("a fee booked by the webhook after the page lookups were read", () => {

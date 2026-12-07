@@ -180,6 +180,7 @@ function unaccruedAlertKey(paymentId: string, now: Date): string {
 async function pageUnaccruablePayments(
   candidates: UnaccruablePayment[],
   now: Date,
+  signal: AbortSignal,
 ): Promise<{ paged: number; known: UnaccruablePayment[] }> {
   if (candidates.length === 0) return { paged: 0, known: [] };
 
@@ -205,6 +206,8 @@ async function pageUnaccruablePayments(
   const newlyPagedIds: string[] = [];
   const known: UnaccruablePayment[] = [];
   for (const payment of candidates) {
+    // Its dedupe read predates a takeover, so a lost lease pages nothing more.
+    if (signal.aborted) break;
     const key = unaccruedAlertKey(payment.id, now);
     if (seen.has(key)) {
       known.push(payment);
@@ -271,9 +274,11 @@ async function pageUnaccruablePayments(
 async function retireUnaccruablePayments(
   payments: UnaccruablePayment[],
   errors: string[],
+  signal: AbortSignal,
 ): Promise<number> {
   let retired = 0;
   for (const payment of payments) {
+    if (signal.aborted) break;
     try {
       const { count } = await prisma.payment.updateMany({
         where: {
@@ -564,15 +569,15 @@ async function syncPaymentEarningsUnlocked(
     );
   }
 
-  // A run that lost its lease leaves paging and retiring to the run that took over.
-  const { paged: pagedCount, known } = signal.aborted
-    ? { paged: 0, known: [] }
-    : await pageUnaccruablePayments(unaccruable, now);
+  // A run that loses its lease leaves the rest of paging and retiring to the run that took over.
+  const { paged: pagedCount, known } = await pageUnaccruablePayments(
+    unaccruable,
+    now,
+    signal,
+  );
   // Only a payment an operator has been told about leaves the cohort.
   const errorsBeforeRetire = errors.length;
-  const retiredCount = signal.aborted
-    ? 0
-    : await retireUnaccruablePayments(known, errors);
+  const retiredCount = await retireUnaccruablePayments(known, errors, signal);
   errorCount += errors.length - errorsBeforeRetire;
 
   // One message per run, not per row: the excluded volume is what an operator

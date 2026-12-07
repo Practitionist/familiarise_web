@@ -74,9 +74,14 @@ jest.mock("../../lib/stream/batch", () => ({
   ),
   pause: jest.fn().mockResolvedValue(undefined),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
 }));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingObject: (...args: unknown[]) =>
@@ -98,6 +103,8 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";
 import { queryChannelsPaged } from "../../lib/stream/batch";
+import { endActiveStreamVideoCalls } from "../../lib/stream/channel-administration";
+import prisma from "../../lib/prisma";
 import { windDownDeactivatedOrgs } from "../../jobs/stream/wind-down-deactivated-orgs";
 
 const oldDate = new Date("2025-01-01T00:00:00Z");
@@ -115,6 +122,7 @@ function selectFreshOrgs(rows = [org]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLease.controller = new AbortController();
   jest.mocked(readJobCheckpoint).mockResolvedValue(null);
   channels = [];
   mockOrganizations.mockResolvedValue([]);
@@ -438,6 +446,26 @@ it("does not certify retention while a recording transfer remains active", async
       ([arg]) => arg.data.action === "STREAM_ORG_RETENTION_COMPLETE",
     ),
   ).toBe(false);
+});
+
+it("starts no further Stream end-call once the lease is lost while one call ends", async () => {
+  selectFreshOrgs();
+  const calls = [
+    { id: "m-1", streamCallId: "call-1" },
+    { id: "m-2", streamCallId: "call-2" },
+  ];
+  jest.mocked(prisma.meeting.findMany).mockResolvedValueOnce(calls as never);
+  jest.mocked(endActiveStreamVideoCalls).mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { callsEnded: 1, errors: [] };
+  });
+
+  await windDownDeactivatedOrgs().catch(() => undefined);
+
+  expect(endActiveStreamVideoCalls).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(endActiveStreamVideoCalls).mock.calls[0][0]).toEqual([
+    calls[0],
+  ]);
 });
 
 it("stops starting channel batches after its run budget and leaves completion unwritten", async () => {

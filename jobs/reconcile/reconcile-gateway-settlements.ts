@@ -1385,9 +1385,9 @@ export async function runReconcileGatewaySettlements(
       throw new InvalidDateParamError();
     }
   }
-  let findings = noFindings();
-  // The lock records the checkpoint from the result it is handed.
-  const result = await withCronLock(
+  // The lock records the checkpoint from the result it is handed. The run reports inside it: a run that
+  // loses its lease still stored its lines, and later runs skip stored lines, so only this run can report them.
+  return withCronLock(
     "reconcile-gateway-settlements",
     { failMode: "closed" },
     async ({ signal }) => {
@@ -1397,11 +1397,9 @@ export async function runReconcileGatewaySettlements(
         manualDay,
         signal,
       );
-      findings = run.findings;
+      reportMismatches(run.result);
+      await reportSettlementFindings(run.result, run.findings);
       return run.result;
     },
   );
-  reportMismatches(result);
-  await reportSettlementFindings(result, findings);
-  return result;
 }

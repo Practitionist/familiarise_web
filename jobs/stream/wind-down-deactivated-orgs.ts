@@ -320,19 +320,24 @@ async function endOrgActiveVideoCalls(
   if (activeCalls.length > ORG_STREAM_SURFACE_LIMIT)
     result.errors.push(`org ${orgId} active call scan truncated`);
 
-  const callsRes = await endActiveStreamVideoCalls(
-    activeCalls.slice(0, ORG_STREAM_SURFACE_LIMIT),
-    {
+  // One call per delegation, so a lost lease starts no further end-call; an unended meeting stays for the next run.
+  for (const call of activeCalls.slice(0, ORG_STREAM_SURFACE_LIMIT)) {
+    if (failures.signal.aborted) break;
+    if (Date.now() >= failures.deadlineMs) {
+      result.errors.push(`org ${orgId} call slice time budget exhausted`);
+      break;
+    }
+    const callsRes = await endActiveStreamVideoCalls([call], {
       now,
       endedReason: "org_deactivated",
       errorPrefix: `org ${orgId}`,
       useCircuitBreaker: true,
       failures,
       deadlineMs: failures.deadlineMs,
-    },
-  );
-  result.callsEnded += callsRes.callsEnded;
-  result.errors.push(...callsRes.errors);
+    });
+    result.callsEnded += callsRes.callsEnded;
+    result.errors.push(...callsRes.errors);
+  }
 }
 
 type EventFreezeTarget = {

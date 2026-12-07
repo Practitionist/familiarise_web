@@ -804,6 +804,56 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
   });
 });
 
+describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () => {
+  const accepted = async () => ({
+    data: { id: "re-1" },
+    error: null,
+    headers: null,
+  });
+
+  it("starts no single send once the lease aborts during the recipient recheck", async () => {
+    const stub = makePrismaStub(makeRow());
+    const lease = new AbortController();
+    stub.prisma.emailSuppression.findUnique = jest.fn(async () => {
+      lease.abort();
+      return null;
+    });
+    const resend = mockResend(accepted);
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+      signal: lease.signal,
+    });
+
+    expect(resend.send).not.toHaveBeenCalled();
+  });
+
+  it("starts no batch send once the lease aborts during the suppression recheck", async () => {
+    const stub = makePrismaStub(makeRow({ status: "SENT" }), {
+      batches: [makeBatchRow()],
+    });
+    stub.prisma.failedEmail.findMany = jest.fn().mockResolvedValue([]);
+    const lease = new AbortController();
+    stub.prisma.emailSuppression.findMany = jest.fn(async () => {
+      lease.abort();
+      return [];
+    });
+    const batchSend = jest.fn();
+    const resend = mockResend(accepted, batchSend);
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+      signal: lease.signal,
+    });
+
+    expect(batchSend).not.toHaveBeenCalled();
+  });
+});
+
 describe("runEmailRetryTick — batch replay safety", () => {
   const HOUR = 3_600_000;
   const twoRecipients = [
