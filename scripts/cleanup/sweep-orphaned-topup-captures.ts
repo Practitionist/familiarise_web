@@ -33,12 +33,14 @@ export interface TopupCaptureSweepOptions {
   /** Long tail — the money is real; don't silently drop very old captures. */
   maxAgeHours?: number;
   limit?: number;
-  /** When the request began; no row starts after the run's start deadline. */
+  /** When the request began; no row starts once less than a gateway read's floor is left before the start deadline. */
   startedAt?: number;
 }
 
 const DEFAULT_GRACE_MINUTES = 5;
 const DEFAULT_MAX_AGE_HOURS = 720; // 30 days
+// An order read answers in well under a second; with less than this left it would only time out into a false 207.
+const GATEWAY_READ_FLOOR_MS = 3_000;
 
 /** Shared by the sweep's query and the ticker's idle probe. */
 function orphanedTopupCaptureWhere(
@@ -115,12 +117,15 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const errors: string[] = [];
   const parkedOrders: string[] = [];
   const auditFailures: string[] = [];
+  let scanned = 0;
   let recredited = 0;
   let stillFailing = 0;
+  const leftMs = () => (pastDeadline.until ?? 0) - Date.now();
 
   for (const t of orphans) {
     // A row not started is untouched and found again on the next run.
-    if (pastDeadline()) break;
+    if (leftMs() < GATEWAY_READ_FLOOR_MS) break;
+    scanned++;
     try {
       const orderId = parseMintedOrderId(t.notes);
       if (!orderId) {
@@ -133,7 +138,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
       // Bounded by the start deadline; a failed or timed-out read throws before any write, so the row waits for the next run.
       const holding = await readRazorpayOrderHolding(
         orderId,
-        Math.max(1, (pastDeadline.until ?? Date.now()) - Date.now()),
+        Math.max(1, leftMs()),
       );
       if (holding.kind !== "captured") {
         stillFailing++;
@@ -208,7 +213,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
 
   return {
     success: true,
-    scanned: orphans.length,
+    scanned,
     recredited,
     stillFailing,
     parked: parkedOrders.length,

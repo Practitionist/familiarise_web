@@ -294,8 +294,37 @@ describe("sweepOrphanedTopupCaptures", () => {
       expect(mockHolding).toHaveBeenCalledWith("order_A1", 16_000);
       expect(mockConfirm).toHaveBeenCalledTimes(1);
       expect(mockUpdateMany).not.toHaveBeenCalled();
-      expect(r).toMatchObject({ scanned: 2, recredited: 1, stillFailing: 0 });
+      // Only the row it started counts as scanned.
+      expect(r).toMatchObject({ scanned: 1, recredited: 1, stillFailing: 0 });
       expect(mockFindMany.mock.calls[0][0].take).toBe(25);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("starts no row with too little time left for a gateway read, so the run is not a partial failure", async () => {
+    let clock = 1_000_000_000_000;
+    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      mockFindMany.mockResolvedValue([orphan()]);
+      mockHolding.mockImplementation(async () => {
+        clock += 2_000;
+        throw new Error("Razorpay orders.fetchPayments timed out after 2000ms");
+      });
+
+      // 2 s left before the 16 s start deadline.
+      const r = await sweepOrphanedTopupCaptures({ startedAt: clock - 14_000 });
+
+      expect(mockHolding).not.toHaveBeenCalled();
+      expect(mockConfirm).not.toHaveBeenCalled();
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+      expect(r).toMatchObject({
+        scanned: 0,
+        recredited: 0,
+        stillFailing: 0,
+        parked: 0,
+        errors: [],
+      });
     } finally {
       now.mockRestore();
     }
