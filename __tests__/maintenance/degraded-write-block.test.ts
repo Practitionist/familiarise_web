@@ -243,7 +243,7 @@ describe("unreadable maintenance state", () => {
     ).toBe(true);
   });
 
-  it("fails closed for non-exempt mutations and permits ordinary reads", () => {
+  it("fails closed only for the money and booking writes DEGRADED blocks", () => {
     expect(
       isFailClosedWhenUnreadable("/api/bookings/booking_1/abandon", "POST"),
     ).toBe(true);
@@ -254,10 +254,40 @@ describe("unreadable maintenance state", () => {
         "POST",
       ),
     ).toBe(true);
-    expect(isFailClosedWhenUnreadable("/api/checkout", "GET")).toBe(false);
+    expect(isFailClosedWhenUnreadable("/api/admin/refunds", "POST")).toBe(true);
     expect(isFailClosedWhenUnreadable("/api/newsletter", "POST")).toBe(true);
+    expect(isFailClosedWhenUnreadable("/api/checkout", "GET")).toBe(false);
     expect(isFailClosedWhenUnreadable("/api/webhooks/razorpay", "POST")).toBe(
       false,
     );
+  });
+
+  it("lets every other write and every cleanup twin proceed", () => {
+    expect(isFailClosedWhenUnreadable("/api/user/profile", "PATCH")).toBe(
+      false,
+    );
+    expect(
+      isFailClosedWhenUnreadable("/api/cleanup/release-earnings", "POST"),
+    ).toBe(false);
+    expect(
+      isFailClosedWhenUnreadable("/api/admin/system-jobs/run", "POST"),
+    ).toBe(false);
+  });
+
+  it("closes exactly the DEGRADED write list (plus the capture sync) and nothing more", () => {
+    const writes: [string, string][] = [
+      ["/api/checkout", "POST"],
+      ["/api/appointments/a1/cancel", "POST"],
+      ["/api/admin/payouts", "POST"],
+      ["/api/organizations/o1/payouts", "POST"],
+      ["/api/user/profile", "PATCH"],
+      ["/api/notifications/read", "POST"],
+      ["/api/uploads/sign", "POST"],
+    ];
+    for (const [path, method] of writes) {
+      expect(isFailClosedWhenUnreadable(path, method)).toBe(
+        isWriteBlockedInDegraded(path, method),
+      );
+    }
   });
 });

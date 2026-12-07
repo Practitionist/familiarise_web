@@ -41,6 +41,31 @@ it("answers 503 to a checkout write when the state is unreadable, RSC header or 
   expect(fresh).toHaveBeenCalledTimes(1);
 });
 
+describe("drill (c): the maintenance mirror is unreadable with no last good state", () => {
+  beforeEach(() => fresh.mockResolvedValue({ ...OFF, unreadable: true }));
+
+  it("blocks a money write with 503 MAINTENANCE_STATE_UNREADABLE", async () => {
+    const res = await middleware(
+      new NextRequest("http://localhost/api/checkout", { method: "POST" }),
+    );
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("MAINTENANCE_STATE_UNREADABLE");
+  });
+
+  it("lets a non-money write through to its route", async () => {
+    const res = await middleware(
+      new NextRequest("http://localhost/api/user/profile", {
+        method: "PATCH",
+        headers: { cookie: "better-auth.session_token=signed-in" },
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+});
+
 it("refuses an anonymous notify-me write before it reaches the route", async () => {
   fresh.mockResolvedValue(OFF);
   const request = new NextRequest(
