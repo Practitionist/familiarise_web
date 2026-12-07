@@ -44,7 +44,7 @@ async function seedPlan(shape: {
   const plan = await prisma.subscriptionPlan.create({
     data: {
       title: "Twelve weeks",
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: SESSIONS,
       sessionsPerWeek: 2,
       durationInMonths: 3,

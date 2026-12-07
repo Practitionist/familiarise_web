@@ -205,7 +205,11 @@ describe("detail mapper and presentation input", () => {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        consultationPlan: { ...plan, price: 100_000, priceCurrency: "INR" },
+        consultationPlan: {
+          ...plan,
+          pricePaise: 100_000,
+          priceCurrency: "INR",
+        },
         requestedBy: consultee,
       },
     });
@@ -229,7 +233,11 @@ describe("detail mapper and presentation input", () => {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        consultationPlan: { ...plan, price: 100_000, priceCurrency: "INR" },
+        consultationPlan: {
+          ...plan,
+          pricePaise: 100_000,
+          priceCurrency: "INR",
+        },
         requestedBy: consultee,
       },
     });
@@ -298,7 +306,7 @@ describe("detail mapper and presentation input", () => {
           ...plan,
           title: "Cohort",
           totalSessions: 10_000,
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
           collaborators: [],
         },

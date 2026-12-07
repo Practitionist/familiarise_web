@@ -170,7 +170,7 @@ function runningClass(seats: number, cutoff: number) {
       maxParticipants: null,
       classPlan: {
         ...plan(),
-        price: 100_000,
+        pricePaise: 100_000,
         totalSessions: 2,
         lateJoinUntilSession: cutoff,
       },

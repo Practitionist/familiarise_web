@@ -8,7 +8,7 @@
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    webinarPlan: { findFirst: jest.fn(async () => ({ price: 50_000 })) },
+    webinarPlan: { findFirst: jest.fn(async () => ({ pricePaise: 50_000 })) },
     billingAccount: { findUnique: jest.fn() },
     programAssignment: { findFirst: jest.fn() },
     organization: { findUnique: jest.fn() },

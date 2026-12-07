@@ -165,7 +165,7 @@ beforeEach(() => {
     consultantProfileId: CONSULTANT,
     trialEnabled: true,
     trialDurationMinutes: 30,
-    trialPriceInPaise: 0,
+    trialPricePaise: 0,
     visibility: "PUBLIC",
     organizationId: null,
     archivedAt: null,

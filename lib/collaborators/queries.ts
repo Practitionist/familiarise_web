@@ -105,7 +105,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
             select: {
               id: true,
               title: true,
-              price: true,
+              pricePaise: true,
               durationInHours: true,
               maxParticipants: true,
               language: true,
@@ -177,7 +177,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
             select: {
               id: true,
               title: true,
-              price: true,
+              pricePaise: true,
               sessionDurationInHours: true,
               maxParticipants: true,
               sessionsPerWeek: true,
@@ -319,7 +319,7 @@ async function hostedCollaborationsWhere(
       select: {
         id: true,
         title: true,
-        price: true,
+        pricePaise: true,
         durationInHours: true,
         maxParticipants: true,
         language: true,
@@ -371,7 +371,7 @@ async function hostedCollaborationsWhere(
       select: {
         id: true,
         title: true,
-        price: true,
+        pricePaise: true,
         sessionDurationInHours: true,
         maxParticipants: true,
         sessionsPerWeek: true,

@@ -560,7 +560,7 @@ export function PlanCheckoutShell({
     let discountPercent = 0;
     let discountAmount = 0;
     if (appliedDiscount) {
-      // The preview's own amount already includes the maxDiscount cap and the
+      // The preview's own amount already includes the maxDiscountPaise cap and the
       // profitability floor.
       if (appliedDiscount.discountAmount !== undefined) {
         discountAmount = appliedDiscount.discountAmount;

@@ -2210,7 +2210,7 @@ async function heldSeatRefusal(
       select: {
         classPlan: {
           select: {
-            price: true,
+            pricePaise: true,
             totalSessions: true,
             lateJoinUntilSession: true,
           },
@@ -2224,7 +2224,7 @@ async function heldSeatRefusal(
       if (!last) return "the class has no session ahead";
     } else {
       const plan = {
-        pricePaise: batch.classPlan.price,
+        pricePaise: batch.classPlan.pricePaise,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
         sessions,

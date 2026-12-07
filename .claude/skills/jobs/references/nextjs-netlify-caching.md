@@ -44,6 +44,8 @@ A route's effective revalidate is the **minimum** of its segment-level `revalida
 
 This was measured on #1110: `/` declared `revalidate = 3600` and the build table reported `2m`, because 120-second `unstable_cache` windows in `lib/data/home.ts` were pulling it down. Raising those windows to match was what made the declared value real. Whenever the build table shows a revalidate you did not ask for, this is the first thing to check.
 
+**A reshaped cached value needs a new key.** The Netlify runtime keeps `unstable_cache` entries in Netlify Blobs across deploys, so a new build reads whatever the previous build stored under the same key. Next builds that key from the arguments, the `keyParts` and the function's text, and the text does not change when a field is renamed inside a shared `select` or constant the function references. Whenever the shape of a cached value changes (a renamed or removed field), add or bump a version part in `keyParts`, for example `["curated-experts", "v2"]`, and leave `tags` alone so the existing purges still clear the entries. The old entries are never read again and expire on their own window.
+
 ## Step 2c — Read the route-table symbols precisely
 
 The build table distinguishes three states, and conflating the last two wastes time. `○` means prerendered as static HTML at build. `●` means prerendered as static HTML _using `generateStaticParams`_. `ƒ` means rendered on demand.

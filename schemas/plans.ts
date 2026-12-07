@@ -132,12 +132,20 @@ const topicsSchema = z
     "Topics contain inappropriate language",
   );
 
-// Paise at the API edge (#780): the form edits rupees and the services
-// multiply by 100 before sending. Cap is ₹10,00,000.
+// The editor form edits rupees under `price` / `trialPrice`; the services multiply
+// by 100 into `pricePaise` / `trialPricePaise` (the *BodySchema exports below).
+// Cap is ₹10,00,000.
 const priceSchema = z
   .number()
   .min(0, "Price must be non-negative")
   .max(100000000, "Price cannot exceed ₹10,00,000");
+
+// ₹0 stays allowed; the same bounds apply to the form's rupees and the wire's paise.
+const trialPriceSchema = z
+  .number()
+  .int("Trial price must be a whole paise amount")
+  .min(0, "Trial price must be non-negative")
+  .optional();
 
 // Recording is an explicit per-plan opt-in on all four types, defaulting off.
 const recordingShape = {
@@ -387,11 +395,7 @@ export const SubscriptionPlanSchema = z.object({
     })
     .optional(),
   // ₹0 stays allowed — the plan form adds deliberate friction instead.
-  trialPriceInPaise: z
-    .number()
-    .int("Trial price must be a whole paise amount")
-    .min(0, "Trial price must be non-negative")
-    .optional(),
+  trialPrice: trialPriceSchema,
   sessionsPerWeek: sessionsPerWeekSchema,
   // Sessions are booked as 30-minute atoms; any other length would be sold as
   // one length and booked as the next.
@@ -545,6 +549,25 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
     .optional(),
   lateJoinersGetPastRecordings: z.boolean().default(false),
 });
+
+// Request bodies carry paise: the form schemas above with their rupee fields
+// swapped for the wire names.
+export const ConsultationPlanBodySchema = ConsultationPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
+  price: true,
+  trialPrice: true,
+}).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
+
+export const WebinarPlanBodySchema = WebinarPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const ClassPlanBodySchema = ClassPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
 
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({

@@ -76,12 +76,12 @@ describe("scrubProfileFilesTx", () => {
     });
     const [personal, orgPlan, coHosted] = await Promise.all([
       prisma.consultationPlan.create({
-        data: { title: "1:1", price: BigInt(100_000), ...owner },
+        data: { title: "1:1", pricePaise: BigInt(100_000), ...owner },
       }),
       prisma.consultationPlan.create({
         data: {
           title: "Org 1:1",
-          price: BigInt(100_000),
+          pricePaise: BigInt(100_000),
           organizationId: org.id,
           ...owner,
         },
@@ -89,7 +89,7 @@ describe("scrubProfileFilesTx", () => {
       prisma.webinarPlan.create({
         data: {
           title: `Co-hosted ${randomUUID().slice(0, 8)}`,
-          price: BigInt(50_000),
+          pricePaise: BigInt(50_000),
           maxParticipants: 20,
           ...owner,
         },

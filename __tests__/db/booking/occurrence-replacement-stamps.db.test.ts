@@ -11,7 +11,7 @@ async function seedSession(): Promise<string> {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       consultantProfileId: host.consultantProfileId,
     },
   });

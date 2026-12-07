@@ -7,10 +7,10 @@ A trial session is a one-time session that lets a consultee try a consultant's s
 Key characteristics:
 
 - **The buyer picks the time.** `POST /api/trials` requires one window of the plan's trial length, chosen from the expert's open times on the trial step of the dark mentorship dialog (`MentorshipTrialStep` in `app/explore/experts/[consultantId]/components/`), which uses the single-time picker (`components/scheduling/SingleTimePicker.tsx`).
-- Priced per plan via `trialPriceInPaise`, which defaults to 0 (a free trial). A platform-wide minimum sits under every plan's trial price: only an ADMIN sets `PlatformPricingConfig.minTrialPriceInPaise`, via `PATCH /api/admin/trial-pricing`, which the matrix key `trialPricing.manage` gates (`ADMIN_ONLY` in `lib/auth/backoffice-permissions.ts`; STAFF get 403 on `GET` and `PATCH`). The plan create/update routes reject prices below it for every expert.
+- Priced per plan via `trialPricePaise`, which defaults to 0 (a free trial). A platform-wide minimum sits under every plan's trial price: only an ADMIN sets `PlatformPricingConfig.minTrialPricePaise`, via `PATCH /api/admin/trial-pricing`, which the matrix key `trialPricing.manage` gates (`ADMIN_ONLY` in `lib/auth/backoffice-permissions.ts`; STAFF get 403 on `GET` and `PATCH`). The plan create/update routes reject prices below it for every expert.
 - **A free trial is confirmed at once**: the request writes the trial as `SCHEDULED` with a confirmed session. **A paid trial holds its time** as `AWAITING_PAYMENT` with a tentative session until the capture confirms it, and the hold lapses through the expire-unpaid-trials sweep if nobody pays.
-- Duration configured per plan via `trialDurationMinutes`: 30 or 60 minutes (default 30), checked on write by `SubscriptionPlanSchema` against `TRIAL_DURATION_MINUTES` (`schemas/trial-length.ts`) and offered in the editor as two radio buttons. A plan saved earlier with another length keeps booking at it until its next save, which asks for 30 or 60. `assertWindowMatchesPlanDuration` refuses a window of any other length than the plan's.
-- **The price is agreed at request.** `bookTrialInTx` writes `Trial.agreedPricePaise` from the plan's `trialPriceInPaise`, and a later plan edit never moves it. The length is not stored: it is read from the session the trial holds (see "Agreed price and booked length" below).
+- Duration configured per plan via `trialDurationMinutes`: 30 or 60 minutes (default 30), checked on write by `SubscriptionPlanBodySchema` against `TRIAL_DURATION_MINUTES` (`schemas/trial-length.ts`) and offered in the editor as two radio buttons. A plan saved earlier with another length keeps booking at it until its next save, which asks for 30 or 60. `assertWindowMatchesPlanDuration` refuses a window of any other length than the plan's.
+- **The price is agreed at request.** `bookTrialInTx` writes `Trial.agreedPricePaise` from the plan's `trialPricePaise`, and a later plan edit never moves it. The length is not stored: it is read from the session the trial holds (see "Agreed price and booked length" below).
 - Each side may **reschedule** a trial once, at least 24 hours before it starts; the **expert can cancel** a scheduled trial, which refunds the learner in full and records a reliability strike.
 - Successful trials can convert into a full subscription.
 
@@ -83,7 +83,7 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 
 ## Agreed price and booked length
 
-A trial keeps the price it was requested at, and the length of the session it holds. `bookTrialInTx` stamps `agreedPricePaise` on the row when it is created, from the plan's `trialPriceInPaise` that the request was just checked against. If the expert later changes the trial price, the plan edit route (`PUT /api/plans/subscriptions/[subscriptionPlanId]`) first calls `freezeTrialPrice` (`lib/booking/sold-terms.ts`) inside its own transaction, which stamps every trial of that plan that is still null, and only then changes the plan. A change to the trial length alone freezes nothing. The database refuses a negative price through `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql`.
+A trial keeps the price it was requested at, and the length of the session it holds. `bookTrialInTx` stamps `agreedPricePaise` on the row when it is created, from the plan's `trialPricePaise` that the request was just checked against. If the expert later changes the trial price, the plan edit route (`PUT /api/plans/subscriptions/[subscriptionPlanId]`) first calls `freezeTrialPrice` (`lib/booking/sold-terms.ts`) inside its own transaction, which stamps every trial of that plan that is still null, and only then changes the plan. A change to the trial length alone freezes nothing. The database refuses a negative price through `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql`.
 
 The price readers use `agreedTrialPricePaise`: the approval pay-link price (`calculateAmount` in `lib/payments/operations/approval-payment.ts`). The length is never stored on the trial, because a trial holds its time from the moment it is requested and that session already records the length. `bookedSessionMinutes` (`lib/appointments/occurrences.ts`) returns the live session's length, else the latest session row's, and the plan's `trialDurationMinutes` is used only when the booking has no session row at all. The trial reschedule confirmation (`confirmTrialProposal` in `lib/booking/trial-reschedule.ts`) and the reschedule pages under `app/dashboard/` read the length that way.
 
@@ -141,7 +141,7 @@ The `PATCH` route cancels only a trial awaiting payment (409 `USE_CANCEL_ENDPOIN
 
 #### Worked example: the expert cancels a paid trial
 
-A ₹500 trial (`trialPriceInPaise` 50,000) is `SCHEDULED` for Thursday 10:00. On Thursday at 09:30 the expert opens "Cancel trial". The preview quotes 50,000 paise at 100 % (the consultant tier ignores the 30 minutes of notice that would give the learner 0 % on their own cancel). The expert confirms; `DELETE` re-quotes 50,000, and one transaction moves the trial to `CANCELLED`, writes the strike, tombstones the session and stamps `refundOwedKey = trial-cancel:<trialId>:<paymentId>` with 50,000 paise. After the commit `refundBookingPayment` refunds 50,000 to the card and the learner gets the refunded bell. Had the expert tried at 09:50, the answer would have been 409 `SESSION_IN_PROGRESS` and nothing would have moved.
+A ₹500 trial (`trialPricePaise` 50,000) is `SCHEDULED` for Thursday 10:00. On Thursday at 09:30 the expert opens "Cancel trial". The preview quotes 50,000 paise at 100 % (the consultant tier ignores the 30 minutes of notice that would give the learner 0 % on their own cancel). The expert confirms; `DELETE` re-quotes 50,000, and one transaction moves the trial to `CANCELLED`, writes the strike, tombstones the session and stamps `refundOwedKey = trial-cancel:<trialId>:<paymentId>` with 50,000 paise. After the commit `refundBookingPayment` refunds 50,000 to the card and the learner gets the refunded bell. Had the expert tried at 09:50, the answer would have been 409 `SESSION_IN_PROGRESS` and nothing would have moved.
 
 ### Conversion Handler (PATCH CONVERTED)
 
@@ -232,18 +232,18 @@ A free trial is booked for Friday 10:00. On Monday the learner moves it to Satur
 
 ## How Trial Differs from Consultation
 
-| Aspect               | Trial                                                                                                | Consultation                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| **Payment**          | Per plan's `trialPriceInPaise` (0 = free, the default); a priced trial holds its time until captured | Required (via checkout)                   |
-| **Duration**         | Fixed per plan (`trialDurationMinutes`, 30 or 60 min, default 30)                                    | Variable (`durationInHours`, 0.5-4h)      |
-| **Locks**            | Consultee lock + shared `slot-booking:` atoms (`lockTrialPick`)                                      | Consultee lock + shared atoms             |
-| **Uniqueness**       | At most one live or delivered trial per pair; ended trials stay as history                           | Multiple allowed                          |
-| **Conversion**       | Leads to Subscription (`convertedToSubscriptionId`)                                                  | Standalone                                |
-| **Status field**     | `status` (TrialStatus enum)                                                                          | `status` (AppointmentStatus enum)         |
-| **Appointment type** | `TRIAL`                                                                                              | `CONSULTATION`                            |
-| **Booking flow**     | The learner picks; free confirms at once, paid at capture                                            | Direct checkout or request-based          |
-| **Reschedule**       | Once per side, a named window, confirmed in place                                                    | Per-session caps, placed by the allocator |
-| **Slot count**       | Single session (1)                                                                                   | `Math.ceil(durationInHours / 0.5)` atoms  |
+| Aspect               | Trial                                                                                              | Consultation                              |
+| -------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Payment**          | Per plan's `trialPricePaise` (0 = free, the default); a priced trial holds its time until captured | Required (via checkout)                   |
+| **Duration**         | Fixed per plan (`trialDurationMinutes`, 30 or 60 min, default 30)                                  | Variable (`durationInHours`, 0.5-4h)      |
+| **Locks**            | Consultee lock + shared `slot-booking:` atoms (`lockTrialPick`)                                    | Consultee lock + shared atoms             |
+| **Uniqueness**       | At most one live or delivered trial per pair; ended trials stay as history                         | Multiple allowed                          |
+| **Conversion**       | Leads to Subscription (`convertedToSubscriptionId`)                                                | Standalone                                |
+| **Status field**     | `status` (TrialStatus enum)                                                                        | `status` (AppointmentStatus enum)         |
+| **Appointment type** | `TRIAL`                                                                                            | `CONSULTATION`                            |
+| **Booking flow**     | The learner picks; free confirms at once, paid at capture                                          | Direct checkout or request-based          |
+| **Reschedule**       | Once per side, a named window, confirmed in place                                                  | Per-session caps, placed by the allocator |
+| **Slot count**       | Single session (1)                                                                                 | `Math.ceil(durationInHours / 0.5)` atoms  |
 
 ---
 

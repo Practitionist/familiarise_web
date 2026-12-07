@@ -61,7 +61,7 @@ interface QuoteFreshnessInput {
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
     discountValue: number | bigint;
-    maxDiscount: number | bigint | null;
+    maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
     maxUses: number | null;
@@ -101,8 +101,10 @@ function resolveLiveCoupon(
     liveDiscount: {
       discountType: liveCode.discountType,
       discountValue: Number(liveCode.discountValue),
-      maxDiscount:
-        liveCode.maxDiscount !== null ? Number(liveCode.maxDiscount) : null,
+      maxDiscountPaise:
+        liveCode.maxDiscountPaise !== null
+          ? Number(liveCode.maxDiscountPaise)
+          : null,
     },
     staleReason: null,
   };
@@ -195,7 +197,7 @@ export async function readPendingCheckout(args: {
           code: true,
           discountType: true,
           discountValue: true,
-          maxDiscount: true,
+          maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,
           maxUses: true,

@@ -66,13 +66,13 @@ export const consultantListInclude = {
     select: {
       id: true,
       title: true,
-      price: true,
+      pricePaise: true,
       priceCurrency: true,
       durationInHours: true,
     },
     // Cheapest-first: the drawer prints "starts from" off the taken rows, so
     // the take must hold the catalogue minimum, not an arbitrary five.
-    orderBy: { price: "asc" },
+    orderBy: { pricePaise: "asc" },
     take: 5,
   },
   subscriptionPlans: {
@@ -80,7 +80,7 @@ export const consultantListInclude = {
     select: {
       id: true,
       title: true,
-      price: true,
+      pricePaise: true,
       priceCurrency: true,
       durationInMonths: true,
       sessionsPerWeek: true,
@@ -89,11 +89,11 @@ export const consultantListInclude = {
       // Drive the card's Trial CTA from real data instead of showing it
       // unconditionally — a plan with no trial had a button that dead-ended.
       trialEnabled: true,
-      trialPriceInPaise: true,
+      trialPricePaise: true,
     },
     // Cheapest-first like consultationPlans: card/drawer "starts from" and
     // trial headlines must see the catalogue minimum, not an arbitrary five.
-    orderBy: { price: "asc" },
+    orderBy: { pricePaise: "asc" },
     take: 5,
   },
 } satisfies Prisma.ConsultantProfileInclude;
@@ -191,7 +191,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       id: p.id,
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
-      price: Number(p.price),
+      pricePaise: Number(p.pricePaise),
       priceCurrency: p.priceCurrency,
       durationInHours: p.durationInHours,
     })),
@@ -199,15 +199,15 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       id: p.id,
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
-      price: Number(p.price),
+      pricePaise: Number(p.pricePaise),
       priceCurrency: p.priceCurrency,
       durationInMonths: p.durationInMonths,
       sessionsPerWeek: p.sessionsPerWeek,
       emailSupport: p.emailSupport,
       totalSessions: p.totalSessions,
       trialEnabled: p.trialEnabled,
-      // BigInt (paise) → Number, same as `price` above.
-      trialPriceInPaise: Number(p.trialPriceInPaise),
+      // BigInt (paise) → Number, same as `pricePaise` above.
+      trialPricePaise: Number(p.trialPricePaise),
     })),
     organizationBadge: firstOrg
       ? {
@@ -516,6 +516,9 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
+// The "v2" key part of the three card caches below must change whenever the cached card shape
+// changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
+// see a change inside a shared select.
 export const getCuratedExperts = unstable_cache(
   async (
     sort: "rating" | "trending" | "newest",
@@ -539,7 +542,7 @@ export const getCuratedExperts = unstable_cache(
     // non-serializable Decimals must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
-  ["curated-experts"],
+  ["curated-experts", "v2"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -563,7 +566,7 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toConsultantCard);
   },
-  ["top-experts-in-domain"],
+  ["top-experts-in-domain", "v2"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -594,6 +597,6 @@ export const getDefaultConsultantsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page"],
+  ["default-consultants-page", "v2"],
   { revalidate: 60, tags: ["experts"] },
 );

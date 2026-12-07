@@ -412,7 +412,7 @@ export async function POST(req: NextRequest) {
 
     try {
       assertWindowMatchesPlanDuration(consultationPlan, startTime, endTime);
-      assertRequestLeadFits(consultationPlan.price, startTime);
+      assertRequestLeadFits(consultationPlan.pricePaise, startTime);
     } catch (err) {
       if (err instanceof BookingRuleError) return bookingRuleResponse(err);
       throw err;
@@ -674,7 +674,11 @@ export async function POST(req: NextRequest) {
             }
             // The lead and the cap are decided at one time, once every lock wait is over.
             const decidedAt = new Date();
-            assertRequestLeadFits(consultationPlan.price, startTime, decidedAt);
+            assertRequestLeadFits(
+              consultationPlan.pricePaise,
+              startTime,
+              decidedAt,
+            );
             const atCapacity = await capacityRefusal(
               tx,
               {
@@ -752,7 +756,7 @@ export async function POST(req: NextRequest) {
                 requestFingerprint: idempotencyKey
                   ? requestFingerprintOf(asked)
                   : null,
-                agreedPricePaise: consultationPlan.price,
+                agreedPricePaise: consultationPlan.pricePaise,
                 appointment: {
                   create: {
                     appointmentType: "CONSULTATION",

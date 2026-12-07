@@ -158,7 +158,7 @@ describe("X-4 — the Needs-you band", () => {
           type: "consultation",
           title: "Career chat",
           consultantName: "Asha Rao",
-          amount: 150_000,
+          amountPaise: 150_000,
           currency: "INR",
           paymentUrl: "https://rzp.io/l/abc",
           approvedAt: "2026-09-19T09:00:00Z",

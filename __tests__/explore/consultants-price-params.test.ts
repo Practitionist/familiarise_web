@@ -29,7 +29,7 @@ async function priceBound(minPrice: string) {
   const where = JSON.stringify(
     (findMany.mock.calls.at(-1)?.[0] as { where: unknown }).where,
   );
-  const match = /"price":(\{[^}]*\})/.exec(where);
+  const match = /"pricePaise":(\{[^}]*\})/.exec(where);
   return match ? JSON.parse(match[1]) : null;
 }
 

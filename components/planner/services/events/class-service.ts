@@ -210,8 +210,8 @@ export class ClassService {
     const basePayload = {
       title: plan?.title ?? "",
       description: plan?.description ?? "",
-      // The form edits rupees; the DB stores paise (#780 money model).
-      price: priceToPaise(plan?.price),
+      // The form edits rupees; the API takes paise.
+      pricePaise: priceToPaise(plan?.price),
       priceCurrency: plan?.priceCurrency,
       durationInMonths: plan?.durationInMonths ?? 1,
       sessionsPerWeek: plan?.sessionsPerWeek ?? 1,

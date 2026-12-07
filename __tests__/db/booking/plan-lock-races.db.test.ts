@@ -84,7 +84,7 @@ describe("the plan lock", () => {
     const classPlan = await prisma.classPlan.create({
       data: {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
-        price: BigInt(10_000),
+        pricePaise: BigInt(10_000),
         totalSessions: 4,
         consultantProfileId: host.consultantProfileId,
       },

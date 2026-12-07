@@ -70,7 +70,7 @@ jest.mock("../../lib/trials/book-trial", () => ({
   },
 }));
 
-const plan = { trialPriceInPaise: 0, acceptingRequests: true };
+const plan = { trialPricePaise: 0, acceptingRequests: true };
 /** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
 const sponsor = { learnerMembership: true };
 const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
@@ -90,7 +90,7 @@ jest.mock("../../lib/prisma", () => ({
         consultantProfileId: "cp-e",
         trialEnabled: true,
         trialDurationMinutes: 30,
-        trialPriceInPaise: plan.trialPriceInPaise,
+        trialPricePaise: plan.trialPricePaise,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,
@@ -180,7 +180,7 @@ beforeEach(() => {
 
 it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, nothing written", async () => {
   plan.acceptingRequests = false;
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("NOT_ACCEPTING_BOOKINGS");
@@ -195,7 +195,7 @@ it("a request with no picked time is refused before anything is read or locked",
 });
 
 it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH", async () => {
-  plan.trialPriceInPaise = 0;
+  plan.trialPricePaise = 0;
   const res = await post({ slot: slot(60) });
   expect(res.status).toBe(400);
   expect((await res.json()).code).toBe("WINDOW_DURATION_MISMATCH");
@@ -203,7 +203,7 @@ it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH
 });
 
 it("a learner past today's trial limit is told so, and when to try again: 429, nothing minted", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const retryAt = new Date(Date.now() + 90 * 60_000);
   bookTrial.mockRejectedValueOnce(new MockTrialDailyLimitError(retryAt));
   const res = await post();
@@ -229,7 +229,7 @@ it("the daily limit has one mechanism: the request limiter pair is gone", () => 
 });
 
 it("a paid pick inside the unpaid lead time answers 409 REQUEST_TOO_SOON", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const soon = new Date(Date.now() + 60 * 60_000);
   const res = await post({
     slot: {
@@ -243,7 +243,7 @@ it("a paid pick inside the unpaid lead time answers 409 REQUEST_TOO_SOON", async
 });
 
 it("a paid trial holds the picked time and mints the order against its appointment", async () => {
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(201);
   expect(bookTrial).toHaveBeenCalledWith(
@@ -264,7 +264,7 @@ it("a paid trial holds the picked time and mints the order against its appointme
 });
 
 it("a free trial is confirmed with the request: notices staged, nothing minted", async () => {
-  plan.trialPriceInPaise = 0;
+  plan.trialPricePaise = 0;
   const res = await post();
   expect(res.status).toBe(201);
   expect(bookTrial).toHaveBeenCalledWith(
@@ -322,7 +322,7 @@ it("the trial PATCH has no accept or decline door", () => {
 it("a paid trial's cap count reads the open requests at the time its lead was decided", async () => {
   mockLeadCalls.length = 0;
   mockCapCalls.length = 0;
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
 
   const res = await post();
 
@@ -337,7 +337,7 @@ it("a paid trial's cap count reads the open requests at the time its lead was de
 
 it("a paid trial's pay deadline is derived from the time its lead was decided", async () => {
   mockLeadCalls.length = 0;
-  plan.trialPriceInPaise = 50_000;
+  plan.trialPricePaise = 50_000;
 
   const res = await post();
 
@@ -364,7 +364,7 @@ describe("a trial tagged with an organisation", () => {
   });
 
   it("a paid trial that waits for its organisation's row past the lead is refused as too soon: nothing booked, no order minted", async () => {
-    plan.trialPriceInPaise = 50_000;
+    plan.trialPricePaise = 50_000;
     freezeDateAt(new Date(LEAD_EDGE_MS - 1_000).toISOString());
     // The settings save holding the row commits two seconds later.
     whenOrganisationRowIsGranted(() =>
@@ -380,7 +380,7 @@ describe("a trial tagged with an organisation", () => {
   });
 
   it("a learner membership that ended while the trial waited for the organisation's row tags nothing: 403, nothing booked", async () => {
-    plan.trialPriceInPaise = 50_000;
+    plan.trialPricePaise = 50_000;
     whenOrganisationRowIsGranted(() => {
       sponsor.learnerMembership = false;
     });
@@ -394,7 +394,7 @@ describe("a trial tagged with an organisation", () => {
   });
 
   it("a trial whose membership is unchanged is booked with the organisation", async () => {
-    plan.trialPriceInPaise = 50_000;
+    plan.trialPricePaise = 50_000;
 
     const res = await post({ organizationId: "org-1" });
 
@@ -406,7 +406,7 @@ describe("a trial tagged with an organisation", () => {
   });
 
   it("a trial tagged with no organisation locks no organisation row", async () => {
-    plan.trialPriceInPaise = 50_000;
+    plan.trialPricePaise = 50_000;
 
     const res = await post();
 
