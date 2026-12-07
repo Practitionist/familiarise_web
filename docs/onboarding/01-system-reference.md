@@ -227,7 +227,7 @@ failed load never overwrites the stored draft, and the action refuses writes
 once onboarding is complete (except in add mode). Step transitions save after
 800 ms; the professional and verification steps also save field edits after
 2 s. Drafts idle for 90 days are deleted by the `expire-onboarding-drafts`
-registry job (weekly), through `scripts/cleanup/expire-onboarding-drafts.ts`. Each bounded slice repeats the idle-age predicate at deletion, so an autosave after selection survives. Unfinished work returns `hasMore`; see [housekeeping bounds](../maintenance/housekeeping-bounds.md).
+registry job (weekly), through `scripts/cleanup/expire-onboarding-drafts.ts`. Each bounded slice repeats the idle-age predicate at deletion, so an autosave after selection survives. Unfinished work returns `hasMore`; see [housekeeping bounds](../jobs/housekeeping-bounds.md).
 
 ---
 

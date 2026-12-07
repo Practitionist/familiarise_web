@@ -3,8 +3,8 @@
 Production readiness is evidence about a deployed system under normal operation
 and failure. Source inspection, mocked tests, merged code, deployed code and
 verified effects are distinct states. This guide defines the evidence needed for
-the infrastructure and maintenance machinery; the [worker contracts](12-worker-recovery.md)
-and [generated inventory](04-cron-jobs-reference.md) define its implementation.
+the infrastructure and maintenance machinery; the [worker contracts](04-worker-recovery.md)
+and [generated inventory](01-cron-jobs-reference.md) define its implementation.
 
 ## Evidence required before declaring a capability ready
 
@@ -24,7 +24,7 @@ Do not put customer identities, credentials or storage bearer URLs into source
 or public evidence. A readiness score is an estimate, not a substitute for any
 of these acceptance gates.
 
-The ticker's real missed-check-in email path has a [recorded acceptance receipt](00-betterstack-setup.md#recorded-end-to-end-verification), including restoration and ordinary recovery. That sub-gate is met; it does not establish independent capability/backlog alarms, vendor correctness or protection from a Sentry outage. Stream's owning session retains its deployed-job verification; do not replay production work merely to collect duplicate evidence.
+The ticker's real missed-check-in email path has a [recorded acceptance receipt](../maintenance/00-betterstack-setup.md#recorded-end-to-end-verification), including restoration and ordinary recovery. That sub-gate is met; it does not establish independent capability/backlog alarms, vendor correctness or protection from a Sentry outage. Stream's owning session retains its deployed-job verification; do not replay production work merely to collect duplicate evidence.
 
 ## Priority order
 
@@ -150,7 +150,7 @@ excludes resolved issues. This explains a possible delivery failure; it is not
 access to the provider's internal queue. Receipt of a test notification or an
 unrelated application error does not prove the real missed-run alert arrived.
 
-Use the [ticker missed-run runbook](./00-betterstack-setup.md) for the complete
+Use the [ticker missed-run runbook](../maintenance/00-betterstack-setup.md) for the complete
 operator procedure, including repeat-throttle timing, the reserved configuration
 window, independent restoration and ordinary-check-in recovery. Keep secrets in
 protected configuration and preserve exact issue/time evidence in the operating

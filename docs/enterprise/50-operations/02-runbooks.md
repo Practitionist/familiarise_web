@@ -19,7 +19,7 @@ Every money procedure (a stuck top-up, refund or payout, an overdue invoice, an 
 
 ## 🗓️ Scheduled work and ownership
 
-Use the [cron reference](../../maintenance/04-cron-jobs-reference.md) and
+Use the [cron reference](../../jobs/01-cron-jobs-reference.md) and
 [SRE orientation](../../start-here/09-infra-and-maintenance-sre-orientation.md)
 for the current job inventory and operational boundaries. Source registry
 entries determine the implementation; the ticker determines its due slots.
