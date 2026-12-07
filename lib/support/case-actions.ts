@@ -1,4 +1,4 @@
-import { readMaintenancePhase } from "@/lib/maintenance-cron";
+import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -1844,21 +1844,13 @@ async function assertRemovalRefundMayRun(caseId: string): Promise<void> {
   });
   if (!supportCase || !(await reviewedRemovalCaseId(prisma, supportCase)))
     return;
-  const phase = await readMaintenancePhase("support-removal-overturn", {
-    bypassCache: true,
-  });
-  if (phase === null)
+  const refusal = await moneyEffectRefusal("support-removal-overturn");
+  if (refusal)
     throw new CaseActionError(
-      "MAINTENANCE_STATE_UNREADABLE",
-      "Overturning a removal refunds the seat, which is paused because the maintenance status could not be read. Try again shortly.",
+      refusal.code,
+      refusal.message,
       503,
-    );
-  if (phase !== "OFF")
-    throw new CaseActionError(
-      "MAINTENANCE",
-      "Overturning a removal refunds the seat, which is paused during maintenance.",
-      503,
-      { phase },
+      "phase" in refusal ? { phase: refusal.phase } : {},
     );
 }
 

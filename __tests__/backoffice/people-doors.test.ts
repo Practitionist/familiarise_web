@@ -67,6 +67,10 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+// A ban or suspension reads the maintenance phase before it commits.
+jest.mock("../../lib/maintenance-cron", () => ({
+  readMaintenancePhase: async () => "OFF",
+}));
 jest.mock("../../lib/verification/submit-request", () => ({
   countAnsweredRounds: async () => 0,
 }));
