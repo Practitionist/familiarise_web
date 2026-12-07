@@ -69,7 +69,7 @@ export async function checkGstRegistrationTurnover(
   // Usage rows shrink, or go, as a refund restores credit; the credit leg does not.
   const credits = await db.referralCreditUsage.aggregate({
     where: { payment: paymentWhere },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
   const refunded = await db.refund.aggregate({
     where: { status: "SUCCEEDED", payment: paymentWhere },
@@ -78,7 +78,7 @@ export async function checkGstRegistrationTurnover(
   const turnoverPaise =
     sumPaise(charged._sum.amountPaise) -
     sumPaise(charged._sum.taxAmount) +
-    sumPaise(credits._sum.amount) -
+    sumPaise(credits._sum.amountPaise) -
     sumPaise(refunded._sum.amountPaise);
   const alarmed = turnoverPaise >= GST_TURNOVER_ALARM_PAISE;
   if (alarmed) {

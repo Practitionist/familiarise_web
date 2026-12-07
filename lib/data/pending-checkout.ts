@@ -204,7 +204,7 @@ export async function readPendingCheckout(args: {
       },
       creditUsages: {
         select: {
-          amount: true,
+          amountPaise: true,
           credit: { select: { state: true, expiresAt: true } },
         },
       },
@@ -235,7 +235,7 @@ export async function readPendingCheckout(args: {
   const creditsPaise =
     payment.creditUsages.length > 0
       ? payment.creditUsages.reduce(
-          (sum, usage) => sum + Number(usage.amount),
+          (sum, usage) => sum + Number(usage.amountPaise),
           0,
         )
       : Number(payment.legs?.[0]?.amountPaise ?? 0);
@@ -243,7 +243,7 @@ export async function readPendingCheckout(args: {
     const isSpendable =
       usage.credit.state === "VESTED" &&
       (usage.credit.expiresAt === null || usage.credit.expiresAt > now);
-    return isSpendable ? sum + Number(usage.amount) : sum;
+    return isSpendable ? sum + Number(usage.amountPaise) : sum;
   }, 0);
   // amount = base − discount + GST − credits, so the discount is what is left.
   const discountPaise = Math.max(

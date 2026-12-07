@@ -1013,7 +1013,7 @@ export async function handleRefundCreated(
           // transaction. A failure silently left a buyer's credits consumed against
           // a booking they were refunded for, with no actor to retry it. Rethrow
           // for the same reason the cascade above does: reverseCreditsForPayment is
-          // re-entrant (the partial path nets against `restoredAmount`, the full
+          // re-entrant (the partial path nets against `restoredAmountPaise`, the full
           // path deletes the usage row), so rolling back and re-driving is safe and
           // is strictly better than committing a partial refund.
           const restored = await reverseCreditsForPayment(

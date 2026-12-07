@@ -7466,11 +7466,11 @@ model ReferralCode {
   userId              String  @unique
   code                String  @unique
   customCode          String? @unique
-  referrerReward      BigInt? // Reward for referrer in smallest currency unit (paise)
-  refereeReward       BigInt? // Reward for new user in smallest currency unit (paise)
+  referrerRewardPaise BigInt? @map("referrerReward") // Reward for referrer
+  refereeRewardPaise  BigInt? @map("refereeReward") // Reward for new user
   totalReferrals      Int     @default(0)
   successfulReferrals Int     @default(0)
-  totalEarned         BigInt  @default(0)
+  totalEarnedPaise    BigInt  @default(0) @map("totalEarned")
   maxReferrals        Int     @default(25) // #880 — tightened from 50 to bound farming/liability
   isActive            Boolean @default(true)
   // Vest caps, gated by conditional update: UTC calendar year and ISO-week keys with their counters.
@@ -7491,35 +7491,35 @@ model ReferralCode {
 }
 
 model Referral {
-  id                     String                 @id @default(cuid())
-  referralCodeId         String
-  referredUserId         String                 @unique
-  status                 ReferralStatus         @default(SIGNED_UP)
-  referrerRewardAmount   BigInt?
-  refereeRewardAmount    BigInt?
-  referrerRewardPaidAt   DateTime?
-  refereeRewardPaidAt    DateTime?
-  signedUpAt             DateTime               @default(now())
-  qualifiedAt            DateTime?
-  qualifyingAction       String?
+  id                        String                 @id @default(cuid())
+  referralCodeId            String
+  referredUserId            String                 @unique
+  status                    ReferralStatus         @default(SIGNED_UP)
+  referrerRewardAmountPaise BigInt?                @map("referrerRewardAmount")
+  refereeRewardAmountPaise  BigInt?                @map("refereeRewardAmount")
+  referrerRewardPaidAt      DateTime?
+  refereeRewardPaidAt       DateTime?
+  signedUpAt                DateTime               @default(now())
+  qualifiedAt               DateTime?
+  qualifyingAction          String?
   // The capture that moved it to QUALIFYING and the session that must be delivered to vest.
-  qualifyingPaymentId    String?
-  qualifyingPayment      Payment?               @relation("ReferralQualifyingPayment", fields: [qualifyingPaymentId], references: [id], onDelete: SetNull)
-  qualifyingOccurrenceId String?
-  qualifyingOccurrence   AppointmentOccurrence? @relation("ReferralQualifyingOccurrence", fields: [qualifyingOccurrenceId], references: [id], onDelete: SetNull)
-  voidReason             String?
-  vestedAt               DateTime?              @db.Timestamptz
+  qualifyingPaymentId       String?
+  qualifyingPayment         Payment?               @relation("ReferralQualifyingPayment", fields: [qualifyingPaymentId], references: [id], onDelete: SetNull)
+  qualifyingOccurrenceId    String?
+  qualifyingOccurrence      AppointmentOccurrence? @relation("ReferralQualifyingOccurrence", fields: [qualifyingOccurrenceId], references: [id], onDelete: SetNull)
+  voidReason                String?
+  vestedAt                  DateTime?              @db.Timestamptz
   // ReferralProgramConfig.version the referral was applied under.
-  configVersion          Int?
+  configVersion             Int?
   // Apply-time request signals: HMAC of the client IP and the truncated user agent.
-  ipHash                 String?                @db.VarChar(64)
-  userAgent              String?                @db.VarChar(256)
+  ipHash                    String?                @db.VarChar(64)
+  userAgent                 String?                @db.VarChar(256)
   // Review hold: set on QUALIFYING -> HELD; a release stamps reviewReleasedAt so the rules skip it.
-  heldAt                 DateTime?              @db.Timestamptz
-  heldReason             String?
-  reviewReleasedAt       DateTime?              @db.Timestamptz
-  attributedPayments     Payment[]              @relation("PaymentAttributionReferral")
-  feeWaivers             ConsultantFeeWaiver[]
+  heldAt                    DateTime?              @db.Timestamptz
+  heldReason                String?
+  reviewReleasedAt          DateTime?              @db.Timestamptz
+  attributedPayments        Payment[]              @relation("PaymentAttributionReferral")
+  feeWaivers                ConsultantFeeWaiver[]
 
   // #727 — attribution-only org tag, mirroring Trial.organizationId.
   // Set when the referrer is a member of an active org; no money coupling
@@ -7541,30 +7541,30 @@ model Referral {
 }
 
 model ReferralCredit {
-  id              String              @id @default(cuid())
-  userId          String
-  amount          BigInt // Credit amount in smallest currency unit (paise)
-  currency        Currency            @default(INR)
-  source          CreditSource
-  referralId      String?
-  usedAmount      BigInt              @default(0)
-  remainingAmount BigInt // amount - usedAmount
-  expiresAt       DateTime?
-  usedAt          DateTime?
+  id                   String              @id @default(cuid())
+  userId               String
+  amountPaise          BigInt              @map("amount") // Credit amount
+  currency             Currency            @default(INR)
+  source               CreditSource
+  referralId           String?
+  usedAmountPaise      BigInt              @default(0) @map("usedAmount")
+  remainingAmountPaise BigInt              @map("remainingAmount") // amountPaise - usedAmountPaise
+  expiresAt            DateTime?
+  usedAt               DateTime?
   // #1839 — backoffice manual/compensation issuance & reversal audit fields.
-  idempotencyKey  String?             @unique
-  reason          String?
-  issuedBy        String?
-  reversedAt      DateTime?           @db.Timestamptz
-  reversedBy      String?
-  reversedReason  String?
+  idempotencyKey       String?             @unique
+  reason               String?
+  issuedBy             String?
+  reversedAt           DateTime?           @db.Timestamptz
+  reversedBy           String?
+  reversedReason       String?
   // Only VESTED is spendable; vestedAt is set only when the vest journal posted the liability.
-  state           ReferralCreditState @default(VESTED)
-  vestedAt        DateTime?           @db.Timestamptz
-  voidedAt        DateTime?           @db.Timestamptz
-  configVersion   Int?
+  state                ReferralCreditState @default(VESTED)
+  vestedAt             DateTime?           @db.Timestamptz
+  voidedAt             DateTime?           @db.Timestamptz
+  configVersion        Int?
   // The expired credit this one was restored from, so a clawback of the original reaches it.
-  sourceCreditId  String?
+  sourceCreditId       String?
 
   user   User                  @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   usages ReferralCreditUsage[]
@@ -7589,13 +7589,13 @@ enum ReferralCreditState {
 }
 
 model ReferralCreditUsage {
-  id             String   @id @default(cuid())
-  creditId       String
-  paymentId      String
-  amount         BigInt // Current remaining usage (decremented on partial refund restores)
-  originalAmount BigInt // Original amount at creation (never changes, used for ratio calculations)
-  restoredAmount BigInt   @default(0) // Cumulative amount restored across partial refunds (drift-free tracking)
-  createdAt      DateTime @default(now())
+  id                  String   @id @default(cuid())
+  creditId            String
+  paymentId           String
+  amountPaise         BigInt   @map("amount") // Current remaining usage (decremented on partial refund restores)
+  originalAmountPaise BigInt   @map("originalAmount") // Original amount at creation (never changes, used for ratio calculations)
+  restoredAmountPaise BigInt   @default(0) @map("restoredAmount") // Cumulative amount restored across partial refunds (drift-free tracking)
+  createdAt           DateTime @default(now())
 
   credit  ReferralCredit @relation(fields: [creditId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   payment Payment        @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Cascade)

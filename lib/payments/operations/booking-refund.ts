@@ -496,10 +496,13 @@ async function refundFreeCreditPayment(
         // No usage at all is a 100% discount, whose journal still reverses here.
         const usages = await tx.referralCreditUsage.aggregate({
           where: { paymentId: payment.id },
-          _sum: { amount: true },
+          _sum: { amountPaise: true },
           _count: { _all: true },
         });
-        if (usages._count._all > 0 && Number(usages._sum.amount ?? 0) <= 0) {
+        if (
+          usages._count._all > 0 &&
+          Number(usages._sum.amountPaise ?? 0) <= 0
+        ) {
           throw new RefundValidationError(
             `Payment ${payment.id} has no credit left to restore`,
             "ALREADY_FULLY_REFUNDED",
@@ -682,10 +685,13 @@ export async function restoreSessionCredits(input: {
           revocationGeneration = null;
           const usages = await tx.referralCreditUsage.findMany({
             where: { paymentId: payment.id },
-            select: { amount: true, originalAmount: true },
+            select: { amountPaise: true, originalAmountPaise: true },
           });
-          const creditValue = usages.reduce((s, u) => s + u.originalAmount, 0);
-          const stillUsed = usages.reduce((s, u) => s + u.amount, 0);
+          const creditValue = usages.reduce(
+            (s, u) => s + u.originalAmountPaise,
+            0,
+          );
+          const stillUsed = usages.reduce((s, u) => s + u.amountPaise, 0);
           if (creditValue <= 0 || stillUsed <= 0) {
             throw new RefundValidationError(
               `Payment ${payment.id} has no credit left to return`,
@@ -745,7 +751,7 @@ export async function restoreSessionCredits(input: {
           // Whole once no usage row of the payment is still consumed, read after this return wrote them.
           const completes =
             (await tx.referralCreditUsage.count({
-              where: { paymentId: payment.id, amount: { gt: 0 } },
+              where: { paymentId: payment.id, amountPaise: { gt: 0 } },
             })) === 0;
           // Only operators return session credits, so this settles the owed refund by hand.
           const settledOwed = await settleOwedByHand(tx, payment.id, {

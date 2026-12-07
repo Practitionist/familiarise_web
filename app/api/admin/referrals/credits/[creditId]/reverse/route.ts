@@ -80,9 +80,9 @@ export const POST = withOpsAction(
             select: {
               id: true,
               paymentId: true,
-              amount: true,
-              originalAmount: true,
-              restoredAmount: true,
+              amountPaise: true,
+              originalAmountPaise: true,
+              restoredAmountPaise: true,
               createdAt: true,
             },
             orderBy: { createdAt: "desc" },

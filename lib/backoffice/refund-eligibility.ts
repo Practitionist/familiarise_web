@@ -28,7 +28,7 @@ export const REFUND_DOOR_SELECT = {
   amountPaise: true,
   originalAmount: true,
   ...REFUNDABLE_BALANCE_SELECT,
-  creditUsages: { select: { amount: true } },
+  creditUsages: { select: { amountPaise: true } },
 } as const;
 
 type AmountWithStatus = { amountPaise: number; status: string };
@@ -40,7 +40,7 @@ export interface RefundDoorPayment {
   originalAmount: number | bigint;
   refunds: AmountWithStatus[];
   disputes: AmountWithStatus[];
-  creditUsages: { amount: number | bigint }[];
+  creditUsages: { amountPaise: number | bigint }[];
 }
 
 export type RefundDoorRefusal = {
@@ -109,7 +109,10 @@ export function refundDoorRefusal(
           }
         : null;
     }
-    const stillUsed = p.creditUsages.reduce((s, u) => s + Number(u.amount), 0);
+    const stillUsed = p.creditUsages.reduce(
+      (s, u) => s + Number(u.amountPaise),
+      0,
+    );
     return ended || stillUsed <= 0
       ? {
           code: "ALREADY_FULLY_REFUNDED",

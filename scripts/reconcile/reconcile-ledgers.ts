@@ -1641,14 +1641,14 @@ async function stepReferralCreditLiability(ctx: StepCtx): Promise<void> {
   });
   const vested = await ctx.db.referralCredit.aggregate({
     where: { state: "VESTED", vestedAt: { not: null } },
-    _sum: { remainingAmount: true },
+    _sum: { remainingAmountPaise: true },
   });
   let ledgerOwed = 0;
   for (const row of sums) {
     const amt = sumPaise(row._sum.amountPaise);
     ledgerOwed += row.direction === "CREDIT" ? amt : -amt;
   }
-  const expected = sumPaise(vested._sum.remainingAmount);
+  const expected = sumPaise(vested._sum.remainingAmountPaise);
   if (expected !== ledgerOwed) {
     ctx.findings.push({
       kind: "REFERRAL_CREDIT_LIABILITY_DRIFT",

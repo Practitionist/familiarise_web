@@ -92,17 +92,17 @@ export interface ConsulteePaymentRow {
 
 export interface ConsulteeCreditRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   source: string;
-  usedAmount: number;
-  remainingAmount: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   expiresAt: Stamp | null;
   createdAt: Stamp;
 }
 
 export interface ConsulteeCreditUsageRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   createdAt: Stamp;
   credit: { source: string };
   payment: {
@@ -489,7 +489,11 @@ export async function readConsulteePayments(args: {
       // so total − used = remaining.
       prisma.referralCredit.aggregate({
         where: spendableCreditsWhere(userId),
-        _sum: { amount: true, usedAmount: true, remainingAmount: true },
+        _sum: {
+          amountPaise: true,
+          usedAmountPaise: true,
+          remainingAmountPaise: true,
+        },
       }),
       prisma.referralCreditUsage.findMany({
         where: { credit: { userId } },
@@ -521,9 +525,9 @@ export async function readConsulteePayments(args: {
     credits,
     creditUsages,
     creditSummary: {
-      total: sum(creditAgg._sum.amount),
-      used: sum(creditAgg._sum.usedAmount),
-      remaining: sum(creditAgg._sum.remainingAmount),
+      total: sum(creditAgg._sum.amountPaise),
+      used: sum(creditAgg._sum.usedAmountPaise),
+      remaining: sum(creditAgg._sum.remainingAmountPaise),
     },
   };
 }
@@ -576,7 +580,7 @@ export async function readConsulteeMoneySummary(args: {
     }),
     prisma.referralCredit.aggregate({
       where: spendableCreditsWhere(userId),
-      _sum: { remainingAmount: true },
+      _sum: { remainingAmountPaise: true },
     }),
   ]);
   const byCurrency = new Map<string, number>();
@@ -590,7 +594,7 @@ export async function readConsulteeMoneySummary(args: {
       currency,
       paise,
     })),
-    creditBalancePaise: Number(creditAgg._sum.remainingAmount ?? 0),
+    creditBalancePaise: Number(creditAgg._sum.remainingAmountPaise ?? 0),
   };
 }
 

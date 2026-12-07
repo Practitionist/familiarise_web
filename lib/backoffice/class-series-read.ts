@@ -117,13 +117,16 @@ export async function readClassSeries(
 function seatValuePaise(
   pay: {
     amountPaise: number | bigint;
-    creditUsages: { originalAmount: number | bigint }[];
+    creditUsages: { originalAmountPaise: number | bigint }[];
   } | null,
   rail: string | null,
 ): number {
   if (!pay) return 0;
   if (rail !== "CREDITS") return Number(pay.amountPaise);
-  return pay.creditUsages.reduce((s, u) => s + Number(u.originalAmount), 0);
+  return pay.creditUsages.reduce(
+    (s, u) => s + Number(u.originalAmountPaise),
+    0,
+  );
 }
 
 async function readSeats(
@@ -148,7 +151,7 @@ async function readSeats(
           amountPaise: true,
           paymentIntent: true,
           createdAt: true,
-          creditUsages: { select: { originalAmount: true } },
+          creditUsages: { select: { originalAmountPaise: true } },
           refunds: {
             where: {
               status: { in: ["SUCCEEDED", "PENDING"] },
