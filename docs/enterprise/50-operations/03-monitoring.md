@@ -112,7 +112,7 @@ per-row log). Know what each prints so you can build the alert:
 | Wallet floor (notify-only) | `wallet-low-balance`              | `scanned / notified`                                                           | — (finance notify)                                                                           |
 | Stuck-webhook re-drive     | `sweep-stuck-webhook-events`      | `scanned / redriven / recovered / stillFailing / newFailures / repeatFailures` | —                                                                                            |
 | Orphaned top-up captures   | `sweep-orphaned-topup-captures`   | `scanned / recredited / stillFailing`                                          | —                                                                                            |
-| Outbound webhook dispatch  | `dispatch-outbound-webhooks`      | `scanned / succeeded / retried / failed`                                       | `WEBHOOK`/WARN `SystemEvent` when backlog > 200                                              |
+| Outbound webhook dispatch  | `drain-webhook-outbox`            | `scanned / succeeded / retried / failed`                                       | `WEBHOOK`/WARN `SystemEvent` when backlog > 200                                              |
 
 One failure surface the v2 crons share does not print a distinct
 `event:` line:
@@ -269,7 +269,7 @@ between "rots in a table" and "wakes someone".
 
 ```mermaid
 flowchart TD
-  CS["emitter callsites:<br/>scripts/reconcile/ledger-drift-response.ts<br/>scripts/payouts/handle-stuck-payouts.ts<br/>jobs/cleanup/dispatch-outbound-webhooks.ts<br/>app/api/webhooks/razorpay/route.ts<br/>+ refund / reversal / earnings services"]
+  CS["emitter callsites:<br/>scripts/reconcile/ledger-drift-response.ts<br/>scripts/payouts/handle-stuck-payouts.ts<br/>jobs/cleanup/drain-webhook-outbox.ts<br/>app/api/webhooks/razorpay/route.ts<br/>+ refund / reversal / earnings services"]
   CS --> REC["recordSystemEvent /<br/>recordSystemError<br/>(lib/enterprise/system-events.ts)"]
   REC --> DB[("SystemEvent row<br/>(source of truth,<br/>always written)")]
   REC --> GATE{ENABLE_BETTERSTACK_<br/>TELEMETRY === true<br/>+ token & URL set?}
@@ -299,7 +299,7 @@ ingest outage never blocks the caller.
 Wired page-worthy callsites: failed/crashed ledger reconcile
 (`scripts/reconcile/ledger-drift-response.ts`, called by the `reconcile-ledgers` twin), permanently-failed payouts
 (`scripts/payouts/handle-stuck-payouts.ts`), outbound webhook queue backlog
-(`jobs/cleanup/dispatch-outbound-webhooks.ts`), and inbound HMAC verification
+(`jobs/cleanup/drain-webhook-outbox.ts`), and inbound HMAC verification
 failures (`app/api/webhooks/razorpay/route.ts`). This is distinct from
 `lib/betterstack.ts`, which drives the Uptime/Incident-Management API for
 maintenance windows.

@@ -79,7 +79,7 @@ export interface StagedEmail {
 
 export interface StageOptions {
   /** Stage inside the caller's transaction so a rollback takes the row too. */
-  tx?: Pick<Tx, "failedEmail" | "emailSuppression">;
+  tx?: Pick<Tx, "emailOutbox" | "emailSuppression">;
   /** `payment:<id>`, `user:<id>`, `newsletter:<email>`, `contact:<email>`. */
   entityRef?: string;
 }
@@ -160,7 +160,7 @@ function reportSendFailure(
 
 /**
  * #474 — single persistence point for a failed Resend send. The message lands
- * in `FailedEmail` (PENDING, retry-now) for the worker to replay. Best-effort:
+ * in `EmailOutbox` (PENDING, retry-now) for the worker to replay. Best-effort:
  * a failure here must not break the sender's non-throwing contract.
  */
 export async function recordFailedEmail(
@@ -173,7 +173,7 @@ export async function recordFailedEmail(
   reportSendFailure(errObj, emailType);
 
   try {
-    await prisma.failedEmail.create({
+    await prisma.emailOutbox.create({
       data: {
         recipient: message.to,
         fromAddress: message.from,
@@ -197,7 +197,7 @@ export async function recordFailedEmail(
 }
 
 /**
- * #1654 — phase one: write the rendered message as a PENDING `FailedEmail`
+ * #1654 — phase one: write the rendered message as a PENDING `EmailOutbox`
  * row BEFORE any send, so the email exists the moment the business change
  * commits. Inside a caller's transaction a failure propagates (the row and
  * the business write roll back together); outside one it is reported and
@@ -216,7 +216,7 @@ export async function stage(
       ? undefined
       : (await findSuppression(payload.to, db))?.reason;
     const verdict = stagingVerdict(emailType, heldDomain, suppressed);
-    const row = await db.failedEmail.create({
+    const row = await db.emailOutbox.create({
       data: stagedRowData(payload, emailType, verdict, opts.entityRef),
       select: { id: true },
     });
@@ -332,14 +332,14 @@ export async function screenForStaging(
 
 /** Stages screened messages inside `tx` in one insert, in their order. */
 export async function stageScreened(
-  tx: Pick<Tx, "failedEmail">,
+  tx: Pick<Tx, "emailOutbox">,
   screened: ScreenedEmail[],
   emailType: string,
   entityRef: string,
 ): Promise<StagedEmail[]> {
   if (screened.length === 0) return [];
   const payloads = screened.map(({ message }) => withReplyTo(message));
-  const rows = await tx.failedEmail.createManyAndReturn({
+  const rows = await tx.emailOutbox.createManyAndReturn({
     data: payloads.map((payload, i) =>
       stagedRowData(payload, emailType, screened[i].verdict, entityRef),
     ),
@@ -372,12 +372,12 @@ export interface UnrenderedEmail {
  * `DEAD_LETTER` row that Needs attention lists and replay refuses.
  */
 export async function stageRenderFailure(
-  tx: Pick<Tx, "failedEmail">,
+  tx: Pick<Tx, "emailOutbox">,
   unrendered: UnrenderedEmail,
   emailType: string,
   entityRef: string | null,
 ): Promise<void> {
-  await tx.failedEmail.create({
+  await tx.emailOutbox.create({
     data: {
       recipient: unrendered.to,
       fromAddress: unrendered.from,
@@ -410,10 +410,10 @@ function isAbort(error: unknown): boolean {
 async function settleRow(
   staged: StagedEmail,
   emailType: string,
-  data: Prisma.FailedEmailUpdateManyMutationInput,
+  data: Prisma.EmailOutboxUpdateManyMutationInput,
 ): Promise<void> {
   try {
-    await prisma.failedEmail.updateMany({
+    await prisma.emailOutbox.updateMany({
       where: { id: staged.id, status: UNSETTLED },
       data,
     });
@@ -518,7 +518,7 @@ export async function attempt(
     if (!client) throw new EmailNotConfiguredError();
     // Inline attempts follow staging in the same request, so no window check here.
     if (staged) {
-      await stampFirstAttempt(prisma.failedEmail, staged.id, new Date());
+      await stampFirstAttempt(prisma.emailOutbox, staged.id, new Date());
     }
 
     // #1654 — the SDK's post() spreads these options into fetch, so the signal

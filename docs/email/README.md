@@ -18,10 +18,10 @@ Resend sends every transactional, operational, and newsletter email on the platf
 flowchart LR
     App["App Routes / Cron Jobs"] -->|"1. prepareRecipientEmails() outside tx"| Render["Pre-Render HTML + PlainText + RFC 8058 Headers"]
     Render -->|"2. stage() / stagePreparedEmails(tx)"| Guard["Pre-Launch Guard (EMAIL_DELIVERY_MODE)"]
-    Guard -->|"Allowlisted / Live"| Outbox["FailedEmail / FailedEmailBatch (nextRetryAt = NOW() + 60s)"]
+    Guard -->|"Allowlisted / Live"| Outbox["EmailOutbox / EmailBatchOutbox (nextRetryAt = NOW() + 60s)"]
     Guard -->|"Outside Allowlist"| Held["Held in Outbox (DEAD_LETTER: held:pre-launch)"]
     Outbox -->|"3a. Fast-Path (flushNotificationsAfter / attempt)"| Resend["Resend API (Idempotency-Key: <TYPE>/failed-email/<id>)"]
-    Outbox -->|"3b. Relay (retry-failed-emails: every 15m at :05)"| Resend
+    Outbox -->|"3b. Relay (drain-email-outbox: every 15m at :05)"| Resend
     Resend -->|"4. Svix Signed Webhook (whsec_)"| Webhook["POST /api/webhooks/resend"]
     Webhook -->|"5. Single Atomic $transaction(tx)"| Tables["EmailEvent + EmailSuppression + NewsletterMailingListMember"]
     Webhook -->|"6. Post-Commit Domain Health Check"| SystemEvent["SystemEvent (recordSystemErrorSafe)"]
@@ -45,10 +45,10 @@ flowchart LR
 |  - `EMAIL_DELIVERY_MODE` Guard: non-allowlisted recipients -> `DEAD_LETTER ("held:pre-launch")`   |
 |  - Credential Emails (`EMAIL_VERIFICATION`, `PASSWORD_RESET`): `htmlBody = "[REDACTED]"`          |
 |  - Standard Lifecycle Emails: `status = "PENDING"`, `nextRetryAt = NOW() + 60s` (60s lease)       |
-|  - Newsletter Broadcasts: chunked `FailedEmailBatch` (`<= 100` recipients, `nextRetryAt = +60s`)  |
+|  - Newsletter Broadcasts: chunked `EmailBatchOutbox` (`<= 100` recipients, `nextRetryAt = +60s`)  |
 +---------------------------------------------------------------------------------------------------+
    |                                                          |
-   | [Phase 2a — Fast-Path (`flushNotificationsAfter`)]       | [Phase 2b — Relay (`retry-failed-emails`)]
+   | [Phase 2a — Fast-Path (`flushNotificationsAfter`)]       | [Phase 2b — Relay (`drain-email-outbox`)]
    |  `scheduleAfter` -> `attemptStaged()`                    |  Every 15m at `:05` (`limit=20`, `125ms` gap)
    |  Sends `<EMAIL_TYPE>/failed-email/<row.id>`              |  Reconstructs RFC 8058 headers statelessly via
    |  Updates `status = "SENT"`, `sentAt = NOW()`             |  `reconstructUnsubscribeHeaders(row)`
@@ -79,7 +79,7 @@ sequenceDiagram
     participant Prep as prepareRecipientEmails()
     participant DB as Postgres (PG_POOL_MAX=1)
     participant After as flushNotificationsAfter (after())
-    participant Cron as retry-failed-emails (:05/15m)
+    participant Cron as drain-email-outbox (:05/15m)
     participant Resend as Resend REST API
     participant Hook as POST /api/webhooks/resend
 
@@ -93,7 +93,7 @@ sequenceDiagram
     par Fast-Path Inline Attempt (within 60s lease)
         After->>Resend: POST /emails (Idempotency-Key: <TYPE>/failed-email/<row.id>)
         Resend-->>After: 200 OK (providerMessageId)
-        After->>DB: UPDATE FailedEmail SET status = 'SENT', sentAt = NOW()
+        After->>DB: UPDATE EmailOutbox SET status = 'SENT', sentAt = NOW()
     and Scheduled Relay Sweep (only rows with nextRetryAt <= NOW())
         Cron->>DB: SELECT PENDING/RETRY WHERE nextRetryAt <= NOW() LIMIT 20
         Cron->>Cron: reconstructUnsubscribeHeaders(row)
@@ -104,7 +104,7 @@ sequenceDiagram
     Hook->>DB: Atomic $transaction(tx): INSERT EmailEvent + UPSERT EmailSuppression
 ```
 
-### `FailedEmail` & `FailedEmailBatch` Outbox State Machine
+### `EmailOutbox` & `EmailBatchOutbox` Outbox State Machine
 
 ```mermaid
 stateDiagram-v2
@@ -117,7 +117,7 @@ stateDiagram-v2
     PENDING --> DEAD_LETTER: Fast-path terminal 4xx or credential email ("not replayed")
     PENDING --> RelayClaim: 60s inline lease expires (nextRetryAt <= NOW())
 
-    RelayClaim --> SENT: retry-failed-emails succeeds (with reconstructed RFC 8058 headers)
+    RelayClaim --> SENT: drain-email-outbox succeeds (with reconstructed RFC 8058 headers)
     RelayClaim --> RETRY: Transient failure & attempts < 5 (exponential backoff 5m..4h)
     RETRY --> RelayClaim: nextRetryAt <= NOW()
     RelayClaim --> DEAD_LETTER: Terminal Resend error or attempts >= 5 (1 aggregated Sentry + Ops alert)
@@ -162,7 +162,7 @@ stateDiagram-v2
 
 ### Single-Use Credentials Are Never Stored or Replayed
 
-`EMAIL_VERIFICATION` (the 6-digit code), `PASSWORD_RESET` (the reset link) and `STAFF_INVITE` (a new operator's set-your-password link) are credential email types (`carriesCredential` in `lib/email/classify.ts`). `deliver()` stages their outbox row with `htmlBody: REDACTED_CREDENTIAL_BODY` and `textBody: null`, so a live code or link never reaches the `FailedEmail` table. If the first delivery attempt fails, the retry relay dead-letters the row without sending (`lastError = "not replayed: <type> carried a single-use credential"`); the user requests a fresh code or link directly from the auth page.
+`EMAIL_VERIFICATION` (the 6-digit code), `PASSWORD_RESET` (the reset link) and `STAFF_INVITE` (a new operator's set-your-password link) are credential email types (`carriesCredential` in `lib/email/classify.ts`). `deliver()` stages their outbox row with `htmlBody: REDACTED_CREDENTIAL_BODY` and `textBody: null`, so a live code or link never reaches the `EmailOutbox` table. If the first delivery attempt fails, the retry relay dead-letters the row without sending (`lastError = "not replayed: <type> carried a single-use credential"`); the user requests a fresh code or link directly from the auth page.
 
 ### Per-Recipient Daily Cap on Auth Mail
 
@@ -190,7 +190,7 @@ All ops alerts set `Reply-To: connect@practitionist.com` (`SUPPORT_EMAIL` in `li
 | Type                                       | Trigger                             | Recipient                                    | Guard & Channel                                            | Source Path                                   |
 | ------------------------------------------ | ----------------------------------- | -------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------- |
 | `NEWSLETTER_CONFIRM`, `NEWSLETTER_WELCOME` | Double opt-in signup / confirmation | Subscriber                                   | `deliver()`                                                | `emails/newsletter/`, `lib/email/index.ts`    |
-| `NEWSLETTER_BROADCAST`                     | Admin newsletter broadcast          | A filtered audience of confirmed subscribers | `heldRecipientDomain()` per recipient + `FailedEmailBatch` | `app/api/admin/newsletter/broadcast/route.ts` |
+| `NEWSLETTER_BROADCAST`                     | Admin newsletter broadcast          | A filtered audience of confirmed subscribers | `heldRecipientDomain()` per recipient + `EmailBatchOutbox` | `app/api/admin/newsletter/broadcast/route.ts` |
 
 ### The newsletter broadcast
 
@@ -201,7 +201,7 @@ The back-office Newsletter page (`components/admin/NewsletterManagement.tsx`, su
 - `warmup` with `limit` N sends to the N sendable subscribers who confirmed most recently (`confirmedAt` descending).
 - `all` sends to every sendable subscriber in the audience, in signup order (`createdAt`, then `id`), so a retried send that gained a new confirmation keeps every earlier batch and its idempotency key unchanged and appends the newcomer to the last batch. Only `warmup` orders by `confirmedAt`.
 
-The audience filter (`broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`, applied by `audienceWhere` in `lib/newsletter/service.ts`) narrows the `SUBSCRIBED` rows by `sources`, by `tags` (a subscriber matches when it carries any of the given tags) and by `role`: `EXPERT` is a linked account with a consultant profile, `LEARNER` is a linked account without one, and `NO_ACCOUNT` is a row with no `userId`. A send whose sendable audience is above `BROADCAST_AUDIENCE_LIMIT` (2,000) is refused with `422 AUDIENCE_TOO_LARGE`, because the route sends every batch inside one request; a larger list needs a ticker-driven campaign outbox. Each batch of up to 100 messages is a `FailedEmailBatch` row keyed `NEWSLETTER_BROADCAST/<digest>` before the request goes out, so the relay replays a lost or failed batch under the same idempotency key. The footer appended to every message says "You received this because you subscribed to the Familiarise newsletter." and carries the unsubscribe link and the RFC 8058 one-click headers.
+The audience filter (`broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`, applied by `audienceWhere` in `lib/newsletter/service.ts`) narrows the `SUBSCRIBED` rows by `sources`, by `tags` (a subscriber matches when it carries any of the given tags) and by `role`: `EXPERT` is a linked account with a consultant profile, `LEARNER` is a linked account without one, and `NO_ACCOUNT` is a row with no `userId`. A send whose sendable audience is above `BROADCAST_AUDIENCE_LIMIT` (2,000) is refused with `422 AUDIENCE_TOO_LARGE`, because the route sends every batch inside one request; a larger list needs a ticker-driven campaign outbox. Each batch of up to 100 messages is a `EmailBatchOutbox` row keyed `NEWSLETTER_BROADCAST/<digest>` before the request goes out, so the relay replays a lost or failed batch under the same idempotency key. The footer appended to every message says "You received this because you subscribed to the Familiarise newsletter." and carries the unsubscribe link and the RFC 8058 one-click headers.
 
 ### The newsletter follows marketing consent
 
@@ -221,9 +221,9 @@ Both unsubscribe pages render bare: the text wordmark and the message only, with
 `scrubUser` (`lib/compliance/erasure/scrub-user.ts`) calls `scrubMailFootprintTx` (`lib/compliance/erasure/mail-footprint.ts`) inside the erasure transaction, matching the user by id and by the address held before the scrub rewrites it:
 
 - Every `NewsletterMailingListMember` row with the user's `userId` or address is deleted, and any live pseudonymous `MARKETING_COMMS` artifact for the address is withdrawn. Like the account's own artifacts, which `scrubUser` withdraws and stamps with the user's pseudonym, it is kept as audit evidence until `auditRetainedUntil`, which the withdrawal restarts at seven years and never shortens; the weekly consent retention sweeper is the only path that deletes it.
-- Every `PENDING` or `RETRY` `FailedEmail` row with the user's `deliveryUserId` or `recipient` becomes `DEAD_LETTER` with `lastError = policy:recipient_erased` (`RECIPIENT_ERASED_REFUSAL` in `lib/email/delivery-policy.ts`, the same reason the relay writes for an erased account), through a compare-and-set on `UNSETTLED`. Its `subject` and `htmlBody` become `REDACTED_ERASED_BODY` (`lib/email/classify.ts`) and `textBody` becomes null, the same way credential mail is stored redacted. `policy:` is an expected refusal, so it never pages and the admin replay refuses it.
-- Then **every** `FailedEmail` row of the user, `SENT` and `DEAD_LETTER` included, has its `recipient` replaced by `erased:` and the first 16 hex characters of the SHA-256 of the normalised address (`erasedRecipientMarker`). The column has no constraint or index, and the marker can never be mailed: `emailPolicyRefusal` answers `recipient_erased` for it before any send, inline or in the relay, and `emailReplayRefusal` refuses to requeue it (`isErasedRecipient`, `lib/email/erased-recipient.ts`). The same address always gives the same marker, so support can still group an erased user's rows without knowing the address. Newsletter confirm and welcome mail is anchored on `entityRef = newsletter:<address>` and contact-form mail on `contact:<address>` (`lib/email/index.ts`); erasure replaces either `entityRef`, matched case-insensitively, with the same marker, and redacts those rows' subject and body because they are about the person. A `replyTo` that holds the address (the contact form replies to the visitor) is cleared to `null`, not set to the marker, so a replay of that row still sends to the support inbox.
-- Every `FailedEmailBatch` whose payload holds the address (found with a JSON containment filter; batch addresses come from `NewsletterMailingListMember.email`, which is stored normalised) loses the user's messages. A queued batch the provider has never seen (`firstAttemptAt` null) keeps the rest and sends them under its key, as the relay's own suppression narrowing does. A queued batch the provider may have seen cannot reuse its key with a narrowed payload, so it becomes `DEAD_LETTER` with `review:erased_recipient` for an operator; a queued batch addressed only to the user becomes `DEAD_LETTER` with `policy:recipient_erased`. A settled batch (`SENT` or `DEAD_LETTER`) keeps its status and simply loses the messages, which is safe because no path ever replays a settled batch. Either way the stored payload no longer holds the user's messages.
+- Every `PENDING` or `RETRY` `EmailOutbox` row with the user's `deliveryUserId` or `recipient` becomes `DEAD_LETTER` with `lastError = policy:recipient_erased` (`RECIPIENT_ERASED_REFUSAL` in `lib/email/delivery-policy.ts`, the same reason the relay writes for an erased account), through a compare-and-set on `UNSETTLED`. Its `subject` and `htmlBody` become `REDACTED_ERASED_BODY` (`lib/email/classify.ts`) and `textBody` becomes null, the same way credential mail is stored redacted. `policy:` is an expected refusal, so it never pages and the admin replay refuses it.
+- Then **every** `EmailOutbox` row of the user, `SENT` and `DEAD_LETTER` included, has its `recipient` replaced by `erased:` and the first 16 hex characters of the SHA-256 of the normalised address (`erasedRecipientMarker`). The column has no constraint or index, and the marker can never be mailed: `emailPolicyRefusal` answers `recipient_erased` for it before any send, inline or in the relay, and `emailReplayRefusal` refuses to requeue it (`isErasedRecipient`, `lib/email/erased-recipient.ts`). The same address always gives the same marker, so support can still group an erased user's rows without knowing the address. Newsletter confirm and welcome mail is anchored on `entityRef = newsletter:<address>` and contact-form mail on `contact:<address>` (`lib/email/index.ts`); erasure replaces either `entityRef`, matched case-insensitively, with the same marker, and redacts those rows' subject and body because they are about the person. A `replyTo` that holds the address (the contact form replies to the visitor) is cleared to `null`, not set to the marker, so a replay of that row still sends to the support inbox.
+- Every `EmailBatchOutbox` whose payload holds the address (found with a JSON containment filter; batch addresses come from `NewsletterMailingListMember.email`, which is stored normalised) loses the user's messages. A queued batch the provider has never seen (`firstAttemptAt` null) keeps the rest and sends them under its key, as the relay's own suppression narrowing does. A queued batch the provider may have seen cannot reuse its key with a narrowed payload, so it becomes `DEAD_LETTER` with `review:erased_recipient` for an operator; a queued batch addressed only to the user becomes `DEAD_LETTER` with `policy:recipient_erased`. A settled batch (`SENT` or `DEAD_LETTER`) keeps its status and simply loses the messages, which is safe because no path ever replays a settled batch. Either way the stored payload no longer holds the user's messages.
 - `EmailSuppression` is **kept**. It holds only the address and the reason, and it is the one record that stops a bounced or complaining address being mailed again if it is ever re-entered, for example by a new footer sign-up. Deleting it would let erasure re-open mail to an address that asked not to receive any.
 - The bodies of rows already `SENT` or `DEAD_LETTER` are left to the retention prune (`prune-system-job-executions`), which scrubs `SENT` bodies after seven days and deletes sent rows at 30 days and dead letters at 90.
 - Bells need no scrub: the bell relay drops an erased recipient at send time (`unerasedRecipients` and `currentBellRecipients` in `lib/novu/policy.ts`), and an email with a delivery policy is refused as `policy:recipient_erased` if it reaches the relay before the scrub.
@@ -233,16 +233,16 @@ Both unsubscribe pages render bare: the text wordmark and the message only, with
 ## 3. Outbox Staging, Row-Scoped Idempotency, Relay Cadence & RFC 8058 Unsubscribe
 
 1. **60-Second Inline Lease Grace Window**:
-   - `stage()` (`lib/email/deliver.ts`) persists each rendered message to `FailedEmail` with `status = "PENDING"` and `nextRetryAt = new Date(Date.now() + 60_000)`.
-   - `runEmailRetryTick` (`jobs/email/retry-failed-emails.ts`) only selects `PENDING` `FailedEmail` and `FailedEmailBatch` rows where `nextRetryAt IS NULL OR nextRetryAt <= now` (and `RETRY` rows where `nextRetryAt <= now`), preventing the cron relay from racing in-flight inline attempts.
+   - `stage()` (`lib/email/deliver.ts`) persists each rendered message to `EmailOutbox` with `status = "PENDING"` and `nextRetryAt = new Date(Date.now() + 60_000)`.
+   - `runEmailRetryTick` (`jobs/email/retry-failed-emails.ts`) only selects `PENDING` `EmailOutbox` and `EmailBatchOutbox` rows where `nextRetryAt IS NULL OR nextRetryAt <= now` (and `RETRY` rows where `nextRetryAt <= now`), preventing the cron relay from racing in-flight inline attempts.
 2. **Row-Scoped Idempotency Keys (`lib/email/idempotency.ts`)**:
    - Both `stage()` (`lib/email/deliver.ts`) and `runEmailRetryTick` (`jobs/email/retry-failed-emails.ts`) pass `row.id` to `idempotencyKeyFor(payload, emailType, row.id)`, producing `<EMAIL_TYPE>/failed-email/<row.id>`.
-   - Inline attempts and relay retries for the same `FailedEmail` row share identical idempotency keys, while legitimate repeat transactional emails (e.g., two booking confirmations or receipts within 24 hours) receive distinct keys and are never dropped by Resend's 24-hour deduplication cache.
-3. **Conditional settle (compare-and-set).** Every status write on `FailedEmail` and `FailedEmailBatch` is an `updateMany` whose `WHERE` carries `status: UNSETTLED` (`PENDING` or `RETRY`, from `lib/retry/provider-window.ts`). The writers are `settleRow` in `lib/email/deliver.ts`, the relay in `jobs/email/retry-failed-emails.ts` and `settleBatch` in `app/api/admin/newsletter/broadcast/route.ts`. A writer that lost a race to another attempt matches no row, is skipped and is not counted, so a late writer can never overwrite `SENT` with a retry or dead-letter state.
-4. **Post-Commit Fast-Path (`flushNotificationsAfter`) & Scheduled Relay (`retry-failed-emails`)**:
+   - Inline attempts and relay retries for the same `EmailOutbox` row share identical idempotency keys, while legitimate repeat transactional emails (e.g., two booking confirmations or receipts within 24 hours) receive distinct keys and are never dropped by Resend's 24-hour deduplication cache.
+3. **Conditional settle (compare-and-set).** Every status write on `EmailOutbox` and `EmailBatchOutbox` is an `updateMany` whose `WHERE` carries `status: UNSETTLED` (`PENDING` or `RETRY`, from `lib/retry/provider-window.ts`). The writers are `settleRow` in `lib/email/deliver.ts`, the relay in `jobs/email/retry-failed-emails.ts` and `settleBatch` in `app/api/admin/newsletter/broadcast/route.ts`. A writer that lost a race to another attempt matches no row, is skipped and is not counted, so a late writer can never overwrite `SENT` with a retry or dead-letter state.
+4. **Post-Commit Fast-Path (`flushNotificationsAfter`) & Scheduled Relay (`drain-email-outbox`)**:
    - Transactional producers prepare emails outside `$transaction` (`prepareRecipientEmails`, or a sender's `prepare*Email(args)` built on `prepareBuiltSpec`), stage rows inside `tx` (`stagePreparedEmails`, or `stage*Email(tx, args, pre)`, which renders inside `tx` only when the in-transaction arguments differ from the pre-render's), and flush staged `bells` and `emails` concurrently post-response via `flushNotificationsAfter` (`lib/novu/stage-then-attempt.ts` -> `scheduleAfter`). Outside Next.js request scope (e.g., CLI scripts, cron jobs, Jest), `scheduleAfter` executes and settles inline.
    - A notice's render failure never rolls back the business write (decision 15 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`). A required notice sets `traceRenderFailure: true` on its spec (refund processed and failed, the payment receipt, organisation billing receipts, the dunning overdue email, the payout status emails and the organisation payout-failed email): a render failure then stages a body-less `DEAD_LETTER` row with `lastError` `review:render_failed` in the same transaction instead of a per-recipient Sentry event, and replay refuses that row. Dunning renders its overdue email before each claim; every stage (first overdue notice, each reminder, suspension) stages its email and bell inside the winning claim transaction, and the relays below deliver whatever the inline attempt after commit did not.
-   - `netlify/functions/cron-tick.mts` dispatches `retry-failed-emails` **every 15 minutes at offset `:05`** (`:05, :20, :35, :50`) with `limit=20` and a `20_000 ms` per-target timeout, paced at `SEND_GAP_MS = 125 ms`. Active queue scans and 7-day `SENT` body scrubs use partial indexes `FailedEmail_active_outbox_idx`, `FailedEmail_sent_unscrubbed_updatedAt_idx`, and `FailedEmailBatch_active_outbox_idx` defined in `prisma/sql/check-constraints.sql`.
+   - `netlify/functions/cron-tick.mts` dispatches `drain-email-outbox` **every 15 minutes at offset `:05`** (`:05, :20, :35, :50`) with `limit=20` and a `20_000 ms` per-target timeout, paced at `SEND_GAP_MS = 125 ms`. Active queue scans and 7-day `SENT` body scrubs use partial indexes `FailedEmail_active_outbox_idx`, `FailedEmail_sent_unscrubbed_updatedAt_idx`, and `FailedEmailBatch_active_outbox_idx` defined in `prisma/sql/check-constraints.sql`.
    - Dead-letter alerts aggregate per tick (`0` per-row loop `Sentry.captureMessage` calls), update the `email.outbox.dead_letter` gauge metric, and post a single summary message to operations chat (`postOpsChat`).
 5. **Stateless RFC 8058 One-Click Unsubscribe & Link-Scanner Protection**:
    - `reconstructUnsubscribeHeaders(row)` (`lib/email/unsubscribe.ts`) reconstructs `List-Unsubscribe: <url>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` statelessly on retry from persisted body links (`/api/notifications/unsubscribe?u=...` for lifecycle emails and `/api/newsletter/unsubscribe` for newsletter mail), returning `undefined` for mandatory (`category === null`) notices.
@@ -288,10 +288,10 @@ The handler understands every event in the table below, but it only receives the
 
 ## 5. Pre-Launch Delivery Guard (`EMAIL_DELIVERY_MODE`) & DNS Authentication
 
-Enforced in `lib/email/delivery-guard.ts` across `stage()`, `attempt()`, `retry-failed-emails.ts`, and `heldRecipientDomain()`:
+Enforced in `lib/email/delivery-guard.ts` across `stage()`, `attempt()`, `drain-email-outbox.ts`, and `heldRecipientDomain()`:
 
 - **Mode**: Only `EMAIL_DELIVERY_MODE=live` disables the guard; any other value or unset defaults to `allowlist`.
-- **Allowlist Matching**: Permits recipients on `familiarisenow.com` (and its subdomains) or explicit entries in comma-separated `EMAIL_ALLOWLIST` (exact addresses or `@domain`/`domain`). If any recipient in `to`, `cc`, or `bcc` is disallowed, the entire message is held in `FailedEmail` as `DEAD_LETTER` (`lastError = "held:pre-launch"`).
+- **Allowlist Matching**: Permits recipients on `familiarisenow.com` (and its subdomains) or explicit entries in comma-separated `EMAIL_ALLOWLIST` (exact addresses or `@domain`/`domain`). If any recipient in `to`, `cc`, or `bcc` is disallowed, the entire message is held in `EmailOutbox` as `DEAD_LETTER` (`lastError = "held:pre-launch"`).
 - **Production Launch Requirement**: Set `EMAIL_DELIVERY_MODE=live` in the Netlify production environment variables. Every scheduled job that sends mail runs on the Netlify ticker.
 - **Tests never send**: `jest.setup.ts` sets `EMAIL_DELIVERY_MODE=live` so suites can address example domains, and for the same reason it deletes `RESEND_API_KEY`, with every other vendor variable, before every suite. A test that needs a Resend client sets a fake key itself, and `__tests__/lib/tests-never-hold-a-vendor-key.test.ts` fails if a real key survives the setup. Without this, any test run that inherits a real key (a cloud agent environment, a shell export, a loaded `.env`) sends real mail to the test addresses and spends the Resend plan's daily quota of 100.
 
@@ -312,7 +312,7 @@ The full zone is in [Domains and DNS records](../deployment/README.md#domains-an
 Legacy Asymmetric Dual-Path (Superseded):
   Mutation ─▶ stageBell(tx) ─▶ NotificationOutbox ─▶ sequential for..await attemptTrigger()
            └─ inline send*Email() in request body or fire-and-forget post-tx (unpaired channels, blocking 502s)
-              ├─ FailedEmail created with nextRetryAt = NOW() (cron raced in-flight inline sends)
+              ├─ EmailOutbox created with nextRetryAt = NOW() (cron raced in-flight inline sends)
               ├─ Resend Idempotency-Key = SHA256(to + subject + html) (dropped repeat emails for 24h)
               └─ Retry relay stripped RFC 8058 List-Unsubscribe headers & fired per-row Sentry alerts
 ```

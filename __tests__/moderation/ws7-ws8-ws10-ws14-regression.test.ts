@@ -574,7 +574,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       membership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
@@ -630,7 +630,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       }),
     );
 
-    expect(tx.failedEmail.create).toHaveBeenCalledWith(
+    expect(tx.emailOutbox.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           recipient: "asha@example.com",

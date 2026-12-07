@@ -43,9 +43,9 @@ flowchart TB
             P1_T4["emails/organizations/\nOrgInvitationEmail"]
         end
         P1_RENDER["renderEmail()\nreact-email → {html, text}"]
-        P1_STAGE["stage()\nPENDING FailedEmail row\nbefore any send"]
+        P1_STAGE["stage()\nPENDING EmailOutbox row\nbefore any send"]
         P1_ATTEMPT["attempt()\ninline send under a budget\nidempotency key + AbortSignal"]
-        P1_RELAY["retry-failed-emails\nticker every 15 min at :05\nbackoff ladder"]
+        P1_RELAY["drain-email-outbox\nticker every 15 min at :05\nbackoff ladder"]
         P1_RENDER --> P1_STAGE --> P1_ATTEMPT
         P1_STAGE -. "timed out / transient" .-> P1_RELAY
     end
@@ -185,12 +185,12 @@ flowchart TB
 1. Business logic calls a send function (e.g., `sendWelcomeEmail()`) in `lib/email/index.ts` or `lib/email/senders/*.ts`
 2. The function renders its React Email element via `renderEmail()` (`lib/email/render.ts`) into `{html, text}`
 3. The function calls `deliver()` (`lib/email/deliver.ts`), the single send core, with the entity anchor it knows and its budget from `EMAIL_BUDGET_MS`
-4. `deliver()` first stages the rendered message as a `PENDING` `FailedEmail` row (`stage()`), then attempts one send via `resend.emails.send()` under a row-scoped Idempotency-Key (`<EMAIL_TYPE>/failed-email/<row.id>`) and an `AbortSignal` for the budget (`attempt()`); success marks the row `SENT` with the Resend id, a terminal failure dead-letters it, a transient failure or a timeout leaves it `PENDING` for the relay
+4. `deliver()` first stages the rendered message as a `PENDING` `EmailOutbox` row (`stage()`), then attempts one send via `resend.emails.send()` under a row-scoped Idempotency-Key (`<EMAIL_TYPE>/failed-email/<row.id>`) and an `AbortSignal` for the budget (`attempt()`); success marks the row `SENT` with the Resend id, a terminal failure dead-letters it, a transient failure or a timeout leaves it `PENDING` for the relay
 5. A caller inside a database transaction (the payment webhook) calls `stage()` inside the transaction and `attempt()` after the commit, so a rollback takes the row with it
-6. `jobs/email/retry-failed-emails.ts` is the relay: the Netlify ticker runs it every fifteen minutes through `/api/cleanup/retry-failed-emails`, paced under Resend's rate limit; no GitHub Actions workflow schedules it
+6. `jobs/email/retry-failed-emails.ts` is the relay: the Netlify ticker runs it every fifteen minutes through `/api/cleanup/drain-email-outbox`, paced under Resend's rate limit; no GitHub Actions workflow schedules it
 7. Resend reports what happened after acceptance to `POST /api/webhooks/resend`, which stores every signed event as an `EmailEvent` row and, for a permanent bounce or a complaint, writes the address to `EmailSuppression`; `stage()` and the relay dead-letter a message to a suppressed address with `suppressed:<REASON>` instead of sending it
 
-The delivery events close the loop that the outbox opened. A `FailedEmail` row records that a message was handed to Resend and under which id; the `EmailEvent` rows for that id record whether it was delivered, delayed, bounced or complained about, and the suppression list built from those events is consulted before the next message to the same address is staged. The receiver is idempotent on the svix id, answers 200 for a duplicate, and only reaches production because Resend's event hook is registered against the production URL; the wiring steps are in [05-pre-production-checklist.md](05-pre-production-checklist.md).
+The delivery events close the loop that the outbox opened. A `EmailOutbox` row records that a message was handed to Resend and under which id; the `EmailEvent` rows for that id record whether it was delivered, delayed, bounced or complained about, and the suppression list built from those events is consulted before the next message to the same address is staged. The receiver is idempotent on the svix id, answers 200 for a duplicate, and only reaches production because Resend's event hook is registered against the production URL; the wiring steps are in [05-pre-production-checklist.md](05-pre-production-checklist.md).
 
 **Templates and senders:** `emails/` holds 52 React Email templates and 3 shared components (`EmailLogo`, `EmailFooter`, `EmailLayout`). Each email type, its `From` address, its template and its trigger are listed in [../email/README.md](../email/README.md), which is the single catalogue.
 
@@ -273,7 +273,7 @@ Send:
       heldRecipientDomain() drops every address the pre-launch guard holds
     → preview returns the counts; warmup keeps the first `limit`; more than
       2,000 sendable recipients answers 422 AUDIENCE_TOO_LARGE
-    → For each batch of 100: a FailedEmailBatch row is upserted under the
+    → For each batch of 100: a EmailBatchOutbox row is upserted under the
       batch's idempotency key, then resend.batch.send() via getResendClient()
       from lib/email; a failed send leaves the row PENDING for the relay
     → Each email gets: unsubscribe footer + List-Unsubscribe header
@@ -388,14 +388,14 @@ flowchart LR
     subgraph CRONS["Scheduled Jobs"]
         C1["appointment-reminders\nGET /api/cleanup/appointment-reminders\nEvery 15 minutes\nAuth: Bearer CRON_SECRET"]
         C2["auto-complete-appointments\nGET /api/cleanup/auto-complete-appointments\nEvery 30 minutes\nAuth: Bearer CRON_SECRET"]
-        C3["retry-failed-emails\nPOST /api/cleanup/retry-failed-emails\nTicker every 15 minutes at :05 (limit 20)\nAuth: Bearer CRON_SECRET"]
+        C3["drain-email-outbox\nPOST /api/cleanup/drain-email-outbox\nTicker every 15 minutes at :05 (limit 20)\nAuth: Bearer CRON_SECRET"]
         C4["drain-notification-outbox\nPOST /api/cleanup/drain-notification-outbox\nTicker every 10 minutes at :05 (limit 100)\nAuth: Bearer CRON_SECRET"]
     end
 
     subgraph LOGIC["Logic"]
         L1["Query slots starting in 23-25h,\n45-75min and 5-21min\nPaid seats only for group events\nDeduplicate by occurrence and window"]
         L2["Find SCHEDULED events\nwhere all slots ended 1h+ ago\nUpdate status → COMPLETED"]
-        L3["FailedEmail PENDING/RETRY due rows\nre-send verbatim, 8/s\nSENT / RETRY / DEAD_LETTER"]
+        L3["EmailOutbox PENDING/RETRY due rows\nre-send verbatim, 8/s\nSENT / RETRY / DEAD_LETTER"]
         L4["NotificationOutbox PENDING/RETRY due rows\nnotBefore passed\nSENT / RETRY / DEAD_LETTER"]
     end
 
@@ -437,7 +437,7 @@ The two relays are the outbox halves of the design: every email and every Novu t
 | React Email templates                          | `emails/` (52 templates, 3 shared components)                                                          |
 | Novu client + service + workflows + subscriber | `lib/novu/*.ts`                                                                                        |
 | Novu templates as code and sync                | `lib/novu/templates/`, `scripts/novu/sync-workflows.ts` (`npm run novu:sync`, `npm run novu:check`)    |
-| Outbox relays on the ticker                    | `retry-failed-emails` (every 15 min at `:05`), `drain-notification-outbox` (every 10 min at `:05`)     |
+| Outbox relays on the ticker                    | `drain-email-outbox` (every 15 min at `:05`), `drain-notification-outbox` (every 10 min at `:05`)      |
 | Novu step-failure probe                        | `jobs/notifications/novu-step-failure-probe.ts` (every 2 h at `:10`, reads the last 4 h)               |
 | Novu inbox + bell icon + HMAC hook             | `components/notifications/NotificationInbox.tsx`, `hooks/useNovuSubscriberSync.ts`                     |
 | Notification Preferences Panel                 | `components/notifications/NotificationPreferencesPanel.tsx` (every role, operators included)           |

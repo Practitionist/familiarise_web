@@ -46,13 +46,13 @@ jest.mock("../../lib/prisma", () => ({
     },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     // #1593 — the sweep also drains the erasure revocation outbox.
-    streamRevocationRetry: {
+    streamRevocationOutbox: {
       findMany: jest.fn(async () => []),
       update: jest.fn(async () => ({})),
       updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
-    vendorErasureRetry: {
+    vendorErasureOutbox: {
       findMany: jest.fn(async () => []),
       update: jest.fn(async () => ({})),
       count: jest.fn(async () => 0),
@@ -102,13 +102,13 @@ import * as Sentry from "@sentry/nextjs";
 
 const findMany = prisma.moderationAction.findMany as jest.Mock;
 const update = prisma.moderationAction.update as jest.Mock;
-const outboxFindMany = prisma.streamRevocationRetry.findMany as jest.Mock;
-const outboxUpdate = prisma.streamRevocationRetry.update as jest.Mock;
-const outboxUpdateMany = prisma.streamRevocationRetry.updateMany as jest.Mock;
-const outboxCount = prisma.streamRevocationRetry.count as jest.Mock;
-const vendorOutboxFindMany = prisma.vendorErasureRetry.findMany as jest.Mock;
-const vendorOutboxUpdate = prisma.vendorErasureRetry.update as jest.Mock;
-const vendorOutboxCount = prisma.vendorErasureRetry.count as jest.Mock;
+const outboxFindMany = prisma.streamRevocationOutbox.findMany as jest.Mock;
+const outboxUpdate = prisma.streamRevocationOutbox.update as jest.Mock;
+const outboxUpdateMany = prisma.streamRevocationOutbox.updateMany as jest.Mock;
+const outboxCount = prisma.streamRevocationOutbox.count as jest.Mock;
+const vendorOutboxFindMany = prisma.vendorErasureOutbox.findMany as jest.Mock;
+const vendorOutboxUpdate = prisma.vendorErasureOutbox.update as jest.Mock;
+const vendorOutboxCount = prisma.vendorErasureOutbox.count as jest.Mock;
 const erasureRequestUpdateMany = prisma.erasureRequest.updateMany as jest.Mock;
 const findUser = prisma.user.findUnique as jest.Mock;
 const enforce = applyStreamEnforcement as jest.Mock;
@@ -622,7 +622,7 @@ describe("retryModerationEnforcement", () => {
     });
   });
 
-  it("drains VendorErasureRetry rows and finalizes IN_PROGRESS ErasureRequest when all outbox legs succeed", async () => {
+  it("drains VendorErasureOutbox rows and finalizes IN_PROGRESS ErasureRequest when all outbox legs succeed", async () => {
     findMany.mockResolvedValue([]);
     vendorOutboxFindMany.mockResolvedValueOnce([
       {
@@ -819,7 +819,7 @@ describe("retryModerationEnforcement", () => {
       // Deduped across instances for a day, not per warm instance.
       expect(mockReportStandingFinding).toHaveBeenCalledWith(
         expect.objectContaining({
-          key: "retry-moderation-enforcement:stream-unconfigured",
+          key: "drain-vendor-revocations:stream-unconfigured",
           ids: ["stream-keys"],
         }),
         expect.any(Function),

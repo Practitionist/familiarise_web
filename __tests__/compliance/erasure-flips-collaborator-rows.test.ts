@@ -122,7 +122,7 @@ const tx = {
   // The outbox: the request being processed and the rows the scrub writes
   // for it inside the transaction.
   erasureRequest: { findFirst: jest.fn(async () => ({ id: "er-1" })) },
-  streamRevocationRetry: { createMany: jest.fn(async () => ({ count: 1 })) },
+  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
 const db = {
   user: {
@@ -134,7 +134,7 @@ const db = {
   },
   membership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationRetry: { update: jest.fn(async () => ({})) },
+  streamRevocationOutbox: { update: jest.fn(async () => ({})) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
@@ -253,7 +253,7 @@ describe("DPDP erasure flips collaborator rows", () => {
 
     await scrubUser(db as never, "u1");
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         { erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" },
         {
@@ -264,7 +264,7 @@ describe("DPDP erasure flips collaborator rows", () => {
       ],
       skipDuplicates: true,
     });
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith(
+    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           erasureRequestId_planType_planId: {

@@ -262,7 +262,7 @@ async function creditOf(paymentId: string) {
 }
 
 const revocationIntents = (userId: string) =>
-  prisma.streamRevocationRetry.count({ where: { userId } });
+  prisma.streamRevocationOutbox.count({ where: { userId } });
 
 describe("₹1,000 of credit over three sessions, which 3 does not divide", () => {
   const ONE_THOUSAND = 100_000;

@@ -933,7 +933,7 @@ export async function persistActionSideEffects(
   try {
     await write();
   } catch (first) {
-    // #1270 review — this row IS the outbox. `retry-moderation-enforcement`
+    // #1270 review — this row IS the outbox. `drain-vendor-revocations`
     // selects on `sideEffects.stream === "failed"`, so losing this write does
     // not merely lose a status field: it loses the queue entry, and a ban that
     // never reached Stream is then never retried and never surfaced. Swallowing

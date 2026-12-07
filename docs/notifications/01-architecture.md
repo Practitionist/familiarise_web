@@ -12,7 +12,7 @@ Familiarise separates email delivery from in-app notification feed orchestration
 
 | Service    | Role                                              | Active Channels         | Outbox Table(s)                   | Relay Target & Ticker Schedule                           |
 | ---------- | ------------------------------------------------- | ----------------------- | --------------------------------- | -------------------------------------------------------- |
-| **Resend** | Outbound transactional, ops & newsletter delivery | Email (`mail.`/`news.`) | `FailedEmail`, `FailedEmailBatch` | `retry-failed-emails` (every **15m** at **`:05`**)       |
+| **Resend** | Outbound transactional, ops & newsletter delivery | Email (`mail.`/`news.`) | `EmailOutbox`, `EmailBatchOutbox` | `drain-email-outbox` (every **15m** at **`:05`**)        |
 | **Novu**   | Real-time in-app notification feed & inbox        | In-App Feed (WebSocket) | `NotificationOutbox`              | `drain-notification-outbox` (every **10m** at **`:05`**) |
 
 ```mermaid
@@ -22,13 +22,13 @@ graph LR
     end
 
     subgraph "Transactional Outbox Layer (Postgres + check-constraints.sql)"
-        FE["FailedEmail & FailedEmailBatch<br/>(status = PENDING, nextRetryAt = now + 60s)"]
+        FE["EmailOutbox & EmailBatchOutbox<br/>(status = PENDING, nextRetryAt = now + 60s)"]
         NO["NotificationOutbox<br/>(status = PENDING, nextRetryAt = now + 60s)"]
     end
 
     subgraph "Fast-Path & Scheduled Relays"
         FLUSH["flushNotificationsAfter(bundle)<br/>(scheduleAfter -> concurrent Promise.all)"]
-        ERELAY["retry-failed-emails<br/>(cron-tick.mts: every 15m at :05, limit=20)"]
+        ERELAY["drain-email-outbox<br/>(cron-tick.mts: every 15m at :05, limit=20)"]
         NRELAY["drain-notification-outbox<br/>(cron-tick.mts: every 10m at :05, limit=100)"]
     end
 
@@ -67,7 +67,7 @@ graph LR
 |     and upserts one `NotificationOutbox` row per event (SINGLE, or MULTI <= 100):           |
 |     - `status = 'PENDING'`, `nextRetryAt = notBefore ?? NOW() + 60s`                        |
 |     - Deterministic `transactionId = <workflowId>:<sha256[:32]>` + `NotificationScope`      |
-|  3. `stage*Email(tx, ...)` / `stagePreparedEmails(tx, ...)` writes `FailedEmail`:           |
+|  3. `stage*Email(tx, ...)` / `stagePreparedEmails(tx, ...)` writes `EmailOutbox`:           |
 |     - Enforces `EMAIL_DELIVERY_MODE` guard + `EmailSuppression` + `NotificationPreference`  |
 |     - `status = 'PENDING'`, `nextRetryAt = NOW() + 60s` (`INLINE_ATTEMPT_LEASE_MS`)         |
 |     - Row-scoped Resend key: `Idempotency-Key = <EMAIL_TYPE>/failed-email/<row.id>`         |
@@ -80,7 +80,7 @@ graph LR
 | PHASE 2: `flushNotificationsAfter()`     |  | PHASE 3: Scheduled Outbox Drains              |
 | - Uses Next.js `after()` (`scheduleAfter`)|  | - `withCronLock` (`SystemJobExecution` lease) |
 |   after HTTP response is sent (or inline |  | - `drain-notification-outbox` (10m @ `:05`)   |
-|   in CLI/cron/Jest).                     |  | - `retry-failed-emails` (15m @ `:05`):        |
+|   in CLI/cron/Jest).                     |  | - `drain-email-outbox` (15m @ `:05`):        |
 | - Concurrent `Promise.allSettled`:       |  |   reconstructs RFC 8058 `List-Unsubscribe`    |
 |   `attemptTrigger` + `attemptStaged`     |  |   headers via `reconstructUnsubscribeHeaders` |
 | - Marks `SENT` on 2xx; leaves `PENDING`  |  | - Per-tick aggregated Sentry + `postOpsChat`  |
@@ -118,10 +118,10 @@ To guarantee atomicity with domain writes while strictly respecting `PG_POOL_MAX
 1. **Phase 0 — Pre-Render Outside `Serializable` `$transaction`**:
    - Money and moderation transactions render React Email (`renderEmail` in `lib/email/render.ts`) before opening `prisma.$transaction`, so no CPU-bound render holds the connection: `handlePaymentSuccess` (receipt and booked notices), `handlePaymentFailure`, the app refund (`refundPayment`), an explicit-amount internal refund, `reconcile-pending-refunds`, `dunning` and the staff moderation action (`prepareModerationNotices`). `invoice-rollup` stages its receipt after commit. Each calls the sender's `prepare*Email(args)` (built on `prepareBuiltSpec` in `lib/email/senders/shared.ts`) and passes the result to `stage*Email(tx, args, pre)`, which stages through `stagePreparedEmails` and renders nothing. A pre-render carries a key of the arguments that produced it; when the arguments built inside `tx` differ (a roster changed, an occurrence moved), the stager renders inside `tx` instead.
    - Producers whose inputs exist only inside the transaction (a restored credit amount, the payer a refund or dispute webhook reads, payout and invoice-settlement reads under their CAS) still render inside `tx`. A render failure there stages nothing and never throws, because `prepareRecipientEmails` catches it; it can never roll back the business write.
-   - A required notice (`traceRenderFailure: true` on its spec: refund processed and failed, the payment receipt, organisation billing receipts, the dunning overdue email, the consultant and organisation payout status emails and the organisation payout-failed email) whose render fails stages a body-less `FailedEmail` `DEAD_LETTER` row with `lastError` `review:render_failed` (`stageRenderFailure`, `lib/email/deliver.ts`) instead of a Sentry event. Needs attention and the ops digest count it; replay refuses it (`render_failed`, `lib/email/replay-policy.ts`).
+   - A required notice (`traceRenderFailure: true` on its spec: refund processed and failed, the payment receipt, organisation billing receipts, the dunning overdue email, the consultant and organisation payout status emails and the organisation payout-failed email) whose render fails stages a body-less `EmailOutbox` `DEAD_LETTER` row with `lastError` `review:render_failed` (`stageRenderFailure`, `lib/email/deliver.ts`) instead of a Sentry event. Needs attention and the ops digest count it; replay refuses it (`render_failed`, `lib/email/replay-policy.ts`).
    - Standard low-contention interactive routes stage directly inside `tx` via `stage*Email(tx, ...)` + `flushNotificationsAfter`, while bulk loops (`assignments`, `session-outcome-sweep`) stage and render after commit so per-item transactions stay short.
 2. **Phase 1 — Atomic Outbox Staging Inside `$transaction(tx)`**:
-   - **Emails**: `stage()` / `stagePreparedEmails(tx, prepared)` (`lib/email/deliver.ts`) evaluates `EMAIL_DELIVERY_MODE` and `EmailSuppression` on `tx`, writes `FailedEmail` with `status: "PENDING"` and `nextRetryAt: new Date(Date.now() + 60_000)`, and generates a row-scoped `Idempotency-Key: <EMAIL_TYPE>/failed-email/<row.id>`.
+   - **Emails**: `stage()` / `stagePreparedEmails(tx, prepared)` (`lib/email/deliver.ts`) evaluates `EMAIL_DELIVERY_MODE` and `EmailSuppression` on `tx`, writes `EmailOutbox` with `status: "PENDING"` and `nextRetryAt: new Date(Date.now() + 60_000)`, and generates a row-scoped `Idempotency-Key: <EMAIL_TYPE>/failed-email/<row.id>`.
    - **Reads before the transaction, one insert inside it**: the free trial request (`lib/trials/schedule-notices.ts`) reads its bell recipients, preferences and zones in one joined query (`bellRecipientZones` in `lib/novu/policy.ts`) and its suppressions in one query (`screenPreparedEmails`) before `$transaction`, then stages both bells with one `createManyAndReturn` (`stagePreparedBells`, `stageTriggerBatch`) and both emails with another (`stageScreenedEmails`). The rows still commit or roll back with the booking; `attempt()` rechecks the suppression before it sends. A bell row already staged under its `transactionId` is skipped and left to the relay.
    - **In-App Bells**: `stageBell(tx, args)` (`lib/novu/stage-bell.ts`) queries `tx.user.findMany` via `resolveRecipientBellPolicy`, filters out recipients who opted out (`allNotifications: false`, `inAppEnabled: false`, or muted category column) unless the template is marked `required: true` (security, account, verification, moderation and compliance notices, which only erasure stops) or the send passes `required` (a notice about a change someone else made to the booking, written to the row as `payload.requiredNotice` so the first attempt honours it too; see [02-workflows-and-api.md](./02-workflows-and-api.md#required-notices-about-changes-someone-else-makes)), and upserts `NotificationOutbox` with `status: "PENDING"` and `nextRetryAt: notBefore ?? NOW() + 60s` (`INLINE_ATTEMPT_LEASE_MS`); `notBefore` is set only by a producer that schedules the notification. If every recipient opted out, `stageBell` returns `null` without writing an outbox row.
    - **Bell attempt** (`attemptTrigger`, `lib/novu/outbox.ts`): a row is sent in generations. A generation's first attempt rechecks current policy (`currentBellRecipients`, including `erasedAt`) and freezes the allowed recipients into the row in the same conditional update that stamps `firstAttemptAt`. No recipient left dead-letters the row as `policy:audience_revoked` (expected, never alerted); a failed policy read leaves the row for a later attempt and never sends. Each attempt makes one Novu request for the first 100 frozen recipients, one event each under `<transactionId>:<sha256(recipient)[:16]>`: one recipient goes through `novu.trigger` (1 rate-limit token), more through `novu.triggerBulk` (100 tokens per request). The Idempotency-Key hashes `firstAttemptAt`, the recipients and the wire payload: `<recipient transactionId>:<digest>` or `<transactionId>:bulk:<digest>`.
@@ -129,7 +129,7 @@ To guarantee atomicity with domain writes while strictly respecting `PG_POOL_MAX
      - **Definitive response**: accepted recipients leave the row and the generation ends: `firstAttemptAt` and `lastError` return to null, so the next attempt rechecks policy and sends under a new key (Novu caches error responses for 24 h, so a reused key would replay the refusal). Retryable refusals (`error`, or a status the client does not know) stay. Terminal refusals (`trigger_not_active`, `invalid_recipients`, workflow not found, ...) move, in the same transaction, to their own `DEAD_LETTER` row (`<transactionId>:terminal:<digest>`, same workflow and payload; the digest is the first 16 hex characters of a sha256 over the sorted refused recipients, from `terminalSplitRow` in `lib/novu/outbox.ts`), so they stay in Needs attention after the rest succeed. These writes require the anchor the sent key was built on. A duplicate `transactionId` counts as delivered. The row is `SENT` when nothing is left and nothing was refused, and `DEAD_LETTER` when only terminal refusals are left. A row over 100 recipients sends its next 100 as a new generation on the following attempt without spending a retry.
      - `firstAttemptAt` older than 23 h dead-letters the row as `review:provider_acceptance_unknown` (Novu's idempotency cache lasts 24 h). Every status write is conditional on `PENDING`/`RETRY`, so nothing overwrites `SENT`.
    - **Step failures after acceptance.** A Novu in-app step can still fail _after_ Novu accepted the trigger; the empty-redirect failure was one, now prevented by `FALLBACK_HREF` (`lib/novu/templates/index.ts`). The parent row stays `SENT`, because the step already ran in Novu and Novu never re-runs a transactionId. The `novu-step-failure-probe` job (`jobs/notifications/novu-step-failure-probe.ts`) reads Novu's activity feed every 2 hours over a 4-hour window, inside the 24 hours that Free keeps it. For each failed in-app job whose per-recipient transactionId maps back to a row, it inserts one `SINGLE` `DEAD_LETTER` sibling (`<row>:stepfailed:<recipient hash>`) with `lastError` `review:novu_step_failed: <detail> (<code> at <paths>)`. Needs attention and the ops digest count it (decision 16 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`). A failure older than 24 hours, for example one from a stretch when the ticker was down, is gone from Novu and cannot be recovered.
-   - **Email settles are conditional too.** Every status write on `FailedEmail` and `FailedEmailBatch` is an `updateMany` filtered on `status: UNSETTLED` (`PENDING` or `RETRY`, from `lib/retry/provider-window.ts`): `settleRow` in `lib/email/deliver.ts`, the relay in `jobs/email/retry-failed-emails.ts` and `settleBatch` in `app/api/admin/newsletter/broadcast/route.ts`. A writer that lost a race to another attempt matches no row, is skipped and is not counted, so a late writer cannot overwrite `SENT`.
+   - **Email settles are conditional too.** Every status write on `EmailOutbox` and `EmailBatchOutbox` is an `updateMany` filtered on `status: UNSETTLED` (`PENDING` or `RETRY`, from `lib/retry/provider-window.ts`): `settleRow` in `lib/email/deliver.ts`, the relay in `jobs/email/retry-failed-emails.ts` and `settleBatch` in `app/api/admin/newsletter/broadcast/route.ts`. A writer that lost a race to another attempt matches no row, is skipped and is not counted, so a late writer cannot overwrite `SENT`.
      - The `firstAttemptAt` anchor is claimed with a conditional update before any Novu request and is reset together with `lastError`, so a row with an error but no anchor was never sent and goes out normally.
 3. **Phase 2 — Post-Commit Concurrent Dispatch via `flushNotificationsAfter`**:
    - After `$transaction` commits, `flushNotificationsAfter({ bells, emails }, op)` (`lib/novu/stage-then-attempt.ts`) schedules wire delivery through `scheduleAfter` (`lib/api/after-safe.ts`).
@@ -149,7 +149,7 @@ sequenceDiagram
     Route->>DB: Begin $transaction(tx)
     Route->>DB: Domain state transitions (CAS updateMany)
     Route->>DB: stageBell(tx, ...) -> NotificationOutbox (nextRetryAt = now + 60s)
-    Route->>DB: stagePreparedEmails(tx, ...) -> FailedEmail (nextRetryAt = now + 60s)
+    Route->>DB: stagePreparedEmails(tx, ...) -> EmailOutbox (nextRetryAt = now + 60s)
     DB-->>Route: Commit { bells, emails }
     Route->>Flush: flushNotificationsAfter({ bells, emails }, op)
     Flush->>Providers: Concurrent Promise.all(attemptTrigger + attemptStaged)
@@ -163,7 +163,7 @@ t = 0ms      [Phase 0: Outside Tx]  prepareRecipientEmails() renders React Email
 t = 15ms     [Phase 1: Inside Tx]   BEGIN $transaction(tx)
 t = 20ms                            CAS domain write (e.g., Payment.updateMany WHERE status = PENDING)
 t = 28ms                            stageBell(tx) -> upsert NotificationOutbox (nextRetryAt = t + 60,000ms)
-t = 35ms                            stagePreparedEmails(tx) -> insert FailedEmail (nextRetryAt = t + 60,000ms)
+t = 35ms                            stagePreparedEmails(tx) -> insert EmailOutbox (nextRetryAt = t + 60,000ms)
 t = 40ms                            COMMIT $transaction(tx)
 t = 41ms     [HTTP Response Sent]   scheduleAfter() registers post-response callback; caller receives 200 OK
 t = 42ms     [Phase 2: Fast-Path]   Promise.allSettled([attemptTrigger(), attemptStaged()])
@@ -173,7 +173,7 @@ t > 60,000ms [Phase 3: Cron Relay]  If Phase 2 timed out or container froze befo
                                     expires (nextRetryAt <= now) and cron-tick.mts claims & retries the row.
 ```
 
-### Outbox Row State Machine (`NotificationOutbox`, `FailedEmail` & `FailedEmailBatch`)
+### Outbox Row State Machine (`NotificationOutbox`, `EmailOutbox` & `EmailBatchOutbox`)
 
 ```mermaid
 stateDiagram-v2
@@ -234,7 +234,7 @@ lib/email/
 1. **Stateless Token Signing (`lib/auth/link-signing.ts`, used by `lib/email/unsubscribe.ts` and `lib/newsletter/tokens.ts`)**:
    - Lifecycle unsubscribe URLs (`/api/notifications/unsubscribe?u=<userId>&t=<token>`) and newsletter unsubscribe URLs (`/api/newsletter/unsubscribe?email=<email>&token=<token>`) use timeless HMAC signatures under one link key derived from `BETTER_AUTH_SECRET`, with distinct purposes so tokens never expire in older emails and cannot be replayed across subsystems. Rotating `BETTER_AUTH_SECRET` voids every link already sent.
 2. **Stateless Retry Header Reconstruction (`reconstructUnsubscribeHeaders`)**:
-   - Because `FailedEmail` stores rendered HTML/text without a separate JSON headers column, `reconstructUnsubscribeHeaders(row)` inspects the persisted message body during `runEmailRetryTick`.
+   - Because `EmailOutbox` stores rendered HTML/text without a separate JSON headers column, `reconstructUnsubscribeHeaders(row)` inspects the persisted message body during `runEmailRetryTick`.
    - If the body contains `/api/notifications/unsubscribe?u=...`, it rebuilds `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` for that user ID; if it contains `/api/newsletter/unsubscribe`, it rebuilds the newsletter one-click headers for `row.recipient`; if `category === null` (mandatory account notices such as suspension/ban), it returns `undefined`.
 3. **Link-Scanner Safe `GET` vs. One-Click `POST`**:
    - **Lifecycle (`/api/notifications/unsubscribe`)**: `GET` performs zero DB writes and returns a `303` redirect to `/email/unsubscribe`; `POST` verifies the HMAC token, sets `emailEnabled: false` on `NotificationPreference` (leaving in-app notifications untouched), and makes no vendor call.
@@ -299,8 +299,8 @@ flowchart TD
     CheckPrefEmail -->|"No (and category !== null)"| DropEmail["Drop Recipient"]
     CheckPrefEmail -->|"Yes"| CheckSupp{"EmailSuppression<br/>or Guard Blocked?"}
     CheckSupp -->|"Suppressed"| SkipSend["Skip Send (suppressed: true)"]
-    CheckSupp -->|"Disallowed in Allowlist Mode"| HoldRow["Insert FailedEmail<br/>(DEAD_LETTER: held:pre-launch)"]
-    CheckSupp -->|"Allowed"| StageEmail["Insert FailedEmail<br/>(PENDING, nextRetryAt = now + 60s,<br/>key = <TYPE>/failed-email/<row.id>)"]
+    CheckSupp -->|"Disallowed in Allowlist Mode"| HoldRow["Insert EmailOutbox<br/>(DEAD_LETTER: held:pre-launch)"]
+    CheckSupp -->|"Allowed"| StageEmail["Insert EmailOutbox<br/>(PENDING, nextRetryAt = now + 60s,<br/>key = <TYPE>/failed-email/<row.id>)"]
 
     StageImmediate --> Flush["flushNotificationsAfter({ bells, emails })"]
     StageEmail --> Flush
@@ -315,7 +315,7 @@ flowchart TD
 | Relay Target                | Ticker Interval & Phase Offset    | Per-Tick Limit & Timeout | Pacing / Concurrency                                                                         |
 | --------------------------- | --------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
 | `drain-notification-outbox` | Every **10m** at offset **`:05`** | `limit=100`, `24_000 ms` | Urgent workflows first; first-row probe + `DRAIN_CONCURRENCY = 5`; no wave starts after 12 s |
-| `retry-failed-emails`       | Every **15m** at offset **`:05`** | `limit=20`, `20_000 ms`  | Sequential `SEND_GAP_MS = 125 ms` pacing                                                     |
+| `drain-email-outbox`        | Every **15m** at offset **`:05`** | `limit=20`, `20_000 ms`  | Sequential `SEND_GAP_MS = 125 ms` pacing                                                     |
 | `novu-step-failure-probe`   | Every **2h** at offset **`:10`**  | no `limit`, `20_000 ms`  | 4 h window, 50 events a page, at most 10 pages; no page starts after 10 s; stops on a `429`  |
 
 The probe is not a relay: it reads Novu's activity feed and takes a fail-open lease (`failMode: "open"`), because its only writes are idempotent dead-letter inserts.
@@ -354,9 +354,9 @@ To protect the 5,000/month Sentry error quota:
      +---> PATH B: Email (`lib/email/` -> Resend)
              - React SSR ran inside `Serializable` `tx` or blocked routes for 5-23s
                while holding Redis `lockConsulteeBooking` / `lockSlotBooking` mutexes.
-             - `FailedEmail` stamped immediate `nextRetryAt: NOW()` (cron race) + hashed
+             - `EmailOutbox` stamped immediate `nextRetryAt: NOW()` (cron race) + hashed
                `to+subject+html` (24h Resend idempotency cache dropped repeat notices).
-             - `retry-failed-emails` dropped RFC 8058 `List-Unsubscribe` headers on retry,
+             - `drain-email-outbox` dropped RFC 8058 `List-Unsubscribe` headers on retry,
                while `GET /api/waitlist/unsubscribe` mutated DB state on bot prefetch.
 ```
 

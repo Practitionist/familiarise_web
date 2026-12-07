@@ -1,12 +1,12 @@
 /**
  * Outbound Webhook Dispatch Cron — Core Logic
  *
- * Drains the `OutboundWebhookDelivery` queue by invoking `runDispatchTick`.
+ * Drains the `WebhookOutbox` queue by invoking `runDispatchTick`.
  * The worker handles signing, retries, and status flips; this script is the
  * thin "production" surface that forwards to it and exposes the result.
  *
  * Driven only by the Netlify ticker (netlify/functions/cron-tick.mts) via
- * app/api/cleanup/dispatch-outbound-webhooks/route.ts.
+ * app/api/cleanup/drain-webhook-outbox/route.ts.
  * The worker is idempotent (rows transition PENDING → IN_FLIGHT → SUCCESS
  * or RETRY) so a concurrent invocation simply observes the in-flight row
  * and skips it on the next tick.
@@ -24,7 +24,7 @@ export { hasOutboundWebhookWork } from "../../lib/enterprise/outbound-webhooks/w
 const QUEUE_BACKLOG_THRESHOLD = 200;
 
 async function checkQueueBacklog(): Promise<void> {
-  const backlog = await prisma.outboundWebhookDelivery.count({
+  const backlog = await prisma.webhookOutbox.count({
     where: {
       OR: [
         { status: "PENDING" },
@@ -62,7 +62,7 @@ export interface DispatchOutboundWebhooksOptions {
 export async function dispatchOutboundWebhooks(
   opts: DispatchOutboundWebhooksOptions = {},
 ): Promise<DispatchOutboundWebhooksResult> {
-  return withCronLock("dispatch-outbound-webhooks", { failMode: "open" }, () =>
+  return withCronLock("drain-webhook-outbox", { failMode: "open" }, () =>
     dispatchOutboundWebhooksUnlocked(opts),
   );
 }

@@ -338,7 +338,7 @@ export const stageAppointmentRescheduledEmail =
 export type ReminderWindowLabel = "24h" | "1h" | "15m";
 
 /**
- * #1583 P1 — the `FailedEmail.emailType` the reminder twin stages under, and
+ * #1583 P1 — the `EmailOutbox.emailType` the reminder twin stages under, and
  * the `entityRef` builder beside it. The reminder sweep reads BOTH back to
  * decide which slots still owe a notice, so a literal duplicated at the reader
  * would drift from the writer and silently turn the reader's guard into a
@@ -346,7 +346,7 @@ export type ReminderWindowLabel = "24h" | "1h" | "15m";
  */
 export const APPOINTMENT_REMINDER_EMAIL_TYPE = "APPOINTMENT_REMINDER";
 
-/** The `FailedEmail.entityRef` for one occurrence+window's reminder email. */
+/** The `EmailOutbox.entityRef` for one occurrence+window's reminder email. */
 export function appointmentReminderEntityRef(
   occurrenceId: string,
   windowLabel: ReminderWindowLabel,

@@ -94,7 +94,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
         return { id: `bell_${bells.length}`, ...q.create };
       }),
     },
-    failedEmail: {
+    emailOutbox: {
       create: jest.fn(async (q: { data: Record<string, unknown> }) => {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };

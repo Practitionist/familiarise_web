@@ -37,7 +37,7 @@ const seats = {
 };
 
 const mockRevocationPrisma = {
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { OR?: { id?: string; updatedAt?: Date }[] };
@@ -229,7 +229,7 @@ function serveMeetings(rows: { id: string; streamCallId: string }[]) {
 }
 
 const settledCalls = () =>
-  mockRevocationPrisma.streamRevocationRetry.updateMany.mock.calls
+  mockRevocationPrisma.streamRevocationOutbox.updateMany.mock.calls
     .map(
       ([args]) =>
         args as { where: Record<string, unknown>; data: { status: string } },
@@ -284,7 +284,7 @@ describe("revocation when a seat or booking ends", () => {
 
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
-    const created = mockRevocationPrisma.streamRevocationRetry.createMany.mock;
+    const created = mockRevocationPrisma.streamRevocationOutbox.createMany.mock;
     expect(created.calls[0][0]).toMatchObject({
       data: [
         {
@@ -408,7 +408,7 @@ describe("revocation when a seat or booking ends", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(1);
     expect(mockRevocationUpdateCallMembers).toHaveBeenCalledTimes(2);
     expect(settledCalls()).toHaveLength(0);
@@ -458,7 +458,7 @@ describe("revocation when a seat or booking ends", () => {
     await persistSeatRevocation("appt-1", ["attendee-1", "attendee-1"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ kind: "SEAT_ACCESS_REVOKE" })],
@@ -470,7 +470,7 @@ describe("revocation when a seat or booking ends", () => {
 
   it("writes the seat intent through the ending transaction and settles that generation after", async () => {
     const tx = {
-      streamRevocationRetry: {
+      streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -484,7 +484,7 @@ describe("revocation when a seat or booking ends", () => {
       ["attendee-1", "attendee-1"],
     );
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
           kind: "SEAT_ACCESS_REVOKE",
@@ -497,13 +497,13 @@ describe("revocation when a seat or booking ends", () => {
     });
     expect(generation?.getTime()).toBeGreaterThan(Date.now());
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
 
     await revokeEndedSeatAccess("appt-1", ["attendee-1"], generation);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(settledCalls()).toEqual([
       expect.objectContaining({
@@ -529,7 +529,7 @@ describe("revocation when a seat or booking ends", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(1);
     expect(mockRemoveMembers).not.toHaveBeenCalled();
     expect(settledCalls()).toHaveLength(0);
@@ -555,7 +555,7 @@ describe("refund revocation", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0],
       );
     expect(created).toEqual([
@@ -605,7 +605,7 @@ describe("refund revocation", () => {
     await revokeEndedSeatAccess("appt-1", ["client-1"]);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0].kind,
       );
     expect(created).toEqual(["REFUND_ACCESS_REVOKE", "SEAT_ACCESS_REVOKE"]);
@@ -645,7 +645,7 @@ describe("refund revocation", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     const created =
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0],
       );
     expect(created).toEqual([
@@ -675,7 +675,7 @@ describe("refund revocation", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ kind: "REFUND_ACCESS_REVOKE" })],
@@ -819,7 +819,7 @@ describe("grant fence", () => {
       { verified: true, lost: [] },
     );
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
   });
 });
@@ -837,7 +837,7 @@ describe("grant fence when the seat check cannot be read", () => {
     });
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
@@ -1031,7 +1031,7 @@ describe("room progress across sweep attempts", () => {
     );
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.updateMany,
+      mockRevocationPrisma.streamRevocationOutbox.updateMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "PENDING", resumeAfter: null }),
@@ -1043,7 +1043,7 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
-      streamRevocationRetry: {
+      streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -1058,7 +1058,7 @@ describe("refund intent written inside the refund's transaction", () => {
       refundIntent,
     );
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
           kind: "REFUND_ACCESS_REVOKE",
@@ -1071,16 +1071,16 @@ describe("refund intent written inside the refund's transaction", () => {
     });
     expect(generation.getTime()).toBeGreaterThan(Date.now());
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(
-      mockRevocationPrisma.streamRevocationRetry.updateMany,
+      mockRevocationPrisma.streamRevocationOutbox.updateMany,
     ).not.toHaveBeenCalled();
 
     await revokeRefundedSeatAccess(refundIntent, generation);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).not.toHaveBeenCalled();
     expect(settledCalls()).toEqual([
       expect.objectContaining({
@@ -1107,7 +1107,7 @@ describe("refund intent keyed by the Refund row", () => {
     ).resolves.toBeUndefined();
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [
@@ -1356,7 +1356,7 @@ describe("daily membership reconciler", () => {
 
 describe("a writer settles only the intent generation it wrote", () => {
   const writtenGenerations = () =>
-    mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+    mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
       ([args]) =>
         (args as { data: { kind: string; nextRetryAt: Date }[] }).data[0],
     );
@@ -1368,7 +1368,7 @@ describe("a writer settles only the intent generation it wrote", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-1"]);
 
     const [written] = writtenGenerations();
-    const rearm = mockRevocationPrisma.streamRevocationRetry.updateMany.mock
+    const rearm = mockRevocationPrisma.streamRevocationOutbox.updateMany.mock
       .calls[0][0] as { data: { nextRetryAt: Date } };
     expect(rearm.data.nextRetryAt).toBe(written.nextRetryAt);
     expect(settledCalls()).toEqual([
@@ -1382,7 +1382,7 @@ describe("a writer settles only the intent generation it wrote", () => {
   });
 
   it("settles nothing when its own persist failed, so another writer's row stays owed", async () => {
-    mockRevocationPrisma.streamRevocationRetry.createMany.mockRejectedValueOnce(
+    mockRevocationPrisma.streamRevocationOutbox.createMany.mockRejectedValueOnce(
       new Error("db down"),
     );
     const { revokeEndedSeatAccess } =
@@ -1502,7 +1502,7 @@ describe("Stream keys missing or refused", () => {
     await revokeEndedSeatAccess("appt-1", ["attendee-2"]);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany,
+      mockRevocationPrisma.streamRevocationOutbox.createMany,
     ).toHaveBeenCalledTimes(2);
     expect(mockRemoveMembers).not.toHaveBeenCalled();
     expect(mockRevocationUpdateCallMembers).not.toHaveBeenCalled();
@@ -1586,7 +1586,7 @@ describe("Stream keys missing or refused", () => {
     await revokeRefundedSeatAccess(refundIntent);
 
     expect(
-      mockRevocationPrisma.streamRevocationRetry.createMany.mock.calls.map(
+      mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
         ([args]) => (args as { data: { kind: string }[] }).data[0].kind,
       ),
     ).toEqual(["REFUND_ACCESS_REVOKE", "SEAT_ACCESS_REVOKE"]);
