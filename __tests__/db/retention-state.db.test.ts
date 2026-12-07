@@ -39,6 +39,26 @@ it("keeps a wallet frozen 401 days ago frozen after the event prune", async () =
   expect(left.map((row) => row.id)).toEqual([latest.id]);
 });
 
+it("keeps a capture parked 401 days ago listed for an operator after the event prune", async () => {
+  const correlationId = `unapplied-capture:pay_${randomUUID().slice(0, 14)}`;
+  const finding = await prisma.systemEvent.create({
+    data: {
+      category: "PAYMENT",
+      severity: "ERROR",
+      message: "Database tier parked capture",
+      correlationId,
+      context: { reason: "NO_MATCHING_ORDER", paymentId: null },
+      createdAt: daysAgo(401),
+    },
+  });
+
+  await pruneSystemEvents({ limit: 500 });
+
+  expect(
+    await prisma.systemEvent.findUnique({ where: { id: finding.id } }),
+  ).not.toBeNull();
+});
+
 it("prunes a terminal booking's history after three years but never a live one's", async () => {
   const host = await seedHost();
   const consultee = await seedConsultee();

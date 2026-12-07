@@ -18,8 +18,43 @@ import {
   fetchCheckoutWithBusyRetry,
   useCheckoutAttemptKey,
   reportPaymentsError,
+  type CheckoutPaymentError,
 } from "@/app/checkout/plans/utils";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import {
+  ApiResponseError,
+  isOutcomeUnknown,
+  OUTCOME_UNKNOWN_MESSAGE,
+  requireJsonResponse,
+} from "@/lib/fetch-helpers";
+import { z } from "zod";
+
+/** The coarse bucket a checkout refusal carries beside its `code`. */
+const refusalTypeSchema = z.object({ errorType: z.string().optional() });
+
+/** The fields of a 2xx checkout answer this button reads. */
+const checkoutAnswerSchema = z.object({
+  success: z.boolean(),
+  error: z.string().nullish(),
+  code: z.string().nullish(),
+  errorType: z.string().nullish(),
+  message: z.string().nullish(),
+  skipPayment: z.boolean().nullish(),
+  isZeroAmountPayment: z.boolean().nullish(),
+  paymentId: z.string().nullish(),
+  amount: z.number().nullish(),
+  currency: z.string().nullish(),
+  holdExpiresAt: z.string().nullish(),
+  paymentIntent: z
+    .object({
+      id: z.string(),
+      amount: z.number().nullish(),
+      currency: z.string().nullish(),
+      customerId: z.string().nullish(),
+      status: z.string().nullish(),
+    })
+    .nullish(),
+});
 
 interface RazorpayPaymentResponse {
   razorpay_payment_id: string;
@@ -27,13 +62,11 @@ interface RazorpayPaymentResponse {
   razorpay_signature: string;
 }
 
+/** The gateway's `payment.failed` error. */
 interface RazorpayPaymentError {
   description?: string;
   code?: string;
-  /** The route's coarse bucket when `code` is a rule code with no toast of its own. */
-  errorType?: string;
   reason?: string;
-  message?: string;
 }
 
 interface RazorpayFailedResponse {
@@ -102,7 +135,7 @@ type RazorpayCheckoutProps = RazorpayCheckoutSource & {
   onPaymentSuccess: (
     response: RazorpayPaymentResponse | { message: string },
   ) => void;
-  onPaymentError: (error: RazorpayPaymentError) => void;
+  onPaymentError: (error: CheckoutPaymentError) => void;
   disabled?: boolean;
   userName?: string;
   userEmail?: string;
@@ -184,6 +217,8 @@ export default function RazorpayCheckout({
       }
       gatewayOpened = await openGateway(order);
     } catch (error) {
+      // An abort is the page's own doing (a navigation or unmount), so nothing is shown.
+      if (error instanceof Error && error.name === "AbortError") return;
       reportPaymentsError(error);
       onPaymentError({
         description:
@@ -204,41 +239,80 @@ export default function RazorpayCheckout({
     // instead of dead-ending; the stable idempotency key keeps the retry
     // dedupe-safe.
     if (!checkoutData) return null;
-    const response = await fetchCheckoutWithBusyRetry(
-      () =>
-        fetchWithIdentity("/api/checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...checkoutData,
-            clientIdempotencyKey: attemptKey(checkoutData),
+    let response: Response;
+    try {
+      response = await fetchCheckoutWithBusyRetry(
+        () =>
+          fetchWithIdentity("/api/checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...checkoutData,
+              clientIdempotencyKey: attemptKey(checkoutData),
+            }),
           }),
-        }),
-      (waitSeconds, errorType) => toast(busyRetryToast(waitSeconds, errorType)),
-    );
-
-    if (!response.ok) {
-      const errorData = await response.json();
+        (waitSeconds, errorType) =>
+          toast(busyRetryToast(waitSeconds, errorType)),
+      );
+    } catch (noAnswer) {
+      // The request may have reached the route and committed; the same key's retry resumes it.
+      if (!isOutcomeUnknown(noAnswer)) throw noAnswer;
       onPaymentError({
-        description: errorData.error || "Payment request failed",
+        outcome: "unknown",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      return null;
+    }
+
+    // Every answer is read once: a refusal, a cut or unreadable body, or the checkout's own answer.
+    const answer = await requireJsonResponse(
+      response,
+      "Payment request failed",
+    ).then(
+      (body: unknown) => ({ body }),
+      (error: unknown) => ({ error }),
+    );
+    const unknownOutcome = () => {
+      onPaymentError({
+        outcome: "unknown",
+        description: OUTCOME_UNKNOWN_MESSAGE,
+      });
+      return null;
+    };
+
+    if ("error" in answer) {
+      const refusal = answer.error;
+      if (!(refusal instanceof ApiResponseError)) throw refusal;
+      // An edge 504 page or a cut body may land after the booking committed; the same key's retry resumes it.
+      if (isOutcomeUnknown(refusal)) return unknownOutcome();
+      const refused = refusalTypeSchema.safeParse(refusal.body);
+      const errorType = refused.success ? refused.data.errorType : undefined;
+      // That attempt is over (its seat or order was released); the next press starts a new one.
+      if (errorType === "IDEMPOTENT_REPLAY_TERMINAL") attemptKey.forget();
+      onPaymentError({
+        description: refusal.message,
         // #1583 E-P1-03 — the route's TYPED refusal when it sent one
         // (SLOT_TOO_SOON / SLOT_NOT_ON_GRID), else the coarse errorType. The
         // typed one has to win or the lead-time refusal is titled with the
         // availability bucket, and a buyer who dawdled on the pay page is told
         // the listing went away when only their chosen minute did.
-        code: errorData.code || errorData.errorType,
-        errorType: errorData.errorType,
+        code: refusal.code || errorType,
+        errorType,
+        body: refusal.body,
       });
       return null;
     }
 
-    const data = await response.json();
+    // A 2xx that is not the checkout's answer may still have committed.
+    const parsed = checkoutAnswerSchema.safeParse(answer.body);
+    if (!parsed.success) return unknownOutcome();
+    const data = parsed.data;
 
     if (!data.success) {
       onPaymentError({
         description: data.error || "Payment initialization failed",
-        code: data.code || data.errorType,
-        errorType: data.errorType,
+        code: data.code || data.errorType || undefined,
+        errorType: data.errorType ?? undefined,
       });
       return null;
     }
@@ -246,7 +320,12 @@ export default function RazorpayCheckout({
     // #1437 — WALLET/INVOICE/LICENSE org funding and zero-amount/mock
     // payments confirm synchronously; the response carries no gateway
     // order, so open() must never run for them.
-    if (!checkoutNeedsGateway(data)) {
+    if (
+      !checkoutNeedsGateway({
+        skipPayment: data.skipPayment ?? undefined,
+        isZeroAmountPayment: data.isZeroAmountPayment ?? undefined,
+      })
+    ) {
       onPaymentSuccess({
         message:
           data.message ||
@@ -255,17 +334,26 @@ export default function RazorpayCheckout({
       return null;
     }
 
+    // A resumed or replayed order carries its amount and currency at the top level.
+    const amount = data.paymentIntent?.amount ?? data.amount;
+    const currency = data.paymentIntent?.currency ?? data.currency;
+    if (
+      !data.paymentIntent ||
+      amount === undefined ||
+      amount === null ||
+      !currency
+    ) {
+      return unknownOutcome();
+    }
     return {
       id: data.paymentIntent.id,
-      paymentId:
-        typeof data.paymentId === "string" ? data.paymentId : undefined,
-      // A resumed or replayed order carries its amount and currency at the top level.
-      amount: data.paymentIntent.amount ?? data.amount,
-      currency: data.paymentIntent.currency ?? data.currency,
+      paymentId: data.paymentId ?? undefined,
+      amount,
+      currency,
       // #1771 row 1 — the server echoes a Customer only while saved cards are on.
-      customerId: data.paymentIntent.customerId,
+      customerId: data.paymentIntent.customerId ?? undefined,
       holdExpiresAt: data.holdExpiresAt,
-      status: data.paymentIntent.status,
+      status: data.paymentIntent.status ?? undefined,
     };
   };
 
@@ -362,7 +450,8 @@ export default function RazorpayCheckout({
       // #1861 L1 — the sheet closes before the slot hold lapses.
       holdExpiresAt: order.holdExpiresAt,
       handler: async function (response: RazorpayPaymentResponse) {
-        // H2 FIX: Verify Razorpay signature server-side before signaling success
+        // The gateway reported a payment, so every confirm answer goes on to the success page,
+        // which reads the order's state from the server; the webhook confirms what this call did not.
         try {
           const verifyRes = await fetch("/api/checkout/verify-signature", {
             method: "POST",
@@ -374,15 +463,10 @@ export default function RazorpayCheckout({
             }),
           });
           if (!verifyRes.ok) {
-            const err = await verifyRes.json();
-            console.error("Payment signature verification failed:", err);
-            setIsProcessing(false);
-            onPaymentError({
-              description:
-                "Payment verification failed. Our team will review this transaction.",
-              code: "VERIFICATION_FAILED",
-            });
-            return;
+            console.error(
+              "Payment signature verification answered",
+              verifyRes.status,
+            );
           }
         } catch (verifyErr) {
           // Network failure — don't block; webhook is the ultimate authority

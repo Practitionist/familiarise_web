@@ -10,8 +10,8 @@ jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {
+  releasedSeatRefundPaise,
   seatLedgerFrom,
-  seriesCancelRefundPaise,
   type LedgerOccurrence,
 } from "@/lib/booking/class-series";
 import { planSelfLeave } from "@/lib/booking/seat-leave";
@@ -76,6 +76,7 @@ const seat = {
   id: "part-1",
   appointmentId: "appt-class",
   createdAt: JOINED,
+  holdStartedAt: null,
   refundWindowHours: null,
   sessionsPurchased: 8,
 };
@@ -92,7 +93,12 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 700_000, sessions: 7 });
+    expect(plan).toEqual({
+      amountPaise: 700_000,
+      sessions: 7,
+      // The session under way is forfeited, so the share is told it is delivered.
+      deliveredHeld: 1,
+    });
   });
 
   it("forfeits the session under way mid-series too", async () => {
@@ -106,7 +112,11 @@ describe("leaving a class while a session is under way", () => {
       "u-1",
       NOW,
     );
-    expect(plan).toEqual({ amountPaise: 300_000, sessions: 3 });
+    expect(plan).toEqual({
+      amountPaise: 300_000,
+      sessions: 3,
+      deliveredHeld: 5,
+    });
   });
 });
 
@@ -155,14 +165,14 @@ describe("the ledger names the session under way", () => {
   });
 
   it("a host cancelling the series mid-session refunds that session too", () => {
-    const ledger = seatLedgerFrom({
+    const { refundPaise } = releasedSeatRefundPaise({
       N: 8,
       amountPaise: SEAT_PAISE,
       joinedAt: JOINED,
       occurrences: weekly(-3 * 7 * DAY - 20 * 60_000),
-      now: NOW,
+      releasedAt: NOW,
       sessionsPurchased: 8,
     });
-    expect(seriesCancelRefundPaise(ledger, SEAT_PAISE)).toBe(BigInt(500_000));
+    expect(refundPaise).toBe(BigInt(500_000));
   });
 });

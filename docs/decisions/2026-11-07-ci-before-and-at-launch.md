@@ -7,7 +7,9 @@
 
 ## Context
 
-Full CI on every pull request costs about 8,500 Actions minutes a month at the pre-launch pace of about 330 merged pull requests a month, against 2,000 free. The workflow `CI` (`ci.yaml`) has been disabled in the repository's Actions settings (state `disabled_manually`) since the minutes ran out on 2026-10-17, as have `Race Condition Tests` and `Knip`. The pace is a pre-launch burst. At the launch pace of 5 to 15 pull requests a week, even full CI is about 1,200 minutes. Organisation Actions storage sits at 90 percent of the Free plan's 0.5 GB.
+Full CI on every pull request costs about 8,500 Actions minutes a month at the pre-launch pace of about 330 merged pull requests a month, against 2,000 free. The workflow `CI` (`ci.yaml`) was disabled in the repository's Actions settings (state `disabled_manually`) from the day the minutes ran out, 2026-10-17, as were `Race Condition Tests` and `Knip`. Of the three, only `CI` is active again; the Actions API read on 2026-12-07 shows `CI` as `active` and the other two as `disabled_manually`. The pace is a pre-launch burst. At the launch pace of 5 to 15 pull requests a week, even full CI is about 1,200 minutes. Organisation Actions storage sits at 90 percent of the Free plan's 0.5 GB.
+
+**Observed 2026-11-13.** `CI` was `active` in the Actions settings and ran on pull requests into `dev`, so decision 1 below was not in force on that day. The Actions API's `updated_at` for the workflow reads 2026-11-08 01:45 IST, which is consistent with it being re-enabled then, although the API does not say what changed. Whether the re-enabling was on purpose is not recorded; issue #2752 tracks it and the runner question. The workflow is still `active` on 2026-12-07.
 
 ## Decision
 
@@ -59,5 +61,5 @@ Read on 2026-11-07:
 
 ## Deprecated & Superseded Approaches
 
-- Full CI on every pull request (up to 37,000 minutes a month in its oldest shape, about 8,500 in the cut shape of the 2026-10-31 decision) was turned off in the repository's Actions settings after the included minutes ran out on 2026-10-17. `ci.yaml` remains in the tree, disabled, and is not the release gate.
+- Full CI on every pull request (up to 37,000 minutes a month in its oldest shape, about 8,500 in the cut shape of the 2026-10-31 decision) was turned off in the repository's Actions settings after the included minutes ran out on 2026-10-17. `ci.yaml` was disabled from 2026-10-17; it has been `active` again since at least 2026-11-13 (the API's last update to it is 2026-11-08 01:45 IST). It is not the release gate: `release-checks.yml` is.
 - Artifact retention of 90 days (`load-gate.yml`) and 30 days (`race-condition-tests.yml`) is superseded by 7 days.

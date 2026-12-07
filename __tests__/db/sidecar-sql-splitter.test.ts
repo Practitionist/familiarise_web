@@ -29,6 +29,7 @@ const SIDECAR_FILES = [
   "payment-legs-triggers.sql",
   "check-constraints.sql",
   "analytics-views.sql",
+  "database-settings.sql",
 ];
 
 const readSidecar = (name: string) =>
@@ -73,6 +74,7 @@ describe("sidecar SQL splitter", () => {
         /CREATE CONSTRAINT TRIGGER payment_legs_sum_to_amount/,
       "check-constraints.sql": /ADD CONSTRAINT/,
       "analytics-views.sql": /CREATE OR REPLACE VIEW "demand"/,
+      "database-settings.sql": /ALTER DATABASE %I SET timezone TO %L/,
     };
     for (const [name, pattern] of Object.entries(byFile)) {
       const statements = splitSqlStatements(readSidecar(name));

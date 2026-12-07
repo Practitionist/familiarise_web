@@ -38,8 +38,8 @@ exactly-once lock. Changing hosting does not change these domain contracts.
 `OrgDataExportJob` retains the existing PENDING, PROCESSING, READY, FAILED and
 EXPIRED lifecycle. A PROCESSING claim becomes eligible after the core
 claim threshold of 35 minutes; younger claims stay ineligible. This is separate
-from the job lease: Netlify caps it at 90 seconds with 30-second renewal, while
-other hosts retain the requested TTL. Renewal loss does not cancel a running
+from the job lease, which every host caps at 90 seconds with 30-second renewal.
+Renewal loss does not cancel a running
 core. Reclaim updates `startedAt` to
 a distinct millisecond value. That timestamp is the attempt identity, and every
 terminal update requires both PROCESSING and that exact identity in its WHERE.
@@ -167,7 +167,7 @@ There is no new polling column or independent queue.
 
 The ticker supplies six opportunities a day, at 03:55, 07:55, 11:55, 15:55,
 19:55 and 23:55 UTC, with a 24-second HTTP abort. An hour offers 144 dispatch slots
-(12 ticks of at most 12 targets), and the busiest tick holds 11. The four-hour phase fits the twelve-target calendar
+(12 ticks against the twelve-target design bound), and the busiest tick holds 11. The four-hour phase fits the twelve-target calendar
 bound without weakening existing cadences or moving Stream work. At five rows
 per run, the upper bound is 30 candidate inspections per day, less under slow/error
 conditions. For N continuously eligible invoices, one rotation takes at least

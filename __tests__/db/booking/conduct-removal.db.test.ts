@@ -114,6 +114,7 @@ import {
 } from "../../../lib/support/conduct-removal-case";
 import { redriveAccessRevocation } from "../../../lib/stream/access-revocation";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
+import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
 const refundDoor = refundBookingPayment as jest.Mock;
@@ -1057,7 +1058,7 @@ describe("the 72-hour deadline", () => {
     expect(again.lapsed).toBe(0);
   });
 
-  it("refunds exactly the unrefunded remainder: ₹1,000 less ₹250 sent, a failed ₹100 not counted", async () => {
+  it("a ₹1,000 seat removed before the webinar is held, with ₹250 refunded at the gateway under no key: the ₹750 left is sent, a failed ₹100 left out, and no item for a person", async () => {
     const { webinar, userId, payment } = await paidSeat();
     await prisma.refund.createMany({
       data: [
@@ -1083,13 +1084,19 @@ describe("the 72-hour deadline", () => {
       now: new Date(Date.now() + 73 * HOUR_MS),
       errors: [],
     });
+    expect(caseId).toBeTruthy();
     const sent = await prisma.refund.findMany({
       where: { paymentId: payment.id, dedupeKey: { not: null } },
-      select: { amountPaise: true, dedupeKey: true },
+      select: { amountPaise: true },
     });
-    expect(sent.map((r) => [Number(r.amountPaise), r.dedupeKey])).toEqual([
-      [75_000, `conduct-removal:${caseId}:pay:${payment.id}`],
-    ]);
+    expect(sent.map((r) => Number(r.amountPaise))).toEqual([75_000]);
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          correlationId: `${SEAT_SHARE_UNRECORDED_PREFIX}${payment.id}`,
+        },
+      }),
+    ).toBe(0);
   });
 
   it("restores a credit-funded seat on the credits rail, under the removal's key", async () => {

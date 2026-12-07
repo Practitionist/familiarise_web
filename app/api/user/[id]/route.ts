@@ -22,6 +22,8 @@ import {
   ErasureBlockedByBookingsError,
   hasMoneyInFlight,
   moneyInFlightForUser,
+  purgePublicFootprint,
+  readPublicFootprint,
   scrubUser,
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
@@ -311,10 +313,14 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       { status: 409 },
     );
   }
+  // A seat checkout cannot be cancelled or left: it ends when it is paid or its window passes.
+  const seatOrderNote =
+    block.held.openSeatOrders > 0
+      ? " A class or webinar seat you started paying for is still awaiting payment: complete the payment, or wait for it to lapse, then try again."
+      : "";
   return NextResponse.json(
     {
-      error:
-        "Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.",
+      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },
@@ -486,6 +492,8 @@ async function executeUserHardDeleteOrFallbackScrub(
   const auditRetainedUntil = new Date(now);
   auditRetainedUntil.setUTCFullYear(auditRetainedUntil.getUTCFullYear() + 7);
   let endedSessions: EndedSessions[] = [];
+  // The delete cascades the profile and memberships, so what the public pages show is read first.
+  const footprint = await readPublicFootprint(prisma, id);
   const removedCollaborations = await prisma
     .$transaction(async (tx) => {
       // Read first, before any write: a booking or hosted session that
@@ -525,6 +533,7 @@ async function executeUserHardDeleteOrFallbackScrub(
       { status: 409 },
     );
   }
+  purgePublicFootprint(footprint);
   // After commit, so a failed access-log write never fails the deletion.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 

@@ -86,10 +86,26 @@ jest.mock("@/lib/prisma", () => {
       updateMany: (a: never) => mockUploads.updateMany(a),
       deleteMany: (a: never) => mockUploads.deleteMany(a),
     },
-    $transaction: (fn: (tx: unknown) => unknown) => fn(client),
+    $transaction: async (fn: (tx: unknown) => unknown) => {
+      mockTxDepth.value++;
+      try {
+        return await fn(client);
+      } finally {
+        mockTxDepth.value--;
+      }
+    },
   };
   return { __esModule: true, default: client };
 });
+/** How many transactions are open, so a notice can prove it was staged inside one. */
+const mockTxDepth = { value: 0 };
+/** Each uploader notice staged: the upload's id and whether a transaction was open. */
+const mockClosedNotices: Array<{ id: string; inTx: boolean }> = [];
+jest.mock("@/lib/storage/upload-closed-notice", () => ({
+  stageRecordingUploadClosedNotice: async (_tx: unknown, s: { id: string }) => {
+    mockClosedNotices.push({ id: s.id, inTx: mockTxDepth.value > 0 });
+  },
+}));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => null,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
@@ -195,6 +211,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   Object.assign(process.env, R2_ENV);
   table.rows = [];
+  mockClosedNotices.length = 0;
   completedInR2.clear();
   abortedInR2.clear();
   failingInR2.clear();
@@ -352,6 +369,29 @@ describe("an assembled upload's own window", () => {
       Array.from({ length: 10 }, () => "OPEN"),
     );
     expect(result).toMatchObject({ uploadsAborted: 1, failed: 10 });
+  });
+
+  it("tells each reaped upload's uploader once, inside its closing transaction, across the pages and runs that pass it", async () => {
+    at("2026-12-01T23:00:00Z");
+    const stuck = Array.from({ length: 10 }, (_, i) => open(`f${i}`));
+    for (const row of stuck) failingInR2.add(String(row.storageKey));
+    at("2026-12-01T23:30:00Z");
+    open("late");
+
+    at("2026-12-02T23:31:00Z");
+    await expireRecordings();
+    expect(mockClosedNotices).toEqual([{ id: "late", inTx: true }]);
+
+    failingInR2.clear();
+    at("2026-12-03T23:31:00Z");
+    await expireRecordings();
+    at("2026-12-04T23:31:00Z");
+    await expireRecordings();
+
+    expect(mockClosedNotices.map((n) => n.id).sort()).toEqual(
+      ["late", ...stuck.map((r) => r.id)].sort(),
+    );
+    expect(mockClosedNotices.every((n) => n.inTx)).toBe(true);
   });
 
   it("leaves an ASSEMBLED row past its window that the reap's limit left out for a later reap, never verifying it", async () => {

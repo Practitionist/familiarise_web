@@ -366,6 +366,8 @@ function makeMockTx(appointmentData: unknown = null) {
     },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // The cancel's seat sweep reads the event seats it records history for.
+      findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       updateManyAndReturn: jest.fn().mockResolvedValue([]),
     },

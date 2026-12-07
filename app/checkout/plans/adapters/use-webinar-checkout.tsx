@@ -7,6 +7,10 @@ import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
+import {
+  WEBINAR_STARTED_MESSAGE,
+  webinarSaleClosed,
+} from "@/lib/booking/webinar-sale";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatForViewer } from "@/lib/time/viewer-zone";
@@ -171,17 +175,11 @@ export function useWebinarCheckout(
         setStaleError("This webinar has already ended.");
       } else if (target.status === "CANCELLED") {
         setStaleError("This webinar has been cancelled.");
-      } else if (target.appointment?.occurrences?.[0]) {
-        const firstSlotEnd = new Date(
-          target.appointment.occurrences[
-            target.appointment.occurrences.length - 1
-          ].endsAt,
-        );
-        if (firstSlotEnd.getTime() < Date.now()) {
-          setStaleError(
-            "This webinar session has already ended. Please go back.",
-          );
-        }
+      } else if (
+        target.appointment?.occurrences?.[0] &&
+        webinarSaleClosed(target.appointment.occurrences[0].startsAt)
+      ) {
+        setStaleError(WEBINAR_STARTED_MESSAGE);
       }
     };
     checkStaleness();
@@ -238,6 +236,10 @@ export function useWebinarCheckout(
     }
     if (target.status === "CANCELLED") {
       throw new Error("This webinar has been cancelled.");
+    }
+    const session = target.appointment?.occurrences?.[0];
+    if (session && webinarSaleClosed(session.startsAt)) {
+      throw new Error(WEBINAR_STARTED_MESSAGE);
     }
     // The server holds the real seat gate under the allocation lock; this
     // stops the buyer paying into a rejection.

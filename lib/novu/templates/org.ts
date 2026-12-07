@@ -85,8 +85,9 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     description: "Billing admins. `reason` is the gateway's sentence.",
     category: "orgBilling",
     inApp: {
-      subject: "Payout failed",
-      body: "A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      subject:
+        "{% if payload.delayed %}Payout delayed{% else %}Payout failed{% endif %}",
+      body: "{% if payload.delayed %}A payout of {{payload.amount}} to {{payload.orgName}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}A payout of {{payload.amount}} to {{payload.orgName}} failed{% if payload.reason %}: {{payload.reason}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -203,6 +204,18 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject: "Removed from organisation",
       body: "You are no longer a member of {{payload.orgName}}{% if payload.removedByName %} (removed by {{payload.removedByName}}){% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.ORG_DEACTIVATED,
+    name: "Organisation deactivated",
+    description:
+      "The organisation's other catalogue managers, when an owner closes an organisation that is kept as deactivated.",
+    category: "orgMembership",
+    inApp: {
+      subject: "Organisation deactivated",
+      body: "{{payload.deactivatedByName}} closed {{payload.orgName}}. It is deactivated rather than deleted, so its records stay, its products stop selling and buyers keep what they bought.",
       redirect: "dashboardUrl",
     },
   },

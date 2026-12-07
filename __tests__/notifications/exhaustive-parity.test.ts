@@ -363,13 +363,16 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       }
     });
 
-    it("renders all 5 DocumentAndRecordingEmail and 6 TrialAndSubscriptionEmail kinds", () => {
+    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndSubscriptionEmail kinds", () => {
       const docKinds: DocumentAndRecordingEmailKind[] = [
         "DOCUMENT_UPLOADED",
         "DOCUMENT_REVIEWED",
         "RECORDING_READY",
         "RECORDING_FAILED",
         "RECORDING_REMOVED",
+        "RECORDING_EXPIRING",
+        "UPLOAD_EXPIRED",
+        "UPLOAD_REJECTED",
       ];
       for (const kind of docKinds) {
         const subject = documentAndRecordingSubject({

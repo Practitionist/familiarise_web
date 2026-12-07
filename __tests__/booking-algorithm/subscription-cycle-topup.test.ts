@@ -8,6 +8,7 @@
  * so a regression into the replan path throws instead of quietly passing.
  */
 
+import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 

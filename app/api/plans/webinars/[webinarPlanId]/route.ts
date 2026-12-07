@@ -12,6 +12,7 @@ import {
   PLAN_ORG_GOVERNED_RESPONSE,
   PLAN_ARCHIVE_RESPONSE_NOTE,
 } from "@/lib/api/plans/archive";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(
   request: NextRequest,
@@ -113,6 +114,7 @@ export async function PATCH(
       },
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: { id: webinarPlan.id, archivedAt: webinarPlan.archivedAt },

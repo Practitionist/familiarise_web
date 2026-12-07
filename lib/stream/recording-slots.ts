@@ -1,3 +1,4 @@
+import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
 import "server-only";
 
 import {
@@ -163,9 +164,13 @@ const sessionSelect = {
   meeting: {
     select: {
       endedAt: true,
-      recordings: { select: recordingSelect, orderBy: { recordedAt: "asc" } },
+      recordings: {
+        select: recordingSelect,
+        orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
+      },
       recordingConsents: {
         where: { decision: "DECLINED" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
         take: 1,
       },
@@ -980,6 +985,7 @@ function viewerBookingSelect(userId: string) {
       select: {
         status: true,
         createdAt: true,
+        holdStartedAt: true,
         payment: { select: { createdAt: true } },
       },
     },
@@ -1055,13 +1061,11 @@ function unusedRelations(
   return paths;
 }
 
-/** A late joiner's floor: the later of the seat and its payment, since a re-bought seat reuses its row. */
+/** A late joiner's floor: when the seat joined, as every seat-time reader dates it. */
 function seatFloor(
-  seat: { createdAt: Date; payment: { createdAt: Date } | null } | undefined,
+  seat: (SeatTimes & { payment: { createdAt: Date } | null }) | undefined,
 ): Date | null {
-  if (!seat) return null;
-  const paidAt = seat.payment?.createdAt;
-  return paidAt && paidAt > seat.createdAt ? paidAt : seat.createdAt;
+  return seat ? seatJoinedAt(seat, seat.payment) : null;
 }
 
 /** One read for the catch-up candidates of every (plan, ordinal) the page needs. */
@@ -1082,6 +1086,7 @@ async function readCatchUpRows(
   }
   if (byPlan.size === 0) return [];
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [...byPlan.values()].map(({ groupPlan, ordinals }) => ({
         ordinal: { in: [...ordinals] },
@@ -1137,6 +1142,7 @@ async function readSharedRows(
     ["meeting", "select", "recordingConsents"],
   ]);
   return prisma.appointmentOccurrence.findMany({
+    relationLoadStrategy: "join",
     where: { OR: pins, deletedAt: null },
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
     select: {
@@ -1174,19 +1180,17 @@ function labelledRecordingIds(
 }
 
 async function readIdentity(userId: string): Promise<RecordingIdentity> {
-  const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.consulteeProfile.findUnique({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
+  const user = await prisma.user.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: userId },
+    select: {
+      consultantProfile: { select: { id: true } },
+      consulteeProfile: { select: { id: true } },
+    },
+  });
   return {
-    consultantProfileId: consultant?.id ?? null,
-    consulteeProfileId: consultee?.id ?? null,
+    consultantProfileId: user?.consultantProfile?.id ?? null,
+    consulteeProfileId: user?.consulteeProfile?.id ?? null,
   };
 }
 
@@ -1207,6 +1211,7 @@ async function readPeople(
     return people;
   }
   const users = await prisma.user.findMany({
+    relationLoadStrategy: "join",
     where: {
       OR: [
         { id: { in: declinerIds } },
@@ -1295,6 +1300,7 @@ export async function loadRecordingViews(
       ).map((k) => k.appointmentType),
     );
   const rows = await prisma.appointment.findMany({
+    relationLoadStrategy: "join",
     where: live,
     select: withoutRelations(
       viewerBookingSelect(userId),

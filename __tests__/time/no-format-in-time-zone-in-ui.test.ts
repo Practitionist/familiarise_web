@@ -27,8 +27,6 @@ const ALLOWED: Record<string, string> = {
   "lib/booking/week-nudge.ts": "the week a nudge counts, in the host zone",
   "lib/dashboard/earnings-state.ts":
     "payout-day labels in the payout zone (IST)",
-  "lib/data/consultant-dashboard.ts":
-    "server-side day buckets for the home tab",
   "lib/scheduling/grid-quota.ts": "per-day and per-week quota keys",
   "lib/stream/search-date.ts": "parses a typed search date in a zone",
   "utils/schedule/weekly-projection.ts":

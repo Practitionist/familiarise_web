@@ -44,8 +44,6 @@ import {
 } from "@/utils/purchase-intent";
 import { useToast } from "@/hooks/use-toast";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
-import { buyerDisplayPricePaise } from "@/lib/payments/pricing/display-price";
-import { formatCurrencyAmount } from "@/utils/formatting";
 import type { BookingMode } from "@prisma/client";
 import {
   CONSULTANT_PAUSED_HINT,
@@ -108,7 +106,7 @@ export default function ConsultationPricingToggle({
   const { data: session } = useSession();
   const router = useRouter();
   const { toast } = useToast();
-  const { gstRegistered, formatBuyerPrice, noteFor } = useBuyerPrice();
+  const { formatBuyerPrice, noteFor } = useBuyerPrice();
   // Track the active plan by id so plans that share a duration (e.g. two
   // 1-hour consultations) remain independently selectable and bookable.
   const [activeConsultationOption, setActiveConsultationOption] =
@@ -442,13 +440,7 @@ export default function ConsultationPricingToggle({
 
               <div className="flex items-end gap-2 my-5">
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {option.priceCurrency &&
-                  option.priceCurrency.toUpperCase() !== "INR"
-                    ? formatCurrencyAmount(
-                        buyerDisplayPricePaise(option.price, gstRegistered),
-                        option.priceCurrency,
-                      )
-                    : formatBuyerPrice(option.price)}
+                  {formatBuyerPrice(option.price)}
                 </span>
                 <span className="text-zinc-500 text-sm mb-1.5">
                   / session

@@ -13,6 +13,9 @@ const BACKLOG = 100;
 let queue: Slot[] = [];
 const decided: string[] = [];
 const confirmDeadlines: boolean[] = [];
+let queueAgeReads = 0;
+/** Where the window-close pass says its next run resumes. */
+const CONFIRM_CHECKPOINT = "2026-11-25T12:00:00.000Z|occ-9";
 /** When set, every session's Stream read is throttled: the pass marks the run and defers it. */
 let throttled = false;
 const reportSentryError = jest.fn();
@@ -36,14 +39,22 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
   readOutageWindows: async () => [],
   alertStaleNeedsHuman: async () => undefined,
   escalateAgedNeedsHuman: async () => 0,
-  readOutcomeQueueAge: async () => ({
-    oldestUndecidedMinutes: 400,
-    needsHuman: 7,
-    oldestNeedsHumanMinutes: 9000,
-  }),
+  readOutcomeQueueAge: async () => {
+    queueAgeReads++;
+    return {
+      oldestUndecidedMinutes: 400,
+      needsHuman: 7,
+      oldestNeedsHumanMinutes: 9000,
+    };
+  },
   confirmClosedOutcomes: async (_now: Date, pastDeadline: () => boolean) => {
     confirmDeadlines.push(pastDeadline());
-    return { confirmed: 0, weak: 0, errors: [], checkpoint: null };
+    return {
+      confirmed: 0,
+      weak: 0,
+      errors: [],
+      checkpoint: CONFIRM_CHECKPOINT,
+    };
   },
   decideSlotOutcome: async (
     slot: Slot,
@@ -88,6 +99,7 @@ import { calls, resetDouble } from "./checkout-harness/setup";
 beforeEach(() => {
   decided.length = 0;
   confirmDeadlines.length = 0;
+  queueAgeReads = 0;
   throttled = false;
   reportSentryError.mockClear();
   queue = Array.from({ length: BACKLOG }, (_, i) => ({
@@ -171,6 +183,32 @@ describe("autoCompleteAppointments backlog", () => {
       oldestUndecidedSessionMinutes: 400,
       needsHumanSessions: 7,
       oldestNeedsHumanMinutes: 9000,
+    });
+  });
+
+  it("a run that has spent its start budget skips the queue's age and still returns the window-close checkpoint", async () => {
+    const startedAt = Date.now();
+    // Each decision costs two simulated seconds, and the last one overruns to the end of the 16 s budget.
+    jest
+      .spyOn(Date, "now")
+      .mockImplementation(
+        () => startedAt + (decided.length < 4 ? decided.length * 2000 : 16_000),
+      );
+
+    const result = await autoCompleteAppointments({
+      maxParents: BITE,
+      maxSlotOutcomes: BITE,
+      startedAt,
+    });
+
+    expect(decided).toHaveLength(4);
+    expect(queueAgeReads).toBe(0);
+    expect(result).toMatchObject({
+      success: true,
+      oldestUndecidedSessionMinutes: null,
+      needsHumanSessions: null,
+      oldestNeedsHumanMinutes: null,
+      checkpoint: CONFIRM_CHECKPOINT,
     });
   });
 

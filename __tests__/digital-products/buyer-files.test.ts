@@ -32,6 +32,7 @@ const row = (
   sizeBytes: 10,
   durationSeconds: null,
   order: 0,
+  sectionId: null,
   createdAt: at(liveDay),
   verifiedAt: at(liveDay),
   supersededAt: supersededDay === null ? null : at(supersededDay),

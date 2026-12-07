@@ -14,7 +14,7 @@ import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import prisma from "../../lib/prisma";
+import prisma, { type Tx } from "../../lib/prisma";
 import {
   failRefund,
   resettleOwedOnLateSuccess,
@@ -57,7 +57,10 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
-import { retireSupersededPlaceholderTx } from "../../lib/payments/operations/refund-placeholder";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "../../lib/payments/operations/refund-placeholder";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import {
   discoverGatewayRefunds,
@@ -367,6 +370,8 @@ async function reconcilePendingRefundsUnlocked(
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
             currency: refund.currency,
+            paymentIntent: refund.payment.paymentIntent,
+            gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
         );
         if (bound === "bound") {
@@ -744,6 +749,8 @@ async function bindGatewayRefundToPlaceholder(
     userId: string;
     organizationId: string | null;
     currency: string;
+    paymentIntent: string;
+    gatewayPaymentId: string | null;
   },
 ): Promise<"bound" | "superseded"> {
   const nextStatus = mapGatewayRefundStatus(gatewayRefund.status);
@@ -767,20 +774,28 @@ async function bindGatewayRefundToPlaceholder(
       ? await prepareRefundProcessedEmail(receiptArgs).catch(() => null)
       : null;
 
+  const bind = (tx: Pick<Tx, "refund">) =>
+    tx.refund.updateMany({
+      where: { id: placeholderRowId, status: RefundStatus.PENDING },
+      data: {
+        refundId: gatewayRefund.refundId,
+        status: nextStatus,
+        metadata: mergedMetadata,
+      },
+    });
+
   try {
+    if (nextStatus === RefundStatus.FAILED) {
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does.
+      await failRefund(placeholderRowId, bind);
+      return "bound";
+    }
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           bell = null;
           emails = [];
-          const claim = await tx.refund.updateMany({
-            where: { id: placeholderRowId, status: RefundStatus.PENDING },
-            data: {
-              refundId: gatewayRefund.refundId,
-              status: nextStatus,
-              metadata: mergedMetadata,
-            },
-          });
+          const claim = await bind(tx);
           if (claim.count === 0) return;
           if (nextStatus !== RefundStatus.SUCCEEDED) return;
           await applyRefundCascade(tx, {
@@ -843,12 +858,22 @@ async function bindGatewayRefundToPlaceholder(
       `Refund id collision across payments while reconciling ${placeholderRowId} -> ${gatewayRefund.refundId}`,
     );
   }
-  await withSerializableRetry(() =>
+  const gatewaySays =
+    gatewayRefund.status === "SUCCEEDED"
+      ? "processed"
+      : gatewayRefund.status === "FAILED"
+        ? "failed"
+        : "pending";
+  const retired = await withSerializableRetry(() =>
     prisma.$transaction(
-      (tx) => retireSupersededPlaceholderTx(tx, placeholder, winner.id),
+      (tx) =>
+        retireSupersededPlaceholderTx(tx, placeholder, winner.id, gatewaySays),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),
   );
+  if (retired?.settlesLate) {
+    await settleAdoptedLateSuccess(winner.id, gatewayRefund.refundId);
+  }
   return "superseded";
 }
 

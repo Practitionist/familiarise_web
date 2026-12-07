@@ -83,6 +83,8 @@ function settleOnRail(input: {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     $transaction: (fn: (tx: unknown) => unknown) => fn({}),
     payment: {
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),

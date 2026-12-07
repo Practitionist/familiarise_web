@@ -17,6 +17,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 
+import "../fixtures/no-open-dispute";
 import {
   mergeContiguousIntervals,
   probeConfirmedOverlap,

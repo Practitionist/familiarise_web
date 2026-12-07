@@ -47,7 +47,7 @@ import {
   reportSentryError,
   reportSentryMessage,
 } from "@/lib/observability/report";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import {
   type LedgerAccountKind,
   PaymentStatus,
@@ -98,7 +98,10 @@ import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 // Late-bound cycle: reversal-engine imports applyRefundCascade from here.
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
-import { retireSupersededPlaceholderTx } from "./refund-placeholder";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "./refund-placeholder";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -129,6 +132,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  RETURNED_DISPUTE_WHERE,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -150,10 +154,12 @@ import {
   clearOwedMarkerSettledBy,
   failRefund,
   stampOwedOrHeld,
-  type HandSettledOwed,
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { type HandSettledOwed } from "./owed-refund-failure";
+import { paysTopUpsTx } from "./top-up-attribution";
+import type { PaidTopUp } from "./top-up-record";
 
 import {
   applyCappedEarningReversal,
@@ -410,6 +416,34 @@ export function isModelledRefundRefusal(err: unknown): boolean {
  * For gateway-initiated refunds (webhook → Refund already exists), use
  * `applyRefundCascade` directly — it takes the existing refundId.
  */
+/**
+ * What the bank has taken from a payment through disputes that ended lost,
+ * charge-refunded or closed: the recorded deduction where one is stored, the
+ * whole disputed amount where none is.
+ */
+async function disputesReturnedPaise(
+  db: Pick<PrismaLike, "dispute">,
+  paymentId: string,
+): Promise<number> {
+  const unrecorded = await db.dispute.aggregate({
+    where: { paymentId, ...RETURNED_DISPUTE_WHERE, deductedAmountPaise: null },
+    _sum: { amountPaise: true },
+  });
+  const recorded = await db.dispute.aggregate({
+    where: {
+      paymentId,
+      ...RETURNED_DISPUTE_WHERE,
+      deductedAmountPaise: { not: null },
+    },
+    _sum: { deductedAmountPaise: true },
+  });
+  // Aggregations bypass the money extension, hence `sumPaise`.
+  return (
+    sumPaise(unrecorded._sum.amountPaise) +
+    sumPaise(recorded._sum.deductedAmountPaise)
+  );
+}
+
 export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // #1780 — a key already spent answers with its refund, before any balance check.
   const deduped = await findDedupedRefund(input.dedupeKey, input);
@@ -428,8 +462,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
-      displayCurrencyAtCheckout: true,
-      exchangeRateAtCheckout: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -481,14 +513,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   //   - B2C: a LOST dispute means the bank already returned the money to the
   //     customer; an app refund on top would return it twice (platform loss).
   // A partial dispute still leaves the un-disputed remainder refundable.
-  const chargedBackAgg = await prisma.dispute.aggregate({
-    where: {
-      paymentId: input.paymentId,
-      status: { in: ["LOST", "CHARGE_REFUNDED"] },
-    },
-    _sum: { amountPaise: true },
-  });
-  const chargedBack = sumPaise(chargedBackAgg._sum.amountPaise);
+  const chargedBack = await disputesReturnedPaise(prisma, input.paymentId);
   const alreadyRefunded = refundedSoFar + chargedBack;
 
   const refundable = payment.amount - alreadyRefunded;
@@ -562,18 +587,21 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // Prisma error instead of being retried into the correct answer (either a
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
+  let paysTopUps = null as PaidTopUp[] | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
+    ...(paysTopUps ? { paysTopUps } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           settledOwed = null;
+          paysTopUps = null;
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer
@@ -593,17 +621,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             (a, r) => a + r.amountPaise,
             0,
           );
-          const chargedBackNow = await tx.dispute.aggregate({
-            where: {
-              paymentId: input.paymentId,
-              status: { in: ["LOST", "CHARGE_REFUNDED"] },
-            },
-            _sum: { amountPaise: true },
-          });
           const remainingNow =
             payment.amount -
             refundedNow -
-            sumPaise(chargedBackNow._sum.amountPaise);
+            (await disputesReturnedPaise(tx, input.paymentId));
           if (requested > remainingNow) {
             const err = new RefundValidationError(
               `Race-loss: refund amount ${requested} exceeds refundable ${remainingNow} on payment ${input.paymentId}`,
@@ -638,6 +659,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             refundableBeforePaise: remainingNow,
           });
+          paysTopUps = await paysTopUpsTx(tx, input.paymentId, input, {
+            handPaise: requested,
+            settled: settledOwed,
+          });
 
           return tx.refund.create({
             data: {
@@ -656,8 +681,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                   }
                 : {}),
               paymentGateway: payment.paymentGateway,
-              exchangeRateAtRefund: payment.exchangeRateAtCheckout,
-              displayCurrency: payment.displayCurrencyAtCheckout,
               metadata: appMetadata() as Prisma.InputJsonValue,
             },
           });
@@ -863,7 +886,11 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // step (settle cascade, result mapping) targets the surviving row.
   let boundRefundRowId = reserved.id;
   // An adopted webhook row's status, and the seat it decided as it inherited the reservation's intent.
-  let adopted: { status: RefundStatus; seat: SeatDecision } | null = null;
+  let adopted: {
+    status: RefundStatus;
+    seat: SeatDecision;
+    settlesLate: boolean;
+  } | null = null;
   if (gateway.refundId && gateway.refundId !== reserved.refundId) {
     try {
       await prisma.refund.updateMany({
@@ -901,12 +928,25 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       if (winner.id === reserved.id) {
         boundRefundRowId = reserved.id;
       } else {
+        // The create call's own answer: processed, or still pending (a declined refund never binds here).
+        const gatewaySays =
+          gateway.status === "SUCCEEDED" ? "processed" : "pending";
         adopted = await withSerializableRetry(() =>
           prisma.$transaction(
-            (tx) => retireSupersededPlaceholderTx(tx, reserved, winner.id),
+            (tx) =>
+              retireSupersededPlaceholderTx(
+                tx,
+                reserved,
+                winner.id,
+                gatewaySays,
+              ),
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
+        if (adopted?.settlesLate) {
+          await settleAdoptedLateSuccess(winner.id, gateway.refundId);
+          adopted = { ...adopted, status: RefundStatus.SUCCEEDED };
+        }
         boundRefundRowId = winner.id;
         reportSentryMessage(
           `Refund bind race adopted webhook row ${winner.id} for payment ${input.paymentId}`,

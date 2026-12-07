@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
 import { Section } from "@/components/dashboard/Section";
@@ -133,9 +133,10 @@ const columns: ResponsiveColumn<DisputeItem>[] = [
 /** Chargebacks on the organization’s buyer and host activity. */
 export function DisputesPanel({ orgId }: Readonly<{ orgId: string }>) {
   const [page, setPage] = useState(1);
-  const { data, isPending, isError, refetch } = useQuery({
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["org-disputes", orgId, page],
     queryFn: () => fetchDisputes(orgId, page),
+    placeholderData: keepPreviousData,
   });
 
   if (isPending) {
@@ -189,19 +190,24 @@ export function DisputesPanel({ orgId }: Readonly<{ orgId: string }>) {
         />
         <Stat label="Total disputes" value={totalCount} />
       </StatRow>
-      <Section title="Dispute history">
-        <p className="mb-4 text-sm text-zinc-500">
-          Buyer funding and host earnings can both be affected. A dispute’s
-          amount is not the organization’s final liability. Funding details are
-          visible only to the buyer organization.
-        </p>
-        <ResponsiveTable<DisputeItem>
-          columns={columns}
-          rows={disputes}
-          getRowId={(d) => d.id}
-          empty="No disputes have been raised against this organization."
-        />
-      </Section>
+      <div
+        aria-busy={isFetching}
+        className={`transition-opacity ${isFetching ? "opacity-60" : ""}`}
+      >
+        <Section title="Dispute history">
+          <p className="mb-4 text-sm text-zinc-500">
+            Buyer funding and host earnings can both be affected. A dispute’s
+            amount is not the organization’s final liability. Funding details
+            are visible only to the buyer organization.
+          </p>
+          <ResponsiveTable<DisputeItem>
+            columns={columns}
+            rows={disputes}
+            getRowId={(d) => d.id}
+            empty="No disputes have been raised against this organization."
+          />
+        </Section>
+      </div>
       {totalPages > 1 && (
         <div className="flex items-center justify-center gap-3">
           <Button

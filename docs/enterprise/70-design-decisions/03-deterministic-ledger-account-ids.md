@@ -54,8 +54,8 @@ is real for platform accounts too.
 
 The `currency` segment was added to the id by #783 (`c38b9631`). The
 ledger is INR-denominated — Razorpay always settles in INR, `amountPaise`
-is INR paise, and `displayCurrencyAtCheckout` is a cosmetic buyer label,
-not the settlement currency — so in practice the segment is always `INR`
+is INR paise, and every price is shown in INR — so in practice the
+segment is always `INR`
 today. It is in the id ahead of need so that a future multi-currency
 ledger does not have to migrate every account key; until that future
 arrives, the `ledger_account_currency_inr` CHECK in `prisma/sql/check-constraints.sql` enforces INR-only,

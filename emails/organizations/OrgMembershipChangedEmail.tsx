@@ -11,7 +11,7 @@ import {
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
 
 export type OrgMembershipChangeKind =
-  "ROLE_CHANGED" | "REMOVED" | "MEMBER_JOINED";
+  "ROLE_CHANGED" | "REMOVED" | "MEMBER_JOINED" | "ORG_DEACTIVATED";
 
 export interface OrgMembershipChangedEmailProps {
   recipientName?: string;
@@ -37,6 +37,9 @@ export function orgMembershipChangedSubject(args: {
 }): string {
   if (args.kind === "MEMBER_JOINED") {
     return `${args.actorName ?? "A new member"} joined ${args.orgName}`;
+  }
+  if (args.kind === "ORG_DEACTIVATED") {
+    return `${args.orgName} was deactivated`;
   }
   return args.kind === "REMOVED"
     ? `You were removed from ${args.orgName}`
@@ -89,6 +92,15 @@ function renderMembershipChangeBody(args: {
           </>
         ) : null}
         .
+      </Text>
+    );
+  }
+  if (kind === "ORG_DEACTIVATED") {
+    return (
+      <Text style={paragraph}>
+        {actorName} closed <strong>{orgName}</strong>. It is deactivated rather
+        than deleted, so its records stay, its products stop selling and buyers
+        keep what they bought.
       </Text>
     );
   }

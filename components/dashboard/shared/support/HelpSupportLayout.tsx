@@ -13,6 +13,8 @@ import {
 import { cn } from "@/utils/tailwind";
 import { goHref } from "@/lib/dashboard/go";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { LinkPendingLabel } from "@/components/ui/NavLink";
 
 /** Secondary page navigation stays out of request details so forms retain their full width. */
@@ -28,6 +30,7 @@ export function HelpSupportLayout({
   children: ReactNode;
 }>) {
   const pathname = usePathname();
+  const { shownKey, isPending, onNavClick } = usePendingNav(pathname);
   const root = `${basePath}/support`;
   if (
     pathname.startsWith(`${root}/requests/`) ||
@@ -80,9 +83,10 @@ export function HelpSupportLayout({
                 <Link
                   href={href}
                   aria-current={pathname === href ? "page" : undefined}
+                  onClick={onNavClick(href)}
                   className={cn(
                     "-mb-px inline-flex items-center justify-center gap-2 whitespace-nowrap border-b-2 px-0.5 py-3 text-sm font-medium transition-colors focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                    pathname === href
+                    shownKey === href
                       ? "border-foreground text-foreground"
                       : "border-transparent text-muted-foreground hover:border-muted-foreground/50 hover:text-foreground",
                   )}
@@ -116,7 +120,11 @@ export function HelpSupportLayout({
           </div>
         )}
       </nav>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0">
+        <PendingSwap isPending={isPending} fallback={<PanelSkeleton />}>
+          {children}
+        </PendingSwap>
+      </div>
     </div>
   );
 }

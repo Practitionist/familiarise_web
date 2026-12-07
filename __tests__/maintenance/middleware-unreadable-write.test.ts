@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 
-// Invariant: every request awaits the maintenance state, so a booking/money
-// write fails closed when it is unreadable, whatever headers it carries.
+// Invariants: every request awaits the maintenance state, so a booking/money
+// write fails closed when it is unreadable, whatever headers it carries; and
+// every response middleware handles carries its own Server-Timing.
 
 const fresh = jest.fn();
 jest.mock("../../lib/maintenance-edge", () => ({
@@ -49,4 +50,61 @@ it("refuses an anonymous notify-me write before it reaches the route", async () 
   const res = await middleware(request);
 
   expect(res.status).toBe(401);
+});
+
+describe("Server-Timing", () => {
+  const TIMING =
+    /^mw-maintenance;dur=\d+\.\d, mw-total;dur=\d+\.\d, mw-isolate;desc=(cold|warm)$/;
+
+  it("stamps a cold isolate on the first request and warm after", async () => {
+    fresh.mockResolvedValue(OFF);
+    let freshMiddleware: typeof middleware = middleware;
+    jest.isolateModules(() => {
+      freshMiddleware =
+        jest.requireActual<typeof import("../../middleware")>(
+          "../../middleware",
+        ).middleware;
+    });
+
+    const first = await freshMiddleware(new NextRequest("http://localhost/"));
+    const second = await freshMiddleware(
+      new NextRequest("http://localhost/about"),
+    );
+
+    expect(first.headers.get("Server-Timing")).toMatch(TIMING);
+    expect(first.headers.get("Server-Timing")).toContain("desc=cold");
+    expect(second.headers.get("Server-Timing")).toContain("desc=warm");
+  });
+
+  it("times a slow maintenance read", async () => {
+    fresh.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(OFF), 30)),
+    );
+
+    const res = await middleware(new NextRequest("http://localhost/"));
+    const header = res.headers.get("Server-Timing") ?? "";
+    const maintenanceMs = Number(
+      /mw-maintenance;dur=([\d.]+)/.exec(header)?.[1],
+    );
+    const totalMs = Number(/mw-total;dur=([\d.]+)/.exec(header)?.[1]);
+
+    expect(maintenanceMs).toBeGreaterThanOrEqual(25);
+    expect(totalMs).toBeGreaterThanOrEqual(maintenanceMs);
+  });
+
+  it("stamps the maintenance response itself", async () => {
+    fresh.mockResolvedValue({ ...OFF, phase: "OFFLINE" });
+
+    const res = await middleware(new NextRequest("http://localhost/explore"));
+
+    expect(res.headers.get("Server-Timing")).toMatch(TIMING);
+  });
+
+  it("leaves static assets untouched", async () => {
+    const res = await middleware(
+      new NextRequest("http://localhost/_next/static/chunk.js"),
+    );
+
+    expect(res.headers.get("Server-Timing")).toBeNull();
+  });
 });

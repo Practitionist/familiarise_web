@@ -81,7 +81,10 @@ stateDiagram-v2
   PENDING --> FAILED: gateway declined
   PENDING --> CANCELLED: gateway cancelled
   FAILED --> SUCCEEDED: late success event
+  FAILED --> PENDING: gateway reports the reserved refund pending
 ```
+
+`FAILED` to `PENDING` applies only to a reservation that still has its `pending_` placeholder id, when a refund event carrying that reservation id reports the refund in flight; the compare-and-set is in the refund-event handler in `app/api/webhooks/utils.ts`. The detail is in [refunds](../30-refunds-disputes/01-refunds.md).
 
 ### 2.3 DisputeStatus
 

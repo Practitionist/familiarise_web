@@ -42,14 +42,21 @@ import {
   gatewayPaymentTime,
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
+import {
+  isCaptureDeferred,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import { handleFundAccountValidationWebhook } from "@/lib/payments/payouts/reverse-penny-drop";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import prisma from "@/lib/prisma";
-import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
+import {
+  isParkedOutcome,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import {
   recordPayerInstruments,
   type PayerInstrumentFields,
@@ -157,6 +164,9 @@ async function captureRailFor(
   return byRows;
 }
 
+/** What became of a capture: applied by its rail, or parked for an operator. */
+export type CaptureDisposition = "applied" | ParkedCaptureOutcome;
+
 /**
  * Route a captured payment to the handler of the rail its order belongs to.
  * Every door calls this (both capture webhooks, the two client-return routes,
@@ -171,6 +181,8 @@ export async function routeCapturedPayment(params: {
   notes: Record<string, string>;
   /** Captured amount in paise, for the parity check. */
   amountPaise?: number;
+  /** The captured payment's currency as the gateway reported it; the booking rail parks anything but INR. */
+  currency: string | undefined;
   /**
    * Razorpay `pay_*` id. Present on `payment.captured`, on the client return
    * and on `order.paid` when its payment entity is shipped (#1582 F-P0-01);
@@ -179,16 +191,21 @@ export async function routeCapturedPayment(params: {
   gatewayPaymentId?: string;
   /** Razorpay's `method`; the standalone sale rails record it on their Payment. */
   method?: string;
-  /** The gateway's own time for the payment; a seat hold still live then is honoured. */
-  gatewayCapturedAt?: Date;
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence;
   /** Gateway fee (GST included) and its GST, from the webhook's payment entity only. */
   fee?: { feePaise: number; taxPaise: number };
   /** The webhook payment entity's payer fields, hashed onto the Payment for the referral vest. */
   payer?: PayerInstrumentFields;
-}): Promise<void> {
-  await dispatchCapturedPayment(params);
+}): Promise<CaptureDisposition> {
+  const disposition = await dispatchCapturedPayment(params);
   // Outside the capture transaction; the settlement job books it under the same key when absent.
-  if (params.gatewayPaymentId && params.fee) {
+  // A capture parked off the INR ledger books no fee either.
+  if (
+    params.gatewayPaymentId &&
+    params.fee &&
+    disposition !== "parked_not_inr"
+  ) {
     await postGatewayFee(prisma, {
       gatewayPaymentId: params.gatewayPaymentId,
       ...params.fee,
@@ -197,18 +214,21 @@ export async function routeCapturedPayment(params: {
   if (params.gatewayPaymentId && params.payer) {
     await recordPayerInstruments(prisma, params.gatewayPaymentId, params.payer);
   }
+  return disposition;
 }
 
+/** Runs the capture's rail; only the booking rail parks a capture. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
   amountPaise?: number;
+  currency: string | undefined;
   gatewayPaymentId?: string;
   method?: string;
-  gatewayCapturedAt?: Date;
-}): Promise<void> {
+  captureTime?: CaptureTimeEvidence;
+}): Promise<CaptureDisposition> {
   const { orderId, notes, amountPaise, gatewayPaymentId, method } = params;
-  const { gatewayCapturedAt } = params;
+  const { captureTime, currency } = params;
 
   // #1861 P4b — IDs only. `orderId` is what Payment.paymentIntent stores;
   // an internal Payment.id or appointmentId is not yet resolved at this
@@ -227,14 +247,14 @@ async function dispatchCapturedPayment(params: {
         gatewayPaymentId,
         capturedPaise,
       );
-      return;
+      return "applied";
     case "overage":
       await handleOverageMemberSuccess(
         orderId,
         capturedPaise,
         gatewayPaymentId,
       );
-      return;
+      return "applied";
     case "digital_product_purchase":
       await handleDigitalProductPurchaseSuccess(
         orderId,
@@ -243,15 +263,36 @@ async function dispatchCapturedPayment(params: {
         capturedPaise,
         method,
       );
-      return;
-    default:
+      return "applied";
+    default: {
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
-      await (gatewayCapturedAt
-        ? handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId, {
-            gatewayCapturedAt,
-          })
-        : handlePaymentSuccess(orderId, notes, amountPaise, gatewayPaymentId));
+      const outcome = await handlePaymentSuccess(
+        orderId,
+        notes,
+        amountPaise,
+        gatewayPaymentId,
+        {
+          ...(captureTime ? { captureTime } : {}),
+          currency,
+        },
+      );
+      return isParkedOutcome(outcome) ? outcome : "applied";
+    }
   }
+}
+
+/** A capture event's signed envelope time is the capture time; without it only the payment's start is known. */
+function eventCaptureTime(
+  envelopeSeconds: number | undefined,
+  paymentStartedSeconds: number | undefined,
+): CaptureTimeEvidence {
+  const signedAt = gatewayPaymentTime(envelopeSeconds);
+  return signedAt
+    ? { kind: "signed_event", at: signedAt }
+    : {
+        kind: "payment_started",
+        at: gatewayPaymentTime(paymentStartedSeconds),
+      };
 }
 
 /** Events that move or describe money: a shape the handlers cannot read is retried before it is given up. */
@@ -310,9 +351,13 @@ export async function processRazorpayWebhookEvent(
           orderId: capturedEntity.order_id ?? "",
           notes: capturedEntity.notes,
           amountPaise: capturedEntity.amount,
+          currency: capturedEntity.currency,
           gatewayPaymentId: capturedEntity.id,
           method: capturedEntity.method,
-          gatewayCapturedAt: gatewayPaymentTime(capturedEntity.created_at),
+          captureTime: eventCaptureTime(
+            capturedEvent.created_at,
+            capturedEntity.created_at,
+          ),
           fee: payloadFee(capturedEntity),
           payer: capturedEntity,
         });
@@ -326,9 +371,14 @@ export async function processRazorpayWebhookEvent(
           orderId: paidEvent.payload.order.entity.id,
           notes: paidEvent.payload.order.entity.notes,
           amountPaise: paidEntity?.amount,
+          currency:
+            paidEntity?.currency ?? paidEvent.payload.order.entity.currency,
           gatewayPaymentId: paidEntity?.id,
           method: paidEntity?.method,
-          gatewayCapturedAt: gatewayPaymentTime(paidEntity?.created_at),
+          captureTime: eventCaptureTime(
+            paidEvent.created_at,
+            paidEntity?.created_at,
+          ),
           fee: paidEntity ? payloadFee(paidEntity) : undefined,
           payer: paidEntity,
         });
@@ -501,7 +551,11 @@ export async function processRazorpayWebhookEvent(
           select: { id: true, status: true, metadata: true },
         });
         if (!existingRefund) {
-          deferred = true;
+          // A parked capture's refund keeps no speed; its event is handled once the capture is known as parked.
+          deferred = !(await prisma.parkedCapture.findUnique({
+            where: { gatewayPaymentId: speedEvent.payment_id },
+            select: { id: true },
+          }));
           break;
         }
         const prevMeta =
@@ -692,11 +746,11 @@ export async function processRazorpayWebhookEvent(
           },
         );
       }
-    } else if (handlerError instanceof CaptureLockBusyError) {
-      // Another door holds this order's capture lock; the sweeper re-drives the event.
+    } else if (isCaptureDeferred(handlerError)) {
+      // Another door holds the order, or its capture time is unproven: the sweeper re-drives the event.
       deferred = true;
       console.log(
-        `⏳ Deferring ${eventType} ${eventId}: another door is confirming its order`,
+        `⏳ Deferring ${eventType} ${eventId}: ${handlerError.message}`,
       );
     } else {
       processingError = errorMessageOf(handlerError);

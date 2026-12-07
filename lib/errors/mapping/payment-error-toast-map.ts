@@ -291,6 +291,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "This discount code isn't valid here",
     description: null,
   },
+  [ErrorTypes.DISCOUNT_PRICE_CHANGED]: {
+    title: "The price changed",
+    description: null,
+  },
   [ErrorTypes.GST_REGISTRATION_REQUIRED]: {
     title: "Organisation booking isn't available yet",
     description: null,
@@ -448,11 +452,6 @@ const FALLBACK_DESCRIPTIONS: Partial<Record<ErrorType, string>> = {
 // ============================================================================
 // Public API
 // ============================================================================
-
-/** A type's fixed description, or null when its copy depends on the server's message. */
-export function getStaticErrorDescription(errorType: ErrorType): string | null {
-  return ERROR_TOAST_MAP[errorType].description;
-}
 
 /**
  * Resolve an errorType + optional message into a toast-ready { title, description }.

@@ -25,6 +25,7 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { HOST_CANCELLED_SESSION_REASON } from "@/lib/booking/class-sessions";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
@@ -48,6 +49,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
+  owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -70,7 +72,9 @@ import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
+  awaitsDisputeFigure,
   driveRefundOwed,
+  stampOwedOrHeld,
   stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
@@ -337,8 +341,7 @@ async function settleOne(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
 ): Promise<boolean> {
-  // #1569 — a cancelled parent refunded every undelivered session, this one
-  // included (seriesCancelRefundPaise); refunding it again would over-pay.
+  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({
@@ -404,6 +407,7 @@ async function settleSeat(
       id: true,
       status: true,
       createdAt: true,
+      holdStartedAt: true,
       sessionsPurchased: true,
     },
   });
@@ -523,8 +527,6 @@ async function refundSeatForSession(
     joinedAt,
     sessionsPurchased,
   );
-  const amountPaise = await capToBalance(payment, unitPaise);
-  if (amountPaise <= 0) return false;
   const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
   const hostVoid =
     voided &&
@@ -533,17 +535,52 @@ async function refundSeatForSession(
   // A seat holder who cancelled the session themself is refunded under a reason that stays optional.
   const ownCancel =
     !voided && (await sessionCancelledBy(session.id)) === payment.userId;
-  return refundAndTell(session, payment, {
-    amountPaise,
-    dedupeKey,
-    reason: ownCancel
-      ? CLASS_SESSION_REFUND_REASON.OWN_CANCEL
-      : !voided
-        ? CLASS_SESSION_REFUND_REASON.HOST_CANCELLED
-        : hostVoid
-          ? CLASS_SESSION_REFUND_REASON.HOST_VOIDED
-          : CLASS_SESSION_REFUND_REASON.VOIDED,
-  });
+  const reason = ownCancel
+    ? CLASS_SESSION_REFUND_REASON.OWN_CANCEL
+    : !voided
+      ? CLASS_SESSION_REFUND_REASON.HOST_CANCELLED
+      : hostVoid
+        ? CLASS_SESSION_REFUND_REASON.HOST_VOIDED
+        : CLASS_SESSION_REFUND_REASON.VOIDED;
+  // While a dispute's figure is awaited the unit waits whole on a marker the figure nets, never capped to nothing.
+  if (await awaitsDisputeFigure(prisma, payment.id)) {
+    await stampSessionRefundWaiting(payment, unitPaise, dedupeKey, reason);
+    return false;
+  }
+  const amountPaise = await capToBalance(payment, unitPaise);
+  if (amountPaise <= 0) return false;
+  return refundAndTell(session, payment, { amountPaise, dedupeKey, reason });
+}
+
+/** The session's unit owed on the payment, on the balance that leaves a figure-less dispute out; another door's marker holds it for a person. */
+async function stampSessionRefundWaiting(
+  payment: SeatPayment,
+  unitPaise: number,
+  dedupeKey: string,
+  reason: string,
+): Promise<void> {
+  await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const balance = await tx.payment.findUnique({
+          where: { id: payment.id },
+          select: REFUNDABLE_BALANCE_SELECT,
+        });
+        const amountPaise = Math.min(
+          unitPaise,
+          balance ? owedBalancePaise(payment.amount, balance) : 0,
+        );
+        if (amountPaise <= 0) return;
+        await stampOwedOrHeld(tx, {
+          paymentId: payment.id,
+          amountPaise,
+          key: dedupeKey,
+          reason,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
 }
 
 /** Who cancelled the session, from its cancel's history row; null for a void or an unattributed cancel. */
@@ -1121,6 +1158,11 @@ async function settleEndedPlan(
               select: { id: true },
             });
             if (openReschedule) throw new PlanWaiting();
+            // A frozen plan does not reach its end: the dispute's verdict
+            // either moves the end out or ends it here on a later run.
+            if (await bookingIsFrozen(tx, { appointmentId })) {
+              throw new PlanWaiting();
+            }
             // An approved session-count remedy whose refund is not live yet
             // would be paid again by this share; ops retries or voids it first.
             const unsentRemedy =
@@ -1354,6 +1396,7 @@ export function planEndSettlement(
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
  * already returned (an incident or goodwill refund paid some of them back).
+ * A dispute with no figure yet is left out: its figure nets the marker later.
  */
 export function planEndMarker(
   subscriptionId: string,
@@ -1361,13 +1404,17 @@ export function planEndMarker(
     id: string;
     amount: number;
     refunds: { amountPaise: number; status: string }[];
-    disputes: { amountPaise: number; status: string }[];
+    disputes: {
+      amountPaise: number;
+      status: string;
+      deductedAmountPaise: number | null;
+    }[];
   },
   unused: number,
   total: number,
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
-  const balance = refundableBalancePaise(payment.amount, payment);
+  const balance = owedBalancePaise(payment.amount, payment);
   const returned = payment.amount - balance;
   const share = Math.floor((payment.amount * Math.min(unused, total)) / total);
   const amountPaise = Math.min(share - returned, balance);

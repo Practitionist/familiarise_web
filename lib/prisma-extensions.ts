@@ -122,6 +122,7 @@ export const moneyResultExtensions = {
   recordingPurchase: { amountPaise: f("amountPaise") },
   multipartUpload: { sizeBytes: f("sizeBytes") },
   digitalProduct: { pricePaise: f("pricePaise") },
+  digitalProductPriceChange: { pricePaise: f("pricePaise") },
   digitalProductAsset: { sizeBytes: f("sizeBytes") },
   digitalProductPurchase: { amountPaise: f("amountPaise") },
   payment: {
@@ -137,7 +138,16 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     exchangeRateAtRefund: dn("exchangeRateAtRefund"),
   },
-  dispute: { amountPaise: f("amountPaise") },
+  parkedCapture: {
+    amountMinor: f("amountMinor"),
+    refundedMinor: f("refundedMinor"),
+    claimAmountMinor: fn("claimAmountMinor"),
+  },
+  parkedCaptureRefund: { amountMinor: f("amountMinor") },
+  dispute: {
+    amountPaise: f("amountPaise"),
+    deductedAmountPaise: fn("deductedAmountPaise"),
+  },
   consultantEarnings: {
     grossAmount: f("grossAmount"),
     platformFeePaise: f("platformFeePaise"),

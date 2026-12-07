@@ -65,13 +65,25 @@ const mockTx = {
       disputes: [],
     })),
     updateMany: (args: Parameters<typeof mockStamp>[0]) => mockStamp(args),
+    // No owed refund on the payment for the seat's sessions.
+    findMany: jest.fn(async () => [
+      { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
+    ]),
   },
+  // The removed seat's row, read with every seat the share sizes.
   appointmentParticipant: {
-    findUnique: jest.fn(async () => ({
-      createdAt: mockSeat.boughtAt,
-      sessionsPurchased: mockSeat.sessionsPurchased,
-    })),
+    findMany: jest.fn(async () => [
+      {
+        appointmentId: "appt-1",
+        userId: "learner-1",
+        createdAt: mockSeat.boughtAt,
+        holdStartedAt: null,
+        sessionsPurchased: mockSeat.sessionsPurchased,
+      },
+    ]),
   },
+  // No dispute on the payment.
+  dispute: { findMany: jest.fn(async () => []) },
   appointment: {
     findMany: jest.fn(async () => [
       {
@@ -90,7 +102,11 @@ const mockTx = {
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
   consultantEarnings: { findMany: jest.fn(async () => []) },
   organizationEarnings: { findMany: jest.fn(async () => []) },
-  systemEvent: { create: jest.fn(async (_args: { data: unknown }) => ({})) },
+  systemEvent: {
+    create: jest.fn(async (_args: { data: unknown }) => ({})),
+    // No held top-up on the payment for the seat's share to settle.
+    findMany: jest.fn(async () => []),
+  },
 };
 
 jest.mock("@/lib/prisma", () => ({

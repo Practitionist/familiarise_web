@@ -6,6 +6,7 @@ import {
   requireProductManager,
 } from "@/lib/digital-products/creator";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
+import { recordPublicationPriceTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 
@@ -30,15 +31,20 @@ export async function POST(_request: Request, { params }: RouteParams) {
   // Under the file-set lock, so a file removal cannot empty the product mid-publish.
   const published = await prisma.$transaction(async (tx) => {
     await lockDigitalProductRow(tx, productId);
-    return tx.digitalProduct.updateMany({
+    const publishedAt = new Date();
+    const flipped = await tx.digitalProduct.updateMany({
       where: {
         id: productId,
         status: { in: ["DRAFT", "ARCHIVED"] },
         takenDownAt: null,
         assets: { some: { status: "VERIFIED" } },
       },
-      data: { status: "PUBLISHED", publishedAt: new Date(), archivedAt: null },
+      data: { status: "PUBLISHED", publishedAt, archivedAt: null },
     });
+    if (flipped.count === 1) {
+      await recordPublicationPriceTx(tx, productId, publishedAt);
+    }
+    return flipped;
   });
   if (published.count === 0) {
     return owned.product.status === "PUBLISHED"

@@ -18,6 +18,7 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   restoreEarningsHold: jest.fn(),
 }));
 
+import "../fixtures/no-open-dispute";
 import { restoreRescheduledBooking } from "@/lib/booking/reschedule-restore";
 import type { Tx } from "@/lib/prisma";
 
@@ -95,5 +96,49 @@ it("a hold paid for since the release comes back confirmed", async () => {
   expect(transitionOccurrenceCompletion.mock.calls[0][1]).toMatchObject({
     where: { id: { in: ["hold-1"] } },
     data: { isTentative: false },
+  });
+});
+
+it("on a booking under a payment dispute, puts nothing back: the released sessions return to the plan at nobody's cost", async () => {
+  const guard = jest.requireMock("../../lib/payments/dispute-guard") as {
+    bookingIsFrozen: jest.Mock;
+  };
+  guard.bookingIsFrozen.mockResolvedValueOnce(true);
+  transitionOccurrenceCompletion.mockClear();
+  const updateMany = jest.fn();
+  const tx = {
+    rescheduleRequest: {
+      findUnique: jest.fn(async () => ({ releasedSessions: [] })),
+      updateMany,
+    },
+    payment: { count: jest.fn(async () => 0) },
+  };
+
+  const restored = await restoreRescheduledBooking(
+    tx as unknown as Tx,
+    {
+      id: "req-1",
+      appointmentId: "appt-1",
+      createdAt: new Date(),
+      originStatus: null,
+      releasedOccurrenceIds: ["firm-1", "hold-2"],
+      appointment: null,
+    },
+    { actorUserId: null, reason: "Proposal lapsed", op: "test" },
+  );
+
+  expect(restored).toBe(0);
+  expect(
+    transitionOccurrenceCompletion.mock.calls.map(([, args]) => args),
+  ).toEqual([
+    expect.objectContaining({
+      where: { id: { in: ["firm-1", "hold-2"] } },
+      to: "CANCELLED",
+      fromIn: ["RESCHEDULED"],
+    }),
+  ]);
+  expect(updateMany).toHaveBeenCalledWith({
+    where: { id: "req-1", resolutionNote: null },
+    data: { resolutionNote: "PAYMENT_DISPUTE_OPENED" },
   });
 });

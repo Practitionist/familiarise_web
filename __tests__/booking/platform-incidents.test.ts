@@ -254,7 +254,14 @@ function occ(
       trial: null,
       subscription: null,
       class: null,
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(-60) }],
+      participants: [
+        {
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(-60),
+          holdStartedAt: null,
+        },
+      ],
       payment: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
@@ -340,7 +347,14 @@ describe("remedy rows", () => {
   it("skips a seat bought after the session started", () => {
     const late = occ({
       webinarId: "w",
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(5) }],
+      participants: [
+        {
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(5),
+          holdStartedAt: null,
+        },
+      ],
     });
     expect(remedyRowsFor(late, "inc-1", at(0))).toEqual([]);
   });
@@ -701,8 +715,9 @@ describe("readers that must count incident refunds and skip incident strikes", (
     await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(
       10_000,
     );
-    expect(db.refund.findMany.mock.calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "incident:" },
+    expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
+      paymentId: { in: ["pay-1"] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
     });
   });
 

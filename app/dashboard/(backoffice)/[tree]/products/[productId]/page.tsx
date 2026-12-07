@@ -9,6 +9,7 @@ import {
   TAKEN_DOWN,
 } from "@/components/dashboard/backoffice/products/product-labels";
 import { TakedownProductButton } from "@/components/dashboard/backoffice/products/TakedownProductButton";
+import { ProductReviewActions } from "@/components/dashboard/backoffice/products/ProductReviewActions";
 import {
   DashboardContent,
   PageHeader,
@@ -39,7 +40,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const metadata: Metadata = { title: "Product — Familiarise" };
 
-/** One product: its facts, every file version and every report, with the takedown door. */
+/** One product: its facts, file versions, reports and reviews, with the takedown and review doors. */
 export default async function BackofficeProductDetailPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string; productId: string }> }>) {
@@ -49,8 +50,8 @@ export default async function BackofficeProductDetailPage({
   if (!id.success) notFound();
   const product = await readProductDetail(id.data);
   if (!product) notFound();
-  const canTakeDown =
-    can(cap, "moderation.manage") && product.takenDownAt === null;
+  const canModerate = can(cap, "moderation.manage");
+  const canTakeDown = canModerate && product.takenDownAt === null;
 
   return (
     <>
@@ -207,6 +208,91 @@ export default async function BackofficeProductDetailPage({
                   <TableCell>
                     <OperatorTimeStack value={r.resolvedAt} fallback="Open" />
                   </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Section>
+
+        <Section title="Reviews" className="mt-6">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Author</TableHead>
+                <TableHead>Rating</TableHead>
+                <TableHead>Review</TableHead>
+                <TableHead>Seller reply</TableHead>
+                <TableHead>Report</TableHead>
+                <TableHead>State</TableHead>
+                {canModerate ? <TableHead>Actions</TableHead> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {product.reviews.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-muted-foreground">
+                    No reviews yet.
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              {product.reviews.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>
+                    <PersonCell person={r.buyer} />
+                    <OperatorTimeStack value={r.createdAt} />
+                  </TableCell>
+                  <TableCell>{r.rating} / 5</TableCell>
+                  <TableCell className="max-w-96 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {r.body ?? "—"}
+                    {r.revisionNo > 1 ? (
+                      <div className="text-xs text-muted-foreground">
+                        Edited
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="max-w-72 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {r.replyBody ?? "—"}
+                    {r.replyRemovedAt ? (
+                      <div className="text-xs text-muted-foreground">
+                        Removed by staff
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="max-w-72 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {r.reportReason ?? "—"}
+                    {r.reportedAt ? (
+                      <div className="text-xs text-muted-foreground">
+                        {r.reportResolvedAt ? "Resolved" : "Open"}
+                      </div>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    {r.removedAt ? (
+                      <>
+                        Removed
+                        <div className="text-xs text-muted-foreground">
+                          {r.removalReason}
+                        </div>
+                      </>
+                    ) : (
+                      "Shown"
+                    )}
+                  </TableCell>
+                  {canModerate ? (
+                    <TableCell>
+                      <ProductReviewActions
+                        review={{
+                          id: r.id,
+                          removed: r.removedAt !== null,
+                          openReport:
+                            r.reportedAt !== null &&
+                            r.reportResolvedAt === null,
+                          liveReply:
+                            r.replyBody !== null && r.replyRemovedAt === null,
+                        }}
+                      />
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>

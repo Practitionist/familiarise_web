@@ -18,6 +18,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     refund: { findMany: jest.fn(), findUnique: jest.fn() },
     payment: { findMany: jest.fn() },
+    parkedCaptureRefund: { findMany: jest.fn(async () => []) },
   },
 }));
 

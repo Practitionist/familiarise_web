@@ -14,6 +14,7 @@ import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
 import { reportSentryError } from "@/lib/observability/report";
+import { reminderRunNeedsAttention } from "@/lib/digital-products/review-reminder-result";
 import type { FrozenWallet } from "@/lib/payments/wallet-freeze";
 import type { Tx } from "@/lib/prisma";
 import type {
@@ -651,7 +652,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "create-payout-batch",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { runCreatePayoutBatches } =
             await import("@/lib/payments/payouts/scheduled-runs");
           // An admin-started batch names its maker, so maker-checker keeps that admin off its approval.
@@ -659,6 +660,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             limit: parseLimitParamOrDefault(req, MAX_PAYOUT_BATCH_UNITS),
             windowStart: parseWindowStartParam(req),
             createdBy: adminActorId(),
+            startedAt,
           });
         },
         summarize: (r) => ({
@@ -907,7 +909,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire recordings",
       description:
-        "Queue recording retention, abandoned upload and recordings bucket cleanup",
+        "Queue recording retention, expiry notices, abandoned upload and recordings bucket cleanup",
       category: "Recordings",
       manualRun: "inline",
     },
@@ -2290,6 +2292,44 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           errors: r.failed,
         }),
         failureMessage: "Failed to reconcile digital product storage",
+      }),
+  },
+
+  // @cleanup-twin remind-product-reviews
+  "remind-product-reviews": {
+    meta: {
+      title: "Product review reminders",
+      description:
+        "Tell each buyer once that they can rate a product they opened 5 to 30 days ago and have not reviewed",
+      category: "Cleanup",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun:
+        "Hourly and bounded; its one read of due purchases is the probe.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "remind-product-reviews",
+        run: async (req) => {
+          const { remindProductReviews, REVIEW_REMINDER_BATCH } =
+            await import("@/lib/digital-products/review-reminders");
+          return remindProductReviews({
+            limit: parseLimitParamOrDefault(req, REVIEW_REMINDER_BATCH),
+          });
+        },
+        summarize: (r) => ({
+          scanned: r.scanned,
+          reminded: r.reminded,
+          failed: r.failed,
+          expired: r.expired,
+          expiredHasMore: r.expiredHasMore,
+          hasMore: r.hasMore,
+        }),
+        // A purchase that aged out unreminded is a lost reminder, flagged once per run.
+        needsAttention: reminderRunNeedsAttention,
+        items: (r) => ({ processed: r.reminded, errors: r.failed }),
+        failureMessage: "Failed to send product review reminders",
       }),
   },
 

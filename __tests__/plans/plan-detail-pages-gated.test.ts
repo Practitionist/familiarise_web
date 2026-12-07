@@ -28,6 +28,7 @@ jest.mock("../../lib/data/plan-viewable", () => ({
 const mockSession = { user: { id: "user-1" } };
 jest.mock("../../lib/auth-server", () => ({
   getSession: jest.fn(() => Promise.resolve(mockSession)),
+  getOptionalSession: jest.fn(() => Promise.resolve(mockSession)),
 }));
 
 // The team projection imports the client; with no team it never queries.
@@ -191,7 +192,16 @@ describe("event detail pages hand down only the viewer's own seat", () => {
   it("webinar page asks about the signed-in viewer and passes the answer down", async () => {
     mockGetWebinarPlanDetail.mockResolvedValue({
       ...hiddenPlan,
-      webinars: [{ id: "w1", appointment: { id: "appt-1", occurrences: [] } }],
+      webinars: [
+        {
+          id: "w1",
+          appointment: {
+            id: "appt-1",
+            occurrences: [],
+            _count: { participants: 0 },
+          },
+        },
+      ],
     });
     mockViewerSeatAppointmentIds.mockResolvedValue(["appt-1"]);
     mockViewerWaitlistAppointmentIds.mockResolvedValue(["appt-1"]);
