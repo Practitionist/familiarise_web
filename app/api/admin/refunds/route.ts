@@ -234,8 +234,8 @@ const refundDoor = withOpsAction(
           keepSeatIfPartial: true,
           settlesOwedByHand: true,
           paysTopUp: body.paysTopUp,
-          // Priced unheld as a replay, so the writer may only answer the stored refund.
-          replayOnly: priced?.replay === true,
+          // A replay, whether pricing or the run saw it, may only answer the stored refund.
+          replayOnly: priced?.replay === true || !!replay,
         }).catch((err: unknown) =>
           refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
         );

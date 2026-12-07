@@ -295,6 +295,44 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     expect(mockRefundable).not.toHaveBeenCalled();
   });
 
+  // A double-click: the first click's refund lands between pricing and the run's door check.
+  it("a replay the run sees but pricing did not may still only answer the stored refund", async () => {
+    mockRefundable.mockResolvedValue(2_000_000);
+    jest
+      .mocked(assertRefundDoorOpen)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ amountPaise: 2_000_000 });
+    expect((await direct({})).status).toBe(200);
+    expect(lastSent()).toMatchObject({
+      amountPaise: undefined,
+      replayOnly: true,
+    });
+  });
+
+  it("the legacy door sends a replay the run sees but pricing did not as replay-only", async () => {
+    mockRefundable.mockResolvedValue(2_000_000);
+    jest
+      .mocked(assertRefundDoorOpen)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ amountPaise: 2_000_000 });
+    const res = await legacy(
+      new NextRequest("https://x.test/api/admin/refunds", {
+        method: "POST",
+        headers: { "idempotency-key": "admin-refund-key-0002" },
+        body: JSON.stringify({
+          paymentId: "pay_1",
+          reason: "learner asked for a refund",
+        }),
+      }),
+      { params: Promise.resolve({}) },
+    );
+    expect(res.status).toBe(200);
+    expect(lastSent()).toMatchObject({
+      amountPaise: undefined,
+      replayOnly: true,
+    });
+  });
+
   it("the legacy door's approved full refund sends the approved amount", async () => {
     mockRefundable.mockResolvedValue(3_000_000);
     await legacy.executeApproved({
