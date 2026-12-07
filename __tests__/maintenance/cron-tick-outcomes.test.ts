@@ -237,6 +237,42 @@ describe("ticker execution outcomes", () => {
     expect(unknown.oldestPendingAgeS).toBeUndefined();
   });
 
+  it("sends its finish report before waiting on the background history, so a slow history read cannot lose the idle evidence", async () => {
+    const calls: string[] = [];
+    let answerHistory: () => void = () => {};
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") {
+          calls.push(init?.method ?? "POST");
+          return init?.method === "PATCH"
+            ? new Response(
+                JSON.stringify({
+                  recorded: true,
+                  pendingAges: null,
+                  sampledAt: null,
+                }),
+              )
+            : new Response(JSON.stringify({ claim: "owned", idle: [] }));
+        }
+        if (url.pathname === "/api/health/jobs/streaks") {
+          calls.push("history");
+          await new Promise<void>((resolve) => (answerHistory = resolve));
+          return new Response("{}");
+        }
+        return new Response("{}", {
+          status: url.pathname.includes("-background") ? 202 : 200,
+        });
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    const tick = ticker.default(new Request("https://tick.test"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual(["POST", "PATCH", "history"]);
+    answerHistory();
+    await tick;
+  });
+
   it("stands down on an already-claimed slot and retries a connection failure once", async () => {
     const duplicate = jest.fn(async (input: string | URL | Request) =>
       String(input).includes("/api/health/jobs/tick")

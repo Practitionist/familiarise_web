@@ -901,6 +901,15 @@ export default async function cronTick(
     held: lockHeld.length,
     failed: failed.length,
   };
+  // Sent beside the history read: the report is the only durable record of the idle skips.
+  const finishing = reportTickFinish(
+    baseUrl,
+    secret,
+    tickId,
+    attempt,
+    { ...report, durationMs: Date.now() - started },
+    started + 26_000,
+  );
 
   for (const name of await failedBackgroundTargets(accepted, {
     baseUrl,
@@ -916,14 +925,7 @@ export default async function cronTick(
   }
 
   const durationMs = Date.now() - started;
-  const sample = await reportTickFinish(
-    baseUrl,
-    secret,
-    tickId,
-    attempt,
-    { ...report, durationMs },
-    started + 26_000,
-  );
+  const sample = await finishing;
   const body: TickBody = {
     event: "cron-tick",
     tickId,
