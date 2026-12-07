@@ -25,10 +25,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 }));
 
 const mockAuditCreate = jest.fn(async (_args: unknown) => ({ id: "ops-1" }));
+const mockAuditSettle = jest.fn(async (_args: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    opsActionLog: { create: (args: unknown) => mockAuditCreate(args) },
+    opsActionLog: {
+      create: (args: unknown) => mockAuditCreate(args),
+      updateMany: (args: unknown) => mockAuditSettle(args),
+    },
   },
 }));
 
@@ -53,6 +57,7 @@ const post = (body: unknown) =>
 beforeEach(() => {
   jest.restoreAllMocks();
   mockAuditCreate.mockClear();
+  mockAuditSettle.mockClear();
   mockGate.mockClear();
   mockViewer.role = "ADMIN";
   mockProduction.mockReturnValue(true);
@@ -92,7 +97,7 @@ describe("GET", () => {
 });
 
 describe("POST", () => {
-  it("sets the key and records one audit row with before and after", async () => {
+  it("records the intent, sets the key, then settles the one audit row as SUCCEEDED", async () => {
     await redis.set(KEY, "paused-prelaunch");
 
     const res = await post({ platform: "netlify", reason: "Go-live resume" });
@@ -101,7 +106,10 @@ describe("POST", () => {
     expect(await res.json()).toMatchObject({ value: "netlify" });
     expect(await redis.get(KEY)).toBe("netlify");
     expect(mockAuditCreate).toHaveBeenCalledTimes(1);
-    expect(mockAuditCreate.mock.calls[0][0]).toMatchObject({
+    const intent = mockAuditCreate.mock.calls[0][0] as {
+      data: { id: string };
+    };
+    expect(intent).toMatchObject({
       data: {
         actorUserId: "admin-1",
         actorRole: "ADMIN",
@@ -111,9 +119,27 @@ describe("POST", () => {
         targetId: KEY,
         reason: "Go-live resume",
         before: { value: "paused-prelaunch" },
-        after: { value: "netlify", status: "SUCCEEDED" },
+        after: { value: "netlify", status: "REQUESTED" },
       },
     });
+    expect(mockAuditSettle).toHaveBeenCalledWith({
+      where: {
+        id: intent.data.id,
+        after: { path: ["status"], equals: "REQUESTED" },
+      },
+      data: { after: { value: "netlify", status: "SUCCEEDED" } },
+    });
+  });
+
+  it("writes nothing and answers 503 when the audit intent cannot be stored", async () => {
+    mockAuditCreate.mockRejectedValueOnce(new Error("db down"));
+
+    const res = await post({ platform: "paused-prelaunch", reason: "Pause" });
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe("FLEET_SWITCH_AUDIT_UNAVAILABLE");
+    expect(await redis.get(KEY)).toBeNull();
+    expect(mockAuditSettle).not.toHaveBeenCalled();
   });
 
   it("refuses a value outside the documented list, or a missing reason, before any write", async () => {
@@ -149,7 +175,7 @@ describe("POST", () => {
     expect(mockAuditCreate).not.toHaveBeenCalled();
   });
 
-  it("records a FAILED row and answers 503 when the write fails", async () => {
+  it("settles the row as FAILED and answers 503 when the write fails", async () => {
     jest.spyOn(redis, "set").mockRejectedValueOnce(new Error("upstash down"));
 
     const res = await post({ platform: "netlify", reason: "Resume fleet" });
@@ -157,8 +183,17 @@ describe("POST", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).code).toBe("FLEET_SWITCH_UNAVAILABLE");
     expect(mockAuditCreate).toHaveBeenCalledTimes(1);
-    expect(mockAuditCreate.mock.calls[0][0]).toMatchObject({
+    expect(mockAuditSettle.mock.calls[0][0]).toMatchObject({
       data: { after: { value: "netlify", status: "FAILED" } },
     });
+  });
+
+  it("answers the write's real outcome even when settling the row fails", async () => {
+    mockAuditSettle.mockRejectedValueOnce(new Error("db blip"));
+
+    const res = await post({ platform: "netlify", reason: "Resume fleet" });
+
+    expect(res.status).toBe(200);
+    expect(await redis.get(KEY)).toBe("netlify");
   });
 });

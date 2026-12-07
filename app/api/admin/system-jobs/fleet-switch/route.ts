@@ -2,9 +2,11 @@
  * GET/POST /api/admin/system-jobs/fleet-switch — read and set the fleet switch
  * `ops:active_cron_platform`, which decides whether the Netlify ticker runs the
  * job fleet. A set needs a reason, runs only on the production deploy (the key
- * is shared), and leaves one `OpsActionLog` row, SUCCEEDED or FAILED.
+ * is shared), and leaves one `OpsActionLog` row: REQUESTED before the write,
+ * then settled SUCCEEDED or FAILED.
  */
 
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -82,40 +84,71 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const { platform, reason } = parsed.data;
   const actor = opsActorOf(auth.session);
-  let before: string | null = null;
-  let succeeded = false;
-  try {
-    before = await readValue();
-    await redis.set(ACTIVE_PLATFORM_KEY, platform);
-    succeeded = true;
-  } catch {
-    // The row below records the attempt; the operator re-reads the key before retrying.
-  }
-
-  // A lost audit row is reported, never turned into a failure of a write that already happened.
-  await recordOpsAction(prisma, {
-    actorUserId: actor.userId,
-    actorRole: actor.role,
-    surface: "systemJobs.manage",
-    action: "fleet-switch.set",
-    targetKind: "FleetSwitch",
-    targetId: ACTIVE_PLATFORM_KEY,
-    reason,
-    before: { value: before },
-    after: { value: platform, status: succeeded ? "SUCCEEDED" : "FAILED" },
-  }).catch((logErr: unknown) =>
-    reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
+  const unavailable = NextResponse.json(
+    {
+      error:
+        "The fleet switch could not be set. Read it again before retrying.",
+      code: "FLEET_SWITCH_UNAVAILABLE",
+    },
+    { status: 503, headers: HEADERS },
   );
 
-  if (!succeeded) {
+  let before: string | null;
+  try {
+    before = await readValue();
+  } catch {
+    return unavailable;
+  }
+
+  // The intent row is written before the key, so no set happens unaudited.
+  const opsActionId = randomUUID();
+  try {
+    await recordOpsAction(prisma, {
+      id: opsActionId,
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      surface: "systemJobs.manage",
+      action: "fleet-switch.set",
+      targetKind: "FleetSwitch",
+      targetId: ACTIVE_PLATFORM_KEY,
+      reason,
+      before: { value: before },
+      after: { value: platform, status: "REQUESTED" },
+    });
+  } catch (err) {
+    reportSentryError(err, { subsystem: "admin", op: "ops-log" });
     return NextResponse.json(
       {
-        error:
-          "The fleet switch could not be set. Read it again before retrying.",
-        code: "FLEET_SWITCH_UNAVAILABLE",
+        error: "The audit row could not be written, so the switch was not set.",
+        code: "FLEET_SWITCH_AUDIT_UNAVAILABLE",
       },
       { status: 503, headers: HEADERS },
     );
   }
+
+  let succeeded = false;
+  try {
+    await redis.set(ACTIVE_PLATFORM_KEY, platform);
+    succeeded = true;
+  } catch {
+    // Settled as FAILED below; the operator re-reads the key before retrying.
+  }
+
+  // A row left REQUESTED still says the set was attempted; a failed settle never changes the answer.
+  await prisma.opsActionLog
+    .updateMany({
+      where: {
+        id: opsActionId,
+        after: { path: ["status"], equals: "REQUESTED" },
+      },
+      data: {
+        after: { value: platform, status: succeeded ? "SUCCEEDED" : "FAILED" },
+      },
+    })
+    .catch((logErr: unknown) =>
+      reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
+    );
+
+  if (!succeeded) return unavailable;
   return NextResponse.json(view(platform), { headers: HEADERS });
 }
