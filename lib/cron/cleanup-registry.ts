@@ -2813,10 +2813,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "sweep-orphaned-topup-captures",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sweepOrphanedTopupCaptures } =
             await import("@/scripts/cleanup/sweep-orphaned-topup-captures");
-          return sweepOrphanedTopupCaptures({ limit: parseLimitParam(req) });
+          return sweepOrphanedTopupCaptures({
+            limit: parseLimitParam(req),
+            startedAt,
+          });
         },
         summarize: (r) => ({
           scanned: r.scanned,

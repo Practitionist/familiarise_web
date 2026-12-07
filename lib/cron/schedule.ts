@@ -151,6 +151,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "detect-consultant-no-shows": 10,
   "alert-orphaned-payments": 10,
   "reconcile-orphaned-payments": 10,
+  "sweep-orphaned-topup-captures": 25,
   "reconcile-refunds": 10,
   "reconcile-org-invoice-payments": 5,
   "support-sla-sweep": 20,
@@ -628,6 +629,8 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "process-payouts": 24_000,
   "handle-stuck-payouts": 24_000,
   "reconcile-payout-status": 24_000,
+  // A row started by the 16 s start deadline, its gateway read bounded by it, ends inside this.
+  "sweep-orphaned-topup-captures": 24_000,
   "gst-outward-register-export": 24_000,
   "create-payout-batch": 20_000,
   "settle-invoice-accruals": 20_000,

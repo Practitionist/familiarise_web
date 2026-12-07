@@ -79,6 +79,14 @@ describe("cron-tick targetRequest", () => {
     });
   });
 
+  // A row it starts by the 16 s start deadline, gateway read included, ends inside the 24 s abort.
+  it("gives the orphan top-up sweep the draining budget and the sibling's slice", () => {
+    expect(targetRequest(base, "sweep-orphaned-topup-captures")).toEqual({
+      url: "https://site.test/api/cleanup/sweep-orphaned-topup-captures?limit=25",
+      timeoutMs: 24_000,
+    });
+  });
+
   // Booking sweeps with per-row outbox staging or gateway refunds get the 20 s
   // tier; the other two keep the 15 s default.
   it("gives the outbox-staging and refund sweeps 20 s, the rest 15 s", () => {

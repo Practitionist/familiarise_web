@@ -9,6 +9,8 @@ import {
   confirmTopUp,
   parseMintedOrderId,
 } from "@/lib/api/organizations/wallet";
+import { PARKED_TOPUP_NOTE } from "@/lib/backoffice/queue-predicates";
+import { startDeadline } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
 import { reportSentryError } from "@/lib/observability/report";
@@ -31,13 +33,12 @@ export interface TopupCaptureSweepOptions {
   /** Long tail — the money is real; don't silently drop very old captures. */
   maxAgeHours?: number;
   limit?: number;
+  /** When the request began; no row starts after the run's start deadline. */
+  startedAt?: number;
 }
 
 const DEFAULT_GRACE_MINUTES = 5;
 const DEFAULT_MAX_AGE_HOURS = 720; // 30 days
-
-/** Row-note marker of a parked capture; the sweep never selects such a row again. */
-const CAPTURE_MISMATCH_NOTE = "capture amount mismatch, parked";
 
 /** Shared by the sweep's query and the ticker's idle probe. */
 function orphanedTopupCaptureWhere(
@@ -50,10 +51,7 @@ function orphanedTopupCaptureWhere(
     providerPaymentId: { not: null },
     capturedAt: { lt: captureBefore, gte: tooOld },
     // The explicit null arm keeps null-notes rows: SQL `NOT (NULL LIKE ...)` is NULL.
-    OR: [
-      { notes: null },
-      { NOT: { notes: { contains: CAPTURE_MISMATCH_NOTE } } },
-    ],
+    OR: [{ notes: null }, { NOT: { notes: { contains: PARKED_TOPUP_NOTE } } }],
   };
 }
 
@@ -91,7 +89,8 @@ async function sweepOrphanedTopupCapturesUnlocked(
 ): Promise<TopupCaptureSweepResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_GRACE_MINUTES;
   const maxAgeHours = opts.maxAgeHours ?? DEFAULT_MAX_AGE_HOURS;
-  const limit = opts.limit ?? 200;
+  const limit = opts.limit ?? 25;
+  const pastDeadline = startDeadline(opts.startedAt);
   const now = Date.now();
   const captureBefore = new Date(now - graceMinutes * 60_000);
   const tooOld = new Date(now - maxAgeHours * 3_600_000);
@@ -120,6 +119,8 @@ async function sweepOrphanedTopupCapturesUnlocked(
   let stillFailing = 0;
 
   for (const t of orphans) {
+    // A row not started is untouched and found again on the next run.
+    if (pastDeadline()) break;
     try {
       const orderId = parseMintedOrderId(t.notes);
       if (!orderId) {
@@ -129,8 +130,11 @@ async function sweepOrphanedTopupCapturesUnlocked(
         );
         continue;
       }
-      // A failed read throws before any write, so the row waits for the next run.
-      const holding = await readRazorpayOrderHolding(orderId);
+      // Bounded by the start deadline; a failed or timed-out read throws before any write, so the row waits for the next run.
+      const holding = await readRazorpayOrderHolding(
+        orderId,
+        Math.max(1, (pastDeadline.until ?? Date.now()) - Date.now()),
+      );
       if (holding.kind !== "captured") {
         stillFailing++;
         errors.push(
@@ -231,7 +235,8 @@ async function parkMismatch(
       notes: t.notes,
     },
     data: {
-      notes: `${t.notes}; ${CAPTURE_MISMATCH_NOTE}: captured ${holding.amountPaise} paise as ${holding.paymentId}`,
+      // `parkedTopUpNote` reads this format back for the Stuck work queue.
+      notes: `${t.notes}; ${PARKED_TOPUP_NOTE}: captured ${holding.amountPaise} paise as ${holding.paymentId} at ${new Date().toISOString()}`,
     },
   });
   return parked.count === 1;

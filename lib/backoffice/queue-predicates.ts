@@ -80,6 +80,32 @@ export const parkedCaptureSince = (p: {
   createdAt: Date;
 }): Date => p.capturedAt ?? p.createdAt;
 
+/** The note marker the orphan top-up sweep writes on a capture whose amount differs from the authorised one. */
+export const PARKED_TOPUP_NOTE = "capture amount mismatch, parked";
+
+/** Top-ups parked on an amount mismatch: never credited, never swept again; the Stuck work queue reads this. */
+export const PARKED_TOPUP_WHERE: Prisma.WalletTopUpWhereInput = {
+  status: { in: ["PENDING", "FAILED"] },
+  providerPaymentId: { not: null },
+  notes: { contains: PARKED_TOPUP_NOTE },
+};
+
+const PARKED_TOPUP_NOTE_RE = new RegExp(
+  `${PARKED_TOPUP_NOTE}: captured (\\d+) paise as \\S+ at (\\S+)`,
+);
+
+/** The captured amount and park time the sweep wrote; null when the note does not carry them. */
+export function parkedTopUpNote(
+  notes: string | null,
+): { capturedPaise: number; parkedAt: Date } | null {
+  const m = PARKED_TOPUP_NOTE_RE.exec(notes ?? "");
+  if (!m) return null;
+  const parkedAt = new Date(m[2]);
+  return Number.isNaN(parkedAt.getTime())
+    ? null
+    : { capturedPaise: Number(m[1]), parkedAt };
+}
+
 // Payouts: `payoutListWhere({ status: "PENDING" })` in
 // lib/api/operators/payouts.ts, the Awaiting approval tab's own builder.
 

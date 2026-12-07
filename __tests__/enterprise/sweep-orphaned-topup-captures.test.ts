@@ -91,7 +91,7 @@ describe("sweepOrphanedTopupCaptures", () => {
       stillFailing: 0,
       parked: 0,
     });
-    expect(mockHolding).toHaveBeenCalledWith("order_A1");
+    expect(mockHolding).toHaveBeenCalledWith("order_A1", expect.any(Number));
     expect(mockConfirm).toHaveBeenCalledWith(expect.anything(), {
       providerOrderId: "we_1",
       providerPaymentId: "pay_1",
@@ -160,6 +160,7 @@ describe("sweepOrphanedTopupCaptures", () => {
     });
     expect(park.data.notes).toContain(PARK_NOTE);
     expect(park.data.notes).toContain("80000");
+    expect(park.data.notes).toMatch(/as pay_1 at \d{4}-\d{2}-\d{2}T/);
     expect(mockAudit).toHaveBeenCalledTimes(1);
     expect(mockAudit.mock.calls[0][0].data).toMatchObject({
       organizationId: "org_1",
@@ -248,18 +249,56 @@ describe("sweepOrphanedTopupCaptures", () => {
     expect(mockConfirm).not.toHaveBeenCalled();
   });
 
-  it("a failed gateway read leaves the row for the next run", async () => {
-    mockFindMany.mockResolvedValue([orphan()]);
-    mockHolding.mockRejectedValue(new Error("ETIMEDOUT"));
+  it("a gateway read that times out inside the run's budget is retried next run, never parked", async () => {
+    mockFindMany.mockResolvedValue([orphan({ amountPaise: 100000 })]);
+    mockHolding.mockRejectedValue(
+      new Error("Razorpay orders.fetchPayments timed out after 16000ms"),
+    );
     mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
 
-    const r = await sweepOrphanedTopupCaptures();
+    const r = await sweepOrphanedTopupCaptures({ startedAt: Date.now() });
 
+    const timeoutMs = mockHolding.mock.calls[0][1];
+    expect(timeoutMs).toBeGreaterThanOrEqual(1);
+    expect(timeoutMs).toBeLessThanOrEqual(16_000);
     expect(r).toMatchObject({ stillFailing: 1, recredited: 0, parked: 0 });
-    expect(r.errors[0]).toContain("ETIMEDOUT");
+    expect(r.errors[0]).toContain("timed out");
     expect(mockConfirm).not.toHaveBeenCalled();
     expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("stops starting rows at the run's start deadline and leaves the rest untouched for the next run", async () => {
+    let clock = 1_000_000_000_000;
+    const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      mockFindMany.mockResolvedValue([
+        orphan(),
+        orphan({
+          id: "wt_2",
+          providerOrderId: "we_2",
+          providerPaymentId: "pay_2",
+          notes: "razorpay_order=order_B2",
+        }),
+      ]);
+      mockHolding.mockImplementation(async () => {
+        clock += 17_000;
+        return { kind: "captured", paymentId: "pay_1", amountPaise: 50000 };
+      });
+      mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 100000 });
+
+      const r = await sweepOrphanedTopupCaptures({ startedAt: clock });
+
+      expect(mockHolding).toHaveBeenCalledTimes(1);
+      expect(mockHolding).toHaveBeenCalledWith("order_A1", 16_000);
+      expect(mockConfirm).toHaveBeenCalledTimes(1);
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+      expect(r).toMatchObject({ scanned: 2, recredited: 1, stillFailing: 0 });
+      expect(mockFindMany.mock.calls[0][0].take).toBe(25);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it.each([{ kind: "empty", onlyFailed: false }, { kind: "live" }])(
