@@ -5,7 +5,7 @@ type: reference
 
 # Lock-hold measurement and static-egress verification (2026-10-31)
 
-This report holds the last two experiments of the 2026-10-31 job-runtime series. Part A measures how long a row lock is held when the transaction runs from Frankfurt or from a laptop, and how long a competing user update waits. Part B checks which hosts can give a fixed outbound IP address, with the vendor page for each claim. The explanation and the decision context are in [Background-job runtime options](../../14-background-job-runtime-options.md). Statuses use the labels CONFIRMED (read on an official page) and UNVERIFIED (no primary source was read).
+This report holds the last two experiments of the 2026-10-31 job-runtime series. Part A measures how long a row lock is held when the transaction runs from Frankfurt or from a laptop, and how long a competing user update waits. Part B checks which hosts can give a fixed outbound IP address, with the vendor page for each claim. The explanation and the decision context are in [Background-job runtime options](../../06-background-job-runtime-options.md). Statuses use the labels CONFIRMED (read on an official page) and UNVERIFIED (no primary source was read).
 
 ## Part A: lock-hold and interference
 

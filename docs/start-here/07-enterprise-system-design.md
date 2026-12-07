@@ -2162,7 +2162,7 @@ Every attempt retains its exact bucket/path owner for seven days, including fail
 | Deployment/rollback          | Additive owner table before the new reader; no retrospective adoption | Owner applies only reviewed additive SQL and reads back the catalog; reset mock data before cutover and preserve ownership on rollback |
 | Large organizations          | One selected bundle is built in memory                                | Measure representative size, runtime, transport and outage catch-up                                                                    |
 
-The exact rollout and failure contracts live in [data exports](../enterprise/40-compliance-and-data/03-data-export.md), [worker recovery](../maintenance/12-worker-recovery.md) and [operating gates](../maintenance/13-readiness-and-operating-gates.md). Code and mocked tests establish implementation behavior; they do not establish the applied schema, deployed throughput, storage permissions or recipient receipt.
+The exact rollout and failure contracts live in [data exports](../enterprise/40-compliance-and-data/03-data-export.md), [worker recovery](../jobs/04-worker-recovery.md) and [operating gates](../jobs/05-readiness-and-operating-gates.md). Code and mocked tests establish implementation behavior; they do not establish the applied schema, deployed throughput, storage permissions or recipient receipt.
 
 #### 7.5.4. Privacy-safe audit surfaces
 
@@ -2278,7 +2278,7 @@ The ticker always responds successfully after target execution and reports failu
 
 #### 8.2.2. Batch schedules
 
-The active platform ticker owns every registered job, including audit pruning, consent retention and breach deadline alerts, money reconciliation, payouts and statutory exports, in bounded slices. GitHub Actions keeps CI/CD, the cron heartbeat, the live-database drift check and the security audit. A configured workflow does not prove a recent successful run. Read the executable schedules and the [job inventory](../maintenance/04-cron-jobs-reference.md) before changing ownership; a lease does not prevent sequential duplicate executions.
+The active platform ticker owns every registered job, including audit pruning, consent retention and breach deadline alerts, money reconciliation, payouts and statutory exports, in bounded slices. GitHub Actions keeps CI/CD, the cron heartbeat, the live-database drift check and the security audit. A configured workflow does not prove a recent successful run. Read the executable schedules and the [job inventory](../jobs/01-cron-jobs-reference.md) before changing ownership; a lease does not prevent sequential duplicate executions.
 
 | Work category            | Examples                                                        | Current scheduling shape                              | Recovery signal                                  |
 | ------------------------ | --------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------ |

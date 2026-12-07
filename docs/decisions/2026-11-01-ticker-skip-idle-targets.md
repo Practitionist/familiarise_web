@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-01. Ships in the pull request that adds this record.
 - **Date**: 2026-11-01
 - **Author**: Platform engineering
-- **Related**: [Ticker through launch, the scale path and the queue](2026-10-31-ticker-scale-path-and-queue.md), [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [Observability system design](../observability/00-system-design.md), [Billing guardrails](../../.claude/skills/billing-guardrails/SKILL.md)
+- **Related**: [Ticker through launch, the scale path and the queue](2026-10-31-ticker-scale-path-and-queue.md), [Job machinery catalog](../jobs/03-job-machinery-catalog.md), [Observability system design](../observability/00-system-design.md), [Billing guardrails](../../.claude/skills/billing-guardrails/SKILL.md)
 
 ## Context: the Netlify bill is counted in function invocations
 
@@ -61,7 +61,7 @@ Together these 36 jobs account for about 5,170 dispatches a month. The low-frequ
   - `app/api/health/jobs/streaks/route.ts`, where an idle skip ends a failure streak and sets `seenRecently`;
   - `lib/backoffice/job-run-metrics.ts`, last success and missed window, plus a 7-day `idleSkips` count shown as the "Idle skips" column in `components/dashboard/backoffice/JobRunMetrics.tsx`;
   - `app/api/health/route.ts`, where `readLatestCompletedCronExecutionAt` counts a claim row with `idleCount > 0` as liveness, because a bare claim proves only that the ticker fired.
-- **Generated reference.** `scripts/maintenance/generate-cron-reference.ts` adds an "Idle probe" column to `docs/maintenance/04-cron-jobs-reference.md`.
+- **Generated reference.** `scripts/maintenance/generate-cron-reference.ts` adds an "Idle probe" column to `docs/jobs/01-cron-jobs-reference.md`.
 - **Adding a job** now means writing the probe from the claim predicate, or stating why it always runs. See `.claude/skills/jobs/references/cron-ticker.md`.
 
 ## Billing rationale

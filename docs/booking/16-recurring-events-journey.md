@@ -508,7 +508,7 @@ Recurring events depend on these automated jobs:
 | `transfer-recordings`        | Every 15 min            | Queue one READY Stream recording copy to R2                                    | `netlify/functions/recording-transfer-background.mts`                                      |
 | `expire-recordings`          | 00:05, 01:05, 02:05 UTC | Queue bounded retention and asset cleanup                                      | `netlify/functions/stream-maintenance-background.ts` → `lib/stream/recording-retention.ts` |
 
-The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../maintenance/04-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
+The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../jobs/01-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
 
 ---
 

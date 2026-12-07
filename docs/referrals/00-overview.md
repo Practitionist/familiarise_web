@@ -106,4 +106,4 @@ Leftovers from that version that engineers may still meet and may delete when to
 - The `referrerReward` and `refereeReward` columns on `ReferralCode`. Nothing reads or writes them, and they are dropped in a later expand-and-contract step.
 - The `QUALIFIED`, `REWARDED` and `FRAUDULENT` values of `ReferralStatus`, and `Referral.organizationId`. No code path writes them; the status values are dropped in the same later step.
 - The `REFEREE_BONUS` credit source. The referee now receives a discount on the invoice and no credit row.
-- The `processQualifyingAction` function and the daily `scripts/referrals/expire-credits.ts` job. Both are gone. The cron reference in `docs/maintenance/04-cron-jobs-reference.md` still lists an `expire-credits` row that no longer matches the registry.
+- The `processQualifyingAction` function and the daily `scripts/referrals/expire-credits.ts` job. Both are gone. The cron reference in `docs/jobs/01-cron-jobs-reference.md` still lists an `expire-credits` row that no longer matches the registry.

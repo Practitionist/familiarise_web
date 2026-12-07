@@ -4,8 +4,8 @@ The scheduler supplies opportunities to work. Postgres owns the work and its
 history. A successful HTTP request, an acquired lease and a completed business
 obligation are three different observations. This guide explains the contracts
 used by the export, booking-expiry and invoice-capture workers; see the
-[generated inventory](04-cron-jobs-reference.md) for the complete configured
-roster and the [scheduler reference](10-cron-and-reconciliation-reference.md)
+[generated inventory](01-cron-jobs-reference.md) for the complete configured
+roster and the [scheduler reference](02-cron-and-reconciliation-reference.md)
 for dispatch, maintenance admission and lease behavior.
 
 ## Responsibilities and execution lanes
@@ -265,7 +265,7 @@ throughput, storage permissions, backlog drain or actual gateway behavior.
 
 Monitor configuration and human alert receipt remain separate deployment gates.
 The ticker missed-run email path has a verified receipt in the
-[operating guide](13-readiness-and-operating-gates.md#error-reporting-scheduler-absence-and-worker-completion);
+[operating guide](05-readiness-and-operating-gates.md#error-reporting-scheduler-absence-and-worker-completion);
 that receipt does not establish per-worker alert coverage. Existing
 storage/retention safety PRs, reminder recovery, lost invoice-order references,
 remaining Actions coverage, environment isolation and full-service restore proof

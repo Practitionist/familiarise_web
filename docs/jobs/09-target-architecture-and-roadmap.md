@@ -5,7 +5,7 @@ type: explanation
 
 # Target architecture and roadmap for the jobs subsystem
 
-This page opens with an executive summary of the problems, the experiments and the contenders, then describes a greenfield target design and the reversible path from today to it. The target design is a **proposal, not a decision**. The decision stays as the owner recorded it in [the evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md): launch on the Netlify ticker plus Background Functions, then choose between Vercel `bom1` with Workflows and a Mumbai VM with DBOS after two tests. Labels follow [page 14](./14-background-job-runtime-options.md): MEASURED, DOCS, ESTIMATE and UNVERIFIED. Anything described as planned does not exist in the repository yet.
+This page opens with an executive summary of the problems, the experiments and the contenders, then describes a greenfield target design and the reversible path from today to it. The target design is a **proposal, not a decision**. The decision stays as the owner recorded it in [the evidence and decision record](../decisions/2026-10-31-job-runtime-experiments.md): launch on the Netlify ticker plus Background Functions, then choose between Vercel `bom1` with Workflows and a Mumbai VM with DBOS after two tests. Labels follow [page 6](./06-background-job-runtime-options.md): MEASURED, DOCS, ESTIMATE and UNVERIFIED. Anything described as planned does not exist in the repository yet.
 
 ## 1. Executive summary
 
@@ -17,7 +17,7 @@ About 80 scheduled targets (`TARGETS` in `lib/cron/schedule.ts` is the exact lis
 
 1. **Distance to the database (MEASURED).** 62–64 ms per statement from Singapore to Mumbai, and about 700 ms of row-lock hold for a ten-statement transaction.
 2. **One database connection per function.** The database path saturates at about 300–500 concurrent users (issue #2466).
-3. **Ticker capacity.** The schedule keeps every tick under 12 jobs only through hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 16](./16-job-machinery-and-portability.md)).
+3. **Ticker capacity.** The schedule keeps every tick under 12 jobs only through hand-packed offsets, backed by about 2,000 lines of slicing and packing machinery ([page 8](./08-job-machinery-and-portability.md)).
 4. **Time limits.** Roughly 26–30 s for synchronous functions. Few jobs are long: typical p50 durations are 79–490 ms and the worst tick took 18.5 s.
 5. **RazorpayX needs a static IP**, which today means the F1 egress proxy (`RAZORPAYX_EGRESS_PROXY_URL`).
 
@@ -103,7 +103,7 @@ flowchart LR
 
 ### 2.4 The request-to-heartbeat sequence
 
-The diagram shows the flow in the proposal: a user request writes the row and enqueues the job in one transaction, a worker claims it, runs durable steps and sends a heartbeat. The measured basis is in [page 14](./14-background-job-runtime-options.md): transactional enqueue (rollback leaves no job), a crash recovery of about 3 s for DBOS, and no step re-run.
+The diagram shows the flow in the proposal: a user request writes the row and enqueues the job in one transaction, a worker claims it, runs durable steps and sends a heartbeat. The measured basis is in [page 6](./06-background-job-runtime-options.md): transactional enqueue (rollback leaves no job), a crash recovery of about 3 s for DBOS, and no step re-run.
 
 ```mermaid
 sequenceDiagram
@@ -152,7 +152,7 @@ The table compares each concern today and in the proposal, with the reason.
 ### 2.7 Concrete choices, costs and trade-offs
 
 - **Worker:** a Lightsail VM in Mumbai ($12–24 a month, static IP included, no SLA) or ECS/Fargate in `ap-south-1`. See [Mumbai VM provider research](../infrastructure/05-mumbai-vm-provider-research.md).
-- **Engine:** DBOS, with pg-boss as the fallback. Both need the caveats on page 14 (a DBOS pool floor, pg-boss `supervise()` in drain mode).
+- **Engine:** DBOS, with pg-boss as the fallback. Both need the caveats on page 6 (a DBOS pool floor, pg-boss `supervise()` in drain mode).
 - **Web:** Vercel `bom1` after a spike, or the same image on the worker host. The real-app attempt shows the Vercel move needs code and build changes.
 - **Cost:** about $60–90 a month at launch (ESTIMATE).
 - **Trade-offs:** you run a server (about 1–2 hours a month, ESTIMATE), DBOS brings mild lock-in (it is an open-source library), and the migration is about 5–7 days plus a web spike (ESTIMATE). It should not happen before launch.
@@ -177,12 +177,12 @@ The merge order agreed on 2026-11-01, with the status in section 3.4. First this
 
 ### 3.2 Design options and their outcomes
 
-The table lists every design option weighed in the 2026-10-31 and 2026-11-01 sessions and what happened to it. SELECTED means it is the choice for now, REJECTED means do not build or adopt it, and DEFERRED means it stays open until the named trigger. The `SystemJobRunItem` table was proposed first and later rejected, so it appears as REJECTED with that history. The evidence for each option is on [page 14](./14-background-job-runtime-options.md) and the reports it links.
+The table lists every design option weighed in the 2026-10-31 and 2026-11-01 sessions and what happened to it. SELECTED means it is the choice for now, REJECTED means do not build or adopt it, and DEFERRED means it stays open until the named trigger. The `SystemJobRunItem` table was proposed first and later rejected, so it appears as REJECTED with that history. The evidence for each option is on [page 6](./06-background-job-runtime-options.md) and the reports it links.
 
 | Option                                                                               | Outcome  | Reason and trigger                                                                                                                                                      |
 | ------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Netlify ticker plus Background Functions, with the skip-idle change                  | SELECTED | Correct today, no migration. Launches as is (#2494).                                                                                                                    |
-| Per-item history as current state on the entity row plus Better Stack events         | SELECTED | Bounded retention, no DDL ([section 6 of page 18](./18-monitoring-and-tracing-failures.md#6-decision-no-systemjobrunitem-table-2026-11-01)).                            |
+| Per-item history as current state on the entity row plus Better Stack events         | SELECTED | Bounded retention, no DDL ([section 6 of page 10](./10-monitoring-and-tracing-failures.md#6-decision-no-systemjobrunitem-table-2026-11-01)).                            |
 | Needs-attention inbox plus oldest-pending-age alerts (gaps PR 1)                     | SELECTED | Closes the starvation and poison-row gap with no DDL.                                                                                                                   |
 | Vercel `bom1` plus Workflows                                                         | DEFERRED | Decide after the real-app test; about 40 times faster database path, but the real app did not run on Vercel without code changes.                                       |
 | Mumbai VM plus a DBOS worker                                                         | DEFERRED | Decide after the Mumbai VM probe, which is blocked on the owner's AWS login.                                                                                            |
@@ -249,4 +249,4 @@ The skip-idle change (#2494, merged) wrote the billing details into `docs/deploy
 
 ## Deprecated & Superseded Approaches
 
-- **Framing hosted vendors as job engines only.** Early comparisons treated QStash, Inngest and Trigger.dev as engines that run the jobs. As a clock they are viable ([page 14, section 9.7](./14-background-job-runtime-options.md)); as engines they lose on latency and complexity.
+- **Framing hosted vendors as job engines only.** Early comparisons treated QStash, Inngest and Trigger.dev as engines that run the jobs. As a clock they are viable ([page 6, section 9.7](./06-background-job-runtime-options.md)); as engines they lose on latency and complexity.
