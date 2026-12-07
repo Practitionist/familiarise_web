@@ -57,7 +57,7 @@ A field that reaches the browser or the mobile app under a renamed model field i
 
 ### Group 2b: the referral fields
 
-Group 2b renames the ten referral money fields in the table above, and with them the JSON keys the referral credit and referral list screens read: `amountPaise`, `usedAmountPaise`, `remainingAmountPaise`, `originalAmountPaise`, `restoredAmountPaise`, `totalEarnedPaise`, `referrerRewardAmountPaise` and `refereeRewardAmountPaise`. `ReferralCode.referrerReward` and `refereeReward` are renamed too, although nothing reads or writes them: the expand-and-contract plan removes them later ([referrals overview](../referrals/00-overview.md)), and until then every `BigInt` field keeps the one suffix.
+Group 2b renames the eleven referral money fields in the table above, and with them the JSON keys the referral credit and referral list screens read: `amountPaise`, `usedAmountPaise`, `remainingAmountPaise`, `originalAmountPaise`, `restoredAmountPaise`, `totalEarnedPaise`, `referrerRewardAmountPaise` and `refereeRewardAmountPaise`. `ReferralCode.referrerReward` and `refereeReward` are renamed too, although nothing reads or writes them: the expand-and-contract plan removes them later ([referrals overview](../referrals/00-overview.md)), and until then every `BigInt` field keeps the one suffix.
 
 ### Left for the cutover on purpose
 
