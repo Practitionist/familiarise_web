@@ -44,7 +44,7 @@ interface PendingPayment {
   type: "consultation" | "subscription" | "webinar" | "class" | "trial";
   title: string;
   consultantName: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentUrl: string;
   approvedAt: string;
@@ -111,7 +111,7 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
-          amount: payment.amount,
+          amount: payment.amountPaise,
           currency: payment.currency || "INR",
           createdAt: payment.approvedAt,
           expiresAt: payment.expiresAt,
@@ -480,7 +480,7 @@ export function PendingPaymentsWidget({
             viewerZone,
           );
           const amountText = formatCurrencyAmount(
-            payment.amount,
+            payment.amountPaise,
             payment.currency || "INR",
           );
           const payLabel =

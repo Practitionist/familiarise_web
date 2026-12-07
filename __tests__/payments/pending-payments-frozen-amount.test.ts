@@ -83,7 +83,7 @@ async function getPendingPayments() {
   return (await res.json()).pendingPayments as Array<{
     id: string;
     type: string;
-    amount: number;
+    amountPaise: number;
     currency: string;
   }>;
 }
@@ -110,7 +110,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     const items = await getPendingPayments();
 
     const item = items.find((i) => i.id === "cons-1");
-    expect(item?.amount).toBe(350_000);
+    expect(item?.amountPaise).toBe(350_000);
     expect(item?.currency).toBe("INR");
   });
 
@@ -132,7 +132,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "cons-2")?.amount).toBe(400_000);
+    expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
   it("an approval-pending subscription shows its appointment's frozen amount and currency", async () => {
@@ -157,7 +157,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     const items = await getPendingPayments();
 
     const item = items.find((i) => i.id === "sub-1");
-    expect(item?.amount).toBe(1_250_000);
+    expect(item?.amountPaise).toBe(1_250_000);
     expect(item?.currency).toBe("INR");
   });
 
@@ -181,7 +181,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "trial-1")?.amount).toBe(100_000);
+    expect(items.find((i) => i.id === "trial-1")?.amountPaise).toBe(100_000);
   });
 
   it("a free trial (no payment ever minted) still quotes zero via the plan fallback", async () => {
@@ -204,7 +204,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
 
     const items = await getPendingPayments();
 
-    expect(items.find((i) => i.id === "trial-free")?.amount).toBe(0);
+    expect(items.find((i) => i.id === "trial-free")?.amountPaise).toBe(0);
   });
 });
 
