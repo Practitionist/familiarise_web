@@ -111,4 +111,4 @@ Every dunning stage stages its bell and email inside the winning claim
 transaction (`stageOverdueNotices`, dedupe key `orgInvoice:<id>:overdue:<stage>`);
 the email renders before the claim. A roster or read failure rolls the claim back
 and counts in `failed`; a render failure commits it with a `review:render_failed` row.
-Read `docs/maintenance/12-worker-recovery.md` for cadence, rotation and limits.
+Read `docs/jobs/04-worker-recovery.md` for cadence, rotation and limits.
