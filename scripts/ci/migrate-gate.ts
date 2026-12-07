@@ -29,6 +29,22 @@ export type StatusVerdict =
 
 const PENDING_HEADER = /^Following migrations? have not yet been applied:$/m;
 
+/** The folder names listed after the pending header, up to a blank line or Prisma's instructions. */
+function pendingList(afterHeader: string): StatusVerdict {
+  const pending: string[] = [];
+  for (const line of afterHeader.split("\n").slice(1)) {
+    const name = line.trim();
+    if (!name || /^To apply migrations\b/.test(name)) break;
+    if (!/^\w+$/.test(name))
+      return {
+        ok: false,
+        reason: `unexpected line in the pending list: ${name}`,
+      };
+    pending.push(name);
+  }
+  return { ok: true, pending };
+}
+
 /** Judge `prisma migrate status` (stdout and stderr together) by its exit code and text. */
 export function judgeStatus(exitCode: number, output: string): StatusVerdict {
   if (/have failed:/.test(output))
@@ -43,21 +59,8 @@ export function judgeStatus(exitCode: number, output: string): StatusVerdict {
 
   const header = PENDING_HEADER.exec(output);
   if (exitCode === 1 && header) {
-    const pending: string[] = [];
-    for (const line of output
-      .slice(header.index + header[0].length)
-      .split("\n")
-      .slice(1)) {
-      const name = line.trim();
-      if (!name || /^To apply migrations\b/.test(name)) break;
-      if (!/^\w+$/.test(name))
-        return {
-          ok: false,
-          reason: `unexpected line in the pending list: ${name}`,
-        };
-      pending.push(name);
-    }
-    if (pending.length > 0) return { ok: true, pending };
+    const listed = pendingList(output.slice(header.index + header[0].length));
+    if (!listed.ok || listed.pending.length > 0) return listed;
   }
   return {
     ok: false,
@@ -123,14 +126,13 @@ function main(build: boolean): void {
   console.log(output);
   const verdict = judgeStatus(run.status ?? 1, output);
 
+  if (!verdict.ok) fail(verdict.reason);
   const refusal = build
     ? buildRefusal(verdict)
-    : verdict.ok
-      ? contractRefusal(verdict.pending, process.env.DISPATCH_MIGRATION ?? "")
-      : verdict.reason;
+    : contractRefusal(verdict.pending, process.env.DISPATCH_MIGRATION ?? "");
   if (refusal) fail(refusal);
 
-  const pending = verdict.ok ? verdict.pending : [];
+  const { pending } = verdict;
   console.log(
     pending.length
       ? `migrate-gate: ok — will apply ${pending.join(", ")}`

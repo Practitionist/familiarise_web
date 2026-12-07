@@ -72,15 +72,20 @@ export function splitStatements(sql: string): string[] {
   return out.map(normalise).filter((s) => s.length > 0);
 }
 
+/** Index just past the dollar body or string literal opened at `i`, or -1 when `i` opens neither. */
+function bodyEnd(sql: string, i: number): number {
+  if (sql[i] === "$") return skipDollar(sql, i);
+  if (sql[i] === "'") return skipQuoted(sql, i);
+  return -1;
+}
+
 /** The statement with dollar-quoted bodies and string literals blanked, so text inside them is never matched. */
 export function outsideBodies(statement: string): string {
   let out = "";
   let i = 0;
   while (i < statement.length) {
     const ch = statement[i];
-    const dollarEnd = ch === "$" ? skipDollar(statement, i) : -1;
-    const end =
-      dollarEnd !== -1 ? dollarEnd : ch === "'" ? skipQuoted(statement, i) : -1;
+    const end = bodyEnd(statement, i);
     if (end === -1) {
       out += ch;
       i++;
@@ -113,7 +118,7 @@ export function lintTransactionShape(statements: string[]): string[] {
     problems.push(
       "does not run SET LOCAL lock_timeout = '3s'; straight after BEGIN;",
     );
-  if (!/^COMMIT$/i.test(statements[statements.length - 1]))
+  if (!/^COMMIT$/i.test(statements.at(-1) ?? ""))
     problems.push("does not end with COMMIT;");
   const inner = statements.slice(1, -1);
   if (inner.some((s) => TRANSACTION_CONTROL.test(s)))
@@ -159,6 +164,8 @@ function topLevelClauses(actions: string): string[] {
 }
 
 const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
+/** A possibly schema-qualified, possibly quoted reference to the name `n`. */
+const qualified = (n: string) => String.raw`(?:"?\w+"?\.)?"?` + n + '"?';
 /** A DROP of these kinds is a replacement when the same file creates the same name again. */
 const REPLACEABLE: Record<string, (name: string) => RegExp> = {
   CONSTRAINT: (n) =>
@@ -175,12 +182,16 @@ const REPLACEABLE: Record<string, (name: string) => RegExp> = {
     ),
   VIEW: (n) =>
     new RegExp(
-      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+${NAME.replace(String.raw`(\w+)`, n)}\s`,
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+` +
+        qualified(n) +
+        String.raw`\s`,
       "i",
     ),
   FUNCTION: (n) =>
     new RegExp(
-      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+${NAME.replace(String.raw`(\w+)`, n)}\s*\(`,
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+` +
+        qualified(n) +
+        String.raw`\s*\(`,
       "i",
     ),
   POLICY: (n) => new RegExp(String.raw`\bCREATE\s+POLICY\s+"?${n}"?\s`, "i"),
@@ -205,38 +216,47 @@ export function destructiveActions(
   const found: string[] = [];
   if (/^TRUNCATE\b/i.test(text)) found.push("TRUNCATE");
   if (/\bRENAME\b/i.test(text)) found.push("RENAME");
+  found.push(...dropActions(text, fileDdl));
+  if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
+  if (/^ALTER\s+TABLE\b/i.test(text)) found.push(...alterTableActions(text));
+  return found;
+}
+
+/** Each DROP the same file does not re-create; DROP NOT NULL relaxes a rule and is allowed. */
+function dropActions(text: string, fileDdl: string): string[] {
+  const found: string[] = [];
   for (const m of text.matchAll(DROP_CLAUSE)) {
     if (m[1].toUpperCase().startsWith("NOT")) continue;
     const kind = m[2]?.toUpperCase();
-    if (kind && REPLACEABLE[kind](m[3]).test(fileDdl)) continue;
-    found.push(kind ? `DROP ${kind} ${m[3]}` : `DROP ${m[1].toUpperCase()}`);
+    if (!kind) found.push(`DROP ${m[1].toUpperCase()}`);
+    else if (!REPLACEABLE[kind](m[3]).test(fileDdl))
+      found.push(`DROP ${kind} ${m[3]}`);
   }
-  if (/\bSET\s+NOT\s+NULL\b/i.test(text)) found.push("SET NOT NULL");
-  if (/^ALTER\s+TABLE\b/i.test(text)) {
-    if (
-      /\bALTER\s+(?:COLUMN\s+)?"?\w+"?\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(text)
-    )
-      found.push("type change (it can narrow or rewrite the column)");
-    const actions = text.replace(
-      /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+/i,
-      "",
+  return found;
+}
+
+/** A column type change, and an added column that is required with no default. */
+function alterTableActions(text: string): string[] {
+  const found: string[] = [];
+  if (/\bALTER\s+(?:COLUMN\s+)?"?\w+"?\s+(?:SET\s+DATA\s+)?TYPE\b/i.test(text))
+    found.push("type change (it can narrow or rewrite the column)");
+  const actions = text.replace(
+    /^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?\S+\s+/i,
+    "",
+  );
+  const requiredWithoutDefault = topLevelClauses(actions).some(
+    (clause) =>
+      /^ADD\s+/i.test(clause) &&
+      !/^ADD\s+(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b/i.test(
+        clause,
+      ) &&
+      /\bNOT\s+NULL\b/i.test(clause) &&
+      !/\b(?:DEFAULT|GENERATED)\b/i.test(clause),
+  );
+  if (requiredWithoutDefault)
+    found.push(
+      "required column without a default (old code inserts without it)",
     );
-    for (const clause of topLevelClauses(actions)) {
-      const addsColumn =
-        /^ADD\s+/i.test(clause) &&
-        !/^ADD\s+(?:CONSTRAINT|PRIMARY|UNIQUE|CHECK|FOREIGN|EXCLUDE)\b/i.test(
-          clause,
-        );
-      if (
-        addsColumn &&
-        /\bNOT\s+NULL\b/i.test(clause) &&
-        !/\b(?:DEFAULT|GENERATED)\b/i.test(clause)
-      )
-        found.push(
-          "required column without a default (old code inserts without it)",
-        );
-    }
-  }
   return found;
 }
 
@@ -338,10 +358,13 @@ export function lintHistory(
   return problems;
 }
 
-/** Migration folders in the order `prisma migrate deploy` applies them. */
 /** Byte order, the order `migrate deploy` applies folders in; never locale order. */
-const byCodePoint = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+function byCodePoint(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
 
+/** Migration folders in the order `prisma migrate deploy` applies them. */
 export function migrationFolders(dir: string = MIGRATIONS_DIR): string[] {
   if (!fs.existsSync(dir)) return [];
   return fs

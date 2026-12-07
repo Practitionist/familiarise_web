@@ -76,10 +76,10 @@ describe("migrate status gate", () => {
     expect(contractRefusal(pending, "20261212000000_drop_z_contract")).toMatch(
       /not a pending migration/,
     );
-    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toBe(
-      null,
-    );
-    expect(contractRefusal(["20261210000000_add_x"], "")).toBe(null);
+    expect(
+      contractRefusal(pending, "20261211000000_drop_y_contract"),
+    ).toBeNull();
+    expect(contractRefusal(["20261210000000_add_x"], "")).toBeNull();
   });
 
   it("applies two pending _contract folders only when the input names both", () => {
@@ -95,7 +95,7 @@ describe("migrate status gate", () => {
         pending,
         "20261211000000_drop_y_contract, 20261212000000_drop_z_contract",
       ),
-    ).toBe(null);
+    ).toBeNull();
   });
 
   it("ends the pending list at Prisma's instructions even without a blank line", () => {
@@ -112,9 +112,9 @@ describe("migrate status gate", () => {
       /lacks 20261210000000_add_x, 20261211000000_drop_y_contract/,
     );
     expect(buildRefusal(judgeStatus(1, FAILED))).toMatch(/failed/);
-    expect(buildRefusal(judgeStatus(0, "Database schema is up to date!"))).toBe(
-      null,
-    );
+    expect(
+      buildRefusal(judgeStatus(0, "Database schema is up to date!")),
+    ).toBeNull();
   });
 });
 
