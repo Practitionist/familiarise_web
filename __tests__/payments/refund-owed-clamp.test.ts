@@ -70,7 +70,7 @@ describe("a fixed-amount owed marker against a shrunken balance", () => {
   it("pays what is still refundable instead of failing", async () => {
     // ₹1,180 paid; ₹800 refunded by support after the stamp: ₹380 left.
     mockPaymentFindUnique.mockResolvedValue({
-      amount: 118_000,
+      amountPaise: 118_000,
       refunds: [{ amountPaise: 80_000, status: "SUCCEEDED" }],
       disputes: [],
     });
@@ -94,7 +94,7 @@ describe("a fixed-amount owed marker against a shrunken balance", () => {
     mockPaymentFindUnique.mockResolvedValue({
       refundOwedKey: marker.key,
       refundOwedPaise: marker.amountPaise,
-      amount: 118_000,
+      amountPaise: 118_000,
       refunds: [{ amountPaise: 118_000, status: "SUCCEEDED" }],
       disputes: [],
     });
@@ -201,7 +201,7 @@ describe("a full credit restoration under a plan-end key", () => {
     mockPaymentFindUnique.mockResolvedValue({
       refundOwedKey: restore.key,
       refundOwedPaise: null,
-      amount: 0,
+      amountPaise: 0,
       refunds: [],
       disputes: [],
     });

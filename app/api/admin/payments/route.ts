@@ -25,7 +25,7 @@ const FiltersSchema = z.object({
 /** Allowlist: the payer instrument hashes, metadata and refund-owed notes never leave the server. */
 const PAYMENT_LIST_SELECT = {
   id: true,
-  amount: true,
+  amountPaise: true,
   currency: true,
   paymentIntent: true,
   paymentGateway: true,
@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
     // Field by field, so the body is the allowlist whatever the row carries.
     const payments = rows.map((p): PaymentListItem => ({
       id: p.id,
-      amount: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       currency: p.currency,
       paymentIntent: p.paymentIntent,
       paymentGateway: p.paymentGateway,

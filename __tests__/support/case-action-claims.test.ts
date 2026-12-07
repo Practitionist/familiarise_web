@@ -86,7 +86,7 @@ beforeEach(() => {
   db.supportCaseSubject.findFirst.mockResolvedValue(null);
   db.payment.findFirst.mockResolvedValue({
     id: "pay-1",
-    amount: 500_000,
+    amountPaise: 500_000,
     paymentIntent: "pi_1",
     refunds: [],
     disputes: [],

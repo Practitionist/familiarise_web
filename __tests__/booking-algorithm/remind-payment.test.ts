@@ -83,7 +83,7 @@ const awaiting = (over: Record<string, unknown> = {}) => ({
     payment: [
       {
         id: "pay-1",
-        amount: 708_000,
+        amountPaise: 708_000,
         currency: "INR",
         expiresAt: IN_20H,
         createdAt: new Date(),

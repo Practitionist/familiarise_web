@@ -154,6 +154,30 @@ describe("orphan auto-heal", () => {
     });
   });
 
+  it("still refunds an orphan that was only partly refunded, and leaves a fully refunded one alone", async () => {
+    const cohort = (rows: unknown[]) =>
+      mockPaymentFindMany.mockImplementation(
+        (args: { where?: { createdAt?: unknown } }) =>
+          args.where?.createdAt &&
+          typeof args.where.createdAt === "object" &&
+          "lt" in (args.where.createdAt as object) &&
+          !("gte" in (args.where.createdAt as object))
+            ? []
+            : rows,
+      );
+    mockAppointmentFindMany.mockResolvedValue([]);
+
+    cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 4000 }] })]);
+    expect((await reconcileOrphanedPayments({ limit: 10 })).refunded).toBe(1);
+
+    jest.clearAllMocks();
+    mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
+    mockAppointmentFindMany.mockResolvedValue([]);
+    cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 10000 }] })]);
+    expect((await reconcileOrphanedPayments({ limit: 10 })).refunded).toBe(0);
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+  });
+
   it("excludes by-design side-charges from the cohort query", async () => {
     mockPaymentFindMany.mockResolvedValue([]);
 

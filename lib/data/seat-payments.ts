@@ -16,7 +16,7 @@ export type SeatPaymentWire = {
   /** The DISPLAY status — REFUNDED / PARTIALLY_REFUNDED are derived. */
   paymentStatus: string;
   /** Paise as a string — the row holds a BigInt. */
-  amount: string;
+  amountPaise: string;
   currency: string;
   /** Nothing was charged and nothing was owed (`isPriceFreePayment`). */
   priceFree: boolean;
@@ -38,7 +38,7 @@ export async function readSeatPayments(
       userId: true,
       paymentStatus: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       originalAmount: true,
       currency: true,
       createdAt: true,
@@ -51,11 +51,11 @@ export async function readSeatPayments(
   return Array.from(seatPaymentsByUser(rows).values()).map((p) => ({
     userId: p.userId,
     paymentStatus: paymentDisplayStatus(p),
-    amount: p.amount.toString(),
+    amountPaise: p.amountPaise.toString(),
     currency: p.currency,
     priceFree: isPriceFreePayment({
       paymentIntent: p.paymentIntent,
-      amountPaise: Number(p.amount),
+      amountPaise: Number(p.amountPaise),
       listPricePaise: Number(p.originalAmount),
     }),
   }));

@@ -27,7 +27,7 @@ const row = (over: Record<string, unknown>) => ({
   appointmentId: "appt-1",
   paymentStatus: "SUCCEEDED",
   paymentIntent: "free_abc",
-  amount: 0,
+  amountPaise: 0,
   originalAmount: 0,
   currency: "INR",
   createdAt: new Date("2026-11-01T00:00:00Z"),

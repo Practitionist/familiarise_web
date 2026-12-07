@@ -41,7 +41,7 @@ const row = (disputeId: string, status = "UNDER_REVIEW") => ({
   paymentGateway: "RAZORPAY",
   dueBy: null,
   evidence: null,
-  payment: { id: "p1", amount: 1000, gatewayPaymentId: "pay_1" },
+  payment: { id: "p1", amountPaise: 1000, gatewayPaymentId: "pay_1" },
 });
 // The second (stale-rotation) query carries the `OR`; the deadline-window query does not.
 const findMany = jest.fn(async (args: FindArgs) =>

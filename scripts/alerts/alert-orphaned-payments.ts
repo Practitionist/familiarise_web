@@ -88,7 +88,7 @@ export interface OrphanedPaymentsAlertResult {
   orphanedPayments: Array<{
     id: string;
     paymentIntent: string | null;
-    amount: number;
+    amountPaise: number;
     currency: string;
     gateway: string;
     userEmail: string | null;
@@ -118,7 +118,7 @@ async function recordOrphanedPayment(payment: {
   id: string;
   paymentIntent: string | null;
   gatewayPaymentId: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentGateway: string;
   createdAt: Date;
@@ -139,7 +139,7 @@ async function recordOrphanedPayment(payment: {
     severity: "ERROR",
     message:
       `SUCCEEDED payment ${payment.id} has no appointment — ` +
-      `customer charged ${payment.currency} ${(payment.amount / 100).toFixed(2)} and nothing was booked`,
+      `customer charged ${payment.currency} ${(payment.amountPaise / 100).toFixed(2)} and nothing was booked`,
     context: {
       paymentId: payment.id,
       // The gateway ids are what an operator reconciles against; without them
@@ -147,7 +147,7 @@ async function recordOrphanedPayment(payment: {
       paymentIntent: payment.paymentIntent,
       gatewayPaymentId: payment.gatewayPaymentId,
       gateway: payment.paymentGateway,
-      amountPaise: Number(payment.amount),
+      amountPaise: Number(payment.amountPaise),
       currency: payment.currency,
       // Present in the row, never rendered to an org, so the PII boundary the
       // SystemEvent docstring draws holds.
@@ -210,7 +210,7 @@ async function alertOrphanedPaymentsUnlocked(
           0,
         )
       : 0;
-    return refundedAmount < payment.amount;
+    return refundedAmount < payment.amountPaise;
   });
 
   const sideChargeCount = await prisma.payment.count({
@@ -232,7 +232,7 @@ async function alertOrphanedPaymentsUnlocked(
 
   // Format for logging and return
   const formattedOrphaned = orphanedPayments.map((payment) => {
-    totalAmount += payment.amount;
+    totalAmount += payment.amountPaise;
     criticalCount++;
 
     // Log each orphaned payment as CRITICAL. The log is kept as the tail of the
@@ -243,7 +243,7 @@ async function alertOrphanedPaymentsUnlocked(
       `   User: ${payment.user?.name || "Unknown"} (${payment.user?.email || "no email"})`,
     );
     console.error(
-      `   Amount: ${payment.currency} ${(payment.amount / 100).toFixed(2)}`,
+      `   Amount: ${payment.currency} ${(payment.amountPaise / 100).toFixed(2)}`,
     );
     console.error(`   Gateway: ${payment.paymentGateway}`);
     console.error(`   Payment Intent: ${payment.paymentIntent}`);
@@ -254,7 +254,7 @@ async function alertOrphanedPaymentsUnlocked(
     return {
       id: payment.id,
       paymentIntent: payment.paymentIntent,
-      amount: payment.amount,
+      amountPaise: payment.amountPaise,
       currency: payment.currency,
       gateway: payment.paymentGateway,
       userEmail: payment.user?.email || null,

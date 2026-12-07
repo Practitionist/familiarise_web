@@ -29,7 +29,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -133,7 +133,7 @@ async function consulteeWithSeat(shape: SeatShape) {
   const price = BigInt(50_000);
   const payment = await prisma.payment.create({
     data: {
-      amount: price,
+      amountPaise: price,
       originalAmount: price,
       paymentMethod: "card",
       paymentIntent: `order_dbtier_${randomUUID()}`,

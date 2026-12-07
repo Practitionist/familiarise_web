@@ -217,7 +217,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
   webhookTx.payment.findUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: CONSULTEE_USER,
     currency: "INR",

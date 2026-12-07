@@ -90,7 +90,7 @@ const commit = (priced: Priced, request: CheckoutInput = checkout) =>
       isOrgSponsoredPayment: false,
       priced,
     } as unknown as CheckoutCommitInput,
-    { payment: { id: "pay-new", amount: priced.amount, expiresAt: null } },
+    { payment: { id: "pay-new", amountPaise: priced.amount, expiresAt: null } },
   );
 
 /** Prices the order with the code as `atPricing`, then stores `change` before the commit. */
@@ -441,7 +441,7 @@ it("resumes an order already minted with the code without reading the code again
     {
       id: "pay-open",
       paymentIntent: "order_open",
-      amount: priced.amount,
+      amountPaise: priced.amount,
       currency: "INR",
       isMockPayment: false,
       expiresAt: new Date(Date.now() + 20 * 60_000),
@@ -477,7 +477,10 @@ it("resumes an order already minted with the code without reading the code again
     },
   );
 
-  expect(reusable).toMatchObject({ id: "pay-open", amount: priced.amount });
+  expect(reusable).toMatchObject({
+    id: "pay-open",
+    amountPaise: priced.amount,
+  });
   expect(supersede).toEqual([]);
   expect(tx.discountCode.findUnique).not.toHaveBeenCalled();
   expect(tx.$executeRaw).not.toHaveBeenCalled();

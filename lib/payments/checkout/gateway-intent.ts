@@ -34,7 +34,7 @@ export async function tombstoneAbortedGatewayOrder(input: {
   try {
     await prisma.payment.create({
       data: {
-        amount: input.amount,
+        amountPaise: input.amount,
         originalAmount: input.originalAmount,
         taxAmount: input.taxAmount,
         gstRegime: input.gstRegime,

@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
         referredUser: party,
         referralCode: { select: { code: true, user: party } },
         qualifyingPayment: {
-          select: { id: true, amount: true, capturedAt: true },
+          select: { id: true, amountPaise: true, capturedAt: true },
         },
       },
       orderBy: { heldAt: "asc" },

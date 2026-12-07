@@ -76,7 +76,7 @@ async function capture(request: Awaited<ReturnType<typeof lapsedApproval>>) {
   return handlePaymentSuccess(
     request.payment!.paymentIntent,
     request.captureMetadata,
-    Number(request.payment!.amount),
+    Number(request.payment!.amountPaise),
   );
 }
 

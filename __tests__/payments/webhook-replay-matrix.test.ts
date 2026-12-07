@@ -271,7 +271,7 @@ function seedPayment(over: Row = {}) {
     userId: "u-1",
     paymentIntent: ORDER,
     gatewayPaymentId: null,
-    amount: AMOUNT,
+    amountPaise: AMOUNT,
     currency: "INR",
     paymentStatus: "PENDING",
     appointmentId: null,

@@ -66,7 +66,7 @@ describe("seat leave crash → re-drive", () => {
     refund.mockReset();
     refund.mockResolvedValue({
       refundId: `rf_${randomUUID()}`,
-      amountRefundedPaise: Number(payment.amount),
+      amountRefundedPaise: Number(payment.amountPaise),
       status: "SUCCEEDED",
     });
     await retryAutoRefunds({ limit: 50 });

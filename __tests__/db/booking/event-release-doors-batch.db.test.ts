@@ -95,13 +95,13 @@ async function heldTopUp(
   await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUniqueOrThrow({
       where: { id: paymentId },
-      select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
     const settled = await settleOwedByHand(tx, paymentId, {
       kind: "amount",
       handPaise: UNIT,
       refundableBeforePaise: refundableBalancePaise(
-        Number(payment.amount),
+        Number(payment.amountPaise),
         payment,
       ),
     });

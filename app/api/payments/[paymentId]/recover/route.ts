@@ -72,7 +72,7 @@ export async function GET(
     return NextResponse.json({
       payment: {
         id: payment.id,
-        amount: payment.amount,
+        amountPaise: payment.amountPaise,
         currency: payment.currency,
         paymentIntent: payment.paymentIntent,
         paymentStatus: payment.paymentStatus,

@@ -59,7 +59,7 @@ export const SUPERSEDED_HOLD_NOTE =
 export interface ReusableOrder {
   id: string;
   paymentIntent: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   isMockPayment: boolean;
   /** #1861 L1 — the hold's end, echoed so Checkout can time out before it. */
@@ -153,7 +153,7 @@ export async function findReusablePendingOrderPayment(
       continue;
     }
     // A changed coupon, credit choice or tax profile prices differently: expire and mint fresh.
-    if (entry.order.amount !== params.expectedAmountPaise) {
+    if (entry.order.amountPaise !== params.expectedAmountPaise) {
       supersede.push({ id: entry.order.id, reason: "amount-mismatch" });
       continue;
     }
@@ -296,7 +296,7 @@ async function classifyOpenOrders(
     select: {
       id: true,
       paymentIntent: true,
-      amount: true,
+      amountPaise: true,
       currency: true,
       isMockPayment: true,
       expiresAt: true,

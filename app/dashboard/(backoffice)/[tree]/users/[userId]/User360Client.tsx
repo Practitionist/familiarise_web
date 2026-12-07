@@ -280,7 +280,7 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
       key: "amount",
       header: "Amount",
       primary: true,
-      cell: (p) => formatCurrencyAmount(Number(p.amount), p.currency),
+      cell: (p) => formatCurrencyAmount(Number(p.amountPaise), p.currency),
     },
     {
       key: "status",

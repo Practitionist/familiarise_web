@@ -242,7 +242,7 @@ describe("founding waiver consumption", () => {
       consultantFeeWaiver: { findFirst, updateMany },
       payment: {
         findUnique: async () => ({
-          amount: 118_000,
+          amountPaise: 118_000,
           originalAmount: 100_000,
           taxAmount: 18_000,
           discountCodeId: null,

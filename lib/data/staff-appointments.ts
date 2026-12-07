@@ -354,7 +354,7 @@ export async function getStaffAppointments(
             payment: {
               select: {
                 id: true,
-                amount: true,
+                amountPaise: true,
                 currency: true,
                 paymentStatus: true,
                 paymentGateway: true,
@@ -433,7 +433,7 @@ export async function getStaffAppointments(
 
     // Free: a ₹0 payment, or no payment on a booking priced at zero.
     let free: boolean;
-    if (payment) free = Number(payment.amount) === 0;
+    if (payment) free = Number(payment.amountPaise) === 0;
     else if (apt.trial) free = trialPricePaise(apt.trial) === 0;
     else
       free =
@@ -490,7 +490,7 @@ export async function getStaffAppointments(
       payment: payment
         ? {
             id: payment.id,
-            amount: payment.amount,
+            amountPaise: payment.amountPaise,
             currency: payment.currency,
             status: payment.paymentStatus,
             gateway: payment.paymentGateway,

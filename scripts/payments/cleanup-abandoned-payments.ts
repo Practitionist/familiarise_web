@@ -1280,7 +1280,12 @@ type ReminderCandidate = {
   pendingPaymentUrl: string;
   consultee: { id: string; name: string | null; email: string | null };
   consultantName: string;
-  payment: { id: string; amount: number; currency: string; expiresAt: Date };
+  payment: {
+    id: string;
+    amountPaise: number;
+    currency: string;
+    expiresAt: Date;
+  };
 };
 
 async function findReminderCandidates(
@@ -1290,7 +1295,7 @@ async function findReminderCandidates(
   const paymentWhere = reminderPaymentWindowWhere(now);
   const paymentSelect = {
     where: paymentWhere,
-    select: { id: true, amount: true, currency: true, expiresAt: true },
+    select: { id: true, amountPaise: true, currency: true, expiresAt: true },
     take: 1,
   } as const;
   const [consultations, subscriptions] = await Promise.all([
@@ -1435,7 +1440,7 @@ async function remindApprovalPaymentsDueUnlocked(
           name: candidate.consultee.name ?? "User",
           consultantName: candidate.consultantName,
           appointmentType: candidate.kind,
-          amount: candidate.payment.amount,
+          amount: candidate.payment.amountPaise,
           currency: candidate.payment.currency,
           paymentUrl: candidate.pendingPaymentUrl,
           expiresAt: candidate.payment.expiresAt,
@@ -1451,7 +1456,7 @@ async function remindApprovalPaymentsDueUnlocked(
             {
               paymentId: candidate.payment.id,
               appointmentId: candidate.requestId,
-              amount: candidate.payment.amount,
+              amount: candidate.payment.amountPaise,
               currency: candidate.payment.currency,
               consultantName: candidate.consultantName,
               appointmentType:

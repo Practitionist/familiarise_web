@@ -485,7 +485,7 @@ async function syncPaymentEarningsUnlocked(
             id: payment.id,
             appointmentId: payment.appointmentId,
             organizationId: payment.organizationId,
-            amountPaise: payment.amount.toString(),
+            amountPaise: payment.amountPaise.toString(),
             createdAt: payment.createdAt,
             description: payment.description,
           });

@@ -21,7 +21,7 @@ import type { SeatRefundPlan } from "./seat-leave";
 /** The seat payment fields the sizing reads: `seatPayment`'s select. */
 type SeatLeavePayment = Parameters<typeof releasedSeatShareTx>[1]["payment"] &
   NonNullable<Parameters<typeof seatCarriesMoney>[0]> & {
-    amount: number;
+    amountPaise: number;
   };
 
 export type SeatQuoteTerms = {
@@ -93,7 +93,7 @@ export async function sizeSeatLeaveTx(
   const share = args.write
     ? await releasedSeatShareTx(tx, seatArgs)
     : await previewReleasedSeatShare(tx, seatArgs);
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const sessions = plan.sessions;
   if (share.kind === "owe" && share.amountPaise === null) {
     return {
@@ -177,7 +177,7 @@ async function creditSeatSizing(
       createdAt: seatJoinedAt(args.seat, payment),
       sessionsPurchased: args.seat.sessionsPurchased,
     },
-    payment.amount,
+    payment.amountPaise,
     args.at,
   );
   const delivered = plan.deliveredHeld ?? ledger.deliveredHeld;

@@ -23,7 +23,7 @@ export async function recordCheckoutUtilization(
   input: CheckoutCommitInput,
   carried: {
     createdAppointment: { id: string } | null | undefined;
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     engagementsForCap: number | null;
     classEngagementIds: string[];
   },

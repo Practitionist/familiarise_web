@@ -99,7 +99,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   const orgPayment = {
     id: "pay-1",
     organizationId: "org-1",
-    amount: parentLeg === "LICENSE" ? 0 : 1_200_000,
+    amountPaise: parentLeg === "LICENSE" ? 0 : 1_200_000,
     originalAmount: 1_200_000,
     currency: "INR",
     paymentGateway: "RAZORPAY",
@@ -336,7 +336,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
           where: { paymentId_source: { source: string } };
         }) =>
           where.paymentId_source.source === parentLeg
-            ? { amountPaise: orgPayment.amount }
+            ? { amountPaise: orgPayment.amountPaise }
             : null,
       ),
       update: jest.fn(async () => ({})),

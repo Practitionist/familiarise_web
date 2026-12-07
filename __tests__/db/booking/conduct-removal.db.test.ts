@@ -129,7 +129,7 @@ async function seatBuyer(
   const payment = pay
     ? await prisma.payment.create({
         data: {
-          amount: BigInt(pay.amount),
+          amountPaise: BigInt(pay.amount),
           originalAmount: BigInt(pay.listPaise ?? SEAT),
           paymentMethod: pay.intent ? "credits" : "card",
           paymentIntent: pay.intent ?? `order_dbtier_${randomUUID()}`,
@@ -1171,7 +1171,7 @@ describe("a removal's refund belongs to the order it ended", () => {
     const buyer = await seedSeatBuyer();
     const payment = await prisma.payment.create({
       data: {
-        amount: BigInt(SEAT),
+        amountPaise: BigInt(SEAT),
         originalAmount: BigInt(SEAT),
         paymentMethod: "card",
         paymentIntent: `order_dbtier_${randomUUID()}`,
@@ -1246,7 +1246,7 @@ describe("a removal's refund belongs to the order it ended", () => {
     );
     const reminted = await prisma.payment.findUniqueOrThrow({
       where: { id: payment.id },
-      select: { paymentIntent: true, amount: true },
+      select: { paymentIntent: true, amountPaise: true },
     });
     expect(reminted.paymentIntent).not.toBe(payment.paymentIntent);
     // The replacement order captures through the gateway's confirmation path.
@@ -1260,7 +1260,7 @@ describe("a removal's refund belongs to the order it ended", () => {
           planId: webinar.planId,
           eventId: webinar.webinarId,
         },
-        Number(reminted.amount),
+        Number(reminted.amountPaise),
       );
     return { webinar, userId, payment, first, capture };
   }
