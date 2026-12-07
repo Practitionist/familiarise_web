@@ -464,7 +464,7 @@ const createSubscriptionAppointment = (
     ...(holdsCheckout(args)
       ? { payment: checkoutHold(args.consultee, plan, args.now) }
       : {}),
-    mentorship: {
+    subscription: {
       create: {
         subscriptionPlan: { connect: { id: plan.id } },
         requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
@@ -725,7 +725,7 @@ async function createSessionGapCohort(args: {
           consultant?.userId,
         ),
         payment: capturedPayment(consultee, plan, args.now),
-        mentorship: {
+        subscription: {
           create: {
             subscriptionPlan: { connect: { id: plan.id } },
             requestedBy: { connect: { id: consultee.consulteeProfile!.id } },

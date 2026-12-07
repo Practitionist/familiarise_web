@@ -288,7 +288,7 @@ type MockModel = { findMany: jest.Mock; count: jest.Mock };
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
-  subscription: MockModel;
+  mentorship: MockModel;
   trial: MockModel;
   membership: { findMany: jest.Mock };
 }) {
