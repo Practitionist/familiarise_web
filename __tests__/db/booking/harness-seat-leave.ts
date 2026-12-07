@@ -47,9 +47,9 @@ export async function spendReferralCredit(
   const credit = await prisma.referralCredit.create({
     data: {
       userId,
-      amount: BigInt(paise),
-      usedAmount: BigInt(paise),
-      remainingAmount: BigInt(0),
+      amountPaise: BigInt(paise),
+      usedAmountPaise: BigInt(paise),
+      remainingAmountPaise: BigInt(0),
       source: "REFEREE_BONUS",
       state: "VESTED",
       vestedAt: new Date(),
@@ -62,8 +62,8 @@ export async function spendReferralCredit(
     data: {
       creditId: credit.id,
       paymentId,
-      amount: BigInt(paise),
-      originalAmount: BigInt(paise),
+      amountPaise: BigInt(paise),
+      originalAmountPaise: BigInt(paise),
     },
   });
 }

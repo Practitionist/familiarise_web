@@ -114,8 +114,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   tx.referralProgramConfig.findUnique.mockResolvedValue(config());
   tx.referralProgramConfig.updateMany.mockResolvedValue({ count: 1 });
-  tx.referralCredit.findFirst.mockResolvedValue({ id: "cr-1", amount: 30_000 });
-  tx.referralCredit.aggregate.mockResolvedValue({ _sum: { amount: null } });
+  tx.referralCredit.findFirst.mockResolvedValue({
+    id: "cr-1",
+    amountPaise: 30_000,
+  });
+  tx.referralCredit.aggregate.mockResolvedValue({
+    _sum: { amountPaise: null },
+  });
   tx.referralCredit.updateMany.mockResolvedValue({ count: 1 });
   tx.referral.count.mockResolvedValue(0);
   tx.referral.updateMany.mockResolvedValue({ count: 1 });

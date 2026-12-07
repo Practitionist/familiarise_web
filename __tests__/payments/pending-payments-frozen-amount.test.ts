@@ -232,7 +232,7 @@ describe("pending-payments names the referral credit a cancel gives back", () =>
   const usage = (
     amount: number,
     credit: { state: string; expiresAt: Date | null; reversedAt: Date | null },
-  ) => ({ amount, credit });
+  ) => ({ amountPaise: amount, credit });
 
   it("sums only the usages a buyer cancel returns to the balance", async () => {
     mockedGatewayPayments.mockResolvedValue([
@@ -268,7 +268,7 @@ describe("pending-payments names the referral credit a cancel gives back", () =>
     const select = mockedGatewayPayments.mock.calls[0][0].select;
     expect(select.creditUsages).toEqual({
       select: {
-        amount: true,
+        amountPaise: true,
         credit: {
           select: { state: true, expiresAt: true, reversedAt: true },
         },

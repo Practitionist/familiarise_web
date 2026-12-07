@@ -79,7 +79,7 @@ beforeEach(() => {
     Promise.resolve(applyFunding(where as FundingWhere)),
   );
   m.referralCredit.aggregate.mockResolvedValue({
-    _sum: { remainingAmount: 0 },
+    _sum: { remainingAmountPaise: 0 },
   });
 });
 

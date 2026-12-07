@@ -131,7 +131,7 @@ jest.mock("../../lib/prisma", () => {
     user: { count: jest.fn(async () => mockStore.admins) },
     referralCreditUsage: {
       aggregate: jest.fn(async () => ({
-        _sum: { amount: mockStore.creditUsedPaise },
+        _sum: { amountPaise: mockStore.creditUsedPaise },
       })),
     },
     $transaction: jest.fn(),
@@ -326,7 +326,7 @@ describe("bounded staff refunds", () => {
       amountPaise: 0,
       originalAmountPaise: 600_000,
       paymentIntent: "free_1",
-      creditUsages: [{ amount: 600_000 }],
+      creditUsages: [{ amountPaise: 600_000 }],
     };
     mockStore.recommendations = [
       recommendation({ amountPaise: 0, payment: { paymentIntent: "free_1" } }),

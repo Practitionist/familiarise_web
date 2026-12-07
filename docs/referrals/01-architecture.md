@@ -162,5 +162,5 @@ Residual artifacts to delete when found:
 
 - Any code that grants a `REFERRAL_BONUS` credit as spendable at capture. Capture now creates only `PENDING` credits.
 - Any reference to `processQualifyingAction`, a `QUALIFIED` or `REWARDED` referral status, or a 6-month expiry constant.
-- Any dashboard that sums `remainingAmount` over all credits without filtering to `VESTED` and not expired.
+- Any dashboard that sums `remainingAmountPaise` over all credits without filtering to `VESTED` and not expired.
 - The `/r/[code]/page.tsx` landing page. The route is now a route handler that sets a cookie and redirects.

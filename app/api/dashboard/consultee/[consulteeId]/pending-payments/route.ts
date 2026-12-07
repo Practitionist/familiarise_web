@@ -198,7 +198,7 @@ export async function GET(
           createdAt: true,
           creditUsages: {
             select: {
-              amount: true,
+              amountPaise: true,
               credit: {
                 select: { state: true, expiresAt: true, reversedAt: true },
               },
@@ -423,7 +423,7 @@ export async function GET(
         currency: payment.currency,
         referralCreditPaise: payment.creditUsages
           .filter((u) => returnsToBalanceOnBuyerCancel(u.credit, readAt))
-          .reduce((sum, u) => sum + Number(u.amount), 0),
+          .reduce((sum, u) => sum + Number(u.amountPaise), 0),
         paymentUrl: "",
         approvedAt: payment.createdAt.toISOString(),
         expiresAt: expiresAt.toISOString(),

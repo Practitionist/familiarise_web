@@ -55,6 +55,10 @@ Each renamed field carries `@map("<old column>")`. The database does not change:
 
 A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
 
+### Group 2b: the referral fields
+
+Group 2b renames the eleven referral money fields in the table above, and with them the JSON keys the referral credit and referral list screens read: `amountPaise`, `usedAmountPaise`, `remainingAmountPaise`, `originalAmountPaise`, `restoredAmountPaise`, `totalEarnedPaise`, `referrerRewardAmountPaise` and `refereeRewardAmountPaise`. `ReferralCode.referrerReward` and `refereeReward` are renamed too, although nothing reads or writes them: the expand-and-contract plan removes them later ([referrals overview](../referrals/00-overview.md)), and until then every `BigInt` field keeps the one suffix. The owner decided on 2026-12-07 to keep the `Paise` rename: the two fields are dropped in the cutover's contract step as planned, with no schema push now.
+
 ### Group 5: stored billing-account requests
 
 Group 5 renames the request key of both billing-account PATCH doors from `creditLimit` to `creditLimitPaise`. Three rules cover data written before the deploy and clients still sending the old key:

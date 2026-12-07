@@ -200,9 +200,9 @@ it("re-mints an expired credit for 30 days on an expert cancel and restores none
     {
       id: "use-1",
       creditId: "cr-1",
-      amount: 5_000,
-      originalAmount: 5_000,
-      restoredAmount: 0,
+      amountPaise: 5_000,
+      originalAmountPaise: 5_000,
+      restoredAmountPaise: 0,
       credit: {
         expiresAt: new Date(Date.now() - DAY),
         state: "EXPIRED",
@@ -237,10 +237,13 @@ it("re-mints an expired credit for 30 days on an expert cancel and restores none
   expect(await refundBy(null)).toBe(5_000);
   expect(db.referralCredit.updateMany.mock.calls[0][0]).toMatchObject({
     where: { id: "cr-1", state: "EXPIRED" },
-    data: { amount: { decrement: 5_000 }, usedAmount: { decrement: 5_000 } },
+    data: {
+      amountPaise: { decrement: 5_000 },
+      usedAmountPaise: { decrement: 5_000 },
+    },
   });
   const minted = db.referralCredit.create.mock.calls[0][0].data;
-  expect(minted).toMatchObject({ amount: 5_000, state: "VESTED" });
+  expect(minted).toMatchObject({ amountPaise: 5_000, state: "VESTED" });
   expect(minted.expiresAt.getTime()).toBeGreaterThanOrEqual(floor);
   expect(postLedgerTxn).toHaveBeenCalledWith(
     db,

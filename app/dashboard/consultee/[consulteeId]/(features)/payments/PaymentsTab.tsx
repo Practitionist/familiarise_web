@@ -157,7 +157,7 @@ const creditColumns: ResponsiveColumn<ConsulteeCreditRow>[] = [
     className: "text-right",
     cell: (credit) => (
       <span className="font-medium tabular-nums text-foreground">
-        {inr(credit.amount)}
+        {inr(credit.amountPaise)}
       </span>
     ),
   },
@@ -168,7 +168,7 @@ const creditColumns: ResponsiveColumn<ConsulteeCreditRow>[] = [
     className: "text-right",
     cell: (credit) => (
       <span className="font-medium tabular-nums text-foreground">
-        {inr(credit.remainingAmount)}
+        {inr(credit.remainingAmountPaise)}
       </span>
     ),
   },
@@ -210,7 +210,7 @@ const creditUsageColumns: ResponsiveColumn<ConsulteeCreditUsageRow>[] = [
     className: "text-right",
     cell: (usage) => (
       <span className="font-medium tabular-nums text-foreground">
-        −{inr(usage.amount)}
+        −{inr(usage.amountPaise)}
       </span>
     ),
   },

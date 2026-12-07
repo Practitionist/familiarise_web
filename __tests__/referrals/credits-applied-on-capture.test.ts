@@ -51,12 +51,12 @@ function makeTx() {
     user: { findMany: jest.fn(findPeople) },
     referralCreditUsage: {
       findMany: jest.fn(async () => [
-        { originalAmount: 3000 },
-        { originalAmount: 1500 },
+        { originalAmountPaise: 3000 },
+        { originalAmountPaise: 1500 },
       ]),
     },
     referralCredit: {
-      findMany: jest.fn(async () => [{ remainingAmount: 2500 }]),
+      findMany: jest.fn(async () => [{ remainingAmountPaise: 2500 }]),
     },
     notificationOutbox: {
       upsert: jest.fn(

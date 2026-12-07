@@ -59,7 +59,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     list.mockResolvedValue([]);
   }
   pricingTx.referralCreditUsage.aggregate.mockResolvedValue({
-    _sum: { amount: null },
+    _sum: { amountPaise: null },
   });
   pricingTx.platformFeeSchedule.findFirst.mockResolvedValue({
     id: "fs-1",
