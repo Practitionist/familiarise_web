@@ -52,10 +52,7 @@ it("the personal support page says support cases, not requests", async () => {
   }) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SupportRequestsPage
-        basePath="/dashboard/consultee/c1"
-        suggested={null}
-      />
+      <SupportRequestsPage basePath="/dashboard/consultee/c1" />
     </QueryClientProvider>,
   );
   expect(

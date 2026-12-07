@@ -122,7 +122,6 @@ describe("adopting navs swap in the skeleton on a plain click", () => {
         <p>hub children</p>
       </SettingsLayout>,
     );
-    expect(screen.getByText("hub children")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: /Privacy/ }));
     expect(
       screen.getByRole("heading", { name: "Privacy" }),

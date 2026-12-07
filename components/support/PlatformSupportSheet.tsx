@@ -75,12 +75,15 @@ interface TurnResponse {
   supportTicketReference?: string | null;
   outcomeId?: string | null;
   replyByAt?: string | null;
+  deduped?: boolean;
 }
 
 interface DoneState {
   resolved: boolean;
   ticketId?: string;
   ticketReference?: string | null;
+  /** The answer went onto a case that was already open. */
+  existing?: boolean;
   outcomeId?: string | null;
   replyByAt?: string | null;
   collectFeedback?: boolean;
@@ -239,20 +242,26 @@ function PlatformDoneView({
     );
   }
   if (!done.resolved && done.ticketId) {
+    let lead: React.ReactNode = <>Support case created — </>;
+    if (done.ticketReference) {
+      const reference = (
+        <span className="font-mono text-foreground">
+          {done.ticketReference}
+        </span>
+      );
+      lead = done.existing ? (
+        <>
+          You already have an open request {reference} — we&apos;ve kept this
+          there.{" "}
+        </>
+      ) : (
+        <>Request {reference} created — quote it if you follow up. </>
+      );
+    }
     return (
       <div className="rounded-lg border border-dashed border-border bg-card px-3 py-2 text-xs text-muted-foreground">
         <Ticket className="mr-1 inline h-3 w-3" />
-        {done.ticketReference ? (
-          <>
-            Request{" "}
-            <span className="font-mono text-foreground">
-              {done.ticketReference}
-            </span>{" "}
-            created — quote it if you follow up.{" "}
-          </>
-        ) : (
-          <>Support case created — </>
-        )}
+        {lead}
         {describeWait(done.replyByAt, clock.zone)}
         {requestHref && (
           <Link
@@ -570,6 +579,7 @@ export function PlatformSupportSheet({
           resolved: false,
           ticketId: result.supportTicketId,
           ticketReference: result.supportTicketReference,
+          existing: result.deduped === true,
           replyByAt: result.replyByAt ?? null,
         });
         void qc.invalidateQueries({ queryKey: supportKeys.requests() });
