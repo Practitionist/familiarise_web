@@ -834,7 +834,7 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
     const stub = makePrismaStub(makeRow({ status: "SENT" }), {
       batches: [makeBatchRow()],
     });
-    stub.prisma.failedEmail.findMany = jest.fn().mockResolvedValue([]);
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
     const lease = new AbortController();
     stub.prisma.emailSuppression.findMany = jest.fn(async () => {
       lease.abort();
