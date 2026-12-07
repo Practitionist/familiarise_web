@@ -18,7 +18,7 @@ The review read the code at `dev` `169a9e228`. The labels are:
 
 1. Keep the Netlify ticker and Background Functions for launch, and adopt no job engine. The jobs do not need one.
 2. What limits jobs and user requests alike is the round trip between the app in Singapore and the database in Mumbai. That is a web-tier layout question, so the job runtime follows the web tier.
-3. One layout was never evaluated: move the database to Singapore instead of moving the app to Mumbai. Issue #2751 holds the comparison and the measurements to run.
+3. One layout was never evaluated: move the database to Singapore instead of moving the app to Mumbai. Issue #2751 holds the comparison and the measurements to run. On 2026-12-07 the owner chose Mumbai (`ap-south-1`) for the production database project (section 3), so this comparison is now dated research and not an open choice of region.
 4. The route-preload fix removed the 28-second stall and still holds on the Turbopack build. A cold instance still takes about 2.7 s before a bare route runs and about 6.7 s before a signed-in route runs.
 5. Co-locating the app and the database does not fix cold starts. Fewer cold boots need instances that serve more than one request, and a shorter boot needs more CPU or a smaller sign-in import graph.
 
@@ -79,7 +79,9 @@ Netlify has no Mumbai functions region (RECORDED; re-checked by search on 2026-1
 | App in Mumbai (Vercel `bom1`), database in Mumbai | 1.0 to 2.1 ms                  | about 30 to 60 ms              | RECORDED (probe) |
 | App in Singapore (Netlify), database in Singapore | about 1 to 3 ms                | about 30 to 90 ms              | ESTIMATE         |
 
-The third layout needs no app migration. Its cost is the statement in `app/(pages)/privacy/page.tsx` that the database is hosted in Mumbai, and whatever weight Indian buyers put on in-country storage; `docs/compliance/01-india-first-posture.md` records that the law does not require it. A Supabase project cannot change region in place (UNVERIFIED), so the choice has to be made when [the database split](../deployment/db-split-plan.md) creates a project. Issue #2751 lists the two measurements to run first: a Singapore database probe from a Netlify function, and a time-boxed boot of the real app on Vercel `bom1`.
+The third layout needs no app migration. Its cost is the statement in `app/(pages)/privacy/page.tsx` that the database is hosted in Mumbai, and whatever weight Indian buyers put on in-country storage; `docs/compliance/01-india-first-posture.md` records that the law does not require it. A Supabase project cannot change region in place (UNVERIFIED), so the choice had to be made when [the database split](../deployment/db-split-plan.md) creates a project. Issue #2751 lists the two measurements to run first: a Singapore database probe from a Netlify function, and a time-boxed boot of the real app on Vercel `bom1`.
+
+**Decision of 2026-12-07, after the comparison above was written.** The owner decided that production is a new project in Mumbai (`ap-south-1`), created in today's Supabase organisation after it is made the company's and upgraded to the Pro plan. That is step 1 of [the database split runbook](../deployment/db-split-plan.md#steps). The November comparison stays here as dated research: it explains why the Singapore-database layout was weighed, and it still describes the cost of the app-in-Singapore, database-in-Mumbai layout that runs today. It is no longer a pending choice for where the production database is created.
 
 ## 4. Cold starts
 
