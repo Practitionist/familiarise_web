@@ -153,13 +153,12 @@ export async function readJobCheckpoint(
 async function recordJobFinish(
   jobName: string,
   delegate: SystemJobExecutionDelegate,
-  executionId: string | null,
+  executionId: string,
   acquiredAtMs: number,
   outcome: RunOutcome,
   error?: unknown,
   checkpoint?: { checkpoint: string | null } | null,
 ): Promise<"landed" | "lost" | "unwritten"> {
-  if (!executionId) return "unwritten";
   try {
     const now = new Date();
     const finished = await delegate.updateMany({
@@ -243,7 +242,7 @@ export async function withCronLock<T>(
   const ttlMs = effectiveLeaseTtlMs(opts.ttlMs ?? DEFAULT_TTL_MS);
   let delegate: SystemJobExecutionDelegate;
 
-  let executionId: string | null = null;
+  let executionId: string;
   try {
     delegate = await getExecutionDelegate();
     const now = new Date();
@@ -322,73 +321,81 @@ export async function withCronLock<T>(
   const acquiredAtMs = Date.now();
   const renewal = startLeaseRenewal(jobName, delegate, executionId, ttlMs);
 
-  // The run outlived its lease: note it on the swept row and fail the caller, whose work stopped short.
-  let lossRecorded = false;
-  const leaseLost = async (id: string): Promise<CronLeaseLostError> => {
-    lossRecorded = true;
-    await recordLeaseLoss(jobName, delegate, id);
-    return new CronLeaseLostError(jobName, id);
+  // Every way this run learns it lost the lease ends here: the signal aborts, the
+  // swept row keeps the taker's verdict and gains the marker, and the caller gets the error.
+  const leaseLost = async (): Promise<CronLeaseLostError> => {
+    renewal.stop();
+    const lost = renewal.lose();
+    await recordLeaseLoss(jobName, delegate, executionId);
+    return lost;
   };
 
+  let result: T;
   try {
-    const result = await fn({ signal: renewal.signal });
+    result = await fn({ signal: renewal.signal });
+  } catch (err) {
     renewal.stop();
-    if (renewal.signal.aborted && executionId) {
-      throw await leaseLost(executionId);
-    }
-    const outcome = runOutcomeOfJob(jobOutcome(result));
+    if (renewal.signal.aborted) throw await leaseLost();
     const finish = await recordJobFinish(
       jobName,
       delegate,
       executionId,
       acquiredAtMs,
-      outcome,
-      outcome === "failed" || outcome === "partial"
-        ? new Error(`Job returned ${outcome}`)
-        : undefined,
-      checkpointOf(result),
+      "failed",
+      err,
     );
-    // A takeover between the last renewal and the finish shows only here.
-    if (finish === "lost" && executionId) {
-      noteCounter("leaseLost");
-      throw await leaseLost(executionId);
-    }
-    return result;
-  } catch (err) {
-    renewal.stop();
-    if (lossRecorded) throw err;
-    if (renewal.signal.aborted && executionId) {
-      await recordLeaseLoss(jobName, delegate, executionId);
-    } else {
-      await recordJobFinish(
-        jobName,
-        delegate,
-        executionId,
-        acquiredAtMs,
-        "failed",
-        err,
-      );
-    }
+    if (finish === "lost") throw await leaseLost();
     throw err;
-  } finally {
-    renewal.stop();
   }
+  renewal.stop();
+  if (renewal.signal.aborted) throw await leaseLost();
+  const outcome = runOutcomeOfJob(jobOutcome(result));
+  const finish = await recordJobFinish(
+    jobName,
+    delegate,
+    executionId,
+    acquiredAtMs,
+    outcome,
+    outcome === "failed" || outcome === "partial"
+      ? new Error(`Job returned ${outcome}`)
+      : undefined,
+    checkpointOf(result),
+  );
+  // A takeover between the last renewal and the finish shows only here.
+  if (finish === "lost") throw await leaseLost();
+  return result;
 }
 
 /** Renews the lease every third of its TTL; `signal` aborts when a renewal finds the row no longer RUNNING. */
 function startLeaseRenewal(
   jobName: string,
   delegate: SystemJobExecutionDelegate,
-  executionId: string | null,
+  executionId: string,
   ttlMs: number,
-): { stop: () => void; signal: AbortSignal } {
+): { stop: () => void; signal: AbortSignal; lose: () => CronLeaseLostError } {
   const controller = new AbortController();
-  if (!executionId) {
-    return { stop: () => {}, signal: controller.signal };
-  }
   // Bound here: a timer callback is not guaranteed to run inside the run's async context.
   const run = currentRun();
   let stopped = false;
+  let lost: CronLeaseLostError | null = null;
+  /** Aborts the signal and counts the loss once, however it was found. */
+  const lose = (): CronLeaseLostError => {
+    if (lost) return lost;
+    lost = new CronLeaseLostError(jobName, executionId);
+    controller.abort(lost);
+    if (run) run.counters.leaseLost += 1;
+    else noteCounter("leaseLost");
+    console.warn(`[${jobName}] cron lock ownership lost`);
+    try {
+      Sentry.logger.warn("cron lock ownership lost", { jobName, executionId });
+      Sentry.metrics.count("cron.lock_ownership_lost", 1, {
+        attributes: { job_name: jobName },
+      });
+    } catch {
+      // Telemetry must never break cron execution.
+    }
+    return lost;
+  };
   const timer = setInterval(
     async () => {
       if (stopped || controller.signal.aborted) return;
@@ -398,25 +405,7 @@ function startLeaseRenewal(
           data: { startedAt: new Date() },
         });
         // A renewal in flight when the run finished matches its own finish write.
-        if (res.count === 0 && !stopped) {
-          controller.abort(new CronLeaseLostError(jobName, executionId));
-          if (run) run.counters.leaseLost += 1;
-          else noteCounter("leaseLost");
-          console.warn(
-            `[${jobName}] cron lock renewal failed — ownership lost`,
-          );
-          try {
-            Sentry.logger.warn("cron lock renewal failed — ownership lost", {
-              jobName,
-              executionId,
-            });
-            Sentry.metrics.count("cron.lock_ownership_lost", 1, {
-              attributes: { job_name: jobName },
-            });
-          } catch {
-            // Telemetry must never break cron execution.
-          }
-        }
+        if (res.count === 0 && !stopped) lose();
       } catch (err) {
         console.warn(`[${jobName}] cron lock renewal error:`, err);
       }
@@ -430,5 +419,6 @@ function startLeaseRenewal(
       clearInterval(timer);
     },
     signal: controller.signal,
+    lose,
   };
 }
