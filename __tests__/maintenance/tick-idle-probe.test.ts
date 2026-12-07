@@ -50,7 +50,7 @@ function probeOf(slug: string) {
 const call = (targets: string[], extra = "") =>
   POST(
     new NextRequest(
-      `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&slot=2026-11-01T10:00:00.000Z&due=${targets.join(",")}${extra}`,
+      `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&slot=2026-11-01T10:00:00.000Z&attempt=11111111-1111-4111-8111-111111111111&due=${targets.join(",")}${extra}`,
       { method: "POST", headers: { authorization: "Bearer s3cret" } },
     ),
   );
@@ -60,7 +60,12 @@ beforeEach(() => {
   create.mockReset().mockResolvedValue({ id: "tick" });
   updateMany.mockReset().mockResolvedValue({ count: 1 });
   findUnique.mockReset().mockResolvedValue({
-    result: { reason: "tick-claim", slot: "2026-11-01T10:00:00.000Z" },
+    result: {
+      reason: "tick-claim",
+      slot: "2026-11-01T10:00:00.000Z",
+      attempt: "11111111-1111-4111-8111-111111111111",
+      idleCount: 2,
+    },
   });
   process.env.CRON_SECRET = "s3cret";
   jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -83,9 +88,11 @@ describe("tick claim idle probe", () => {
       where: {
         id: "00000000-0000-8000-8000-000000000000",
         jobName: "cron-tick",
+        durationMs: 0,
       },
       data: {
         result: expect.objectContaining({
+          attempt: "11111111-1111-4111-8111-111111111111",
           idle: ["maintenance-booking-remediation"],
           idleCount: 1,
         }),
@@ -154,10 +161,13 @@ describe("tick finish report", () => {
     failed: 1,
     durationMs: 4_200,
   };
-  const finish = (body: unknown) =>
+  const finish = (
+    body: unknown,
+    attempt = "11111111-1111-4111-8111-111111111111",
+  ) =>
     PATCH(
       new NextRequest(
-        "https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000",
+        `https://x.test/api/health/jobs/tick?tickId=00000000-0000-8000-8000-000000000000&attempt=${attempt}`,
         {
           method: "PATCH",
           headers: { authorization: "Bearer s3cret" },
@@ -178,15 +188,29 @@ describe("tick finish report", () => {
       where: {
         id: "00000000-0000-8000-8000-000000000000",
         jobName: "cron-tick",
+        durationMs: 0,
+        result: { path: ["idleCount"], equals: 2 },
       },
       data: {
+        durationMs: 4_200,
         result: {
           reason: "tick-claim",
           slot: "2026-11-01T10:00:00.000Z",
+          attempt: "11111111-1111-4111-8111-111111111111",
+          idleCount: 2,
           dispatch: { ...counts, finishedAt: expect.any(String) },
         },
       },
     });
+  });
+
+  it("leaves another attempt's claim row alone", async () => {
+    const other = await finish(
+      { ...counts, claim: "uncertain" },
+      "22222222-2222-4222-8222-222222222222",
+    );
+    expect(await other.json()).toMatchObject({ recorded: false });
+    expect(updateMany).not.toHaveBeenCalled();
   });
 
   it("records nothing for a claim that never committed, and still samples", async () => {

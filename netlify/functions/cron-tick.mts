@@ -26,7 +26,7 @@
  * The tick always answers 200; see {@link statusFor} for why.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   capToTick,
@@ -626,7 +626,7 @@ export async function claimTickSlot(
   tickId: string,
   slot: Date,
   scheduled: readonly Target[],
-  provenance: { host: string; release: string | null },
+  provenance: { attempt: string; host: string; release: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{
   claim: TickClaim;
@@ -639,6 +639,7 @@ export async function claimTickSlot(
     const query = [
       `tickId=${encodeURIComponent(tickId)}`,
       `slot=${encodeURIComponent(slot.toISOString())}`,
+      `attempt=${encodeURIComponent(provenance.attempt)}`,
       `host=${encodeURIComponent(provenance.host)}`,
       provenance.release
         ? `release=${encodeURIComponent(provenance.release)}`
@@ -688,6 +689,7 @@ export async function reportTickFinish(
   baseUrl: string,
   secret: string,
   tickId: string,
+  attempt: string,
   report: {
     claim: "owned" | "uncertain";
     admitted: number;
@@ -709,7 +711,7 @@ export async function reportTickFinish(
   );
   try {
     const res = await fetchImpl(
-      `${baseUrl}/api/health/jobs/tick?tickId=${encodeURIComponent(tickId)}`,
+      `${baseUrl}/api/health/jobs/tick?tickId=${encodeURIComponent(tickId)}&attempt=${encodeURIComponent(attempt)}`,
       {
         method: "PATCH",
         headers: {
@@ -828,7 +830,10 @@ export default async function cronTick(
   let baseUrl = process.env.CRON_TICK_BASE_URL || process.env.URL || "";
   while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
   const scheduled = scheduledTargets(slot);
+  // One id per invocation: only the attempt that claimed the slot writes its finish report.
+  const attempt = randomUUID();
   const claim = await claimTickSlot(baseUrl, secret, tickId, slot, scheduled, {
+    attempt,
     host: THIS_PLATFORM,
     release: netlifyDeploy(context)?.id ?? null,
   });
@@ -884,6 +889,18 @@ export default async function cronTick(
     }
   });
 
+  // This dispatch's own answers, before the previous background runs are judged.
+  const report = {
+    claim: claim.claim,
+    admitted: targets.length,
+    idle: skippedIdle.length,
+    deferred: deferred.length,
+    ok: ok.length,
+    accepted: accepted.length,
+    held: lockHeld.length,
+    failed: failed.length,
+  };
+
   for (const name of await failedBackgroundTargets(accepted, {
     baseUrl,
     secret,
@@ -898,26 +915,14 @@ export default async function cronTick(
   }
 
   const durationMs = Date.now() - started;
-  const sample =
-    claim.claim === "duplicate"
-      ? null
-      : await reportTickFinish(
-          baseUrl,
-          secret,
-          tickId,
-          {
-            claim: claim.claim,
-            admitted: targets.length,
-            idle: skippedIdle.length,
-            deferred: deferred.length,
-            ok: ok.length,
-            accepted: accepted.length,
-            held: lockHeld.length,
-            failed: failed.length,
-            durationMs,
-          },
-          started + 26_000,
-        );
+  const sample = await reportTickFinish(
+    baseUrl,
+    secret,
+    tickId,
+    attempt,
+    { ...report, durationMs },
+    started + 26_000,
+  );
   const body: TickBody = {
     event: "cron-tick",
     tickId,
