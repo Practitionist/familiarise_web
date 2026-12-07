@@ -5,6 +5,7 @@
 
 import { convertCompletedTrial } from "@/lib/trials/conversion";
 import { casMiss } from "@/lib/cron/run-counters";
+import { addBreadcrumb } from "@sentry/core";
 import {
   reportSentryError,
   reportSentryMessage,
@@ -2630,22 +2631,6 @@ export async function confirmExistingAppointment(
           where: { correlationId, category: "PAYMENT" },
           select: { id: true },
         });
-        if (!alreadyRecorded) {
-          reportSentryError(new Error("CONFIRMATION_BLOCKED_DOUBLE_BOOKING"), {
-            subsystem: "payments",
-            expected: true,
-            level: "warning",
-            tags: { expiredHold: String(holdExpired) },
-            contexts: {
-              booking: {
-                appointmentId,
-                conflictingAppointmentId: conflict.appointmentId,
-                slotId: slot.id,
-                expiredHold: holdExpired,
-              },
-            },
-          });
-        }
         console.error(
           JSON.stringify({
             event: "confirmation_blocked_double_booking",
@@ -2657,6 +2642,18 @@ export async function confirmExistingAppointment(
           }),
         );
         if (!alreadyRecorded) {
+          // The finding's own error is the one event; the conflict rides on it as a breadcrumb.
+          addBreadcrumb({
+            category: "payments",
+            level: "warning",
+            message: "CONFIRMATION_BLOCKED_DOUBLE_BOOKING",
+            data: {
+              appointmentId,
+              conflictingAppointmentId: conflict.appointmentId,
+              slotId: slot.id,
+              expiredHold: holdExpired,
+            },
+          });
           await recordSystemErrorSafe({
             organizationId: null,
             category: "PAYMENT",
