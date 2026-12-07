@@ -42,45 +42,48 @@ A missing, malformed or unreachable Redis phase is unknown at the edge, which ca
 
 ## Which routes DEGRADED blocks
 
-The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Validate them against `isWriteBlockedInDegraded`, `isFailClosedWhenUnreadable` and `isMaintenanceExempt` in `lib/maintenance-edge.ts` after changing admission. A `*` matches one non-empty segment. Reads pass, except `GET /api/checkout/verify?sync=true`, which can confirm a capture. Exactly the listed writes fail closed when maintenance state is unreadable; no other write does. `__tests__/maintenance/money-write-coverage.test.ts` walks every `app/api` write whose path names money (checkout, payment, purchase, refund, payout, wallet, invoice, earnings, dispute, capture, billing and the like) and fails unless it is on this list or on its short exemption list with a reviewed reason, so a new money route cannot be left open.
+The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Validate them against `isWriteBlockedInDegraded`, `isFailClosedWhenUnreadable` and `isMaintenanceExempt` in `lib/maintenance-edge.ts` after changing admission. A `*` matches one non-empty segment. Reads pass, except `GET /api/checkout/verify?sync=true`, which can confirm a capture. Exactly the listed writes fail closed when maintenance state is unreadable; no other write does. `__tests__/maintenance/money-write-coverage.test.ts` walks every `app/api` write whose path names money (checkout, payment, purchase, refund, payout, wallet, invoice, earnings, dispute, capture, billing and the like), or that imports a money or booking writer module directly, and fails unless it is on this list or on its short exemption list with a reviewed reason, so a new money route cannot be left open.
 
 #### Buyer checkout, payment recovery and overage
 
-| Route pattern (writes only)                | Blocked in DEGRADED | Closed when the phase is unreadable |
-| ------------------------------------------ | ------------------- | ----------------------------------- |
-| `/api/checkout`                            | yes                 | yes                                 |
-| `/api/payments/disputes`                   | yes                 | yes                                 |
-| `/api/consultant/payouts/instant`          | yes                 | yes                                 |
-| `/api/payments/*/recover`                  | yes                 | yes                                 |
-| `/api/overage/*/order`                     | yes                 | yes                                 |
-| `/api/digital-products/*/purchase`         | yes                 | yes                                 |
-| `/api/digital-products/*/claim`            | yes                 | yes                                 |
-| `/api/digital-products/purchases/*/verify` | yes                 | yes                                 |
-| `/api/consultant/payout-accounts`          | yes                 | yes                                 |
+| Route pattern (writes only)                                                   | Blocked in DEGRADED | Closed when the phase is unreadable |
+| ----------------------------------------------------------------------------- | ------------------- | ----------------------------------- |
+| `/api/checkout`                                                               | yes                 | yes                                 |
+| `/api/payments/disputes`                                                      | yes                 | yes                                 |
+| `/api/consultant/payouts/instant`                                             | yes                 | yes                                 |
+| `/api/payments/*/recover`                                                     | yes                 | yes                                 |
+| `/api/overage/*/order`                                                        | yes                 | yes                                 |
+| `/api/digital-products/*/purchase`                                            | yes                 | yes                                 |
+| `/api/digital-products/*/claim`                                               | yes                 | yes                                 |
+| `/api/digital-products/purchases/*/verify`                                    | yes                 | yes                                 |
+| `/api/incidents/remedies/*/rebook` (replaces a pending refund with a booking) | yes                 | yes                                 |
+| `/api/consultant/payout-accounts`                                             | yes                 | yes                                 |
 
 #### Admin money doors
 
-| Route pattern (writes only)                  | Blocked in DEGRADED | Closed when the phase is unreadable |
-| -------------------------------------------- | ------------------- | ----------------------------------- |
-| `/api/admin/payouts`                         | yes                 | yes                                 |
-| `/api/admin/refunds`                         | yes                 | yes                                 |
-| `/api/admin/ops-proposals`                   | yes                 | yes                                 |
-| `/api/admin/tds`                             | yes                 | yes                                 |
-| `/api/admin/billing-accounts`                | yes                 | yes                                 |
-| `/api/admin/org-payouts`                     | yes                 | yes                                 |
-| `/api/admin/earnings`                        | yes                 | yes                                 |
-| `/api/admin/disputes`                        | yes                 | yes                                 |
-| `/api/admin/payout-accounts`                 | yes                 | yes                                 |
-| `/api/admin/reconcile-ledgers`               | yes                 | yes                                 |
-| `/api/admin/referrals/credits`               | yes                 | yes                                 |
-| `/api/admin/organizations/*/invoices`        | yes                 | yes                                 |
-| `/api/admin/organizations/*/billing-account` | yes                 | yes                                 |
-| `/api/admin/organizations/*/overages`        | yes                 | yes                                 |
-| `/api/admin/class-series/*/cancel-series`    | yes                 | yes                                 |
-| `/api/admin/class-series/*/cancel-session`   | yes                 | yes                                 |
-| `/api/admin/class-series/*/make-up`          | yes                 | yes                                 |
-| `/api/admin/class-series/*/skip-make-up`     | yes                 | yes                                 |
-| `/api/admin/class-series/sweeps`             | yes                 | yes                                 |
+| Route pattern (writes only)                                                 | Blocked in DEGRADED | Closed when the phase is unreadable |
+| --------------------------------------------------------------------------- | ------------------- | ----------------------------------- |
+| `/api/admin/payouts`                                                        | yes                 | yes                                 |
+| `/api/admin/refunds`                                                        | yes                 | yes                                 |
+| `/api/admin/ops-proposals`                                                  | yes                 | yes                                 |
+| `/api/admin/tds`                                                            | yes                 | yes                                 |
+| `/api/admin/billing-accounts`                                               | yes                 | yes                                 |
+| `/api/admin/org-payouts`                                                    | yes                 | yes                                 |
+| `/api/admin/earnings`                                                       | yes                 | yes                                 |
+| `/api/admin/disputes`                                                       | yes                 | yes                                 |
+| `/api/admin/payout-accounts`                                                | yes                 | yes                                 |
+| `/api/admin/reconcile-ledgers`                                              | yes                 | yes                                 |
+| `/api/admin/referrals/credits`                                              | yes                 | yes                                 |
+| `/api/admin/organizations/*/invoices`                                       | yes                 | yes                                 |
+| `/api/admin/organizations/*/billing-account`                                | yes                 | yes                                 |
+| `/api/admin/organizations/*/overages`                                       | yes                 | yes                                 |
+| `/api/admin/class-series/*/cancel-series`                                   | yes                 | yes                                 |
+| `/api/admin/class-series/*/cancel-session`                                  | yes                 | yes                                 |
+| `/api/admin/class-series/*/make-up`                                         | yes                 | yes                                 |
+| `/api/admin/class-series/*/skip-make-up`                                    | yes                 | yes                                 |
+| `/api/admin/class-series/sweeps`                                            | yes                 | yes                                 |
+| `/api/admin/sessions/*/confirm` (confirming an outcome can start a refund)  | yes                 | yes                                 |
+| `/api/admin/sessions/*/outcome` (overturning an outcome can start a refund) | yes                 | yes                                 |
 
 #### Organisation money paths
 
@@ -96,7 +99,7 @@ The tables below describe the money patterns in `WRITE_BLOCKED_IN_DEGRADED`. Val
 
 The remaining 33 blocked patterns are booking, scheduling, meeting, onboarding and membership writes. Several of them (cancel, reschedule, the booking writes, trials, seat removal) can end in a refund or a charge, so DEGRADED blocks them too; the booking documents own their behaviour: `/api/appointments/*/cancel`, `/api/appointments/*/reschedule`, `/api/appointments/*/retime`, `/api/appointments/*/retime-series`, `/api/appointments/*/documents`, `/api/appointments/*/feedback`, `/api/bookings/consultations`, `/api/bookings/subscriptions`, `/api/bookings/webinars`, `/api/bookings/classes`, `/api/bookings/*/allocate`, `/api/bookings/*/abandon`, `/api/trials`, `/api/plans/*/materials`, `/api/stream/meetings`, `/form/onboarding`, `/onboarding/gate`, `/api/verification/documents`, `/api/verification/submit`, `/api/verification/resubmit`, `/api/scheduling/request-for-approval`, `/api/scheduling/availability`, `/api/newsletter`, `/api/referrals`, `/api/collaborations`, `/api/participants`, `/api/meetings/*/join`, `/api/meetings/*/end`, `/api/meetings/*/extend`, `/api/appointments/*/occurrences`, `/api/organizations/*/appointments/*/allocate`, `/api/organizations/*/members`, `/api/organizations/*/invitations`.
 
-Exempt from every maintenance phase: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/`, `/api/admin/maintenance`, `/maintenance`, `/_next/`, `/favicon`, and any path ending in a file extension.
+Exempt from every maintenance phase: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/`, `/api/admin/maintenance`, `/maintenance`, `/_next/`, `/favicon`, any path ending in a file extension, and exactly `/api/admin/system-jobs/fleet-switch` (no sub-path), so the audited fleet control works during OFFLINE.
 
 `/api/admin/reconcile/[job]` (the Reconcile tab) and `/api/cleanup/*` are not in the DEGRADED write list; they rely on the in-route and job gates described above.
 
