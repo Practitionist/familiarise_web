@@ -599,6 +599,8 @@ No monitor exercises the checkout write path today. Whether to add one is left t
 - It answers 503 during the DEGRADED and OFFLINE maintenance phases, so it would page during planned maintenance.
 - At a 10-minute cadence it adds about 4,320 function invocations a month.
 
+The order in which to unpause every monitor and alert at launch is in [the go-live alerting runbook](../observability/03-go-live-alerting-runbook.md).
+
 ## Lessons from the 2026-11-05 rollout
 
 The decision record is [2026-11-05-detector-rollout-and-redundancy.md](../decisions/2026-11-05-detector-rollout-and-redundancy.md); the explainer is [How we know a job did not run](../start-here/08-how-we-know-a-job-did-not-run.md). Two lessons belong in every monitor runbook.
@@ -808,7 +810,7 @@ and [monitor update semantics](https://github.com/getsentry/sentry/blob/master/s
 
 ### Per-tick summary line and lease ceiling
 
-When `ENABLE_BETTERSTACK_TELEMETRY` is `true` and the Better Stack source token and ingest URL are set, each tick posts one `cron-tick summary` log line (category `CRON`, level `error` when any target failed, else `info`) carrying the duration, the ok and accepted counts, the held target names, the failed targets with their statuses and the `oldestPendingAgeS` gauges. It goes through the same emitter as every other event, `emitTelemetryLog` in `lib/observability/betterstack-telemetry.ts`, which validates a fixed set of fields with Zod and never throws. A 402, 403, 5xx, other non-2xx or network failure is logged as `betterstack-ingest-rejected` or `betterstack-ingest-unreachable` with the status and never reaches Sentry; a send never affects the tick. Inside a job run the same outcomes are counted on the run row as `result.telemetry`. The ticker reads `SENTRY_DSN` and falls back to `NEXT_PUBLIC_SENTRY_DSN`.
+When `ENABLE_BETTERSTACK_TELEMETRY` is `true` and the Better Stack source token and ingest URL are set, each tick posts one `cron-tick summary` log line (category `CRON`, level `error` when any target failed, else `info`) carrying the duration, the slot's `claim` answer (`owned`, `duplicate` or `uncertain`) and `skewMs`, the ok and accepted counts, the held target names, the failed targets with their statuses, the targets `capToTick` deferred and the `oldestPendingAgeS` gauges (with `pendingAgesSampledAt`), or `pendingAgesUnknown: true` (added with #3273) when there is no fresh sample. It goes through the same emitter as every other event, `emitTelemetryLog` in `lib/observability/betterstack-telemetry.ts`, which validates a fixed set of fields with Zod and never throws. A 402, 403, 5xx, other non-2xx or network failure is logged as `betterstack-ingest-rejected` or `betterstack-ingest-unreachable` with the status and never reaches Sentry; a send never affects the tick. Inside a job run the same outcomes are counted on the run row as `result.telemetry`. The ticker reads `SENTRY_DSN` and falls back to `NEXT_PUBLIC_SENTRY_DSN`.
 
 On Netlify (`onNetlify()` in `lib/runtime-host.ts`: the build-inlined `NETLIFY=true`, or the runtime `SITE_ID` that functions see) `withCronLock` caps every lease at 90 seconds. A synchronous Netlify function stops at 60 seconds, but a background function (such as the recording transfer) may run for 15 minutes, so the cap is safe only because `startLeaseRenewal` refreshes a live run's lease every third of the TTL (30 seconds). The cap therefore never expires a run that is still alive; it only bounds how long a killed run's `RUNNING` row blocks the next ticks, so a killed run recovers within one 90-second lease window. Other hosts keep the per-job TTL. The ticker still files a 409 under `lockHeld`, a distinct field in the tick body and summary line, never under `ok`.
 
@@ -849,8 +851,22 @@ A Better Stack alert must say what an absent value means. The rule: a money queu
 | Email retries                         | `oldestPendingAgeS.emailRetries`               | Do not start an incident                  | Covered by the freshness alert.                                                             |
 | Notification (bell) retries           | `oldestPendingAgeS.notificationRetries`        | Do not start an incident                  | Covered by the freshness alert.                                                             |
 | Ingest rejections inside job runs     | `SystemJobExecution.result.telemetry.rejected` | Not alerted                               | Postgres evidence for diagnosis; a rejected tick summary already trips the freshness alert. |
+| Gauge sample unknown                  | `pendingAgesUnknown` (true)                    | Do not start an incident                  | The summary arrived, so the freshness alert stays quiet; the threshold alert below decides. |
 
 The gauges themselves, their thresholds and the alert query for each are in the next section, [the oldest-pending-age alerts](#owner-step-the-oldest-pending-age-alerts).
+
+**Unknown is not zero (from #3273).** A tick whose gauge sample failed or ran out of time still sends its `cron-tick summary`, so the freshness alert above stays quiet. The summary then carries `pendingAgesUnknown: true` and no `oldestPendingAgeS`, where an older summary would simply have been missing the gauges. Gauge alerts key "unknown" on that field, never on an absent or zero value. Add one alert, `Backlog gauges unknown`, on the `Jobs` dashboard:
+
+```sql
+SELECT {{time}} AS time,
+  countIf(JSONExtractBool(raw, 'pendingAgesUnknown') = 1) AS value
+FROM {{source}}
+WHERE time BETWEEN {{start_time}} AND {{end_time}}
+  AND JSONExtract(raw, 'message', 'Nullable(String)') = 'cron-tick summary'
+GROUP BY time
+```
+
+Trigger it when `value` is above 2 over the last 15 minutes (every tick of the window had no sample), run it every 5 minutes, and set **If data is missing** to **Do not start an incident**, because the freshness alert already covers a missing summary. Route it to email and the ops Slack channel, like the gauge alerts. Not yet verified on Better Stack: that `JSONExtractBool` is accepted in an alert query and that a money gauge alert's `max()` over only-null values counts as "data is missing". Prove both on the first unpause by forcing one failed sample on a branch deploy.
 
 ### Owner step: the oldest-pending-age alerts
 
@@ -870,7 +886,7 @@ The gauges themselves, their thresholds and the alert query for each are in the 
 
 Unpause an alert only after the go-live data reset, and only once every money gauge in the latest `cron-tick summary` event reads zero. To unpause it, send `PATCH https://telemetry.betterstack.com/api/v2/alerts/<alert id>` with `{"paused": false}`. Then list `GET /api/v2/alerts` and require `paused: false`. Whether the backlog gauges arrive in the summary events is not yet proven: before unpausing, open each exploration and confirm it plots values rather than nothing.
 
-Every tick's `cron-tick summary` event carries `oldestPendingAgeS`, an object of eight gauges. Each gauge is the number of seconds the oldest item in one queue has waited past its due point, and 0 means nothing is waiting. The tick's slot claim (`POST /api/health/jobs/tick`) reads seven in one SQL statement and `parkedCaptures` in a second, through the Stuck work queue's own `where` (`readPendingAges` in `lib/cron/pending-ages.ts`), inside the transaction that already runs the idle probes, and only while the probes' 2-second budget lasts, so the claim's worst case stays 2.75 s (the transaction's own timeout) and costs two extra round trips of about 62 ms each from Netlify Singapore; each of the two statements starts only inside the budget, so a probe or a first gauge statement that spends it leaves the gauges out of that tick. A gauge fault never changes which targets run; the event then simply has no `oldestPendingAgeS`, which the missing-data policy above handles. There is no new ticker target and no new job.
+Every tick's `cron-tick summary` event carries `oldestPendingAgeS`, an object of eight gauges. Each gauge is the number of seconds the oldest item in one queue has waited past its due point, and 0 means nothing is waiting. The ticker reads them when it sends its finish report after fan-out (`PATCH /api/health/jobs/tick`). The route samples them in a transaction of their own (`samplePendingAges` in `lib/cron/pending-ages.ts`): seven in one SQL statement and `parkedCaptures` in a second, through the Stuck work queue's own `where`, inside a 2-second budget with a 750 ms limit per statement. They are sampled outside slot admission, so they cannot delay which targets run, and a gauge fault never changes which targets run. When the sample fails or runs out of time, the summary has no `oldestPendingAgeS` and carries `pendingAgesUnknown: true` instead of a value that could be read as zero. There is no new ticker target and no new job.
 
 The thresholds live in one place in code, `PENDING_AGE_LIMITS_MS` in `lib/cron/pending-ages.ts`, which the Stuck work page also uses. Each is set from the cadence of the job that drains the queue in `lib/cron/schedule.ts`.
 

@@ -1063,13 +1063,13 @@ The billing note is that the homepage monitor costs no function invocation, beca
 
 `withCronLock` is a per-job lease, not a global lock. A partial unique index allows one RUNNING row per job name. The lease renews every ttl/3, expires after its TTL (capped at 90 seconds on Netlify), and then the next tick takes over; meanwhile a second caller gets a 409. Different jobs run in parallel and meet only at the row level, through CAS, row locks and constraints. The ticker calls the six Background Functions directly, so `cron-tick.mts` fans out to `/api/cleanup/*` and to `/.netlify/functions/*-background`. The table lists the kinds of starvation.
 
-| Kind                      | Possible? | Mitigation                                                                                                                                   |
-| ------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Never getting a tick slot | Unlikely  | Offsets; the calendar test keeps every tick under 12, and above 12 `capToTick` drops only `reconcile-ledgers`, which resumes from its cursor |
-| A dead lease              | Bounded   | The TTL                                                                                                                                      |
-| Cross-job blocking        | No        | Row-level waits only                                                                                                                         |
-| A backlog inside a job    | Yes       | Issue #2492                                                                                                                                  |
-| Poison rows               | Possible  | Dead-letter and attempt caps, audited in issue #2492                                                                                         |
+| Kind                      | Possible? | Mitigation                                                                                                                                                                                 |
+| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Never getting a tick slot | Unlikely  | Offsets; the calendar test keeps every tick under 12, and above 12 `capToTick` defers the ledger report first, which resumes from its cursor, then the catalog's tail, each listed by name |
+| A dead lease              | Bounded   | The TTL                                                                                                                                                                                    |
+| Cross-job blocking        | No        | Row-level waits only                                                                                                                                                                       |
+| A backlog inside a job    | Yes       | Issue #2492                                                                                                                                                                                |
+| Poison rows               | Possible  | Dead-letter and attempt caps, audited in issue #2492                                                                                                                                       |
 
 ### 9.10 What about the three Postgres background-work patterns in issue #2493?
 

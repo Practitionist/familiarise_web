@@ -8,7 +8,7 @@ Run `npm run cron:reference` to regenerate; `npm run cron:reference:check` fails
 
 - **82 registered cleanup jobs:** 82 configured ticker targets and 0 registered jobs outside the ticker.
 - **Configured is not live-verified.** Every row describes repository configuration. This generation did not check deployment state, accepted Sentry check-ins or completed obligations. The fleet switch selects the active platform; a configured ticker target is not proof that it executed.
-- **12 targets per tick is a tested wave design bound.** The resumable ledger target yields on crowded slots; other due work is not truncated. The cadence/collision tests guard the planned roster. An HTTP abort does not cancel the worker, and a lease does not deduplicate sequential external effects.
+- **12 targets per tick is a tested wave design bound.** The resumable ledger target yields on crowded slots; above the bound the ticker admits at most that many and defers the rest by name (the ledger report first, then the catalog's tail). The cadence/collision tests guard the planned roster. An HTTP abort does not cancel the worker, and a lease does not deduplicate sequential external effects.
 
 ## Registered jobs
 
