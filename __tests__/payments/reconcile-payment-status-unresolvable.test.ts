@@ -43,6 +43,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({ id: "event-1" }),
     },
+    // The row-failure claim runs its read on the transaction client: the same mocks.
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
+      const { default: db } = jest.requireMock("../../lib/prisma");
+      return fn({
+        $executeRaw: jest.fn(async () => 1),
+        systemEvent: db.systemEvent,
+      });
+    }),
     $disconnect: jest.fn(),
   },
 }));
@@ -88,10 +96,14 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEvent: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemEventSafe: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemErrorSafe: (...a: unknown[]) => recordSystemEvent(...a),
+    recordSystemEventsTx: async (_tx: unknown, events: unknown[]) => {
+      for (const event of events) await recordSystemEvent(event);
+    },
   };
 });
 
 import { reconcilePaymentStatus } from "../../scripts/payments/reconcile-payment-status";
+import { resetSentryBudgetState } from "../../sentry.shared.config";
 import type { NextRequest } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
@@ -951,6 +963,7 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
   });
 
   it("pages a closed order's refund failure once across three ticks and counts the two repeats", async () => {
+    resetSentryBudgetState();
     const findings: Array<{ correlationId: string }> = [];
     recordSystemEvent.mockImplementation(
       async (event: { correlationId: string }) => {

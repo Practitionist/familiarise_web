@@ -29,7 +29,19 @@ jest.mock("@/lib/prisma", () => ({
       findFirst: jest.fn(async () => null),
       findMany: jest.fn(async () => mockFindingRows),
     },
+    // The row-failure claim: one advisory lock, then a read and an insert on the transaction.
+    $transaction: async (fn: (tx: unknown) => unknown) =>
+      fn({
+        $executeRaw: async () => 1,
+        systemEvent: { findMany: async () => mockFindingRows },
+      }),
   },
+}));
+const mockStampDisputeShares = jest.fn(async () => 0);
+jest.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
+  hasDisputeShareToStamp: async () => false,
+  stampDisputeSharesAfterIncidents: (...a: unknown[]) =>
+    mockStampDisputeShares(...(a as [])),
 }));
 jest.mock("@/lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
@@ -43,6 +55,12 @@ jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemError: jest.fn(),
   recordSystemErrorSafe: jest.fn(),
   recordSystemEvent: jest.fn(),
+  recordSystemEventsTx: async (
+    _tx: unknown,
+    events: Array<{ correlationId: string }>,
+  ) => {
+    mockFindingRows.push(...events);
+  },
 }));
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
@@ -153,5 +171,9 @@ describe("a refund row that keeps failing", () => {
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
     expect(runs.map((r) => r.repeatFailures)).toEqual([0, 1, 1]);
     expect(runs.reduce((sum, r) => sum + (r.repeatFailures ?? 0), 0)).toBe(2);
+    // Reporting waits for the deadline-bound money work, the dispute shares included.
+    expect(mockStampDisputeShares.mock.invocationCallOrder[0]).toBeLessThan(
+      (reportSentryMessage as jest.Mock).mock.invocationCallOrder[0],
+    );
   });
 });

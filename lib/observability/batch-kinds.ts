@@ -5,6 +5,9 @@
  */
 export const BATCH_KINDS_EXTRA = "failureKinds";
 
+/** Tag on an event its sender already ran through the error budget, so `beforeSend` does not charge it twice. */
+export const BUDGET_ADMITTED_TAG = "budget_admitted";
+
 /**
  * A failure's kind: its text without uuids, long hex ids and numbers. An
  * HTTP error status (400 to 599) is kept, so a 503 and a 401 are two kinds.

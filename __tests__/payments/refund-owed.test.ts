@@ -356,6 +356,7 @@ import {
   settleOwedByHand,
 } from "../../lib/payments/operations/refund-owed";
 import { retryAutoRefunds } from "../../scripts/payments/retry-auto-refunds";
+import { resetSentryBudgetState } from "../../sentry.shared.config";
 import { notifyFailedRefunds } from "../../scripts/refunds/reconcile-pending-refunds";
 
 /** The front door: one Refund per key, and a drive only while its marker holds. */
@@ -1169,6 +1170,8 @@ describe("retry-auto-refunds: the owed cohort", () => {
     };
     report.reportSentryError.mockClear();
     report.reportSentryMessage.mockClear();
+    // Earlier cases paged a "gateway 503" this process hour; the throttle would hold this one.
+    resetSentryBudgetState();
 
     await retryAutoRefunds();
 

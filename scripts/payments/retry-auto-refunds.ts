@@ -121,6 +121,8 @@ export interface RetryAutoRefundsResult {
   newFailures: number;
   /** Row failures that repeat one already paged; counted, not paged. */
   repeatFailures: number;
+  /** New row failures the error budget held; a later run pages them. */
+  heldFailures: number;
   timestamp: string;
 }
 
@@ -226,6 +228,7 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
     hasMore: false,
     newFailures: 0,
     repeatFailures: 0,
+    heldFailures: 0,
     timestamp: now.toISOString(),
   };
   const failures: RowFailure[] = [];
@@ -275,8 +278,10 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
   }
   try {
     await retryRefundsOwed(limit, now, result, outOfTime, failures);
+    await followDisputeShares(now, result, outOfTime);
+    await reportAgedRefundsOwed(now, result);
   } finally {
-    // One report for both cohorts, sent even if the owed cohort throws.
+    // After the deadline-bound money work, and sent even if it throws: one report for both cohorts.
     Object.assign(
       result,
       await reportNewRowFailures({
@@ -286,8 +291,6 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
       }),
     );
   }
-  await followDisputeShares(now, result, outOfTime);
-  await reportAgedRefundsOwed(now, result);
   result.success = result.errors === 0;
   return result;
 }

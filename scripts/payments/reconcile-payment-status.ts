@@ -255,6 +255,8 @@ export interface PaymentReconciliationResult {
   lateCaptureNewFailures: number;
   /** Closed orders failing as they failed before; counted, not paged. */
   lateCaptureRepeatFailures: number;
+  /** New closed-order failures the error budget held; a later run pages them. */
+  lateCaptureHeldFailures: number;
   errors: string[];
   timestamp: string;
 }
@@ -1127,6 +1129,7 @@ async function reconcilePaymentStatusUnlocked(
     lateCaptures,
     lateCaptureNewFailures: lateCaptureReport.newFailures,
     lateCaptureRepeatFailures: lateCaptureReport.repeatFailures,
+    lateCaptureHeldFailures: lateCaptureReport.heldFailures,
     errors,
     timestamp: new Date().toISOString(),
   };
