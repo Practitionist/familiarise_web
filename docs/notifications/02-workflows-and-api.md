@@ -433,7 +433,7 @@ The owner's decisions of 2026-11-15 ([the decision record](../decisions/2026-11-
 How each gate honours it:
 
 - **Bells.** The override is written into the outbox row's payload as `requiredNotice` (the kind; `REQUIRED_NOTICE_FIELD`). The staging gate (`resolveRecipientBellPolicy`) and the first-attempt recheck (`currentBellRecipients`, which reads the field back with `requiredNoticeOf`) pass it to the same `gateOf` in `lib/novu/policy.ts`, and the SQL twin `bellAllowedWhere` reads the same gate, so `bellAudience(..., { required: true })` and the JavaScript rule agree. `__tests__/db/required-notices.db.test.ts` pins the agreement on real Postgres.
-- **Email.** `loadEmailRecipients(userIds, category, db, requiredFor)` loads a listed recipient with no category, which is the existing marker of a required email: `isEmailAllowedForUser` lets it through, the staged `FailedEmail` row carries a null `deliveryCategory` so the relay's recheck lets it through again, and it has no unsubscribe link. A sender takes the list as `requiredFor` on its arguments (`RecipientEmailSpec.requiredFor`), or `required: true` on the refund receipt.
+- **Email.** `loadEmailRecipients(userIds, category, db, requiredFor)` loads a listed recipient with no category, which is the existing marker of a required email: `isEmailAllowedForUser` lets it through, the staged `EmailOutbox` row carries a null `deliveryCategory` so the relay's recheck lets it through again, and it has no unsubscribe link. A sender takes the list as `requiredFor` on its arguments (`RecipientEmailSpec.requiredFor`), or `required: true` on the refund receipt.
 - **The refund's cause.** A refund is announced well after the change (by the webhook or the reconcile job), so the cause is read back from `Refund.reason`. The doors write their reasons with the builders in `lib/payments/operations/refund-cause.ts` (`cancelRefundReason` with its side, `wholeEventCancelRefundReason`, `seatRemovalRefundReason`, `rejectionRefundReason`, `STAFF_CANCEL_REFUND_REASON`, `CLASS_SESSION_REFUND_REASON`), and `refundNoticeKind` recognises exactly those reasons. A support or console refund has its own reason and stays optional.
 
 A staff member cancelling a booking they are a party to cancels for their side, so the notice to them stays switchable.
@@ -447,7 +447,7 @@ Two alerts tell the expert about their own pending action, so both follow the ex
 - **A request about to lapse.** `alertExpiringRequests` reads the requests the expiry arm will expire within `REQUEST_EXPIRY_ALERT_HOURS` (6) and rings `notifyRequestExpiringSoon` (with `expiresAt`) and sends the `REQUEST_EXPIRING_SOON` email. It runs after the arm that expires lapsed requests.
 - **A paid plan still unplaced.** The unscheduled-plan nudge sends a bell and an email at hours 12, 24 and 36 after payment; each now names the refund time (`refundAt`, payment plus 48 hours) in the expert's zone. The hour-36 stage is the alert 12 hours before the automatic refund.
 
-Each is sent once per item. The bell's `NotificationOutbox` row is the claim: its `transactionId` comes from a dedupe key (`request-expiring:<consultationId>`, or `subscription-unscheduled:<subscriptionId>:h<stage>`), and the arm skips an item whose row exists. The email's claim is an `IdempotencyRecord` per recipient that commits with its `FailedEmail` row (`stageRequestExpiringEmail` and `stageUnscheduledSubscriptionNudgeEmail` through `stageSpecOncePerRecipientQuietly`), so two overlapping runs stage one email; the arm's `FailedEmail` read only skips work early. Both arms only stage: the relays send the bell and the email, and a render failure is counted and reported once per run, never per item. An expert whose switches are off gets neither, and the arm looks again on the next run. `__tests__/db/booking/deadline-alerts.db.test.ts` pins both on real Postgres.
+Each is sent once per item. The bell's `NotificationOutbox` row is the claim: its `transactionId` comes from a dedupe key (`request-expiring:<consultationId>`, or `subscription-unscheduled:<subscriptionId>:h<stage>`), and the arm skips an item whose row exists. The email's claim is an `IdempotencyRecord` per recipient that commits with its `EmailOutbox` row (`stageRequestExpiringEmail` and `stageUnscheduledSubscriptionNudgeEmail` through `stageSpecOncePerRecipientQuietly`), so two overlapping runs stage one email; the arm's `EmailOutbox` read only skips work early. Both arms only stage: the relays send the bell and the email, and a render failure is counted and reported once per run, never per item. An expert whose switches are off gets neither, and the arm looks again on the next run. `__tests__/db/booking/deadline-alerts.db.test.ts` pins both on real Postgres.
 
 ### Erased users
 
@@ -482,7 +482,7 @@ graph TD
     end
 
     OB -->|"flushNotificationsAfter, then the relays"| NOVU[Novu in-app]
-    OB -->|"attemptStaged, then retry-failed-emails"| RES[Resend]
+    OB -->|"attemptStaged, then drain-email-outbox"| RES[Resend]
 ```
 
 ### Adding a New Notification

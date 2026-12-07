@@ -68,7 +68,7 @@ async function settleIntents(
 ): Promise<void> {
   if (userIds.length === 0 || !generation) return;
   try {
-    await prisma.streamRevocationRetry.updateMany({
+    await prisma.streamRevocationOutbox.updateMany({
       where: {
         erasureRequestId: null,
         kind,
@@ -96,7 +96,7 @@ async function settleSeatIntents(
 ): Promise<void> {
   if (seats.length === 0 || !generation) return;
   try {
-    await prisma.streamRevocationRetry.updateMany({
+    await prisma.streamRevocationOutbox.updateMany({
       where: {
         erasureRequestId: null,
         kind: "SEAT_ACCESS_REVOKE",
@@ -469,7 +469,7 @@ async function loadSeatCursors(
   userIds: string[],
 ): Promise<SeatCursor[]> {
   try {
-    const rows = await prisma.streamRevocationRetry.findMany({
+    const rows = await prisma.streamRevocationOutbox.findMany({
       where: {
         erasureRequestId: null,
         kind: "SEAT_ACCESS_REVOKE",
@@ -509,7 +509,7 @@ async function saveSeatCursors(
   await Promise.all(
     Array.from(byCursor, async ([resumeAfter, rows]) => {
       try {
-        await prisma.streamRevocationRetry.updateMany({
+        await prisma.streamRevocationOutbox.updateMany({
           where: {
             status: { not: "SUCCEEDED" },
             OR: rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt })),
@@ -844,7 +844,7 @@ function seatTargets(
  * event channel, the host and presenter DMs, and every room the appointment
  * provisioned. Without the `generation` the ending transaction wrote, the
  * obligation is persisted before any lookup or vendor call; it is driven inside
- * the request's budget and `retry-moderation-enforcement` owns the rest. Never throws.
+ * the request's budget and `drain-vendor-revocations` owns the rest. Never throws.
  */
 export async function revokeEndedSeatAccess(
   appointmentId: string,
@@ -992,7 +992,7 @@ async function recordIntentFailure(
   generation: Date | null,
 ): Promise<void> {
   if (!generation) return;
-  await prisma.streamRevocationRetry
+  await prisma.streamRevocationOutbox
     .updateMany({
       where: {
         erasureRequestId: null,
@@ -1123,7 +1123,7 @@ async function seatsWithoutOpenSeatIntent(
   refunded: RefundedSeat[],
 ): Promise<RefundedSeat[]> {
   if (refunded.length === 0) return refunded;
-  const owed = await prisma.streamRevocationRetry.findMany({
+  const owed = await prisma.streamRevocationOutbox.findMany({
     where: {
       erasureRequestId: null,
       kind: "SEAT_ACCESS_REVOKE",
@@ -1306,7 +1306,7 @@ export async function persistCollaboratorRevocationInTx(
  * Ends the Stream access an ended collaboration no longer justifies. Without the
  * `generation` the ending transaction wrote, the obligation is persisted before
  * any lookup or vendor call. It is driven inside the request's budget and settles
- * only that generation; `retry-moderation-enforcement` owns the rest. Never throws.
+ * only that generation; `drain-vendor-revocations` owns the rest. Never throws.
  */
 export async function revokeCollaboratorAccess(
   ref: PlanRef,

@@ -132,11 +132,11 @@ const SLA_ALERT_EMAIL_TYPES = ["support-sla-alert", "support-sla-alert-org"];
 
 // Staged alert emails (keyed by entityRef = the alert's dedupe key) outlive a bell the policy dropped.
 async function alertEmailStaged(
-  db: Pick<typeof prisma, "failedEmail">,
+  db: Pick<typeof prisma, "emailOutbox">,
   entityRef: string,
   emailTypes: string[],
 ): Promise<{ id: string } | null> {
-  return db.failedEmail.findFirst({
+  return db.emailOutbox.findFirst({
     where: { entityRef, emailType: { in: emailTypes } },
     select: { id: true },
   });
@@ -875,7 +875,7 @@ async function processDisputeDeadlineAlerts(
   );
   const emailStaged = new Set(
     (
-      (await prisma.failedEmail.findMany({
+      (await prisma.emailOutbox.findMany({
         where: {
           emailType: { in: DISPUTE_ALERT_EMAIL_TYPES },
           entityRef: { in: pairs.map((p) => p.dedupeKey) },

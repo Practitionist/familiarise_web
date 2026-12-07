@@ -52,7 +52,7 @@ export async function POST(
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
-      const delivery = await tx.outboundWebhookDelivery.findFirst({
+      const delivery = await tx.webhookOutbox.findFirst({
         where: { id: deliveryId, webhookEndpointId: endpointId },
         include: {
           endpoint: { select: { organizationId: true, status: true } },
@@ -86,7 +86,7 @@ export async function POST(
       // CAS — only settled rows may be replayed. PENDING is already queued,
       // RETRY already has a slot, and resetting an IN_FLIGHT row mid-delivery
       // would double-send and orphan the worker's claim.
-      const requeued = await tx.outboundWebhookDelivery.updateMany({
+      const requeued = await tx.webhookOutbox.updateMany({
         where: {
           id: deliveryId,
           status: { in: ["SUCCESS", "FAILED", "DEAD_LETTER"] },
@@ -111,7 +111,7 @@ export async function POST(
           { httpStatus: 409 },
         );
       }
-      const next = await tx.outboundWebhookDelivery.findUniqueOrThrow({
+      const next = await tx.webhookOutbox.findUniqueOrThrow({
         where: { id: deliveryId },
       });
       await tx.orgAuditLog.create({

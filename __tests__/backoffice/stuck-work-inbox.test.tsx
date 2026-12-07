@@ -48,7 +48,7 @@ const mockDb = {
     count: jest.fn(async () => 2),
   },
   webhookEvent: mockEmpty(),
-  failedEmail: {
+  emailOutbox: {
     findMany: mockRows(mockEmails, "updatedAt"),
     count: jest.fn(async () => 60),
   },

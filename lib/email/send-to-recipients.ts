@@ -165,9 +165,9 @@ export async function prepareRecipientEmails(
   };
 }
 
-/** Persists pre-rendered messages, and a trace row per traced render failure, to `FailedEmail` inside `tx`. */
+/** Persists pre-rendered messages, and a trace row per traced render failure, to `EmailOutbox` inside `tx`. */
 export async function stagePreparedEmails(
-  tx: Pick<Tx, "failedEmail" | "emailSuppression">,
+  tx: Pick<Tx, "emailOutbox" | "emailSuppression">,
   prepared: PreparedRecipientEmails,
 ): Promise<StagedRecipientEmail[]> {
   const list: StagedRecipientEmail[] = [];
@@ -207,7 +207,7 @@ export async function screenPreparedEmails(
 
 /** Stages screened messages in one insert, and a trace row per traced render failure, inside `tx`. */
 export async function stageScreenedEmails(
-  tx: Pick<Tx, "failedEmail">,
+  tx: Pick<Tx, "emailOutbox">,
   { prepared, screened }: ScreenedRecipientEmails,
   entityRef: string,
 ): Promise<StagedRecipientEmail[]> {

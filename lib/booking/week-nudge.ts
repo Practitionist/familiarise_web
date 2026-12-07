@@ -499,7 +499,7 @@ async function runWeekNudges(
         select: { transactionId: true },
       })
       .then((rows) => new Set(rows.map((row) => row.transactionId))),
-    prisma.failedEmail
+    prisma.emailOutbox
       .findMany({
         where: {
           emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,

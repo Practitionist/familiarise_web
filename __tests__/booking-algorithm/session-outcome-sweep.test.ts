@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
     },
     user: { findMany: jest.fn().mockResolvedValue([]) },
-    failedEmail: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
+    emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
     emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
   };
   // Every write locks the rows and re-reads the room's end: unchanged and unsettled here.

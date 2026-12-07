@@ -318,7 +318,7 @@ export async function handleOrgPaymentSuccess(
             }),
             ...(owners.length > 0 &&
             typeof prisma.user?.findMany === "function" &&
-            typeof prisma.failedEmail?.create === "function"
+            typeof prisma.emailOutbox?.create === "function"
               ? [
                   sendOrgBillingEmail(
                     {
@@ -1637,7 +1637,7 @@ export async function handleDisputeCreated(
         stagedNotification = notifications?.[0]?.staged ?? null;
         if (
           typeof tx.user?.findMany === "function" &&
-          typeof tx.failedEmail?.create === "function"
+          typeof tx.emailOutbox?.create === "function"
         ) {
           stagedDisputeEmails = await stageDisputeNoticeEmail(tx, {
             userId: payment.userId,
@@ -2481,7 +2481,7 @@ async function stageDisputeUpdatedNotification(
 }> {
   const canStageEmail =
     typeof tx.user?.findMany === "function" &&
-    typeof tx.failedEmail?.create === "function";
+    typeof tx.emailOutbox?.create === "function";
   const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
 
   if (priorStatus === "UNDER_REVIEW" && mappedStatus === "NEEDS_RESPONSE") {

@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
     },
-    failedEmail: {
+    emailOutbox: {
       findMany: jest.fn(async () => []),
       findFirst: jest.fn(async () => null),
     },
@@ -83,7 +83,7 @@ interface MockPrismaClient {
   supportCase: { findMany: jest.Mock };
   dispute: { findMany: jest.Mock };
   user: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock; findFirst: jest.Mock };
+  emailOutbox: { findMany: jest.Mock; findFirst: jest.Mock };
   notificationOutbox: {
     findMany: jest.Mock;
     findFirst: jest.Mock;
@@ -270,11 +270,11 @@ describe("alert emails with every bell off", () => {
             ? s.entityRef === w.entityRef
             : w.entityRef?.in.includes(s.entityRef ?? "")),
       );
-    mockPrisma.failedEmail.findFirst.mockImplementation(
+    mockPrisma.emailOutbox.findFirst.mockImplementation(
       async (a: { where: Parameters<typeof staged>[0] }) =>
         staged(a.where)[0] ? { id: "fe" } : null,
     );
-    mockPrisma.failedEmail.findMany.mockImplementation(
+    mockPrisma.emailOutbox.findMany.mockImplementation(
       async (a: { where: Parameters<typeof staged>[0] }) =>
         staged(a.where).map((s) => ({ entityRef: s.entityRef })),
     );
