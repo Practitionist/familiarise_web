@@ -5,7 +5,7 @@ type: reference
 
 # Job-runtime experiments, 2026-10-31
 
-This folder is the index to the raw reports from the throwaway experiments that tested how background jobs behave on different runtimes. The reading guide and the comparison matrix are in [Background-job runtime options](../../14-background-job-runtime-options.md). The decision context and the open questions are in [Job-runtime experiments (evidence record)](../../../decisions/2026-10-31-job-runtime-experiments.md). Agents read the short versions in `.claude/skills/jobs/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
+This folder is the index to the raw reports from the throwaway experiments that tested how background jobs behave on different runtimes. The reading guide and the comparison matrix are in [Background-job runtime options](../../06-background-job-runtime-options.md). The decision context and the open questions are in [Job-runtime experiments (evidence record)](../../../decisions/2026-10-31-job-runtime-experiments.md). Agents read the short versions in `.claude/skills/jobs/references/job-runtime-options.md` and `.claude/skills/deployment/netlify/job-runtime-options.md`.
 
 ## 1. Method
 

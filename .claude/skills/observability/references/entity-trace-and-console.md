@@ -26,7 +26,7 @@ A trace issues one statement per source and skips a source that has nothing to l
 
 ## Building the operations console (Phase 1 and the read-only inbox built, the rest planned)
 
-Follow ADR-13 and issue #2424. The console extends the existing back-office and uses the job machinery catalog (`docs/maintenance/11-job-machinery-catalog.md`, section 5) as its specification.
+Follow ADR-13 and issue #2424. The console extends the existing back-office and uses the job machinery catalog (`docs/jobs/03-job-machinery-catalog.md`, section 5) as its specification.
 
 - **Truth first.** Before any panel, make the recorded data true: real outcomes instead of `COMPLETED` for partial runs, the stored `summarize()` result, rows for held and skipped runs, and the integrity counters. This step needs no DDL.
 - **System versus customer (owner, 2026-10-28).** Sentry and Better Stack fix the system (one grouped issue per failure class, ten sample ids, no user identity on cron events, one aggregate Better Stack line per tick). The console fixes the customer: the specific stuck item, why it failed, what was tried, and a remediation through the audited money doors. Per-entity truth lives in Postgres. The run id (`job_run_id` tag, `SystemEvent.context.jobRunId`) ties a Sentry event and a system event to one run row, and the tick id ties the Better Stack summary to the run rows it dispatched. Refund, payout and invoice rows carry no run id yet; per-item linkage is the run row's `result.failures` until the deferred batched Better Stack events (`run_id`, `entity_id`) are built.

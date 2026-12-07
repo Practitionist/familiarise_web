@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-01. Ships in the pull request that adds this record.
 - **Date**: 2026-11-01
 - **Author**: Platform engineering
-- **Related**: [GPT issue triage, decision 4](2026-10-31-gpt-issue-triage.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Job machinery catalog, section 2.7](../maintenance/11-job-machinery-catalog.md#27-admin-run-requests-dispatch-now-the-ticker-as-backstop), issue #2490 ("Durably accept admin background runs before returning 202")
+- **Related**: [GPT issue triage, decision 4](2026-10-31-gpt-issue-triage.md), [The ticker skips targets that have no work](2026-11-01-ticker-skip-idle-targets.md), [Job machinery catalog, section 2.7](../jobs/03-job-machinery-catalog.md#27-admin-run-requests-dispatch-now-the-ticker-as-backstop), issue #2490 ("Durably accept admin background runs before returning 202")
 
 ## Context
 

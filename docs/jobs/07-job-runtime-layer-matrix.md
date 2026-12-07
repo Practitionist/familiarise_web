@@ -5,7 +5,7 @@ type: explanation
 
 # The eight layers of the jobs subsystem and the stacks that fit together
 
-[Background-job runtime options](./14-background-job-runtime-options.md) compares the runtimes one by one. This page answers a different question: which parts of a jobs system can be swapped independently, which cannot, and therefore which complete stacks are coherent. It is evidence for decisions the owner has already taken and does not take a new one. The decisions are in [Ticker through launch, the scale path, the phase 2 queue and the database plan](../decisions/2026-10-31-ticker-scale-path-and-queue.md). The labels MEASURED, DOCS, ESTIMATE and UNVERIFIED are defined in section 1 of page 14.
+[Background-job runtime options](./06-background-job-runtime-options.md) compares the runtimes one by one. This page answers a different question: which parts of a jobs system can be swapped independently, which cannot, and therefore which complete stacks are coherent. It is evidence for decisions the owner has already taken and does not take a new one. The decisions are in [Ticker through launch, the scale path, the phase 2 queue and the database plan](../decisions/2026-10-31-ticker-scale-path-and-queue.md). The labels MEASURED, DOCS, ESTIMATE and UNVERIFIED are defined in section 1 of page 6.
 
 ## 1. The eight layers
 
@@ -164,7 +164,7 @@ The owner chose, in this session, to launch on option 4 and to decide between op
 | 1: Vercel Pro `bom1` plus Vercel Workflows                     | S6 and S7  | Candidate; the first real-app attempt was blocked (code and build changes needed), so the test is still to be done |
 | 3: A Mumbai VM with DBOS                                       | S10        | Candidate, awaiting the Mumbai VM test                                                                             |
 
-The flowchart shows the path. The trigger to revisit is the report of cost and latency from the two tests, or the launch metrics reaching about 300 concurrent users, whichever comes first. A per-job throughput ceiling is a separate trigger, for example recording transfers admitting at most 96 attempts a day (section 1.1 of [page 14](./14-background-job-runtime-options.md)).
+The flowchart shows the path. The trigger to revisit is the report of cost and latency from the two tests, or the launch metrics reaching about 300 concurrent users, whichever comes first. A per-job throughput ceiling is a separate trigger, for example recording transfers admitting at most 96 attempts a day (section 1.1 of [page 6](./06-background-job-runtime-options.md)).
 
 ```mermaid
 flowchart LR
@@ -187,7 +187,7 @@ flowchart LR
 | Layer 6 invariants            | `prisma/sql/ledger-triggers.sql`, `prisma/sql/payment-legs-triggers.sql`            |
 | RazorpayX egress              | `apiRequest` in `lib/payments/payouts/razorpay-payouts.ts`                          |
 
-The machinery that a host move would remove, and the portability rules, are on [page 16](./16-job-machinery-and-portability.md).
+The machinery that a host move would remove, and the portability rules, are on [page 8](./08-job-machinery-and-portability.md).
 
 ## Deprecated & Superseded Approaches
 

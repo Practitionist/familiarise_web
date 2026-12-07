@@ -8,7 +8,7 @@ import { MANUAL_ONLY } from "../../lib/cron/manual-only";
 import { OPERATIONAL_COMPLETION_REQUIREMENTS } from "../../lib/cron/operational-health";
 
 const ROOT = path.resolve(__dirname, "../..");
-const OUTPUT = "docs/maintenance/04-cron-jobs-reference.md";
+const OUTPUT = "docs/jobs/01-cron-jobs-reference.md";
 const REGISTRY = "lib/cron/cleanup-registry.ts";
 
 type Core = { file: string; calls: string[] };
