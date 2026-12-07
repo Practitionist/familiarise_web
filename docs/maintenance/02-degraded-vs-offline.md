@@ -19,7 +19,7 @@ See [the money gate and recovery reference](../finance/70-operations/03-maintena
 
 ## Unreadable state
 
-A missing or malformed maintenance phase is unknown, rather than OFF. Failed refreshes can retain the last known page presentation, but carry `unreadable` so non-exempt writes fail closed. Cron guards refuse unknown state. A successful OFF read remains cacheable; the gate is not a cross-host instantaneous barrier. In-flight requests and jobs are not cancelled when phase changes. Wait for in-flight work to settle and inspect active execution leases before changing the schema.
+A missing or malformed Redis phase is unknown, rather than OFF. Failed edge refreshes can retain the last known page presentation, but carry `unreadable`. While the state is unreadable, the edge refuses the money and booking writes DEGRADED blocks, and the capture sync `GET /api/checkout/verify?sync=true`, with 503 `MAINTENANCE_STATE_UNREADABLE`; every other write proceeds, because the edge cannot read Postgres. Cron guards read the Postgres `MaintenanceWindow` when Redis fails or the key is absent, so with Upstash down and no active window every job runs, an active DEGRADED window holds the financial jobs and an OFFLINE window holds all; they refuse unknown state only when Postgres cannot answer either. The back-office money doors still refuse while the edge state is unreadable (`assertMoneyDoorsOpen`). A successful OFF read remains cacheable; the gate is not a cross-host instantaneous barrier. In-flight requests and jobs are not cancelled when phase changes. Wait for in-flight work to settle and inspect active execution leases before changing the schema.
 
 ## Remediation policy
 
@@ -33,4 +33,4 @@ The ETA is informational. Only successful ADMIN recovery publishes OFF. Failed h
 
 ## Deprecated & Superseded Approaches
 
-An absent Redis phase used to be treated as OFF, and an unreadable cron phase allowed jobs to proceed. Active keys formerly expired after ETA plus grace. OFFLINE used to call the booking freeze automatically. These behaviors are replaced by explicit state, fail-closed mutation gates and separate confirmed remediation.
+An absent Redis phase used to be treated as OFF, and an unreadable cron phase allowed jobs to proceed. After that, unreadable state refused every guarded job and every non-exempt write; the Postgres fallback for jobs and the money-and-booking-only edge rule replaced it. Active keys formerly expired after ETA plus grace. OFFLINE used to call the booking freeze automatically. These behaviors are replaced by explicit state, fail-closed mutation gates and separate confirmed remediation.

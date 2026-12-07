@@ -68,7 +68,10 @@ for the current flow.
 The scheduled ticker has a 30-second budget, distinct from its HTTP workers.
 A timeout or expired lease does not cancel vendor effects. Fleet selection fails
 open on absent/unreadable `ops:active_cron_platform`, so it is not an exactly-once
-guarantee. Verify accepted Sentry check-ins and independent per-capability absence
+guarantee; an unreadable read logs `cron-tick-fleet-switch-unreadable` and the tick
+summary carries `fleetSwitch`. Set the key through the audited
+`POST /api/admin/system-jobs/fleet-switch` (values in `lib/cron/fleet-switch.ts`),
+not the Upstash console, unless the app is down. Verify accepted Sentry check-ins and independent per-capability absence
 alerts; the shared heartbeat and HTTP200 alone do not prove complete health.
 
 For shared storage deletion, preserve `removeObjects()`'s receipt-or-`NoSuchKey`
@@ -89,6 +92,8 @@ The infrastructure orientation at `docs/start-here/09-infra-and-maintenance-sre-
 PATCH updates require a validated non-empty reason, including ETA-only changes; use that value for incident and audit text. Maintenance retries preserve the active window's configuration and repeat OFFLINE setup until its completion stamp exists. Recovery checks database, Redis and chat before incident resolution and phase change. Preserve sequential session and channel-batch admission checks, paced vendor batches, transaction-client writes and ordered sidecar statements; a loop await is required when the next step depends on its predecessor or remaining budget.
 
 Mocks of `maintenance-cron` must provide both exported error constructors: cleanup error mapping uses `instanceof` to distinguish unreadable state from planned holds.
+
+Health and Redis-outage rules (`docs/decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md`): `/api/health/live` reads no dependency and is the only `HEALTHCHECK` target; `/api/health` answers 503 only when the database probe fails and caches only a healthy answer, never stale. `readMaintenancePhase()` falls back to `getMaintenanceState()` (the Postgres window) when Redis fails or the key is absent, holds that answer 5 s, and returns null only when both fail; never add a second window query. At the edge, `isFailClosedWhenUnreadable()` must stay equal to `!isMaintenanceExempt && isWriteBlockedInDegraded`; a new money or booking write goes on `WRITE_BLOCKED_IN_DEGRADED`, never on a separate unreadable list.
 
 Tests that mock `with-cron-lock` for recording retention must also provide `readJobCheckpoint` (usually resolving `null`); the retention core reads its saved cursor before scanning.
 
