@@ -27,21 +27,15 @@ Worked example: a visitor opens `/api/user/reviews/not-an-id`. Before this chang
 
 Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/schemas/webhook-metadata.test.ts`, `__tests__/backoffice/id-search-exact-match.test.ts`, `__tests__/security/public-id-params.test.ts` and `__tests__/db/id-format-raw-sql.db.test.ts`. The database test captures each changed statement from its real function and runs it on the public tables and on session temp tables whose id columns are `uuid`.
 
-## For the cutover baseline
+## In the cutover baseline
 
-These cannot be made type-neutral in application code today, or belong to another owner:
+The baseline retypes every id column to `uuid` ([every application row id is a UUIDv7](./2026-12-08-uuidv7-row-ids.md), section "The cutover baseline"), and with it:
 
-- **Narrow the id rule.** Delete `CUID_RE` and `BETTER_AUTH_ID_RE` from `schemas/common/id.ts` (and `searchUserId`, which then equals `searchId`), so only uuids pass. Until then a cuid-shaped or 32-character junk value passes the gate and reaches a `uuid` column.
-- **Ids minted in SQL are already UUIDv7.** The review insert (`insertReviewForOpenedPurchaseTx` in `lib/digital-products/reviews.ts`), the parked-capture insert (`materialiseParkedCaptures` in `lib/payments/webhooks/unapplied-capture.ts`) and the session-end stamp (`recordSessionEnds` in `lib/auth/session-access-log.ts`) call `uuidv7()` uncast, so the retype needs no edit to them; the baseline folds `prisma/sql/uuidv7.sql` into its sidecar migration. Record: [every application row id is a UUIDv7](./2026-12-08-uuidv7-row-ids.md).
-- **Sidecar functions with `text` id parameters** (edit with the `@db.Uuid` change; `DROP FUNCTION ...(text)` the old overloads, because `CREATE OR REPLACE` with a new signature leaves them behind):
-  - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_legs_ok(p_payment_id TEXT)`;
-  - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_refunds_within_amount(p_payment_id TEXT)`;
-  - `prisma/sql/ledger-triggers.sql`: the variable `txn_id text`, compared with `"transactionId"`;
-  - `prisma/sql/check-constraints.sql`: the variable `capture_id text`, compared with `ParkedCapture."id"`.
-  - `prisma/sql/analytics-views.sql`: the `demand` view must be dropped before the retype and recreated after it.
-- **`ParkedCapture.paymentId` is filled from JSON** (`e."context"->>'paymentId'`, `text`) in `materialiseParkedCaptures`. It has no foreign key; if the baseline makes it `uuid`, add `::uuid` in the same change.
-- **`actions/stream/chat/user.action.ts` excludes users with `id: { startsWith: "system-" }` and `"recording-egress-"`.** One live user row has such an id, which cannot survive a `uuid` column; decide at the reseed whether that row exists, then delete the filter.
-- **Routes outside this pass.** Authenticated routes and server pages that pass a path or query id to Prisma, and the availability grid's optional `webinarId`, `classId` and `subscriptionId` query ids (three seeded webinars carry readable ids today), still answer 500 to a malformed id after the retype. Either gate each with `malformedIdResponse` or map `P2023` to 400 in `lib/errors` once for all routes.
+- **The id rule is uuid-only.** `CUID_RE`, `BETTER_AUTH_ID_RE` and `searchUserId` are gone from `schemas/common/id.ts`; `searchId` serves the `userId` columns too. A cuid-shaped value is now refused at the gate instead of reaching a `uuid` column.
+- **The four sidecar spots take `uuid`:** `assert_payment_legs_ok` and `assert_payment_refunds_within_amount` (`prisma/sql/payment-legs-triggers.sql`), `txn_id` (`prisma/sql/ledger-triggers.sql`) and `capture_id` (`prisma/sql/check-constraints.sql`). The `demand` view needs no edit, because the database is built from the schema and both sides of its join are `uuid`.
+- **`ParkedCapture.paymentId` is `uuid`,** and `materialiseParkedCaptures` casts the finding's JSON value with `::uuid`.
+- **The `system-` and `recording-egress-` filter is gone** from `actions/stream/chat/user.action.ts`: those users exist only in Stream, and a `uuid` column has no `startsWith`.
+- **Still open: routes outside this pass.** Authenticated routes and server pages that pass a path or query id to Prisma answer 500 to a malformed id: the `pg` adapter raises `P2007` ("invalid input syntax for type uuid"). Either gate each with `malformedIdResponse`, or map that error to 400 once in the shared API error handler.
 
 ## Consequences
 
