@@ -217,11 +217,11 @@ Postgres holds the row's shape (`prisma/sql/check-constraints.sql`): `parked_cap
 
 A capture parked before the `ParkedCapture` table existed has only its finding, and a capture not in INR also left its order's `NOT_INR_CAPTURE_PARKED` marker. The capture's own safety does not wait for the backfill: when a delivery reaches an order carrying that marker (and only then), `handlePaymentSuccess` first writes the row of the payment the marker names and of the delivered payment from their findings (`materialiseParkedCaptures`, the backfill's insert for those ids, in the capture's transaction), then decides from the marker and the row. So a later `order.paid` that names no currency leaves the seat held, while a separate INR capture on the same order still confirms it. A capture on an order no row names cannot confirm anything, and its next delivery writes its row through the parking door.
 
-What Stuck work shows does wait for the backfill: it lists rows only, so a capture parked by the old code is missing from it until the backfill gives it a row. The owner therefore runs the one-off backfill before the deploy and again after it, because a capture the old code parks in between writes only its finding, and then checks that no finding is left without a row ([go-live checklist, Part 8](../70-operations/07-go-live-checklist.md#part-8-parked-captures-at-the-release-that-adds-parkedcapture)). The backfill runs any number of times and skips a payment that already has a row:
+What Stuck work shows does wait for the backfill: it lists rows only, so a capture parked by the old code is missing from it until the backfill gives it a row. The owner therefore runs the one-off backfill before the deploy and again after it, because a capture the old code parks in between writes only its finding, and then checks that no finding is left without a row ([go-live checklist, Part 8](../70-operations/07-go-live-checklist.md#part-8-parked-captures-at-the-release-that-adds-parkedcapture)). The backfill runs any number of times and skips a payment that already has a row. Its row ids come from `uuidv7()`, the sidecar function in `prisma/sql/uuidv7.sql`, so the sidecars are applied first:
 
 ```sql
 INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
-SELECT DISTINCT ON (e."correlationId") gen_random_uuid()::text, substring(e."correlationId" FROM 19),
+SELECT DISTINCT ON (e."correlationId") uuidv7(), substring(e."correlationId" FROM 19),
   COALESCE(e."context"->>'orderId',''), e."context"->>'paymentId', (e."context"->>'reason')::"ParkedCaptureReason",
   e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now()
 FROM "system_events" e

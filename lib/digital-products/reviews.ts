@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
@@ -80,7 +79,7 @@ export async function insertReviewForOpenedPurchaseTx(
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO "DigitalProductReview"
       ("id", "productId", "buyerId", "purchaseId", "rating", "body", "createdAt", "updatedAt")
-    SELECT ${randomUUID()}, p."productId", p."buyerId", p."id",
+    SELECT uuidv7(), p."productId", p."buyerId", p."id",
       ${input.rating}::smallint, ${input.body}::text, now(), now()
     FROM "DigitalProductPurchase" p
     WHERE p."productId" = ${input.productId}

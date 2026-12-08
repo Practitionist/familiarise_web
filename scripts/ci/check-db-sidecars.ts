@@ -101,11 +101,21 @@ async function main(): Promise<void> {
     ).map((r) => r.viewname),
   );
 
+  const functions = new Set(
+    (
+      await prisma.$queryRaw<{ proname: string }[]>`
+        SELECT p.proname FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
+      `
+    ).map((r) => r.proname),
+  );
+
   const catalog: Record<Expected["kind"], Set<string>> = {
     constraint: constraints,
     index: indexes,
     trigger: triggers,
     view: views,
+    function: functions,
   };
   const missing = expected.filter((e) => !catalog[e.kind].has(e.name));
   // Through the pooled DATABASE_URL the session zone is the database's own setting;
@@ -142,7 +152,8 @@ async function main(): Promise<void> {
       `${expected.filter((e) => e.kind === "constraint").length} constraints, ` +
       `${expected.filter((e) => e.kind === "index").length} indexes, ` +
       `${expected.filter((e) => e.kind === "trigger").length} triggers, ` +
-      `${expected.filter((e) => e.kind === "view").length} views; ` +
+      `${expected.filter((e) => e.kind === "view").length} views, ` +
+      `${expected.filter((e) => e.kind === "function").length} functions; ` +
       `session and database time zone ${timeZone.sessionZone})`,
   );
 }

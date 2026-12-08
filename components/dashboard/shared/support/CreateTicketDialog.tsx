@@ -129,6 +129,7 @@ export function CreateTicketDialog({
 
   const create = useMutation({
     mutationFn: async () => {
+      // Random v4, not newId(): an idempotency key.
       clientIntakeId.current ??= crypto.randomUUID();
       const res = await fetch("/api/support/cases", {
         method: "POST",

@@ -519,6 +519,7 @@ async function refundFreeCreditPayment(
             currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.SUCCEEDED,
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `credits_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId
@@ -726,6 +727,7 @@ export async function restoreSessionCredits(input: {
               currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.SUCCEEDED,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `credits_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey,
               paymentGateway: payment.paymentGateway,
@@ -1475,6 +1477,7 @@ async function refundInternalFundedPayment(
             reason: input.reason,
             status: RefundStatus.PENDING,
             // No gateway ever mints an id for these, so the row owns its own.
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId

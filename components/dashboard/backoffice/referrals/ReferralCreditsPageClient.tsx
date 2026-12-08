@@ -59,6 +59,9 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { HeldReferralsPanel } from "./HeldReferralsPanel";
 
+// Random v4, not newId(): an idempotency key.
+const newIdempotencyKey = () => crypto.randomUUID();
+
 const CREDIT_SOURCES = [
   "REFERRAL_BONUS",
   "REFEREE_BONUS",
@@ -467,14 +470,14 @@ function IssueGoodwillCreditDialog({
   const [expiresAt, setExpiresAt] = useState("");
   const [reason, setReason] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
-    crypto.randomUUID(),
+    newIdempotencyKey(),
   );
   const [hasUncertainFailure, setHasUncertainFailure] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const rotateKeyIfCertain = () => {
     if (!hasUncertainFailure) {
-      setIdempotencyKey(crypto.randomUUID());
+      setIdempotencyKey(newIdempotencyKey());
     }
   };
 
@@ -485,7 +488,7 @@ function IssueGoodwillCreditDialog({
     setExpiresAt("");
     setReason("");
     setHasUncertainFailure(false);
-    setIdempotencyKey(crypto.randomUUID());
+    setIdempotencyKey(newIdempotencyKey());
     setError(null);
   };
 
@@ -515,7 +518,7 @@ function IssueGoodwillCreditDialog({
           setHasUncertainFailure(true);
         } else {
           setHasUncertainFailure(false);
-          setIdempotencyKey(crypto.randomUUID());
+          setIdempotencyKey(newIdempotencyKey());
         }
         throw new Error(
           (json as { error?: string }).error ?? "Failed to issue credit",

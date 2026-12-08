@@ -48,6 +48,7 @@ objects live in checked-in SQL and are applied and asserted by scripts.
 | `prisma/sql/payment-legs-triggers.sql` | The trigger asserting that payment legs sum to the payment amount.                                                                                                                                                                                                                    |
 | `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
 | `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
+| `prisma/sql/uuidv7.sql`                | `public.uuidv7()`, the RFC 9562 version-7 uuid that raw SQL inserts mint row ids with on Postgres 17 (see "Row ids" below). Postgres 18's built-in takes over and the file is dropped.                                                                                                |
 
 Every function in the sidecars ends `SET search_path = public, pg_temp`, helpers
 as well as trigger functions. A function without it resolves bare names through
@@ -193,6 +194,19 @@ Three pieces set and check it.
 A new database or Supabase project gets the setting from `npm run db:push`,
 which runs `db:sidecars` and then the check. See the check pass before any
 traffic reaches it.
+
+## Row ids
+
+Every application-minted row id is a UUIDv7, and random v4 is kept for secrets.
+TypeScript mints a row id with `newId()` from `lib/ids/new-id.ts`. A raw SQL
+insert calls `uuidv7()` uncast, so the same statement fills a `text` id column
+today and a `uuid` one after the retype. `crypto.randomUUID()` stays only where
+the value is a secret, token, nonce or idempotency key, each with a one-line
+reason. `scripts/ci/check-uuid-v4-mints.ts` (the CI "Row-id guard") counts every
+random-v4 call per file against its list and fails on any other. The schema
+defaults themselves move to `@default(uuid(7)) @db.Uuid` in the cutover
+baseline. Portable background: `id-strategy.md`. Record:
+`docs/decisions/2026-12-08-uuidv7-row-ids.md`.
 
 ## Making a schema change today
 

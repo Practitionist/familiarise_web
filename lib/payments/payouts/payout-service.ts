@@ -377,6 +377,7 @@ async function runPayoutBatch(
   }
 
   try {
+    // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
     const batchId = `batch_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
     const eligibleConsultants = await prisma.expertEarnings.groupBy({
@@ -1220,6 +1221,7 @@ export async function createInstantPayout(
   try {
     minted = await mintConsultantPayout({
       consultantProfileId,
+      // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
       batchId: `instant_${Date.now()}_${randomUUID().slice(0, 8)}`,
       idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
       kind: "INSTANT",

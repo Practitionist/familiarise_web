@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { reportSentryError } from "@/lib/observability/report";
@@ -57,6 +56,7 @@ import {
   isUnerasedUser,
   lockUnerasedUserTx,
 } from "@/lib/compliance/erasure/live-owner";
+import { newId } from "@/lib/ids/new-id";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -860,7 +860,7 @@ export function handleUploadMaterial(
               where: inScope,
               _max: { order: true },
             });
-            const id = randomUUID();
+            const id = newId();
             const row = await tx.planMaterial.create({
               data: {
                 id,

@@ -6,7 +6,6 @@
  * then settled SUCCEEDED, with the value the write replaced, or FAILED.
  */
 
-import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -21,6 +20,7 @@ import {
 } from "@/lib/cron/fleet-switch";
 import { reportSentryError } from "@/lib/observability/report";
 import { mayWriteProductionState } from "@/lib/production-state";
+import { newId } from "@/lib/ids/new-id";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   // The intent row is written before the key, so no set happens unaudited.
-  const opsActionId = randomUUID();
+  const opsActionId = newId();
   try {
     await recordOpsAction(prisma, {
       id: opsActionId,

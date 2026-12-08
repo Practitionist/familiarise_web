@@ -165,6 +165,7 @@ export function useTranscript(caseId: string, grantId: string) {
 
 /** An idempotency key for one composer draft, in the server's `[A-Za-z0-9_-]{8,40}` shape. */
 export const newClientActionId = () =>
+  // Random v4, not newId(): an idempotency key.
   crypto.randomUUID().replace(/-/g, "").slice(0, 40);
 
 const PostedMessage = z.object({
