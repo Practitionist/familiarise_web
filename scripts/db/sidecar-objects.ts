@@ -18,12 +18,16 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type SidecarObjectKind = "constraint" | "index" | "trigger" | "view";
+export type SidecarObjectKind =
+  "constraint" | "index" | "trigger" | "view" | "function";
 
 export interface SidecarObject {
   kind: SidecarObjectKind;
   name: string;
   table?: string;
+  /** A function's argument types in declaration order, and its return type. */
+  args?: string[];
+  returns?: string;
   /** File name inside prisma/sql, e.g. check-constraints.sql. */
   source: string;
 }
@@ -103,6 +107,18 @@ const UNIQUE_INDEX_RE =
   /CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z0-9_]+)"?/gi;
 const TRIGGER_RE = /CREATE\s+(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)/gi;
 const VIEW_RE = /CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+"?([A-Za-z0-9_]+)"?/gi;
+const FUNCTION_RE =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?([A-Za-z0-9_]+)"?\s*\(([^)]*)\)\s*RETURNS\s+([A-Za-z_][\w.]*)/gi;
+
+/** An argument's type: the declaration without its mode, name and default. */
+function argumentType(declaration: string): string {
+  const words = declaration
+    .replace(/\s+(?:DEFAULT\b|=).*$/i, "")
+    .trim()
+    .split(/\s+/);
+  if (/^(?:IN|OUT|INOUT|VARIADIC)$/i.test(words[0])) words.shift();
+  return (words.length > 1 ? words.slice(1) : words).join(" ").toLowerCase();
+}
 
 /** Every declared object in one sidecar file's text. */
 export function parseSidecarSql(sql: string, source: string): SidecarObject[] {
@@ -120,6 +136,16 @@ export function parseSidecarSql(sql: string, source: string): SidecarObject[] {
   for (const m of active.matchAll(VIEW_RE)) {
     out.push({ kind: "view", name: m[1], source });
   }
+  for (const m of active.matchAll(FUNCTION_RE)) {
+    const args = m[2].trim() === "" ? [] : m[2].split(",").map(argumentType);
+    out.push({
+      kind: "function",
+      name: m[1],
+      args,
+      returns: m[3].toLowerCase(),
+      source,
+    });
+  }
   return out;
 }
 
@@ -130,6 +156,7 @@ export const SIDECAR_FILES = [
   "payment-legs-triggers.sql",
   "analytics-views.sql",
   "database-settings.sql",
+  "uuidv7.sql",
 ] as const;
 
 /** Every declared object across the sidecar files in `dir`. */

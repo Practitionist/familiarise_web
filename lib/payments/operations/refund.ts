@@ -671,6 +671,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.PENDING,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
               ...(input.supportRecommendationId

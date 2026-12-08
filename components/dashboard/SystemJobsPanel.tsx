@@ -427,6 +427,7 @@ export function SystemJobsPanel({
                 job={job}
                 isRunning={runningJobs.has(job.id)}
                 onRun={() => {
+                  // Random v4, not newId(): an idempotency key.
                   setRunKey(crypto.randomUUID());
                   setConfirmJob(job);
                 }}

@@ -135,6 +135,7 @@ export async function writeCheckoutPayment(
             ? "CREDITS"
             : "CARD",
     paymentIntent: mintedOrder.id,
+    // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:
       validatedData.clientIdempotencyKey ?? globalThis.crypto.randomUUID(),
     requestFingerprint: checkoutRequestFingerprint(validatedData),

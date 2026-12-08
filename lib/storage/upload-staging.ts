@@ -105,6 +105,7 @@ export function isKeyOfGrant(
 /** `<folder>/<grantUuid>.<infix><uuid>.<ext>`: a key minted per attempt, never reused. */
 function mintedKeyFor(path: string, infix: string): string {
   const dot = path.lastIndexOf(".");
+  // Random v4, not newId(): an object name must be unguessable.
   return `${path.slice(0, dot)}.${infix}${globalThis.crypto.randomUUID()}${path.slice(dot)}`;
 }
 

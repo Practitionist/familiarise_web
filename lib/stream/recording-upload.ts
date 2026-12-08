@@ -5,8 +5,6 @@
  * PLATFORM `Recording` the existing player, retention and erasure handle.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   MultipartUploadStatus,
   type OccurrenceOutcome,
@@ -65,6 +63,7 @@ import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
+import { newId } from "@/lib/ids/new-id";
 
 /** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
@@ -400,8 +399,8 @@ export async function openRecordingUpload(
   }
   if (refusal) return { kind: "refused", code: refusal };
 
-  const sessionId = randomUUID();
-  const recordingId = randomUUID();
+  const sessionId = newId();
+  const recordingId = newId();
   const storageKey = recordingUploadKey(recordingId, sessionId);
   let r2UploadId: string;
   try {

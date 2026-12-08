@@ -176,6 +176,7 @@ export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
 // ============================================================================
 
 function generateLockValue(): string {
+  // Random v4, not newId(): a lock token only its holder can present.
   return crypto.randomUUID();
 }
 

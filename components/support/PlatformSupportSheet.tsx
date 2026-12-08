@@ -638,6 +638,7 @@ export function PlatformSupportSheet({
     setBareHumanUrgent(false);
     turn.mutate({
       flowId: flow.id,
+      // Random v4, not newId(): an idempotency key.
       clientTurnId: crypto.randomUUID(),
       chosenLabel: flow.title,
       epoch: sittingRef.current,
@@ -841,6 +842,7 @@ export function PlatformSupportSheet({
               onSubmitTurn={(payload) =>
                 turn.mutate({
                   ...payload,
+                  // Random v4, not newId(): an idempotency key.
                   clientTurnId: crypto.randomUUID(),
                   epoch: sittingRef.current,
                 })
