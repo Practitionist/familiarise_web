@@ -272,6 +272,7 @@ async function startMaintenance(request: NextRequest) {
       auth.actor,
     );
   }
+  // Random v4, not newId(): a bearer secret.
   const bypassSecret = crypto.randomUUID();
   const bypassCookieToken = await signMaintenanceBypassCookie(bypassSecret);
   const betterstackIncidentId = await commitTransition(

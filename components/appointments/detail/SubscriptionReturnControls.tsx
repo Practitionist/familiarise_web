@@ -37,6 +37,7 @@ async function postReturn(appointmentId: string, occurrenceId: string) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        // Random v4, not newId(): an idempotency key.
         "Idempotency-Key": crypto.randomUUID(),
       },
       body: "{}",

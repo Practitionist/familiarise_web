@@ -9,6 +9,7 @@
  * a non-party STAFF user the requester in the public shape only.
  */
 
+import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
@@ -49,15 +50,6 @@ jest.mock("../../lib/auth-helpers", () =>
     .requireActual("../fixtures/route-auth-mock")
     .routeAuthMock(() => user.current),
 );
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import {

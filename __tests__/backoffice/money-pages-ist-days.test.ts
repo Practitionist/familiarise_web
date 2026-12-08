@@ -72,7 +72,7 @@ describe("TDS", () => {
     expect(istDateKey(EARLY_APRIL_FIRST)).toBe("2026-04-01");
   });
 
-  it("records a filing dated today in India as 00:00 IST, in its first 5.5 hours", async () => {
+  it("records a filing dated today in India as that calendar day, in its first 5.5 hours", async () => {
     jest.useFakeTimers().setSystemTime(EARLY_APRIL_FIRST);
     const updateMany = jest.fn(async (_args: unknown) => ({ count: 3 }));
     const tx = { tDSRecord: { count: async () => 3, updateMany } };
@@ -89,7 +89,7 @@ describe("TDS", () => {
     expect(updateMany.mock.calls[0][0]).toMatchObject({
       data: {
         reportedInForm26Q: true,
-        form26QFilingDate: new Date("2026-03-31T18:30:00.000Z"),
+        form26QFilingDate: new Date("2026-04-01T00:00:00.000Z"),
       },
     });
   });
@@ -99,7 +99,7 @@ describe("TDS", () => {
     expect(istFilingDate("2026-02-30", EARLY_APRIL_FIRST)).toBeNull();
     expect(istFilingDate("2026-04-01T00:00", EARLY_APRIL_FIRST)).toBeNull();
     expect(istFilingDate("2026-03-15", EARLY_APRIL_FIRST)?.toISOString()).toBe(
-      "2026-03-14T18:30:00.000Z",
+      "2026-03-15T00:00:00.000Z",
     );
   });
 });

@@ -1350,7 +1350,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
 - [ ] View TDS records
-- [ ] On TDS, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as 00:00 IST that day
+- [ ] On TDS, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
 - [ ] Check that Approvals pages, badges each proposal's status and names the person and the booking it points at
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On Platform fees, propose a schedule with an IST effective-from time and approve it with a second admin; check that Referral credits no longer shows fee schedules

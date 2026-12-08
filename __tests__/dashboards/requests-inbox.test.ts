@@ -18,15 +18,9 @@ jest.mock("../../lib/auth-helpers", () => ({
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";

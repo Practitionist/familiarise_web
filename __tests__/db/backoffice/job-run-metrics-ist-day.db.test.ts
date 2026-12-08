@@ -6,7 +6,7 @@
 import { Prisma } from "@prisma/client";
 
 import prisma from "../../../lib/prisma";
-import { istDayOf } from "../../../lib/backoffice/job-run-metrics";
+import { istDayOf } from "../../../lib/db/sql-instants";
 
 // 20:00 UTC on 7 December is 01:30 IST on 8 December.
 const AS_PLAIN = Prisma.sql`'2026-12-07 20:00:00'::timestamp`;

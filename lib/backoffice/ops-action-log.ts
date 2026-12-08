@@ -10,7 +10,6 @@
  * and settles that same row afterwards.
  */
 
-import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -36,6 +35,7 @@ import {
   openProposal,
   requiresSecondApprover,
 } from "./ops-proposals";
+import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
   id?: string;
@@ -335,7 +335,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor: opsActorOf(auth.session),
       params:
         ((await route?.params) as Record<string, string> | undefined) ?? {},
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
     };
     const action = actionFor(ctx.body);
     try {
@@ -398,7 +398,7 @@ export function withOpsAction<S extends z.ZodRawShape>(
       body: body.data as Body<S> & { reason: string },
       actor,
       params: params.data,
-      opsActionId: randomUUID(),
+      opsActionId: newId(),
     };
     const action = actionFor(ctx.body);
     await options.precheck?.(ctx);

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import type {
@@ -30,6 +30,7 @@ import {
   type DigitalProductMimeType,
 } from "@/lib/digital-products/constants";
 import { digitalProductsBucket } from "@/lib/digital-products/storage";
+import { newId } from "@/lib/ids/new-id";
 
 export interface OwnedProduct {
   id: string;
@@ -339,7 +340,7 @@ export async function reservePendingAsset(params: {
   if (multipart && contentFingerprint === null) {
     throw new Error("A multipart product file needs its content fingerprint");
   }
-  const assetId = randomUUID();
+  const assetId = newId();
   const lineageId = await lineageFor(product.id, assetId, replacesAssetId);
   if (!lineageId) return { ok: false, refusal: "NOT_FOUND" };
   const storageKey = digitalProductAssetKey({

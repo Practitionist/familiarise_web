@@ -233,7 +233,7 @@ single Prisma transaction that:
 
 1. Validates a unique lower-case slug.
 2. Creates the `Organization` with `status = PENDING_VERIFICATION`. The
-   id is generated upfront (`randomUUID()`) so the `BillingAccount` can
+   id is generated upfront (`newId()`, a UUIDv7) so the `BillingAccount` can
    reference it in the same tx; the group-hierarchy columns
    (`parentOrganizationId` / `rootOrganizationId`) are left `null` —
    they're schema-only and inert in v1 (see

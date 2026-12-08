@@ -36,35 +36,16 @@ const mockRetryTable = {
 };
 const mockDrive = jest.fn();
 
-// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
-// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
-);
-jest.mock("../../lib/storage/multipart-upload", () => ({
-  abortUserUploadsTx: jest.fn(async () => []),
-  releaseErasedUserUploads: jest.fn(async () => []),
-  retryErasedUserUploads: jest.fn(async () => []),
-}));
+import "../fixtures/erasure-side-legs-free";
+import "../fixtures/erasure-outbound-free";
+
 jest.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: jest.fn(async () => ({})),
   sendOwedCohostEmails: jest.fn(async () => undefined),
 }));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
-}));
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
-}));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
 }));
 const mockClient = {
   $queryRaw: jest.fn(async () => [{ ready: true }]),
@@ -85,22 +66,23 @@ jest.mock("../../lib/stream/collaborator-access", () => ({
 jest.mock("../../lib/stream/event-channel-service", () => ({}));
 jest.mock("../../lib/stream/dm-eligibility", () => ({}));
 jest.mock("../../lib/stream/conduct-call-block", () => ({}));
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  isExpectedStreamError: jest.fn(() => false),
-  getStreamChatClient: jest.fn(() => ({
-    revokeUserToken: jest.fn(async () => ({})),
-    deleteUsers: jest.fn(async () => ({})),
-  })),
-}));
+jest.mock("../../lib/stream-client", () =>
+  jest.requireActual("../fixtures/erasure-stream-client-stub"),
+);
 
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
+import {
+  endedCollaboratorModel,
+  erasureClient,
+  quietBookingModels,
+} from "../fixtures/erasure-scrub-models";
 
 const none = () => jest.fn(async () => ({ count: 0 }));
 const mockRequest = jest.fn();
 const tx = {
   ...supportScrubModels(),
+  ...quietBookingModels(),
   user: { update: jest.fn(async () => ({})) },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
@@ -108,24 +90,7 @@ const tx = {
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     findFirst: jest.fn(async () => null),
   },
-  learnerProfile: { updateMany: none() },
-  trial: { updateMany: none(), count: jest.fn(async () => 0) },
-  consultation: { updateMany: none(), count: jest.fn(async () => 0) },
-  mentorship: { count: jest.fn(async () => 0) },
-  appointment: { count: jest.fn(async () => 0) },
-  collaborator: {
-    findMany: jest.fn(async () => [{ id: "c-1" }]),
-    updateManyAndReturn: jest.fn(async () => [
-      {
-        id: "c-1",
-        consultantProfileId: "cp-1",
-        webinarPlanId: "wp-1",
-        classPlanId: null,
-        status: "REMOVED",
-        acceptedAt: new Date("2026-11-01T00:00:00Z"),
-      },
-    ]),
-  },
+  collaborator: endedCollaboratorModel(),
   session: { findMany: jest.fn(async () => []), deleteMany: none() },
   sessionAccessLog: { updateMany: none() },
   $queryRaw: jest.fn(async () => [{ ready: true }]),
@@ -133,19 +98,7 @@ const tx = {
   erasureRequest: { findFirst: mockRequest },
   streamRevocationOutbox: mockRetryTable,
 };
-const db = {
-  user: {
-    findUnique: jest.fn(async () => ({
-      id: "u1",
-      erasedAt: null,
-      pseudonymousId: null,
-    })),
-  },
-  membership: { findMany: jest.fn(async () => []) },
-  payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationOutbox: mockRetryTable,
-  $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
-};
+const db = erasureClient(tx, mockRetryTable);
 
 beforeEach(() => {
   jest.clearAllMocks();

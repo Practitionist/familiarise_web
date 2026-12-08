@@ -16,80 +16,12 @@
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-// #908 — read/validate now run on the BASE client outside the write txn, so the
-// base mock carries appointment.findMany too. beforeEach points these read fns
-// at the same mockTx instances so existing per-test wiring still drives them.
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    // #1065 — a reschedule reads the initiator's stated placement preference
-    // before searching. Unstubbed it resolves undefined, which is the "no
-    // preference" case every test here means.
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-// Mock appointmentlock to avoid @upstash/redis ESM import issues in Jest
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  // allocate() takes a webinar's or class's checkout key, then the appointment lock.
-  withEventCheckoutLock: (
-    _key: unknown,
-    fn: (renew: () => unknown) => unknown,
-  ) => fn(async () => undefined),
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  // #898 follow-up — consultee-scoped lock used in the allocate paths.
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
-// Mock ScheduleValidationService to isolate unit under test.
-// RV-2 — keep the real isOccupiedByLiveAppointment export; the allocator imports
-// it from this module and findAvailableSlots calls it to drop expired holds.
-const mockValidateFn = jest.fn();
-// #908 — the short write txn re-checks conflicts via revalidateConflicts.
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
