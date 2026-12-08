@@ -54,7 +54,7 @@ const plan = {
   id: "plan1",
   title: "Career strategy",
   pricePaise: 99950,
-  consultantProfile: {
+  expertProfile: {
     id: "cp1",
     headline: "Career coach",
     domain: null,

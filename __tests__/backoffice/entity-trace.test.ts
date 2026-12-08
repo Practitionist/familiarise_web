@@ -77,7 +77,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: mockFindMany("ledgerTransaction", () => []),
     },
     expertEarnings: {
-      findMany: mockFindMany("consultantEarnings", () => []),
+      findMany: mockFindMany("expertEarnings", () => []),
     },
     consumerInvoice: { findMany: mockFindMany("consumerInvoice", () => []) },
     supportCase: { findMany: mockFindMany("supportCase", () => []) },
@@ -149,7 +149,7 @@ it("caps every source, reports the cut and a failure, and scopes staff reads", a
     "paymentLeg",
     "refund",
     "ledgerTransaction",
-    "consultantEarnings",
+    "expertEarnings",
     "consumerInvoice",
     "opsActionLog",
   ]) {

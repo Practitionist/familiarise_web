@@ -111,7 +111,7 @@ export async function authorizeAppointmentDocument(
 
 const planOwnerSelect = {
   organizationId: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } as const;
 
 const materialFileSelect = {
@@ -189,10 +189,10 @@ export async function authorizePlanMaterial(
     };
   }
   const ownerUserId =
-    material.consultationPlan?.consultantProfile.userId ??
-    material.mentorshipPlan?.consultantProfile.userId ??
-    material.webinarPlan?.consultantProfile?.userId ??
-    material.classPlan?.consultantProfile?.userId;
+    material.consultationPlan?.expertProfile.userId ??
+    material.mentorshipPlan?.expertProfile.userId ??
+    material.webinarPlan?.expertProfile?.userId ??
+    material.classPlan?.expertProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;
   const sessionCount = material.classPlan
     ? material.classPlan.totalSessions
@@ -263,14 +263,14 @@ export async function authorizeVerificationDocument(
       mimeType: true,
       uploadedByUserId: true,
       verification: {
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
       },
     },
   });
   const isOwner =
     !!document &&
     (document.uploadedByUserId === viewer.id ||
-      document.verification?.consultantProfile.userId === viewer.id);
+      document.verification?.expertProfile.userId === viewer.id);
   const isReviewer = isVerificationReviewer(viewer.role);
   if (!document || (!isOwner && !isReviewer)) {
     return {

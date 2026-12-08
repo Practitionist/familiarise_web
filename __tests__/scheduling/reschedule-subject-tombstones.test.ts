@@ -46,7 +46,7 @@ function subscriptionDetail(
         mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },

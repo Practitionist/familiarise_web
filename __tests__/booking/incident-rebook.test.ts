@@ -180,7 +180,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 consultationPlan: {
                   title: "Career chat",
                   consultantProfileId: "cp-1",
-                  consultantProfile: person("expert-user", "Asha"),
+                  expertProfile: person("expert-user", "Asha"),
                 },
               }
             : null,
@@ -192,7 +192,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 paymentId: "pay-1",
                 consultantProfileId: "cp-1",
                 learnerProfile: person("learner", "Ravi"),
-                consultantProfile: person("expert-user", "Asha"),
+                expertProfile: person("expert-user", "Asha"),
                 mentorshipPlan: { title: "Trial" },
               }
             : null,

@@ -915,7 +915,7 @@ async function calculateAmount(
             trialPricePaise: true,
             trialEnabled: true,
             priceCurrency: true,
-            consultantProfile: {
+            expertProfile: {
               select: { id: true, ...publicProfileFacts },
             },
           },
@@ -928,7 +928,7 @@ async function calculateAmount(
     }
     const plan = trial.mentorshipPlan;
     // Every mint and re-mint prices here, so an unverified or deleted expert's link is never issued.
-    if (!isPublicExpertProfile(plan.consultantProfile)) {
+    if (!isPublicExpertProfile(plan.expertProfile)) {
       throw expertNotVerifiedError(MINT_LABEL.TRIAL);
     }
     if (!plan.trialEnabled) {
@@ -953,7 +953,7 @@ async function calculateAmount(
       currency,
       plan: {
         title: `${plan.title} — trial`,
-        expertProfileId: plan.consultantProfile.id,
+        expertProfileId: plan.expertProfile.id,
       },
     };
   }
@@ -968,7 +968,7 @@ async function calculateAmount(
           title: true,
           pricePaise: true,
           priceCurrency: true,
-          consultantProfile: { select: { id: true, ...publicProfileFacts } },
+          expertProfile: { select: { id: true, ...publicProfileFacts } },
         },
       },
     },
@@ -978,7 +978,7 @@ async function calculateAmount(
     throw new Error("Consultation not found");
   }
   const plan = consultation.consultationPlan;
-  if (!isPublicExpertProfile(plan.consultantProfile)) {
+  if (!isPublicExpertProfile(plan.expertProfile)) {
     throw expertNotVerifiedError(MINT_LABEL.CONSULTATION);
   }
 
@@ -993,7 +993,7 @@ async function calculateAmount(
       params.appointmentType,
     )),
     currency,
-    plan: { title: plan.title, expertProfileId: plan.consultantProfile.id },
+    plan: { title: plan.title, expertProfileId: plan.expertProfile.id },
   };
 }
 

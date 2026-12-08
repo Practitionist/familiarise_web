@@ -60,7 +60,7 @@ import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 const TITLED_PLAN = {
   title: true,
   recordingEnabled: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 /** A payment's refundable balance and the funding legs its refund reverses. */

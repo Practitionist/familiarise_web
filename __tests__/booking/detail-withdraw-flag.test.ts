@@ -61,7 +61,7 @@ function detailWith(
       organizationId: "org-1",
       consultation: {
         requestedBy: { userId: "u-buyer" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
       mentorship: null,
       trial: null,

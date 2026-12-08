@@ -103,7 +103,7 @@ function payment(originalAmount: number) {
     organizationId: null,
     billingAccountId: null,
     createdAt: new Date("2026-09-01T00:00:00Z"),
-    appointment: { consultantProfile: { id: PROFILE_ID } },
+    appointment: { expertProfile: { id: PROFILE_ID } },
   } as unknown as Parameters<typeof createEarningsFromPayment>[0]["payment"];
 }
 

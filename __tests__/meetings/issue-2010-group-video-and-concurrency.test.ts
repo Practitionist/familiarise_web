@@ -168,7 +168,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
         findMany: jest.fn().mockResolvedValue([
           {
             consultantProfileId: "cp-collab-1",
-            consultantProfile: {
+            expertProfile: {
               user: { id: "u-collab-1", name: "Co-Host Alice" },
             },
           },
@@ -302,7 +302,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
           title: "System Design Cohort",
           id: "plan-class-1",
           consultantProfileId: "cp-host-fallback",
-          consultantProfile: { user: { id: "u-host", name: "Host" } },
+          expertProfile: { user: { id: "u-host", name: "Host" } },
         },
       } as never,
     };

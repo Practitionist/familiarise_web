@@ -138,7 +138,7 @@ export default async function RescheduleAppointmentPage({
   // A trial is one session: the buyer's slot list picks its one new window.
   const trial = detail.appointment.trial;
   if (detail.appointment.appointmentType === "TRIAL" && trial) {
-    const consultantName = trial.mentorshipPlan.consultantProfile?.user?.name;
+    const consultantName = trial.mentorshipPlan.expertProfile?.user?.name;
     return (
       <DashboardViewportFill className="gap-4">
         <div className="shrink-0">

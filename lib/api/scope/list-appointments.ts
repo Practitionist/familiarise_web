@@ -86,28 +86,28 @@ function deliveredArms(
 ): Prisma.AppointmentWhereInput[] {
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfile: { userId: uid }, status: "ACCEPTED" as const },
+      some: { expertProfile: { userId: uid }, status: "ACCEPTED" as const },
     },
   };
   return [
     {
       consultation: {
-        consultationPlan: { ...planHost, consultantProfile: { userId: uid } },
+        consultationPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     {
       mentorship: {
-        mentorshipPlan: { ...planHost, consultantProfile: { userId: uid } },
+        mentorshipPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     {
       webinar: {
-        webinarPlan: { ...planHost, consultantProfile: { userId: uid } },
+        webinarPlan: { ...planHost, expertProfile: { userId: uid } },
       },
     },
     { webinar: { webinarPlan: { ...planHost, ...acceptedCoHost } } },
     {
-      class: { classPlan: { ...planHost, consultantProfile: { userId: uid } } },
+      class: { classPlan: { ...planHost, expertProfile: { userId: uid } } },
     },
     { class: { classPlan: { ...planHost, ...acceptedCoHost } } },
   ];
@@ -189,7 +189,7 @@ export function buildWhere(
         { trial: { learnerProfile: { userId: uid } } },
         {
           trial: {
-            consultantProfile: { userId: uid },
+            expertProfile: { userId: uid },
             mentorshipPlan: { organizationId: null },
           },
         },
@@ -208,7 +208,7 @@ export function buildWhere(
         { organizationId: orgId, OR: attendedArms(uid) },
         {
           trial: {
-            consultantProfile: { userId: uid },
+            expertProfile: { userId: uid },
             mentorshipPlan: { organizationId: orgId },
           },
         },
@@ -299,7 +299,7 @@ export async function listAppointmentsScoped(
             consultationPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -325,7 +325,7 @@ export async function listAppointmentsScoped(
               select: {
                 title: true,
                 durationInMonths: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -345,7 +345,7 @@ export async function listAppointmentsScoped(
             webinarPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -360,7 +360,7 @@ export async function listAppointmentsScoped(
             classPlan: {
               select: {
                 title: true,
-                consultantProfile: {
+                expertProfile: {
                   select: {
                     user: { select: { id: true, name: true, email: true } },
                   },
@@ -377,7 +377,7 @@ export async function listAppointmentsScoped(
                 user: { select: { id: true, name: true, email: true } },
               },
             },
-            consultantProfile: {
+            expertProfile: {
               select: {
                 user: { select: { id: true, name: true, email: true } },
               },
@@ -429,7 +429,7 @@ export async function listAppointmentsScoped(
         a.mentorship?.mentorshipPlan ??
         a.webinar?.webinarPlan ??
         a.class?.classPlan
-      )?.consultantProfile?.user.id;
+      )?.expertProfile?.user.id;
       return {
         ...a,
         occurrences: latestById.get(a.id) ?? a.occurrences,

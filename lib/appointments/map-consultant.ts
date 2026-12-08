@@ -75,7 +75,7 @@ export interface UnscheduledClassLike {
     sessionsPerWeek: number;
     sessionDurationInHours: number;
     totalSessions: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
@@ -86,7 +86,7 @@ export interface UnscheduledWebinarLike {
     id: string;
     title: string;
     durationInHours: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
@@ -152,10 +152,10 @@ function eventFacts(
       return {
         title: plan?.title ?? "Webinar",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Registered attendees",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
               audience: true,
             },
         status: normalizeStatus(appointment.webinar?.status?.toString()),
@@ -170,10 +170,10 @@ function eventFacts(
       return {
         title: plan?.title ?? "Class",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Enrolled learners",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
               audience: true,
             },
         status: normalizeStatus(appointment.class?.status?.toString()),
@@ -473,7 +473,7 @@ function mapUnscheduledClass(
     title: plan.title,
     counterpart: {
       name: "Enrolled learners",
-      image: plan.consultantProfile?.user?.image ?? null,
+      image: plan.expertProfile?.user?.image ?? null,
       audience: true,
     },
     status,
@@ -508,7 +508,7 @@ function mapUnscheduledWebinar(
     title: w.webinarPlan.title,
     counterpart: {
       name: "Registered attendees",
-      image: w.webinarPlan.consultantProfile?.user?.image ?? null,
+      image: w.webinarPlan.expertProfile?.user?.image ?? null,
       audience: true,
     },
     status,

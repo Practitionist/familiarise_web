@@ -371,13 +371,13 @@ function proposalsAwaiting(
       appointment: c.appointment as WithProposals | null | undefined,
       title: c.consultationPlan?.title ?? "Consultation",
       counterpartName:
-        c.consultationPlan?.consultantProfile?.user?.name ?? "Your expert",
+        c.consultationPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
     ...(eventsData.subscriptions ?? []).map((s) => ({
       appointment: s.appointment as WithProposals | null | undefined,
       title: s.mentorshipPlan?.title ?? "Subscription",
       counterpartName:
-        s.mentorshipPlan?.consultantProfile?.user?.name ?? "Your expert",
+        s.mentorshipPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
   ];
   return rows.flatMap((row) => {
@@ -456,7 +456,7 @@ function lowSessionSubscriptions(
     if (remaining > 1) return [];
     const title = sub.mentorshipPlan.title || "Subscription";
     const consultantName =
-      sub.mentorshipPlan.consultantProfile?.user?.name ?? "your expert";
+      sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
     return [
       {
         key: `renew-subscription:${sub.id}`,

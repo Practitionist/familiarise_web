@@ -85,7 +85,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
         where: {
           role: "EXPERT",
           status: "ACTIVE",
-          consultantProfile: {
+          expertProfile: {
             verificationStatus: "VERIFIED",
             // NOT filtered on `isIndependent: false`. That column is derived —
             // "true iff zero ACTIVE EXPERT memberships at canHost orgs" — and is
@@ -99,7 +99,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
           },
         },
         select: {
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               headline: true,

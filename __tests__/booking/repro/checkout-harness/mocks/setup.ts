@@ -88,7 +88,7 @@ export const webinarPlan = {
   status: "PUBLISHED",
   organizationId: null,
   consultantProfileId: "cons-profile",
-  consultantProfile: {
+  expertProfile: {
     id: "cons-profile",
     userId: "cons-user",
     deletedAt: null,

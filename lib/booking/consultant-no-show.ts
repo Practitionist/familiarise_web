@@ -140,7 +140,7 @@ const CLAIM_SELECT = {
     select: {
       title: true,
       consultantProfileId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { userId: true, user: { select: { name: true } } },
       },
     },
@@ -250,7 +250,7 @@ export function judgeNoShowClaim(
   strikeOccurrenceId: string,
   by: "evidence" | "operator",
 ): NoShowJudgement {
-  const consultantUserId = row.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = row.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = row.requestedBy?.userId;
   const appointment = row.appointment;
   if (!consultantUserId || !consulteeUserId || !appointment) {
@@ -325,7 +325,7 @@ export function judgeNoShowClaim(
       consultantUserId,
       consulteeUserId,
       consultantName:
-        row.consultationPlan.consultantProfile.user?.name ?? "Consultant",
+        row.consultationPlan.expertProfile.user?.name ?? "Consultant",
       consulteeName: row.requestedBy.user?.name ?? "Consultee",
       planTitle: row.consultationPlan.title ?? "Consultation",
       startsAt: proposal[0].startsAt,
@@ -415,7 +415,7 @@ export async function readSessionNoShow(
           organizationId: appointment.organizationId,
           consulteeUserId,
           consultantName:
-            row.consultationPlan?.consultantProfile?.user?.name ?? "Consultant",
+            row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
           planTitle: row.consultationPlan?.title ?? "Consultation",
           payment,
         }

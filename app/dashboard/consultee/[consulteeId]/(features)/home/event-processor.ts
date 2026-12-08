@@ -346,7 +346,7 @@ function processConsultation(
       },
       requestedBy: {
         user: {
-          name: consultation.consultationPlan?.consultantProfile?.user?.name,
+          name: consultation.consultationPlan?.expertProfile?.user?.name,
         },
       },
     },
@@ -359,9 +359,8 @@ function processConsultation(
     type: "consultation",
     title: consultation.consultationPlan?.title ?? "Consultation",
     consultantName:
-      consultation.consultationPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage:
-      consultation.consultationPlan?.consultantProfile?.user?.image,
+      consultation.consultationPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: consultation.consultationPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: consultation.status ?? "PENDING",
@@ -434,7 +433,7 @@ function processSubscription(
       },
       requestedBy: {
         user: {
-          name: subscription.mentorshipPlan?.consultantProfile?.user?.name,
+          name: subscription.mentorshipPlan?.expertProfile?.user?.name,
         },
       },
     },
@@ -445,9 +444,8 @@ function processSubscription(
     type: "subscription",
     title: subscription.mentorshipPlan?.title ?? "Subscription",
     consultantName:
-      subscription.mentorshipPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage:
-      subscription.mentorshipPlan?.consultantProfile?.user?.image,
+      subscription.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: subscription.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: nextSlot?.startsAt ?? null,
     endsAt: nextSlot?.endsAt ?? null,
     status: subscription.status ?? "PENDING",
@@ -564,8 +562,8 @@ function processWebinar(
   const collaborators: ProcessedCollaborator[] = (
     webinar.webinarPlan?.collaborators ?? []
   ).map((c) => ({
-    name: c.consultantProfile?.user?.name ?? "Collaborator",
-    image: c.consultantProfile?.user?.image,
+    name: c.expertProfile?.user?.name ?? "Collaborator",
+    image: c.expertProfile?.user?.image,
     role: c.role,
   }));
 
@@ -573,9 +571,8 @@ function processWebinar(
     id: webinar.id,
     type: "webinar",
     title: webinar.webinarPlan?.title ?? "Webinar",
-    consultantName:
-      webinar.webinarPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: webinar.webinarPlan?.consultantProfile?.user?.image,
+    consultantName: webinar.webinarPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: webinar.webinarPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: webinar.status ?? "APPROVED",
@@ -647,8 +644,8 @@ function processClass(
   const collaborators: ProcessedCollaborator[] = (
     classEvent.classPlan?.collaborators ?? []
   ).map((c) => ({
-    name: c.consultantProfile?.user?.name ?? "Collaborator",
-    image: c.consultantProfile?.user?.image,
+    name: c.expertProfile?.user?.name ?? "Collaborator",
+    image: c.expertProfile?.user?.image,
     role: c.role,
   }));
 
@@ -656,9 +653,8 @@ function processClass(
     id: classEvent.id,
     type: "class",
     title: classEvent.classPlan?.title ?? "Class",
-    consultantName:
-      classEvent.classPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: classEvent.classPlan?.consultantProfile?.user?.image,
+    consultantName: classEvent.classPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: classEvent.classPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: classEvent.status ?? "APPROVED",
@@ -718,9 +714,8 @@ function processTrial(
     id: trial.id,
     type: "trial",
     title: trial.mentorshipPlan?.title ?? "Trial",
-    consultantName:
-      trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: trial.mentorshipPlan?.consultantProfile?.user?.image,
+    consultantName: trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: trial.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: trial.status ?? "PENDING",

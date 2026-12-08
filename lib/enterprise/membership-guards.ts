@@ -115,7 +115,7 @@ export async function orgPlanEditRefusal(
 /** A webinar or class plan as a booking read carries it. */
 type NamedExpertPlan = {
   organizationId: string | null;
-  consultantProfile: { id: string; userId: string } | null;
+  expertProfile: { id: string; userId: string } | null;
 };
 
 /**
@@ -132,7 +132,7 @@ export async function managesGroupPlanAsNamedExpert(
   userId: string,
 ): Promise<boolean> {
   const plan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
-  const expert = plan?.consultantProfile;
+  const expert = plan?.expertProfile;
   if (!plan || !expert || expert.userId !== userId) return false;
   return (
     !plan.organizationId ||

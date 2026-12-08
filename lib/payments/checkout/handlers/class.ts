@@ -59,7 +59,7 @@ export async function handleClassCheckout(
     where: { id: data.eventId },
     include: {
       classPlan: {
-        include: { consultantProfile: true },
+        include: { expertProfile: true },
       },
       appointment: {
         include: {
@@ -87,7 +87,7 @@ export async function handleClassCheckout(
   }
 
   const plan = classInstance.classPlan;
-  const consultantUserId = plan.consultantProfile?.userId;
+  const consultantUserId = plan.expertProfile?.userId;
   // #1554 — one wrapper per class; its live occurrences are the sessions.
   const wrapper = classInstance.appointment;
   const sessions = wrapper?.occurrences ?? [];

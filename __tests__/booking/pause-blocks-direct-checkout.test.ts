@@ -35,7 +35,7 @@ const plan = {
   status: "PUBLISHED",
   organizationId: null,
   consultantProfileId: "cons-profile",
-  consultantProfile: pausedProfile,
+  expertProfile: pausedProfile,
 };
 const event = { id: "event-1", status: "SCHEDULED", appointment: null };
 const START = new Date(Date.now() + 72 * 3600_000);

@@ -341,7 +341,7 @@ export function presentationNames(
     a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.consultantProfile?.user?.name ?? "The consultant";
+  const consultant = plan?.expertProfile?.user?.name ?? "The consultant";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.mentorship?.requestedBy?.user?.name ??

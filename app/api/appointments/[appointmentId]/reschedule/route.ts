@@ -351,7 +351,7 @@ async function requestReschedule(
                 include: {
                   consultationPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -361,7 +361,7 @@ async function requestReschedule(
                 include: {
                   mentorshipPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -1196,7 +1196,7 @@ async function requestReschedule(
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1211,7 +1211,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1226,7 +1226,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1256,8 +1256,8 @@ async function requestReschedule(
           null;
 
         const userIds: string[] = [];
-        if (plan?.consultantProfile?.userId) {
-          userIds.push(plan.consultantProfile.userId);
+        if (plan?.expertProfile?.userId) {
+          userIds.push(plan.expertProfile.userId);
         }
         if (requestedBy?.userId) {
           userIds.push(requestedBy.userId);
@@ -1315,8 +1315,7 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName:
-                  plan?.consultantProfile?.user?.name ?? "Consultant",
+                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
                 consulteeName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,

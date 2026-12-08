@@ -168,7 +168,7 @@ const NUDGE_PLAN_SELECT = {
       totalSessions: true,
       sessionsPerWeek: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { id: true, timezone: true } } },
       },
     },
@@ -265,7 +265,7 @@ function dueNudgeFor(
   plan: DuePlan;
 } | null {
   const plan = sub.mentorshipPlan;
-  const consultant = plan.consultantProfile;
+  const consultant = plan.expertProfile;
   const zone = consultant.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;
   const nudge = weekNudgeFor(

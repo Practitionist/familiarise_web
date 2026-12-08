@@ -135,7 +135,7 @@ const subscription = {
     sessionsPerWeek: 4,
     sessionDurationInHours: 1,
     totalSessions: 12,
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [],

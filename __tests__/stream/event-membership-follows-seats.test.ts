@@ -59,10 +59,9 @@ jest.mock("@/lib/prisma", () => ({
     // The roster's collaborator is on the team at the re-check unless a test ends it.
     collaborator: {
       findFirst: async (args: {
-        where: { consultantProfile?: { userId?: string } };
+        where: { expertProfile?: { userId?: string } };
       }) =>
-        args.where.consultantProfile?.userId === "collab" &&
-        !mockState.collabEnded
+        args.where.expertProfile?.userId === "collab" && !mockState.collabEnded
           ? { id: "c-1" }
           : null,
     },
@@ -198,12 +197,12 @@ function seatsWith(newcomerPayment: Row): Row[] {
 const plan = {
   title: "Event",
   organizationId: null,
-  consultantProfile: { userId: "host", user: { id: "host" } },
+  expertProfile: { userId: "host", user: { id: "host" } },
   collaborators: [
     {
       role: "CO_HOST",
       tier: "PRESENTER",
-      consultantProfile: { userId: "collab" },
+      expertProfile: { userId: "collab" },
     },
   ],
 };

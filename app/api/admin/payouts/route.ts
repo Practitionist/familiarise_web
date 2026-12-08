@@ -93,7 +93,7 @@ export const POST = withOpsAction(
       });
       const payouts = await prisma.expertPayout.findMany({
         where: { batchId: run.batchId },
-        include: { consultantProfile: PARTY_PROFILE_SELECT },
+        include: { expertProfile: PARTY_PROFILE_SELECT },
       });
       return {
         target: { kind: "PayoutBatch", id: run.batchId },
@@ -110,7 +110,7 @@ export const POST = withOpsAction(
           payoutsCreated: payouts.length,
           payouts: payouts.map((p) => ({
             id: p.id,
-            consultantName: p.consultantProfile.user.name,
+            consultantName: p.expertProfile.user.name,
             amount: p.amount,
             status: p.status,
           })),

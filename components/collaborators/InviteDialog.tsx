@@ -206,7 +206,7 @@ export function InviteDialog({
   const sharePercent = parseShare(share, maxShareBeside(team));
   const ready = expert !== null && role !== null && sharePercent !== null;
   const onTeam = new Map(
-    team.map((c) => [c.consultantProfile.id, "Already on this plan"]),
+    team.map((c) => [c.expertProfile.id, "Already on this plan"]),
   );
 
   // Each step is announced: focus moves to its heading when the step changes.

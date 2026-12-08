@@ -204,7 +204,7 @@ function makePayment(
     taxAmountPaise: overrides.taxAmountPaise ?? 18_000,
     createdAt: new Date("2026-04-01T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: PRIMARY_PROFILE },
+      expertProfile: { id: PRIMARY_PROFILE },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },

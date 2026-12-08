@@ -16,7 +16,7 @@ export type SubscriptionCheckoutResult = {
   plan: Omit<
     Prisma.MentorshipPlanGetPayload<{
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: { user: true };
         };
       };

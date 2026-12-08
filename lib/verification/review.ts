@@ -198,7 +198,7 @@ export async function reviewVerificationTx(
     select: {
       status: true,
       consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
       _count: { select: { documents: true } },
     },
   });
@@ -259,7 +259,7 @@ export async function reviewVerificationTx(
   });
   await recomputeProfileCompletion(tx, verification.consultantProfileId);
 
-  const consultantUserId = verification.consultantProfile.userId ?? null;
+  const consultantUserId = verification.expertProfile.userId ?? null;
   const staged = await stageDecisionNotices(tx, {
     consultantUserId,
     consultantProfileId: verification.consultantProfileId,

@@ -155,7 +155,7 @@ const slot = (hostLeaves: number): OutcomeSlot => {
       classId: null,
       webinarId: null,
       mentorship: {
-        mentorshipPlan: { consultantProfile: { userId: "host" } },
+        mentorshipPlan: { expertProfile: { userId: "host" } },
       },
     },
   } as unknown as OutcomeSlot;

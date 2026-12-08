@@ -75,7 +75,7 @@ export async function readOrgPendingRequests(
   const planSelect = {
     title: true,
     consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   } as const;
   const learnerSelect = {
     select: { user: { select: { id: true, name: true } } },
@@ -135,7 +135,7 @@ export async function readOrgPendingRequests(
       planTitle: c.consultationPlan.title,
       learnerName: c.requestedBy.user.name,
       learnerUserId: c.requestedBy.user.id,
-      expertName: c.consultationPlan.consultantProfile.user.name,
+      expertName: c.consultationPlan.expertProfile.user.name,
       consultantProfileId: c.consultationPlan.consultantProfileId,
       // The booked session's length, as the allocator reads it; the plan's only with no session row.
       sessionMinutes:
@@ -151,7 +151,7 @@ export async function readOrgPendingRequests(
       planTitle: s.mentorshipPlan.title,
       learnerName: s.requestedBy.user.name,
       learnerUserId: s.requestedBy.user.id,
-      expertName: s.mentorshipPlan.consultantProfile.user.name,
+      expertName: s.mentorshipPlan.expertProfile.user.name,
       consultantProfileId: s.mentorshipPlan.consultantProfileId,
       sessionMinutes: soldSessionMinutes(s),
       requestedAt: s.requestedAt.toISOString(),

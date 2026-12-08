@@ -142,7 +142,7 @@ beforeEach(() => {
     title: "Advanced Pottery",
     topics: [],
     classContents: [],
-    consultantProfile: { id: "cp-1" },
+    expertProfile: { id: "cp-1" },
     faqs: [],
   });
 });
@@ -236,7 +236,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     base.classPlan.findUnique.mockResolvedValue({
       id: "plan-1",
       consultantProfileId: "cp-1",
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfile: { id: "cp-1", userId: "user-1" },
       topics: [],
       classContents: [],
       classes: [],
@@ -254,7 +254,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
       topics: [],
       classContents: [],
       classes: [],
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfile: { id: "cp-1", userId: "user-1" },
     });
     mockTx.class.findUnique.mockResolvedValue({
       id: "class-1",
@@ -354,7 +354,7 @@ describe("class PATCH on an organisation's plan", () => {
       id: "plan-1",
       organizationId: "org-1",
       consultantProfileId: "cp-1",
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfile: { id: "cp-1", userId: "user-1" },
     });
 
     const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));

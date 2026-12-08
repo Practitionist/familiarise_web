@@ -28,13 +28,13 @@ export async function verifyEventAccess(
           id: eventId,
           status: { in: [...OPENABLE_EVENT_STATUSES] },
           OR: [
-            { webinarPlan: { consultantProfile: { userId } } },
+            { webinarPlan: { expertProfile: { userId } } },
             {
               webinarPlan: {
                 collaborators: {
                   some: {
                     status: "ACCEPTED",
-                    consultantProfile: { userId, deletedAt: null },
+                    expertProfile: { userId, deletedAt: null },
                   },
                 },
               },
@@ -59,13 +59,13 @@ export async function verifyEventAccess(
           id: eventId,
           status: { in: [...OPENABLE_EVENT_STATUSES] },
           OR: [
-            { classPlan: { consultantProfile: { userId } } },
+            { classPlan: { expertProfile: { userId } } },
             {
               classPlan: {
                 collaborators: {
                   some: {
                     status: "ACCEPTED",
-                    consultantProfile: { userId, deletedAt: null },
+                    expertProfile: { userId, deletedAt: null },
                   },
                 },
               },
@@ -91,7 +91,7 @@ export async function verifyEventAccess(
           status: dmEligibleStatusFilter(),
           ...excludeNonDmDirectBooking(),
           OR: [
-            { consultationPlan: { consultantProfile: { userId } } },
+            { consultationPlan: { expertProfile: { userId } } },
             { requestedBy: { userId } },
           ],
         },
@@ -106,7 +106,7 @@ export async function verifyEventAccess(
           status: dmEligibleStatusFilter(),
           ...excludeNonDmDirectBooking(),
           OR: [
-            { mentorshipPlan: { consultantProfile: { userId } } },
+            { mentorshipPlan: { expertProfile: { userId } } },
             { requestedBy: { userId } },
           ],
         },

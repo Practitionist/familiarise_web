@@ -84,7 +84,7 @@ jest.mock("@/lib/prisma", () => {
       requestedBy: person("l"),
       consultationPlan: {
         title: "Mock interview",
-        consultantProfile: person("e"),
+        expertProfile: person("e"),
       },
     },
     mentorship: null,

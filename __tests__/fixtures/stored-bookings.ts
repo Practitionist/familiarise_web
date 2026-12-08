@@ -76,7 +76,7 @@ export const plan = {
   priceCurrency: "INR",
   durationInHours: 1,
   consultantProfileId: "cp-1",
-  consultantProfile: expert,
+  expertProfile: expert,
 };
 export const request = (status: string) => ({
   status,
@@ -179,7 +179,7 @@ export function storedTrial(open: boolean) {
       title: "Mentorship",
       trialDurationMinutes: 30,
       trialPricePaise: 10_000,
-      consultantProfile: expert,
+      expertProfile: expert,
     },
     learnerProfile: learner,
     appointment: wrapper({

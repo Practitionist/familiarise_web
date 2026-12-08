@@ -317,7 +317,7 @@ function webinarRow() {
       // production, so the fixture carries them too.
       archivedAt: null,
       visibility: "PUBLIC",
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "consultant-u1",
         verificationStatus: "VERIFIED",
@@ -447,7 +447,7 @@ function userRow() {
   return {
     id: "user-1",
     learnerProfile: { id: "cprof-1", billingStateCode: "29" },
-    consultantProfile: null,
+    expertProfile: null,
   };
 }
 

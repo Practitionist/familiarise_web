@@ -19,7 +19,7 @@ export type WorldTeamRow = {
   createdAt: Date;
   updatedAt: Date;
   acceptedAt: Date | null;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     userId: string;
     user: { name: string; image: null };
@@ -65,7 +65,7 @@ export const teamRow = (
   createdAt: SENT_AT,
   updatedAt: SENT_AT,
   acceptedAt: status === "ACCEPTED" ? SENT_AT : null,
-  consultantProfile: {
+  expertProfile: {
     id: `cp-${who}`,
     userId: `u-${who}`,
     user: { name: who, image: null },
@@ -130,7 +130,7 @@ export function collaborationWorld() {
         !where.status.notIn?.includes(r.status) &&
         (where.id === undefined || r.id === where.id) &&
         (where.consultantProfileId === undefined ||
-          r.consultantProfile.id === where.consultantProfileId),
+          r.expertProfile.id === where.consultantProfileId),
     );
   const findPlan = jest.fn(async ({ where }: { where: { id: string } }) =>
     where.id === "plan-1" ? world.plan : null,

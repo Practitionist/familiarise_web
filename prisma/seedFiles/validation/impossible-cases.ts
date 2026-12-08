@@ -373,11 +373,11 @@ export const impossibleCases: ValidationTestCase[] = [
       const consultant = await prisma.user.findFirst({
         where: { role: "CONSULTANT" },
         include: {
-          consultantProfile: { include: { consultationPlans: true } },
+          expertProfile: { include: { consultationPlans: true } },
         },
       });
 
-      if (!consultant?.consultantProfile?.consultationPlans?.length) {
+      if (!consultant?.expertProfile?.consultationPlans?.length) {
         throw new Error("No consultant with plans found for test");
       }
 

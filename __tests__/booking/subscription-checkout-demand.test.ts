@@ -41,7 +41,7 @@ const plan = {
   status: "PUBLISHED",
   organizationId: null,
   consultantProfileId: "cons-profile",
-  consultantProfile: {
+  expertProfile: {
     id: "cons-profile",
     userId: "cons-user",
     deletedAt: null,
@@ -160,8 +160,8 @@ it("a pause flipped while the order is minted is refused by the commit, which to
       paused
         ? {
             ...plan,
-            consultantProfile: {
-              ...plan.consultantProfile,
+            expertProfile: {
+              ...plan.expertProfile,
               acceptingRequests: false,
             },
           }

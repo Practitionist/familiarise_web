@@ -69,12 +69,12 @@ jest.mock("../../lib/prisma", () => {
             where,
           }: {
             where: {
-              consultantProfile?: {
+              expertProfile?: {
                 payouts: { none: { createdAt: { gte: Date } } };
               };
             };
           }) => {
-            const since = where.consultantProfile?.payouts.none.createdAt.gte;
+            const since = where.expertProfile?.payouts.none.createdAt.gte;
             return ["cp-1", "cp-2", "cp-3", "cp-4"]
               .filter((cp) => readyFor(cp).length > 0)
               .filter(

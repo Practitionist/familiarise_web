@@ -156,14 +156,14 @@ describe("newsletter broadcast audience", () => {
       status: "SUBSCRIBED",
       source: { in: ["BLOG"] },
       tags: { hasSome: ["beta"] },
-      user: { is: { consultantProfile: { isNot: null } } },
+      user: { is: { expertProfile: { isNot: null } } },
     });
     expect(audienceWhere({ role: "NO_ACCOUNT" })).toEqual({
       status: "SUBSCRIBED",
       userId: null,
     });
     expect(audienceWhere({ role: "LEARNER" })).toMatchObject({
-      user: { is: { consultantProfile: { is: null } } },
+      user: { is: { expertProfile: { is: null } } },
     });
   });
 

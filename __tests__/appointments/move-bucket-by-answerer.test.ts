@@ -41,7 +41,7 @@ const released = {
 };
 const plan = {
   title: "Strategy call",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     user: { id: EXPERT, name: "Hannah", image: null },
   },

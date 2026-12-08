@@ -116,7 +116,7 @@ const PAYOUT_LABEL = { SELF: "Paid to self", ORGANIZATION: "Paid to org" };
 
 /** #1527 — what the retired Experts tab showed, under an EXPERT's name. */
 function ExpertLine({ member }: Readonly<{ member: MemberRow }>) {
-  const profile = member.consultantProfile;
+  const profile = member.expertProfile;
   // The published 1:1 score or nothing; null means not enough rated sessions.
   const score = profile ? displayedScore(profile).score : null;
   const parts = [

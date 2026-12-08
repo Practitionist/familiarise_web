@@ -98,7 +98,7 @@ const consultation = {
     requestedBy: { userId: "consultee-u" },
     consultationPlan: {
       title: "Career coaching",
-      consultantProfile: { userId: "expert-u" },
+      expertProfile: { userId: "expert-u" },
     },
   },
   mentorship: null,

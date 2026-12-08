@@ -54,20 +54,20 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
 }
 
 function hostArms(userId: string): Prisma.AppointmentWhereInput[] {
-  const owns = { consultantProfile: { userId } };
+  const owns = { expertProfile: { userId } };
   const cohost = {
     collaborators: {
       some: {
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
-        consultantProfile: { userId },
+        expertProfile: { userId },
       },
     },
   };
   return [
     { consultation: { consultationPlan: owns } },
     { mentorship: { mentorshipPlan: owns } },
-    { trial: { consultantProfile: { userId } } },
+    { trial: { expertProfile: { userId } } },
     { webinar: { webinarPlan: { OR: [owns, cohost] } } },
     { class: { classPlan: { OR: [owns, cohost] } } },
   ];
@@ -179,7 +179,7 @@ const sessionSelect = {
     select: {
       requestedBy: userName,
       consultationPlan: {
-        select: { title: true, consultantProfile: userName },
+        select: { title: true, expertProfile: userName },
       },
     },
   },
@@ -188,25 +188,25 @@ const sessionSelect = {
       schedulingPeriodStartsAt: true,
       requestedBy: userName,
       mentorshipPlan: {
-        select: { title: true, consultantProfile: userName },
+        select: { title: true, expertProfile: userName },
       },
     },
   },
   trial: {
     select: {
       learnerProfile: userName,
-      consultantProfile: userName,
+      expertProfile: userName,
       mentorshipPlan: { select: { title: true } },
     },
   },
   webinar: {
     select: {
-      webinarPlan: { select: { title: true, consultantProfile: userName } },
+      webinarPlan: { select: { title: true, expertProfile: userName } },
     },
   },
   class: {
     select: {
-      classPlan: { select: { title: true, consultantProfile: userName } },
+      classPlan: { select: { title: true, expertProfile: userName } },
     },
   },
   occurrences: {
@@ -230,8 +230,8 @@ function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
     null;
   const title = plan?.title ?? row.trial?.mentorshipPlan.title ?? "Session";
   const expertName =
-    plan?.consultantProfile?.user.name ??
-    row.trial?.consultantProfile.user.name ??
+    plan?.expertProfile?.user.name ??
+    row.trial?.expertProfile.user.name ??
     null;
   const learnerName =
     row.consultation?.requestedBy.user.name ??

@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       where: { id: session.user.id },
       select: {
         role: true,
-        consultantProfile: { select: { id: true, verificationStatus: true } },
+        expertProfile: { select: { id: true, verificationStatus: true } },
       },
     });
     if (user?.role !== PlatformRole.CONSULTANT) {
@@ -52,14 +52,14 @@ export async function POST(req: NextRequest) {
         { status: 403 },
       );
     }
-    if (!user.consultantProfile) {
+    if (!user.expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
       );
     }
     if (
-      user.consultantProfile.verificationStatus !==
+      user.expertProfile.verificationStatus !==
       ConsultantVerificationStatus.REJECTED
     ) {
       return NextResponse.json(
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
 
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: user.consultantProfile.id,
+      consultantProfileId: user.expertProfile.id,
       notes: notes || "Resubmission after addressing feedback",
       documentIds: documentIds ?? [],
       carryOver: true,

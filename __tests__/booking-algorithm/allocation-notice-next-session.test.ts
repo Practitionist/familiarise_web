@@ -52,7 +52,7 @@ const tx = {
       return {
         mentorshipPlan: {
           title: "Weekly coaching",
-          consultantProfile: { user: { id: "consultant-1", name: "Host" } },
+          expertProfile: { user: { id: "consultant-1", name: "Host" } },
         },
         requestedBy: { user: { id: "consultee-1", name: "Buyer" } },
         appointment: {
@@ -111,13 +111,13 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
       webinarPlanId: "plan-1",
       classPlanId: "plan-1",
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null, userId: "on-the-team" },
+      expertProfile: { deletedAt: null, userId: "on-the-team" },
     },
     {
       webinarPlanId: "plan-1",
       classPlanId: "plan-1",
       status: "REMOVED",
-      consultantProfile: { deletedAt: null, userId: "left-the-team" },
+      expertProfile: { deletedAt: null, userId: "left-the-team" },
     },
   ];
   const event = async (args: {
@@ -126,7 +126,7 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
     const plan = {
       id: "plan-1",
       title: "Open session",
-      consultantProfile: { user: user("host") },
+      expertProfile: { user: user("host") },
     };
     return {
       webinarPlan: plan,

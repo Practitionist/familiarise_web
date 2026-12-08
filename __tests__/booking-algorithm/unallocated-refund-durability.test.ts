@@ -55,11 +55,11 @@ const row = (id: string) => ({
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
   mentorshipPlan: {
     title: "Plan",
-    consultantProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
+    expertProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
   },
   consultationPlan: {
     title: "Plan",
-    consultantProfile: { user: { name: "Expert" } },
+    expertProfile: { user: { name: "Expert" } },
   },
 });
 

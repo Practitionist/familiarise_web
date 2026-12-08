@@ -21,7 +21,7 @@ type ConsultationPlanDetail = NonNullable<
 export function ConsultationDetails({
   plan,
 }: Readonly<{ plan: ConsultationPlanDetail }>) {
-  const consultant = plan.consultantProfile;
+  const consultant = plan.expertProfile;
   const expertName = consultant?.user?.name ?? "This expert";
 
   return (

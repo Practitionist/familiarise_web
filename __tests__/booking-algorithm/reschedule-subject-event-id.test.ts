@@ -45,7 +45,7 @@ function consultationDetail(
         consultationPlan: {
           title: "Career chat",
           durationInHours: 2,
-          consultantProfile: {
+          expertProfile: {
             id: consultantProfileId,
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
@@ -89,7 +89,7 @@ function subscriptionDetail(): TAppointmentDetail {
         mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-uuid-1",
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },
@@ -128,7 +128,7 @@ describe("buildRescheduleSubject event context", () => {
     const detail = consultationDetail({ consultantProfileId: "" });
     // Empty consultant id → falsy → null
     (
-      detail.appointment.consultation!.consultationPlan!.consultantProfile as {
+      detail.appointment.consultation!.consultationPlan!.expertProfile as {
         id: string;
       }
     ).id = "";

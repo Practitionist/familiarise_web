@@ -93,7 +93,7 @@ function readEndedAppointments(after: string | null, now: Date) {
   const planCollaboratorsSelect = {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: { id: true },
   };
@@ -337,7 +337,7 @@ async function loadDmPairs(): Promise<{
         consultationPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: { id: true } } } },
           },
         },
         appointment: {
@@ -361,7 +361,7 @@ async function loadDmPairs(): Promise<{
         mentorshipPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: { id: true } } } },
           },
         },
         appointment: {
@@ -439,7 +439,7 @@ async function loadDmPairs(): Promise<{
     add(
       "consultation",
       c.id,
-      c.consultationPlan?.consultantProfile?.user?.id,
+      c.consultationPlan?.expertProfile?.user?.id,
       c.requestedBy?.user?.id,
       bookingOrgId(c),
       c.appointment?.occurrences[0]?.endsAt ?? null,
@@ -453,7 +453,7 @@ async function loadDmPairs(): Promise<{
     add(
       "subscription",
       sub.id,
-      sub.mentorshipPlan?.consultantProfile?.user?.id,
+      sub.mentorshipPlan?.expertProfile?.user?.id,
       sub.requestedBy?.user?.id,
       bookingOrgId(sub),
       latest,

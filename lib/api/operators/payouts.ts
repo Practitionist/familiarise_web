@@ -122,7 +122,7 @@ export function payoutListWhere(
     where.kind = filters.kind;
   }
   if (search) {
-    where.consultantProfile = {
+    where.expertProfile = {
       user: {
         OR: [
           { name: { contains: search, mode: "insensitive" } },
@@ -159,7 +159,7 @@ export async function getOperatorPayouts(
       relationLoadStrategy: "join",
       where,
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -188,9 +188,9 @@ export async function getOperatorPayouts(
     payouts: payouts.map((p) => ({
       id: p.id,
       consultantProfileId: p.consultantProfileId,
-      consultantUserId: p.consultantProfile.userId,
-      consultantName: p.consultantProfile.user.name || "Unknown",
-      consultantEmail: p.consultantProfile.user.email,
+      consultantUserId: p.expertProfile.userId,
+      consultantName: p.expertProfile.user.name || "Unknown",
+      consultantEmail: p.expertProfile.user.email,
       amount: p.amount,
       currency: p.currency,
       status: p.status,

@@ -228,7 +228,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         id: reviewId,
         reviewDescription: "Unfair review",
         learnerProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
 
@@ -255,7 +255,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         id: reviewId,
         reviewDescription: "Unfair review",
         learnerProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
       mockModerationReport.findFirst.mockResolvedValue(null);
@@ -381,7 +381,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockAppointment.findUnique.mockResolvedValue({
         id: "apt-1",
         occurrences: [{ completionStatus: "COMPLETED" }],
-        consultantReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
+        expertReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
         supportCases: [{ id: "case-open-1" }],
         payment: [
           {
@@ -562,7 +562,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockNotifyModerationWarning.mockClear();
       mockConsultantReview.findUnique.mockResolvedValue({
         consultantProfileId: "prof-1",
-        consultantProfile: { userId: "expert-1" },
+        expertProfile: { userId: "expert-1" },
       });
     });
 

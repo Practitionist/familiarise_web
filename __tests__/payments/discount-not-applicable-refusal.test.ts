@@ -60,7 +60,7 @@ beforeEach(() => {
     visibility: "PUBLIC",
     organizationId: null,
     status: "PUBLISHED",
-    consultantProfile: {
+    expertProfile: {
       id: "cp-1",
       userId: "u-host",
       deletedAt: null,

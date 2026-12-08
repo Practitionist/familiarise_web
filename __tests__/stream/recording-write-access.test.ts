@@ -60,7 +60,7 @@ async function access(
 ) {
   (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(booking);
   (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-    consultantProfile: profileId ? { id: profileId } : null,
+    expertProfile: profileId ? { id: profileId } : null,
     learnerProfile: null,
   });
   (prisma.membership.findFirst as jest.Mock).mockResolvedValue(

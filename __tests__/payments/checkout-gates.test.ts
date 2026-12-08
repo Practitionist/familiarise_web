@@ -69,7 +69,7 @@ const publishedPlan = {
   status: "PUBLISHED",
   organizationId: null,
   consultantProfileId: "cons-profile",
-  consultantProfile: profile,
+  expertProfile: profile,
 };
 const session = (id: string, hours: number) => ({
   id,
@@ -136,7 +136,7 @@ describe("published availability is a union of rows, not the named row", () => {
   const coverage = (rows: Array<[number, number]>) =>
     resetDouble({
       "availabilityWindowCustom.findUnique": () => ({
-        consultantProfile: profile,
+        expertProfile: profile,
       }),
       "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
@@ -318,7 +318,7 @@ describe("modelled refusals answer as refusals", () => {
         "user.findUnique": () => buyerRow(),
         [planLookup]: () => ({
           ...publishedPlan,
-          consultantProfile: { ...profile, verificationStatus: "PENDING" },
+          expertProfile: { ...profile, verificationStatus: "PENDING" },
         }),
       });
       const error = await refusal(

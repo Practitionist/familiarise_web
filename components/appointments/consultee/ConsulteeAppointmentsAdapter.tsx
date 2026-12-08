@@ -122,7 +122,7 @@ function sourceId(vm: AppointmentVM): string | null {
 }
 
 type UserRef = { id?: string; name?: string | null };
-type PlanRef = { consultantProfile?: { user?: UserRef } } | null | undefined;
+type PlanRef = { expertProfile?: { user?: UserRef } } | null | undefined;
 
 /** The first reference that carries an id, so the name always belongs to that user. */
 function firstUser(...refs: (UserRef | null | undefined)[]): UserRef | null {
@@ -147,14 +147,14 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
       }
     | undefined;
   return firstUser(
-    src?.consultationPlan?.consultantProfile?.user,
-    src?.mentorshipPlan?.consultantProfile?.user,
-    src?.webinarPlan?.consultantProfile?.user,
-    src?.classPlan?.consultantProfile?.user,
-    appt?.consultation?.consultationPlan?.consultantProfile?.user,
-    appt?.mentorship?.mentorshipPlan?.consultantProfile?.user,
-    appt?.webinar?.webinarPlan?.consultantProfile?.user,
-    appt?.class?.classPlan?.consultantProfile?.user,
+    src?.consultationPlan?.expertProfile?.user,
+    src?.mentorshipPlan?.expertProfile?.user,
+    src?.webinarPlan?.expertProfile?.user,
+    src?.classPlan?.expertProfile?.user,
+    appt?.consultation?.consultationPlan?.expertProfile?.user,
+    appt?.mentorship?.mentorshipPlan?.expertProfile?.user,
+    appt?.webinar?.webinarPlan?.expertProfile?.user,
+    appt?.class?.classPlan?.expertProfile?.user,
   );
 }
 

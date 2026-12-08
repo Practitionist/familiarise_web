@@ -31,7 +31,7 @@ import ClassShareImage from "@/app/explore/programs/plans/classes/[classPlanId]/
 const plan = {
   id: "p-1",
   title: "5-Day LLD Bootcamp",
-  consultantProfile: { user: { name: "Arun" } },
+  expertProfile: { user: { name: "Arun" } },
 };
 
 beforeEach(() => {

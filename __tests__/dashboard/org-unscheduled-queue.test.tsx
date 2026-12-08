@@ -44,7 +44,7 @@ const row = (id: string, status: string) => ({
     title: "Plan",
     consultantProfileId: "cp-1",
     durationInHours: 1,
-    consultantProfile: { user: { name: "Expert" } },
+    expertProfile: { user: { name: "Expert" } },
   },
   requestedBy: { user: { name: "Learner" } },
 });

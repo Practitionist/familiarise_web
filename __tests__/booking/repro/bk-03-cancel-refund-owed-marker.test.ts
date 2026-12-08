@@ -49,7 +49,7 @@ const appointmentRow = {
       title: "Plan",
       organizationId: null,
       consultantProfileId: "consultant-profile",
-      consultantProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfile: { user: { id: "u-consultant", name: "C" } },
     },
     requestedBy: { user: { id: "u-consultee", name: "E" } },
   },

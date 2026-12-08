@@ -81,7 +81,7 @@ describe("bookings with no live session", () => {
           id: "plan-s",
           title: "Weekly coaching",
           consultantProfileId: "cp-1",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-cp",
             user: { id: "u-cp", name: "Asha", image: null },

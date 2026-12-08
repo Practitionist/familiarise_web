@@ -113,8 +113,8 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
   ipHash: "ip-a",
   userAgent: "UA",
   reviewReleasedAt: null,
-  referralCode: { userId: "referrer", user: { consultantProfile: null } },
-  referredUser: { name: "Friend", consultantProfile: null },
+  referralCode: { userId: "referrer", user: { expertProfile: null } },
+  referredUser: { name: "Friend", expertProfile: null },
   qualifyingPayment: {
     id: "pay-1",
     userId: "buyer",
@@ -124,7 +124,7 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
     appointment: { appointmentType: "CONSULTATION" },
     refunds: [],
     disputes: [],
-    earnings: [{ consultantProfile: { userId: "expert" } }],
+    earnings: [{ expertProfile: { userId: "expert" } }],
   },
   qualifyingOccurrence: {
     id: "occ-1",

@@ -549,7 +549,7 @@ export class ScheduleValidationService {
     rawCollabs:
       | Array<{
           consultantProfileId: string;
-          consultantProfile?: {
+          expertProfile?: {
             id?: string;
             scheduleType?: ScheduleType;
             availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
@@ -568,7 +568,7 @@ export class ScheduleValidationService {
       where: { status: "ACCEPTED" as const },
       select: {
         consultantProfileId: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             scheduleType: true,
@@ -632,7 +632,7 @@ export class ScheduleValidationService {
 
   private mapRawCollaboratorRow(c?: {
     consultantProfileId?: string;
-    consultantProfile?: {
+    expertProfile?: {
       id?: string;
       scheduleType?: ScheduleType;
       availabilityWindowsWeekly?: ConsultantAllocationData["availabilityWindowsWeekly"];
@@ -650,7 +650,7 @@ export class ScheduleValidationService {
     consultantData: ConsultantAllocationData;
   } | null {
     if (!c?.consultantProfileId) return null;
-    const profile = c.consultantProfile;
+    const profile = c.expertProfile;
     const hasScheduleData = Boolean(
       profile?.scheduleType &&
       (Array.isArray(profile.availabilityWindowsWeekly) ||

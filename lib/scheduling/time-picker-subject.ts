@@ -132,10 +132,10 @@ export function buildRescheduleSubject(
         // The booked session's length; the plan's only with no session row.
         const booked = bookedSessionMinutes(appointment.occurrences);
         return {
-          consultantProfileId: plan?.consultantProfile?.id,
+          consultantProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.consultation?.requestedBy?.id,
           consulteeUserId: appointment.consultation?.requestedBy?.userId,
-          consultantName: plan?.consultantProfile?.user?.name,
+          consultantName: plan?.expertProfile?.user?.name,
           consulteeName: appointment.consultation?.requestedBy?.user?.name,
           title: plan?.title ?? "Consultation",
           typeLabel: "Consultation",
@@ -149,10 +149,10 @@ export function buildRescheduleSubject(
         const plan = appointment.mentorship?.mentorshipPlan;
         const subscription = appointment.mentorship;
         return {
-          consultantProfileId: plan?.consultantProfile?.id,
+          consultantProfileId: plan?.expertProfile?.id,
           learnerProfileId: subscription?.requestedBy?.id,
           consulteeUserId: subscription?.requestedBy?.userId,
-          consultantName: plan?.consultantProfile?.user?.name,
+          consultantName: plan?.expertProfile?.user?.name,
           consulteeName: subscription?.requestedBy?.user?.name,
           title: plan?.title ?? "Subscription",
           typeLabel: "Subscription",
@@ -175,8 +175,8 @@ export function buildRescheduleSubject(
       case "WEBINAR": {
         const plan = appointment.webinar?.webinarPlan;
         return {
-          consultantProfileId: plan?.consultantProfile?.id,
-          consultantName: plan?.consultantProfile?.user?.name,
+          consultantProfileId: plan?.expertProfile?.id,
+          consultantName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Webinar",
           typeLabel: "Webinar",
           sessionDurationInHours: plan?.durationInHours,
@@ -188,8 +188,8 @@ export function buildRescheduleSubject(
         const plan = appointment.class?.classPlan;
         const classEvent = appointment.class;
         return {
-          consultantProfileId: plan?.consultantProfile?.id,
-          consultantName: plan?.consultantProfile?.user?.name,
+          consultantProfileId: plan?.expertProfile?.id,
+          consultantName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Class",
           typeLabel: "Class",
           sessionDurationInHours: plan?.sessionDurationInHours ?? undefined,
@@ -210,10 +210,10 @@ export function buildRescheduleSubject(
       case "TRIAL": {
         const plan = appointment.trial?.mentorshipPlan;
         return {
-          consultantProfileId: plan?.consultantProfile?.id,
+          consultantProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.trial?.learnerProfile?.id,
           consulteeUserId: appointment.trial?.learnerProfile?.userId,
-          consultantName: plan?.consultantProfile?.user?.name,
+          consultantName: plan?.expertProfile?.user?.name,
           consulteeName: appointment.trial?.learnerProfile?.user?.name,
           title: plan?.title ?? "Trial session",
           typeLabel: "Trial",

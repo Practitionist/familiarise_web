@@ -128,7 +128,7 @@ const FROZEN_PLAN_SELECT = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -300,7 +300,7 @@ export async function freezePlanForDispute(
     args.now,
   );
 
-  const expert = sub.mentorshipPlan.consultantProfile?.user;
+  const expert = sub.mentorshipPlan.expertProfile?.user;
   const learner = sub.requestedBy?.user;
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
@@ -416,7 +416,7 @@ const VERDICT_SELECT = {
             select: {
               durationInMonths: true,
               title: true,
-              consultantProfile: { select: { user: { select: { id: true } } } },
+              expertProfile: { select: { user: { select: { id: true } } } },
             },
           },
         },
@@ -549,7 +549,7 @@ async function applyVerdictToPlan(
 
   // Staged with the verdict; the outbox relay delivers it.
   const userIds = [
-    sub.mentorshipPlan.consultantProfile?.user.id,
+    sub.mentorshipPlan.expertProfile?.user.id,
     sub.requestedBy?.user.id,
   ].filter((id): id is string => typeof id === "string");
   const zones = await resolveRecipientTimezones(userIds, tx);

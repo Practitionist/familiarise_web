@@ -62,7 +62,7 @@ beforeEach(() => {
     consultantProfileId: "profile-1",
     sessionsPerWeek: 3,
     sessionDurationInHours: 1,
-    consultantProfile: {
+    expertProfile: {
       verificationStatus: "VERIFIED",
       deletedAt: null,
       user: { timezone: "Asia/Kolkata" },

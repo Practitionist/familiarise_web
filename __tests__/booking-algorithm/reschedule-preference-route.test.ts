@@ -110,7 +110,7 @@ function subscriptionAppointment() {
       mentorshipPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
         },

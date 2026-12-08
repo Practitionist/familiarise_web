@@ -544,7 +544,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
         webinar: {
           webinarPlan: {
             title: "Scaling Architecture Webinar",
-            consultantProfile: { userId: "owner_1" },
+            expertProfile: { userId: "owner_1" },
           },
         },
       },
@@ -585,7 +585,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
         webinar: {
           webinarPlan: {
             title: "Scaling Architecture Webinar",
-            consultantProfile: { userId: "owner_1" },
+            expertProfile: { userId: "owner_1" },
           },
         },
       },

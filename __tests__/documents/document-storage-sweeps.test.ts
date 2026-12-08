@@ -179,7 +179,7 @@ describe("purge-deleted-documents", () => {
       requestedBy: { id: "cp", userId: "u-l", user: { name: "L" } },
       consultationPlan: {
         title: "Plan",
-        consultantProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
+        expertProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
       },
     },
     mentorship: null,

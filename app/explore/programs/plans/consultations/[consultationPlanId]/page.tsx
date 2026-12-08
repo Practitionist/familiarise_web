@@ -26,7 +26,7 @@ export async function generateMetadata({
   if (!plan || !(await canViewPlanDetail(plan, session))) {
     return hiddenPlanMetadata();
   }
-  const expert = plan.consultantProfile?.user?.name;
+  const expert = plan.expertProfile?.user?.name;
   return {
     title: `${plan.title}${expert ? ` with ${expert}` : ""} — Familiarise`,
     description:
