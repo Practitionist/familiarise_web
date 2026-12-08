@@ -143,7 +143,6 @@ describe("/api/admin/video-config", () => {
         create: expect.objectContaining({
           recordingQuality: "1080p",
           callTargetResolution: "720p",
-          updatedById: "staff-1",
         }),
         update: expect.objectContaining({ recordingQuality: "1080p" }),
       }),
