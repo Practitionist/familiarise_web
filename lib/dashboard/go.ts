@@ -87,8 +87,8 @@ const EXPERT_ONLY = new Set([
 ]);
 const CLIENT_ONLY = new Set(["payments"]);
 
-/** The role's own side first, then whichever personal tree exists. */
-function roleFirst(viewer: GoViewer, path: readonly string[]): string | null {
+/** The workspace for its own pages, else expert before learner (the personasOf() order). */
+function homeFirst(viewer: GoViewer, path: readonly string[]): string | null {
   if (
     viewer.role === "ORG_WORKSPACE" &&
     viewer.orgWorkspaceProfileId &&
@@ -106,9 +106,6 @@ function roleFirst(viewer: GoViewer, path: readonly string[]): string | null {
   }
   if (EXPERT_ONLY.has(path[0] ?? "")) return expertHref(viewer, path);
   if (CLIENT_ONLY.has(path[0] ?? "")) return clientHref(viewer, path);
-  if (viewer.role === "LEARNER") {
-    return clientHref(viewer, path) ?? expertHref(viewer, path);
-  }
   return expertHref(viewer, path) ?? clientHref(viewer, path);
 }
 
@@ -125,7 +122,7 @@ export function resolveGoHref(
   if (facet === "client") return clientHref(viewer, path) ?? GO_FALLBACK;
   if (facet === "library") {
     return path.length === 0
-      ? (roleFirst(viewer, ["library"]) ?? GO_FALLBACK)
+      ? (homeFirst(viewer, ["library"]) ?? GO_FALLBACK)
       : GO_FALLBACK;
   }
   if (facet !== "auto") return GO_FALLBACK;
@@ -145,5 +142,5 @@ export function resolveGoHref(
       return `/dashboard/organization/${orgId}/appointments/${appointmentId}`;
     }
   }
-  return roleFirst(viewer, path) ?? GO_FALLBACK;
+  return homeFirst(viewer, path) ?? GO_FALLBACK;
 }

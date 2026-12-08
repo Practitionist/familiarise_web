@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { PlatformRole, ConsultantVerificationStatus } from "@prisma/client";
+import { ConsultantVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
@@ -42,20 +42,14 @@ export async function POST(req: NextRequest) {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
       select: {
-        role: true,
         expertProfile: { select: { id: true, verificationStatus: true } },
       },
     });
-    if (user?.role !== PlatformRole.CONSULTANT) {
+    // The expert profile is the persona, whatever the platform role.
+    if (!user?.expertProfile) {
       return NextResponse.json(
-        { error: "Only consultants can resubmit verification" },
+        { error: "Only experts can resubmit verification" },
         { status: 403 },
-      );
-    }
-    if (!user.expertProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
       );
     }
     if (

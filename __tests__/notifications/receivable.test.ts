@@ -58,9 +58,16 @@ describe("receivableSwitches", () => {
     );
   });
 
-  it("quiet hours are for consultant profiles only", () => {
+  it("quiet hours follow the expert persona, never the role value", () => {
     expect(
       showsQuietHours({ role: "CONSULTANT", hasOrgMembership: false }),
+    ).toBe(false);
+    expect(
+      showsQuietHours({
+        role: "ORG_WORKSPACE",
+        consultantProfileId: "cp1",
+        hasOrgMembership: true,
+      }),
     ).toBe(true);
     expect(
       showsQuietHours({
@@ -140,7 +147,11 @@ describe("alwaysSentNotices", () => {
   });
 
   it("an expert sees verification and every booking and co-hosting kind once", () => {
-    const list = text({ role: "CONSULTANT", hasOrgMembership: false });
+    const list = text({
+      role: "CONSULTANT",
+      consultantProfileId: "cp1",
+      hasOrgMembership: false,
+    });
     expect(list).toContain("profile verification updates");
     expect(list).toContain("your booking or your co-hosting");
     for (const kind of REQUIRED_NOTICE_KINDS) {

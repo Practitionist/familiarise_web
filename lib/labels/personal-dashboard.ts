@@ -4,6 +4,7 @@ import {
   MEMBER_ROLE_LABEL,
   MEMBER_STATUS_LABEL,
 } from "@/lib/labels/org-labels";
+import type { Persona } from "@/lib/auth/personas";
 import { humanizeEnum } from "@/lib/ui/tone";
 
 /**
@@ -16,11 +17,21 @@ export const PERSONAL_SIDE_LABEL = {
   consultee: "Learner",
 } as const;
 
-/** A `PlatformRole` for display: Expert / Learner for the two personal sides. */
+/** The persona words end users read. */
+export const PERSONA_LABEL: Record<Persona, string> = {
+  EXPERT: PERSONAL_SIDE_LABEL.consultant,
+  LEARNER: PERSONAL_SIDE_LABEL.consultee,
+};
+
+// The stored value's label for back-office role columns and filters.
+const PLATFORM_ROLE_LABEL: Partial<Record<string, string>> = {
+  CONSULTANT: PERSONAL_SIDE_LABEL.consultant,
+  LEARNER: PERSONAL_SIDE_LABEL.consultee,
+};
+
+/** A stored `PlatformRole` value for display, as a back-office column shows it. */
 export function userRoleLabel(role: string | null | undefined): string {
-  if (role === "CONSULTANT") return PERSONAL_SIDE_LABEL.consultant;
-  if (role === "LEARNER") return PERSONAL_SIDE_LABEL.consultee;
-  return humanizeEnum(role ?? "none");
+  return PLATFORM_ROLE_LABEL[role ?? ""] ?? humanizeEnum(role ?? "none");
 }
 
 /**

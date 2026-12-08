@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { requireOnboarded } from "@/lib/auth-guard";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { personasOf } from "@/lib/auth/personas";
 import { sessionRole } from "@/lib/auth/session-role";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { readSupportCaseForViewer } from "@/lib/support/case-service";
@@ -42,11 +43,12 @@ export default async function CaseLink({
     redirect(
       `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/support/requests/${key}`,
     );
-  if (user.role === "CONSULTANT" && user.consultantProfileId)
+  const [persona] = personasOf(user);
+  if (persona === "EXPERT")
     redirect(
       `/dashboard/consultant/${user.consultantProfileId}/support/requests/${key}`,
     );
-  if (user.learnerProfileId)
+  if (persona === "LEARNER")
     redirect(
       `/dashboard/consultee/${user.learnerProfileId}/support/requests/${key}`,
     );

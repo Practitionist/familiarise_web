@@ -34,6 +34,7 @@ import {
   type ReferralTerms,
 } from "@/lib/referrals/promo-math";
 import type { ReferralStatus } from "@prisma/client";
+import type { Persona } from "@/lib/auth/personas";
 import { creditSourceLabel } from "@/lib/labels/credit-source";
 import Link from "next/link";
 
@@ -148,11 +149,11 @@ export interface ReferralsPageProps {
   /**
    * Which dashboard is mounting this. The data is identical for both —
    * every `/api/referrals/*` endpoint keys off the session, not a profile —
-   * so this only drives presentation: consultants see what they've earned
-   * and can customise their code; consultees see credit toward their next
+   * so this only drives presentation: experts see what they've earned
+   * and can customise their code; learners see credit toward their next
    * booking.
    */
-  role: "CONSULTANT" | "LEARNER";
+  persona: Persona;
   /**
    * Where the tree already lists credits (the consultee's Billing › Credits);
    * when set, this page links there instead of repeating the credit history.
@@ -161,10 +162,10 @@ export interface ReferralsPageProps {
 }
 
 export function ReferralsPage({
-  role,
+  persona,
   creditsHref,
 }: Readonly<ReferralsPageProps>) {
-  const isConsultant = role === "CONSULTANT";
+  const isConsultant = persona === "EXPERT";
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);

@@ -35,6 +35,7 @@ import {
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
+import { personasOf } from "@/lib/auth/personas";
 import {
   isOperatorRole,
   refusesOperatorAccount,
@@ -788,6 +789,7 @@ export const auth = betterAuth({
           staffProfileId: user.staffProfileId ?? undefined,
           adminProfileId: user.adminProfileId ?? undefined,
           orgWorkspaceProfileId: user.orgWorkspaceProfileId ?? undefined,
+          personas: personasOf(user),
           banned: effectivelyBanned,
           // Read by the operator 2FA gates (lib/auth-helpers.ts,
           // lib/auth-guard.ts). Fresh per request: the cookie cache is off,

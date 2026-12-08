@@ -3,7 +3,6 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { VerificationSubmitSchema } from "@/schemas/verifications";
-import { canSubmitVerification } from "@/utils/onboarding-shared";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -47,14 +46,13 @@ export async function POST(request: NextRequest) {
     }
     const { linkedinUrl, notes, documentIds } = parsed.data;
 
-    // A profile row can outlive a role change, so existence alone must not
-    // authorize a review-queue write (review comment on #1698).
+    // The expert profile is the persona: it is never deleted, so it alone
+    // authorizes the review-queue write, whatever the platform role.
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
         verificationStatus: true,
-        user: { select: { role: true } },
       },
     });
     if (!expertProfile) {
@@ -63,18 +61,6 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       );
     }
-    if (
-      !canSubmitVerification({
-        role: expertProfile.user.role,
-        hasConsultantProfile: true,
-      })
-    ) {
-      return NextResponse.json(
-        { success: false, error: "Only consultants can submit verification" },
-        { status: 403 },
-      );
-    }
-
     // A re-file after NEEDS_INFO or REJECTED carries the unflagged documents
     // of the previous request forward, so only what was flagged is re-uploaded.
     const outcome = await submitVerificationRequest({

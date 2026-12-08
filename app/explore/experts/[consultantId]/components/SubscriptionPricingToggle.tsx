@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 import { CheckCircle2, Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
@@ -298,18 +299,15 @@ export default function SubscriptionPricingToggle({
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To subscribe to services, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }

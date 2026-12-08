@@ -49,6 +49,7 @@ import { OverrunBanner } from "./OverrunBanner";
 import { ConnectionQualityNotice } from "./ConnectionQualityNotice";
 import { ConnectionStateScreen } from "./ConnectionStateScreen";
 import { IncomingVideoQualityMenu } from "./IncomingVideoQualityMenu";
+import { afterCallHref } from "../after-call-href";
 import { useMeetingRecording } from "../hooks/useMeetingRecording";
 import {
   sessionHeading,
@@ -242,28 +243,11 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     }
   }, [call, defaultIncomingVideoCap]);
 
-  const getDashboardUrl = () => {
-    if (!session?.user) return "/";
-
-    if (info.organizationId) {
-      return `/dashboard/organization/${info.organizationId}/appointments`;
-    }
-
-    const { role, consultantProfileId, learnerProfileId, staffProfileId } =
-      session.user;
-
-    if (role === "CONSULTANT" && consultantProfileId) {
-      return `/dashboard/consultant/${consultantProfileId}/home`;
-    }
-    if (role === "LEARNER" && learnerProfileId) {
-      return `/dashboard/consultee/${learnerProfileId}/home`;
-    }
-    if (role === "STAFF" && staffProfileId) {
-      return "/dashboard/staff/support";
-    }
-
-    return "/";
-  };
+  const getDashboardUrl = () =>
+    afterCallHref(session?.user, {
+      isHost,
+      organizationId: info.organizationId,
+    });
 
   const cleanupAndNavigate = async (targetUrl: string) => {
     setExit("leaving");
