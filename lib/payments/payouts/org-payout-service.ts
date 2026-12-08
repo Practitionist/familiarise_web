@@ -416,8 +416,8 @@ export async function createOrgPayoutBatch(
                 refundsPaise: 0,
                 netPayoutPaise: 0,
                 createdBy: opts.createdBy ?? "SYSTEM_CRON",
+                // Random v4, not newId(): an idempotency key.
                 idempotencyKey:
-                  // Random v4, not newId(): an idempotency key.
                   opts.idempotencyKey ?? globalThis.crypto.randomUUID(),
                 orgPayoutAccountId: payoutAccount.id,
               },

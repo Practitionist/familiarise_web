@@ -216,8 +216,8 @@ export async function POST(
     }
   }
 
+  // Random v4, not newId(): an idempotency key.
   const walletEntryOrderId =
-    // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey ?? `we_${randomUUID().replace(/-/g, "")}`;
 
   // Order of operations (fixes "orphaned gateway order" leak):
