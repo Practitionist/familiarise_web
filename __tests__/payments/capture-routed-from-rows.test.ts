@@ -85,7 +85,7 @@ jest.mock("../../lib/prisma", () => ({
     digitalProductPurchase: {
       findUnique: (...a: unknown[]) => digitalRow(...a),
     },
-    organizationInvoice: { findFirst: (...a: unknown[]) => invoiceRow(...a) },
+    organizationInvoice: { findUnique: (...a: unknown[]) => invoiceRow(...a) },
     walletTopUp: { findMany: (...a: unknown[]) => topUpRows(...a) },
     webhookEvent: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   },

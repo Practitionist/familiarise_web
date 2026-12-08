@@ -96,6 +96,38 @@ describe("announcement link URLs", () => {
   });
 });
 
+describe("announcement dates", () => {
+  const base = { title: "t", content: "c" };
+
+  it("refuses an end date at or before the start date on create", () => {
+    const start = "2027-02-01T00:00:00.000Z";
+    for (const endDate of ["2027-01-01T00:00:00.000Z", start]) {
+      const parsed = CreateAnnouncementSchema.safeParse({
+        ...base,
+        startDate: start,
+        endDate,
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it("accepts a later end date and a single bound", () => {
+    expect(
+      CreateAnnouncementSchema.safeParse({
+        ...base,
+        startDate: "2027-01-01T00:00:00.000Z",
+        endDate: "2027-02-01T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateAnnouncementSchema.safeParse({
+        ...base,
+        endDate: "2027-02-01T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+});
+
 describe("PATCH /api/announcements/[id]", () => {
   it("refuses a javascript: link without writing", async () => {
     const response = await PATCH(

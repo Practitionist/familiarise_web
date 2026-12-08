@@ -42,7 +42,12 @@ export const CreateContractBodySchema = z
     licenseRatePerSeatPaise: z.coerce.number().int().min(1).optional(),
     licenseCycle: LicenseCycleSchema.optional(),
   })
-  .superRefine(validateContractLicenseInput);
+  .superRefine(validateContractLicenseInput)
+  // Mirrors the contract_effective_order CHECK so a bad range is a 400, not a 500.
+  .refine((v) => !v.effectiveTo || v.effectiveTo > v.effectiveFrom, {
+    message: "effectiveTo must be after effectiveFrom",
+    path: ["effectiveTo"],
+  });
 
 /** `POST /api/organizations/[orgId]/contracts/[contractId]/supersede`. */
 export const SupersedeContractBodySchema = z
