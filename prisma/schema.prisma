@@ -290,9 +290,9 @@ model PlatformFeedback {
   id          String                 @id @default(uuid())
   title       String
   description String                 @db.Text
-  rating      Int?                   @db.SmallInt
-  category    String?
-  status      PlatformFeedbackStatus @default(PENDING)
+  rating      Int?                     @db.SmallInt
+  category    PlatformFeedbackCategory
+  status      PlatformFeedbackStatus   @default(PENDING)
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
@@ -888,6 +888,16 @@ enum PlatformFeedbackStatus {
   IN_PROGRESS
   RESOLVED
   CLOSED
+}
+
+/// SUPPORT_FLOW is the support sheet's feedback; the rest are the product feedback page's choices.
+enum PlatformFeedbackCategory {
+  BUG_REPORT
+  FEATURE_REQUEST
+  GENERAL
+  PERFORMANCE
+  UI_UX
+  SUPPORT_FLOW
 }
 
 enum SupportPriority {
@@ -1615,9 +1625,16 @@ model OrganizationTaxInfo {
   // #1354 — the deductee name a TDS return carries has to be the name on the
   // PAN. `Organization.name` is the trade name and is user-editable, so the
   // return falls back to it only when this is unset.
-  legalName       String?
-  gstin           String?         @db.VarChar(15)
-  gstStateCode    String?         @db.VarChar(2)
+  legalName              String?
+  gstin                  String?         @db.VarChar(15)
+  /// Also the registered address's state: there is no second state column.
+  gstStateCode           String?         @db.VarChar(2)
+  /// The address on the GST registration, or the principal place of business when unregistered;
+  /// line 1, city and PIN are all-or-nothing (CHECK organization_tax_info_address_complete).
+  registeredAddressLine1 String?         @db.VarChar(100)
+  registeredAddressLine2 String?         @db.VarChar(100)
+  registeredCity         String?         @db.VarChar(50)
+  registeredPincode      String?         @db.VarChar(6)
   gstRegStatus    GstRegStatus    @default(UNREGISTERED)
   // PAN encrypted at rest; last 4 cached for "ending XXXX" UI.
   panEncrypted    Bytes?
@@ -1811,16 +1828,21 @@ model WalletTopUp {
   billingAccountId String
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
 
-  // Our idempotency key (we_<uuid>) — also the public topUpId used by
-  // GET /top-ups/{topUpId}. @unique guarantees a webhook redelivery or a
-  // double-POST can't double-credit the wallet.
-  providerOrderId   String            @unique
-  providerPaymentId String? // gateway payment id, set on confirm
-  amountPaise       BigInt
+  // Our idempotency key (we_<hex> or the client's uuid), also the public topUpId:
+  // a webhook redelivery or a double-POST cannot double-credit the wallet.
+  clientIdempotencyKey String            @unique
+  /// The Razorpay order minted for this top-up; a capture finds its top-up by it.
+  gatewayOrderId       String?           @unique
+  /// The gateway payment, set on capture.
+  gatewayPaymentId     String?           @unique
+  /// The request that holds the right to mint the order; a retry compares and swaps it.
+  orderMintClaimId     String?
+  amountPaise          BigInt
   // #781 §A — money rows carry their currency explicitly; INR-only until #783.
-  currency          Currency          @default(INR)
-  status            WalletTopUpStatus @default(PENDING)
-  notes             String?
+  currency             Currency          @default(INR)
+  status               WalletTopUpStatus @default(PENDING)
+  /// A human note; no code parses it.
+  notes                String?
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -2493,7 +2515,20 @@ model OrganizationInvoice {
   placeOfSupply String? @db.VarChar(2)
   reverseCharge Boolean @default(false)
   lutNumber     String? // zero-rated exports
-  gstin         String? @db.VarChar(15)
+
+  // The parties as they stood on the day of issue; every reader prints these, never live data.
+  // CHECK organization_invoice_parties_complete requires all but buyerGstin and buyerAddressLine2 once issuedAt is set.
+  buyerGstin        String? @db.VarChar(15)
+  buyerLegalName    String?
+  buyerAddressLine1 String?
+  buyerAddressLine2 String?
+  buyerCity         String?
+  buyerPincode      String? @db.VarChar(6)
+  buyerStateCode    String? @db.VarChar(2)
+  supplierName      String?
+  supplierGstin     String? @db.VarChar(15)
+  supplierAddress   String?
+  supplierStateCode String? @db.VarChar(2)
 
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
   irn              String?   @db.VarChar(64)
@@ -7080,8 +7115,10 @@ model PayoutAccount {
   upiId String?
 
   // Gateway IDs
-  razorpayContactId String?
-  razorpayFundAccId String? @unique
+  razorpayContactId       String?
+  razorpayFundAccId       String? @unique
+  /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
+  fundAccountValidationId String? @unique @db.VarChar(32)
 
   // Verification
   isVerified Boolean @default(false)
@@ -7269,7 +7306,8 @@ model CreditNote {
   // Original invoice this CN adjusts (Sec 34 requires the linkage). Nullable for
   // B2C/unregistered cases where no GST invoice was issued.
   invoiceId       String?
-  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  // Restrict: the note prints its parties from this invoice's issue-day snapshot.
+  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   // Triggering refund, when the CN arises from one. @unique (#776) makes
   // refund-driven minting idempotent: one credit note per refund, so a webhook
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a

@@ -452,6 +452,36 @@ ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positiv
 ALTER TABLE "WalletTopUp" ADD CONSTRAINT "wallet_topup_amount_positive"
   CHECK ("amountPaise" > 0);
 -- SPLIT
+-- A registered address is all-or-nothing, so a half-filled one never reaches an invoice.
+ALTER TABLE "OrganizationTaxInfo" DROP CONSTRAINT IF EXISTS "organization_tax_info_address_complete";
+-- SPLIT
+ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_complete"
+  CHECK (
+    ("registeredAddressLine1" IS NULL) = ("registeredCity" IS NULL)
+    AND ("registeredCity" IS NULL) = ("registeredPincode" IS NULL)
+    AND ("registeredAddressLine2" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND ("registeredPincode" IS NULL OR "registeredPincode" ~ '^[1-9][0-9]{5}$')
+  );
+-- SPLIT
+-- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46).
+ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_parties_complete";
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
+  CHECK (
+    "issuedAt" IS NULL
+    OR ("buyerLegalName" IS NOT NULL AND "buyerAddressLine1" IS NOT NULL AND "buyerCity" IS NOT NULL
+        AND "buyerPincode" IS NOT NULL AND "buyerStateCode" IS NOT NULL
+        AND "supplierName" IS NOT NULL AND "supplierGstin" IS NOT NULL
+        AND "supplierAddress" IS NOT NULL AND "supplierStateCode" IS NOT NULL)
+  );
+-- SPLIT
+-- A usage row's price never moves against its engagement count: a booking is positive on both, a
+-- reversal negative on both, and a credit-pool refund after the engagements are spent returns paise alone.
+ALTER TABLE "UsageLedgerEntry" DROP CONSTRAINT IF EXISTS "usage_ledger_price_sign_matches_engagements";
+-- SPLIT
+ALTER TABLE "UsageLedgerEntry" ADD CONSTRAINT "usage_ledger_price_sign_matches_engagements"
+  CHECK (SIGN("priceAtBookingPaise") * SIGN("engagementsConsumed") >= 0);
+-- SPLIT
 -- The RateCard bps sum got rate_card_bps_sum_is_whole; the per-earning
 -- snapshot of that split had nothing — a direct write could record a 150%
 -- share against an earning.
