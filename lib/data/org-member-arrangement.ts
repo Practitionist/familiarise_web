@@ -307,7 +307,7 @@ export async function getMyArrangementData(params: {
           },
           trial: {
             select: {
-              consulteeProfile: {
+              learnerProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -325,7 +325,7 @@ export async function getMyArrangementData(params: {
       const learner =
         a.consultation?.requestedBy?.user?.name ??
         a.subscription?.requestedBy?.user?.name ??
-        a.trial?.consulteeProfile?.user?.name ??
+        a.trial?.learnerProfile?.user?.name ??
         "—";
       const startMs = new Date(slot.startsAt).getTime();
       const endMs = new Date(slot.endsAt).getTime();

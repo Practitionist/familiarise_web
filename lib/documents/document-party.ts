@@ -106,7 +106,7 @@ export const documentBookingSelect = {
     select: {
       status: true,
       updatedAt: true,
-      consulteeProfile: personSelect,
+      learnerProfile: personSelect,
       consultantProfile: personSelect,
       subscriptionPlan: { select: { title: true } },
     },
@@ -187,7 +187,7 @@ export function toDocumentBooking(
     };
   } else if (row.trial) {
     const t = row.trial;
-    const learner = person(t.consulteeProfile);
+    const learner = person(t.learnerProfile);
     const expert = person(t.consultantProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_TRIAL_STATUSES.includes(t.status);
@@ -239,7 +239,7 @@ export function documentPartyWhere(
       {
         subscription: { subscriptionPlan: { consultantProfile: ownsProfile } },
       },
-      { trial: { consulteeProfile: ownsProfile } },
+      { trial: { learnerProfile: ownsProfile } },
       { trial: { consultantProfile: ownsProfile } },
     ],
   };

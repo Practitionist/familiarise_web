@@ -6,7 +6,7 @@
  * every scalar. That was already leaking the reviewer's private profile —
  * `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`, `budgetPreference`,
  * `billingStateCode` — into the landing page's RSC payload for every named
- * reviewer, because the nested `consulteeProfile` include had the same shape.
+ * reviewer, because the nested `learnerProfile` include had the same shape.
  * 124 of 142 consultee profiles have `goals` filled in.
  *
  * It also made every future column public by default, which is how a
@@ -61,7 +61,7 @@ export const publicReviewSelect = {
       user: { select: { name: true } },
     },
   },
-  consulteeProfile: {
+  learnerProfile: {
     // Only what a review card renders. NOT the profile row: that is where the
     // reviewer's career goals live.
     select: { user: { select: { name: true, image: true } } },

@@ -227,7 +227,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
+        learnerProfile: { userId: authorUserId },
         consultantProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
@@ -254,7 +254,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
+        learnerProfile: { userId: authorUserId },
         consultantProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });

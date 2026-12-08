@@ -104,7 +104,7 @@ beforeEach(() => {
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",
     consultantProfile: { userId: "reporter" },
-    consulteeProfile: { userId: "target" },
+    learnerProfile: { userId: "target" },
     appointment: { organizationId: null },
   });
   mockMembership.mockResolvedValue(null);

@@ -183,7 +183,7 @@ beforeEach(() => {
   mockedCreate.mockResolvedValue({
     id: "trial-1",
     status: TrialStatus.SCHEDULED,
-    consulteeProfile: { user: { id: "user-1", name: "Learner" } },
+    learnerProfile: { user: { id: "user-1", name: "Learner" } },
     consultantProfile: { user: { id: "expert-1", name: "Expert" } },
   });
 });

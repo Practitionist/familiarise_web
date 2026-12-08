@@ -442,7 +442,7 @@ for a user without an active/suspended membership (such as
 `/dashboard/organization/[orgId]/page.tsx` or the invitations dialog),
 it resolves the destination through `resolvePersonalDashboardHref` in
 `lib/labels/personal-dashboard.ts` (`orgWorkspaceProfile →
-consultantProfile → consulteeProfile`). Do not inline a ternary.
+consultantProfile → learnerProfile`). Do not inline a ternary.
 
 ## Invitations dialog polish
 

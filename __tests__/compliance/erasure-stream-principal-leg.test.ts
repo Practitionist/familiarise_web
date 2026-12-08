@@ -305,7 +305,7 @@ describe("erasure purges the public caches after commit", () => {
     expect(reviewCount).toHaveBeenCalledWith({
       where: {
         OR: [
-          { consulteeProfile: { userId: "u-erased-1" } },
+          { learnerProfile: { userId: "u-erased-1" } },
           { consultantProfile: { userId: "u-erased-1" } },
         ],
       },

@@ -1003,7 +1003,7 @@ async function completeTrials(
           },
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         include: {
           user: {
             select: { id: true, name: true },
@@ -1029,7 +1029,7 @@ async function completeTrials(
       const lastSlot = trial.appointment?.occurrences[0];
       console.log(`\nCompleting trial ${trial.id}`);
       console.log(`   Plan: ${trial.subscriptionPlan.title}`);
-      console.log(`   Consultee: ${trial.consulteeProfile.user.name}`);
+      console.log(`   Consultee: ${trial.learnerProfile.user.name}`);
       console.log(`   Previous status: ${trial.status}`);
       console.log(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
@@ -1059,7 +1059,7 @@ async function completeTrials(
 
       const consultantUserId =
         trial.subscriptionPlan?.consultantProfile?.userId;
-      const consulteeUserId = trial.consulteeProfile?.user?.id;
+      const consulteeUserId = trial.learnerProfile?.user?.id;
       if (consultantUserId || consulteeUserId) {
         const staged = await stageTrialCompletedNotices({
           trialId: trial.id,
@@ -1068,7 +1068,7 @@ async function completeTrials(
           consultantName:
             trial.subscriptionPlan?.consultantProfile?.user?.name ??
             "Consultant",
-          consulteeName: trial.consulteeProfile?.user?.name ?? "Consultee",
+          consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
           planTitle: trial.subscriptionPlan.title,
           subscriptionPlanId: trial.subscriptionPlanId,
           startsAt: lastSlot?.startsAt ?? null,

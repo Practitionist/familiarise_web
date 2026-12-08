@@ -273,7 +273,7 @@ function primePayment(booked: BookedType | null) {
       id: BUYER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: null,
+      learnerProfile: null,
     },
   };
   globalPaymentFindUnique.mockResolvedValue(row);

@@ -283,7 +283,7 @@ function pendingSeatPayment(over: Record<string, unknown> = {}) {
       id: BUYER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     },
     ...over,
   };

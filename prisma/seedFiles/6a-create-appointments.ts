@@ -422,7 +422,7 @@ const createConsultationAppointment = (
     consultation: {
       create: {
         consultationPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
+        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
         ...requestLifecycle(args),
       },
     },
@@ -467,7 +467,7 @@ const createSubscriptionAppointment = (
     subscription: {
       create: {
         subscriptionPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
+        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
         ...requestLifecycle(args),
         schedulingPeriodStartsAt: period.start,
         schedulingPeriodEndsAt: period.end,
@@ -704,7 +704,7 @@ async function createSessionGapCohort(args: {
   consultants: Record<string, { userId: string; timezone: string | null }>;
   now: Date;
 }): Promise<number> {
-  const buyers = args.consultees.filter((c) => c.consulteeProfile).slice(0, 4);
+  const buyers = args.consultees.filter((c) => c.learnerProfile).slice(0, 4);
   const subscriptionPlans = args.subscriptionPlans.slice(0, 3);
   const consultationPlan = args.consultationPlans[0];
   if (buyers.length < 4 || subscriptionPlans.length < 3 || !consultationPlan) {
@@ -728,7 +728,7 @@ async function createSessionGapCohort(args: {
         subscription: {
           create: {
             subscriptionPlan: { connect: { id: plan.id } },
-            requestedBy: { connect: { id: consultee.consulteeProfile!.id } },
+            requestedBy: { connect: { id: consultee.learnerProfile!.id } },
             status: AppointmentStatus.APPROVED,
             requestedAt: args.now,
             requestNotes: `${QA_COHORT_NOTE} awaiting scheduling`,
@@ -771,7 +771,7 @@ async function createSessionGapCohort(args: {
     consultation: {
       create: {
         consultationPlan: { connect: { id: consultationPlan.id } },
-        requestedBy: { connect: { id: consultee.consulteeProfile!.id } },
+        requestedBy: { connect: { id: consultee.learnerProfile!.id } },
         status: AppointmentStatus.APPROVED,
         requestedAt: args.now,
         requestNotes: `${QA_COHORT_NOTE} needs rescheduling`,
@@ -819,7 +819,7 @@ async function createAppointmentBatch(
     const consultee = consultees[i % consultees.length];
     const slotData = allSlots[i];
 
-    if (!consultee.consulteeProfile) {
+    if (!consultee.learnerProfile) {
       console.warn(`Skipping consultee ${consultee.id} - no profile found`);
       continue;
     }

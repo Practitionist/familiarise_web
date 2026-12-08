@@ -129,7 +129,7 @@ const PREVIEW_BOOKING_SELECT = {
   ...BOOKING_TITLE_SELECT,
   consultation: { select: { consultationPlan: TITLE, requestedBy: LEARNER } },
   subscription: { select: { subscriptionPlan: TITLE, requestedBy: LEARNER } },
-  trial: { select: { subscriptionPlan: TITLE, consulteeProfile: LEARNER } },
+  trial: { select: { subscriptionPlan: TITLE, learnerProfile: LEARNER } },
 } satisfies Prisma.AppointmentSelect;
 
 /**
@@ -197,7 +197,7 @@ export async function previewNewlyUncovered(
         learnerName: booking
           ? (booking.consultation?.requestedBy.user.name ??
             booking.subscription?.requestedBy.user.name ??
-            booking.trial?.consulteeProfile.user.name ??
+            booking.trial?.learnerProfile.user.name ??
             null)
           : null,
       };

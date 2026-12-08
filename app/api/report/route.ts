@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
         select: {
           reviewDescription: true,
           consultantProfile: { select: { userId: true } },
-          consulteeProfile: { select: { userId: true } },
+          learnerProfile: { select: { userId: true } },
           appointment: { select: { organizationId: true } },
         },
       });
@@ -208,7 +208,7 @@ export async function POST(req: NextRequest) {
           );
         }
       }
-      target = reported.consulteeProfile.userId;
+      target = reported.learnerProfile.userId;
       reportedReviewId = reviewId;
       resolvedOrganizationId = hostOrgId;
       reviewSnapshotText = reported.reviewDescription ?? null;

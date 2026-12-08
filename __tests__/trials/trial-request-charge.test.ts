@@ -50,7 +50,7 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   id: "trial-1",
   status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
   appointmentId: "apt-1",
-  consulteeProfile: { user: { name: "B" } },
+  learnerProfile: { user: { name: "B" } },
   consultantProfile: { user: { id: "u-expert", name: "E" } },
 }));
 class MockTrialDailyLimitError extends Error {

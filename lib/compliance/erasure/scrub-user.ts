@@ -277,7 +277,7 @@ export async function liveBookingsForUser(
     }),
     db.trial.count({
       where: {
-        consulteeProfile: { userId },
+        learnerProfile: { userId },
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     }),
@@ -677,7 +677,7 @@ async function cleanupUserRecordingsOnErasure(
                 {
                   trial: {
                     OR: [
-                      { consulteeProfile: { userId } },
+                      { learnerProfile: { userId } },
                       { consultantProfile: { userId } },
                       {
                         subscriptionPlan: {
@@ -1026,10 +1026,7 @@ export async function readPublicFootprint(
   const reviewCount =
     (await db.expertReview?.count?.({
       where: {
-        OR: [
-          { consulteeProfile: { userId } },
-          { consultantProfile: { userId } },
-        ],
+        OR: [{ learnerProfile: { userId } }, { consultantProfile: { userId } }],
       },
     })) ?? 0;
   return {
@@ -1214,7 +1211,7 @@ export async function scrubUser(
       data: { goals: null },
     });
     await tx.trial.updateMany({
-      where: { consulteeProfile: { userId } },
+      where: { learnerProfile: { userId } },
       data: { notes: null },
     });
     await tx.consultation.updateMany({

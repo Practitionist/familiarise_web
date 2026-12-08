@@ -175,7 +175,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
       data: { goals: null },
     });
     expect(tx.trial.updateMany).toHaveBeenCalledWith({
-      where: { consulteeProfile: { userId: "u1" } },
+      where: { learnerProfile: { userId: "u1" } },
       data: { notes: null },
     });
     expect(tx.consultation.updateMany).toHaveBeenCalledWith({

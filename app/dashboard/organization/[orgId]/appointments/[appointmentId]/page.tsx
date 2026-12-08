@@ -80,11 +80,11 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     sessionMinutes: allocateSessionMinutes(appointment),
     learnerUserId:
       booking?.requestedBy?.userId ??
-      appointment.trial?.consulteeProfile?.userId ??
+      appointment.trial?.learnerProfile?.userId ??
       null,
     learnerName:
       booking?.requestedBy?.user?.name ??
-      appointment.trial?.consulteeProfile?.user?.name ??
+      appointment.trial?.learnerProfile?.user?.name ??
       null,
     sessions: appointment.occurrences
       .filter((o) => !isDeadOccurrence(o))
@@ -163,7 +163,7 @@ export default async function OrgAppointmentDetailPage({
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||
       appointment.subscription?.requestedBy?.id === profile.id ||
-      appointment.trial?.consulteeProfile?.id === profile.id ||
+      appointment.trial?.learnerProfile?.id === profile.id ||
       appointment.participants.some((seat) => seat.userId === userId));
   if (owns) {
     return (

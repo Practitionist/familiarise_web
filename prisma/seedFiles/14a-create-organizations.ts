@@ -166,7 +166,7 @@ export async function createOrganizations(
 
   // Partition users: first 6 learners, next 5 consultants, etc.
   const consultees = users
-    .filter((u) => u.consulteeProfile)
+    .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
   const consultants = users
     .filter((u) => u.consultantProfile)
@@ -327,7 +327,7 @@ async function seedWipro(
       role: MemberRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Corporate-Ops",
-      consulteeProfileId: owner.consulteeProfile?.id ?? null,
+      consulteeProfileId: owner.learnerProfile?.id ?? null,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -346,7 +346,7 @@ async function seedWipro(
         role: MemberRole.LEARNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: idx === 0 ? "EMEA-Product" : "India-Engineering",
-        consulteeProfileId: user.consulteeProfile?.id ?? null,
+        consulteeProfileId: user.learnerProfile?.id ?? null,
       },
     });
     const engagements = idx === 0 ? 3 : 1;
@@ -733,7 +733,7 @@ async function seedIit(params: {
         organizationId: org.id,
         role: MemberRole.LEARNER,
         status: MemberStatus.ACTIVE,
-        consulteeProfileId: student.consulteeProfile?.id ?? null,
+        consulteeProfileId: student.learnerProfile?.id ?? null,
         departmentLabel: "CSE-UG-2026",
       },
     });

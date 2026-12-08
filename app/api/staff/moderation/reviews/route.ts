@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
             },
           },
           // The reviewer is a learner: STAFF read their public identity only.
-          consulteeProfile: {
+          learnerProfile: {
             select: {
               id: true,
               user: { select: { name: true, image: true } },
@@ -119,9 +119,9 @@ export async function GET(req: NextRequest) {
       },
       // Sent even for an anonymous review: staff see its author, and the screen labels it.
       reviewer: {
-        profileId: review.consulteeProfile.id,
-        name: review.consulteeProfile.user.name,
-        image: review.consulteeProfile.user.image,
+        profileId: review.learnerProfile.id,
+        name: review.learnerProfile.user.name,
+        image: review.learnerProfile.user.image,
       },
       createdAt: review.createdAt,
       // #1300 — this queue deliberately does NOT filter `deletedAt`, so staff see

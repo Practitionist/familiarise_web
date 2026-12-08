@@ -468,7 +468,7 @@ CONSULTANT branch:
 
 CONSULTEE branch:
   role: literal("CONSULTEE")
-  consulteeProfile: { create: BaseConsulteeProfileCreateInputSchema }
+  learnerProfile: { create: BaseConsulteeProfileCreateInputSchema }
 
 Every branch also merges OnboardingConsentSchema:
   termsAccepted: literal(true)
@@ -580,7 +580,7 @@ This is an intersection, not a union — it has ALL possible fields. The discrim
       offeringFormats: [],
     }
   },
-  consulteeProfile: undefined,
+  learnerProfile: undefined,
   termsAccepted: true,
   privacyAccepted: true,
 }

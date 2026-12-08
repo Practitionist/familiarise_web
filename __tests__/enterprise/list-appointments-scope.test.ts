@@ -140,6 +140,6 @@ describe("buildWhere — personal and org scopes", () => {
         subscriptionPlan: { organizationId: "org1" },
       },
     });
-    expect(JSON.stringify(w)).not.toContain("consulteeProfile");
+    expect(JSON.stringify(w)).not.toContain("learnerProfile");
   });
 });

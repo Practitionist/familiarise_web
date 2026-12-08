@@ -226,7 +226,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
       id: CONSULTEE_USER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({

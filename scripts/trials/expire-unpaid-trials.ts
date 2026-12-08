@@ -78,7 +78,7 @@ const MAX_BATCHES_PER_RUN = 4;
 const EXPIRY_SELECT = {
   id: true,
   appointmentId: true,
-  consulteeProfile: { select: { user: { select: { id: true, name: true } } } },
+  learnerProfile: { select: { user: { select: { id: true, name: true } } } },
   subscriptionPlan: {
     select: {
       title: true,
@@ -101,7 +101,7 @@ const EXPIRY_SELECT = {
 type LapsedTrial = {
   id: string;
   appointmentId: string | null;
-  consulteeProfile: { user: { id: string; name: string | null } };
+  learnerProfile: { user: { id: string; name: string | null } };
   subscriptionPlan: {
     title: string;
     consultantProfile: { user: { name: string | null } };
@@ -194,7 +194,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     const dashboardUrl = goHref("client", "appointments");
     const consultantName =
       trial.subscriptionPlan.consultantProfile.user.name || "Consultant";
-    const consulteeName = trial.consulteeProfile.user.name || "User";
+    const consulteeName = trial.learnerProfile.user.name || "User";
     const startsAt = trial.appointment?.occurrences[0]?.startsAt;
     const organizationId = trial.appointment?.organizationId ?? undefined;
     const cancelBellInput = {
@@ -209,14 +209,14 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     const [, emailRows] = await Promise.all([
       Promise.resolve(
         notifyTrialCancelled(
-          [trial.consulteeProfile.user.id],
+          [trial.learnerProfile.user.id],
           cancelBellInput,
           `trial-cancelled:${trial.id}`,
         ),
       ).catch(() => []),
       stageTrialLifecycleEmail(prisma, {
         trialId: trial.id,
-        userIds: [trial.consulteeProfile.user.id],
+        userIds: [trial.learnerProfile.user.id],
         kind: "TRIAL_CANCELLED",
         planTitle: trial.subscriptionPlan.title,
         consultantName,
