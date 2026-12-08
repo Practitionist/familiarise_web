@@ -208,7 +208,7 @@ const USERS: Record<string, User> = {
   staff: { id: "u-staff", role: "STAFF", twoFactorEnabled: true },
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff2", role: "STAFF", twoFactorEnabled: false },
-  consultee: { id: "u-learner", role: "CONSULTEE" },
+  consultee: { id: "u-learner", role: "LEARNER" },
   consultant: { id: "u-host", role: "CONSULTANT" },
 };
 

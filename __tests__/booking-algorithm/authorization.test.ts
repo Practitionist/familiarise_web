@@ -119,7 +119,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     user: {
       id: "user-1",
       name: "Test User",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: null,
       staffProfileId: null,
@@ -141,7 +141,7 @@ function consultantSession() {
 function consulteeSession() {
   return makeSession({
     id: "consultee-user",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
     learnerProfileId: "ce-001",
   });
@@ -150,7 +150,7 @@ function consulteeSession() {
 function strangerSession() {
   return makeSession({
     id: "stranger-user",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
     learnerProfileId: "ce-stranger",
   });
@@ -744,8 +744,8 @@ describe("isPrivileged", () => {
     expect(isPrivileged("CONSULTANT")).toBe(false);
   });
 
-  it("should return false for CONSULTEE", () => {
-    expect(isPrivileged("CONSULTEE")).toBe(false);
+  it("should return false for LEARNER", () => {
+    expect(isPrivileged("LEARNER")).toBe(false);
   });
 
   it("should return false for null/undefined", () => {

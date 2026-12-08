@@ -144,7 +144,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
     participants: {
       some: {
         ...liveParticipant(participantUserId),
-        role: "CONSULTEE" as const,
+        role: "LEARNER" as const,
       },
     },
   });
@@ -444,7 +444,7 @@ export function resolveVerifiedBookingContextTitle(
 
   const learnerIds = new Set(
     (appt.participants ?? [])
-      .filter((p) => !p.role || p.role === "CONSULTEE")
+      .filter((p) => !p.role || p.role === "LEARNER")
       .map((p) => p.userId),
   );
 
@@ -579,7 +579,7 @@ async function hasWebinarLink(
           participants: {
             some: {
               ...liveParticipant(d.participantUserId),
-              role: "CONSULTEE",
+              role: "LEARNER",
             },
           },
         },
@@ -610,7 +610,7 @@ async function hasClassLink(
           participants: {
             some: {
               ...liveParticipant(d.participantUserId),
-              role: "CONSULTEE",
+              role: "LEARNER",
             },
           },
         },

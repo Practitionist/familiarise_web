@@ -468,7 +468,7 @@ export function appointmentRaterRole(
 ): AppointmentFeedbackRole | null {
   const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
   if (consultantUserIds.includes(userId)) return "PROVIDER";
-  if (consulteeUserIds.includes(userId)) return "CONSULTEE";
+  if (consulteeUserIds.includes(userId)) return "LEARNER";
   return null;
 }
 

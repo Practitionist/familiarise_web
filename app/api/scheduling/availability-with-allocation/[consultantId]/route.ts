@@ -315,7 +315,7 @@ export async function GET(
       includeAppointmentDetails = maySeeDetails;
     }
 
-    // The allocator treats the CONSULTEE's bookings with ANY consultant as
+    // The allocator treats the LEARNER's bookings with ANY consultant as
     // occupied, so a grid that only knows the consultant paints cells green
     // that then fail validateNoConflicts. Callers who know whose calendar is
     // being booked pass it here.

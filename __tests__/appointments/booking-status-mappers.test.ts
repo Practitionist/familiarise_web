@@ -60,7 +60,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
             source: "DIRECT_CHECKOUT",
             payDeadline: inFifteen,
           },
-          "CONSULTEE",
+          "LEARNER",
         ).label,
     ],
     [
@@ -132,7 +132,7 @@ describe("a released seat names what happened", () => {
         seatStatus: "CANCELLED",
         seatReleasedAt: new Date("2026-11-13T10:00:00Z"),
       },
-      "CONSULTEE",
+      "LEARNER",
       { zone: "UTC" },
     ).line;
 

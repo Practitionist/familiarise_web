@@ -18,7 +18,7 @@ import type { OfferingPlanType } from "./stats";
 const APPOINTMENT_HAS_HISTORY = {
   OR: [
     { payment: { some: {} } },
-    { participants: { some: { role: "CONSULTEE" } } },
+    { participants: { some: { role: "LEARNER" } } },
   ],
 } satisfies Prisma.AppointmentWhereInput;
 

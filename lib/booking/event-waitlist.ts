@@ -624,7 +624,7 @@ export async function stageSeatOpenedNotices(
   const paidSeats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
       ...paidParticipant(),
     },
@@ -633,7 +633,7 @@ export async function stageSeatOpenedNotices(
   const liveSeats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
       ...liveParticipant(),
     },

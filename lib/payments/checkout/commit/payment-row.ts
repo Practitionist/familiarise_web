@@ -223,7 +223,7 @@ export async function writeCheckoutPayment(
     }
     // A new hold on the seat this order funds: the seat is dated from it, not from the lapsed attempt.
     await tx.appointmentParticipant.updateMany({
-      where: { paymentId: priorSeatPayment.id, role: "CONSULTEE" },
+      where: { paymentId: priorSeatPayment.id, role: "LEARNER" },
       data: { holdStartedAt: carried.seatHeldAt ?? new Date() },
     });
     await tombstonePriorIntent(

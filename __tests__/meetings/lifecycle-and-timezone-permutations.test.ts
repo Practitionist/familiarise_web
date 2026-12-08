@@ -224,7 +224,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           sponsorOrgName: null,
           holdExpiresAt: null,
         },
-        "CONSULTEE",
+        "LEARNER",
         { viewerZone: "UTC", now },
       );
       expect(activePresentation.bookingState.state).toBe("CONFIRMED");
@@ -252,7 +252,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           sponsorOrgName: null,
           holdExpiresAt: null,
         },
-        "CONSULTEE",
+        "LEARNER",
         { viewerZone: "UTC", now },
       );
       expect(endedPresentation.bookingState.state).toBe("COMPLETED");
@@ -399,7 +399,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     it("refuses consultees on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
-        role: "CONSULTEE",
+        role: "LEARNER",
         consultantProfileId: null,
       });
       mockParticipantFindFirst.mockResolvedValue({ id: "part-9" });

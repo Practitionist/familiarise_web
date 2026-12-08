@@ -256,7 +256,7 @@ async function abandonSeat(
   const released = await releaseParticipant(tx, {
     appointmentId: target.appointmentId,
     userId: target.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: "HELD",
     // The seat's own payment must not have captured (the confirm may lag).
     NOT: { payment: { is: { paymentStatus: "SUCCEEDED" } } },

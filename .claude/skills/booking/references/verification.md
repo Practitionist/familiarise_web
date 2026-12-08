@@ -186,7 +186,7 @@ same recipe, which is worth writing down once rather than re-deriving per PR.
 the seed password (`SEED_PASSWORD`, defaulted in
 `prisma/seedFiles/1a-create-users.ts`; §5). These are faker-generated seed
 accounts, and the shared project is also production, so never reuse the recipe
-against a customer account. A plain-`CONSULTEE`-role second account (Patrick) was
+against a customer account. A plain-`LEARNER`-role second account (Patrick) was
 needed once, because Olivia is also dual-role and a pre-existing role gate
 hides her own request CTA from her.
 

@@ -139,7 +139,7 @@ function roleOf(
   isConsultee: boolean,
   isConsultant: boolean,
 ): RescheduleInitiatorRole | null {
-  if (isConsultee) return "CONSULTEE";
+  if (isConsultee) return "LEARNER";
   if (isConsultant) return "CONSULTANT";
   return null;
 }
@@ -477,14 +477,14 @@ async function requestReschedule(
           const isOrgAdminActor =
             !isParticipant && !isPrivilegedUser && fundingOrgActor !== null;
           if (isOrgAdminActor) {
-            initiatorRole = "CONSULTEE";
+            initiatorRole = "LEARNER";
           }
 
           if (!isParticipant && !isPrivilegedUser && !isOrgAdminActor) {
             throw new RescheduleAuthorizationError();
           }
           if (
-            initiatorRole === "CONSULTEE" &&
+            initiatorRole === "LEARNER" &&
             !isOrgAdminActor &&
             !isPrivilegedUser &&
             actorSuspendedInFundingOrg
@@ -739,7 +739,7 @@ async function requestReschedule(
               );
             }
             if (
-              initiatorRole === "CONSULTEE" &&
+              initiatorRole === "LEARNER" &&
               consulteeCapReached(
                 prior,
                 slotsToReschedule.map((s) => s.ordinal),

@@ -144,7 +144,7 @@ export function needsOtherSideAcceptance(
 export function mayAutoConfirm(
   initiatorRole: RescheduleInitiatorRole,
 ): boolean {
-  return initiatorRole === "CONSULTEE";
+  return initiatorRole === "LEARNER";
 }
 
 /**
@@ -428,7 +428,7 @@ export function rescheduleProposeOutcome(args: {
     };
   }
   // The one AWAITING_ANSWER case whose next actor is not the consultant.
-  // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a CONSULTEE
+  // Auto-confirm is asymmetric on purpose — `mayAutoConfirm` takes a LEARNER
   // initiator only — so a CONSULTANT_INITIATED refusal means the caller reading
   // this response IS the consultant, and the shared sentence below told them
   // their own request had been "sent to the consultant". The code is unchanged

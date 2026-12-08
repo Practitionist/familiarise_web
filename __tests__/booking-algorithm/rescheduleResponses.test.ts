@@ -240,7 +240,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
         id: "stranger",
         consultantProfileId: null,
         learnerProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        role: "LEARNER",
       },
     });
 
@@ -268,7 +268,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
         id: "stranger",
         consultantProfileId: null,
         learnerProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        role: "LEARNER",
       },
     });
 

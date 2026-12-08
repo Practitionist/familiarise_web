@@ -292,7 +292,7 @@ describe("an unverified expert's plans", () => {
       id: learner.userId,
       learnerProfileId: learner.learnerProfileId,
       consultantProfileId: null,
-      role: "CONSULTEE",
+      role: "LEARNER",
     };
     const check = async (withPlan: boolean, expert = rejected) => {
       const query = new URLSearchParams({
@@ -370,7 +370,7 @@ describe("an unverified expert's plans", () => {
         id: learner.userId,
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
       };
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,

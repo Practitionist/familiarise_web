@@ -111,7 +111,7 @@ export async function GET(
         where: asProvider
           ? {
               appointmentId: { in: scopeIds },
-              raterRole: "CONSULTEE",
+              raterRole: "LEARNER",
               deletedAt: null,
             }
           : {
@@ -189,7 +189,7 @@ export async function POST(
     // pollute the org quality aggregate with a rating they never earned.
     // #705 — and WHICH side they are on. A consultant rating their own session
     // used to be indistinguishable from an attendee's rating and landed in the
-    // org quality average; the aggregate now filters on CONSULTEE, so an
+    // org quality average; the aggregate now filters on LEARNER, so an
     // unattributable row fails closed instead of counting.
     const raterRole = appointmentRaterRole(auth.userId, auth.detail);
     if (!raterRole) {

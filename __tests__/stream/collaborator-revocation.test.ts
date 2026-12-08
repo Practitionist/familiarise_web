@@ -222,7 +222,7 @@ describe("the drive", () => {
     expect(mockDb.appointmentParticipant.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         userId: "u-1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         OR: expect.any(Array),
         appointmentId: { in: ["a-1", "a-2"] },
       }),

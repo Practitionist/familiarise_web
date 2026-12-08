@@ -377,7 +377,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
   describe("POST /api/meetings/[meetingId]/recording-consent", () => {
     it("immediately stops an active recording when a 1:1 participant withdraws consent", async () => {
       mockGetSession.mockResolvedValue({
-        user: { id: "consultee-user-1", role: "CONSULTEE" },
+        user: { id: "consultee-user-1", role: "LEARNER" },
       });
       mockResolveMeetingAccess.mockResolvedValue({
         hasAccess: true,

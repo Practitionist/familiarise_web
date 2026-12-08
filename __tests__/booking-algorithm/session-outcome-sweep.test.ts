@@ -301,7 +301,7 @@ it.each([
             AND: [
               {
                 appointmentId: "apt-1",
-                role: "CONSULTEE",
+                role: "LEARNER",
                 userId: { in: ["host", "learner"] },
               },
               { status: { in: ["CONFIRMED"] } },

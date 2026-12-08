@@ -264,14 +264,14 @@ describe("authorizeAppointment — seat-org attribution (#1852)", () => {
     mockedGetSession.mockResolvedValue({ user: { id: "b2c-1" } });
     mockedReadDetail.mockResolvedValue(webinar);
     mockedCanAccess.mockReturnValue(true);
-    seatFind.mockResolvedValue({ role: "CONSULTEE", organizationId: null });
+    seatFind.mockResolvedValue({ role: "LEARNER", organizationId: null });
     expect(await authorizeAppointment("a1")).toMatchObject({
       organizationId: null,
     });
 
     // A sponsor's seat on the same session is attributed to the sponsor.
     seatFind.mockResolvedValue({
-      role: "CONSULTEE",
+      role: "LEARNER",
       organizationId: "sponsor-org",
     });
     expect(await authorizeAppointment("a1")).toMatchObject({

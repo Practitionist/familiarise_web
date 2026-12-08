@@ -512,7 +512,7 @@ async function hasConfirmedSeat(
   appointmentId: string,
 ): Promise<boolean> {
   const seats = await tx.appointmentParticipant.findMany({
-    where: { appointmentId, role: "CONSULTEE", ...liveParticipant() },
+    where: { appointmentId, role: "LEARNER", ...liveParticipant() },
     select: { userId: true, status: true },
   });
   if (seats.length === 0) return false;
@@ -547,7 +547,7 @@ async function eventAttendeesByRail(
       },
     }),
     prisma.appointmentParticipant.findMany({
-      where: { appointmentId, role: "CONSULTEE", ...liveParticipant() },
+      where: { appointmentId, role: "LEARNER", ...liveParticipant() },
       select: { userId: true },
     }),
   ]);

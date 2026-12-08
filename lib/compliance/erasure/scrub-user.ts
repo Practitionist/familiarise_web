@@ -286,7 +286,7 @@ export async function liveBookingsForUser(
         deletedAt: null,
         OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
         participants: {
-          some: { ...paidParticipant(userId), role: "CONSULTEE" },
+          some: { ...paidParticipant(userId), role: "LEARNER" },
         },
         // Until the session ends: a learner in a session under way is still seated.
         occurrences: { some: { ...LIVE_SLOT_WHERE, endsAt: { gt: now } } },
@@ -301,7 +301,7 @@ export async function liveBookingsForUser(
         participants: {
           some: {
             userId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: "HELD",
             payment: {
               is: {

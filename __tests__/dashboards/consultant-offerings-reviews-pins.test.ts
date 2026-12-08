@@ -37,7 +37,7 @@ it("offers Delete only where the server's own no-history guard would pass", () =
   expect(UNTOUCHED_PLAN.class).toEqual({ classes: { none: TOUCHED_EVENT } });
   expect(TOUCHED_EVENT.appointment.is.OR).toEqual([
     { payment: { some: {} } },
-    { participants: { some: { role: "CONSULTEE" } } },
+    { participants: { some: { role: "LEARNER" } } },
   ]);
   expect(UNTOUCHED_PLAN.subscription).toEqual({
     mentorships: { none: {} },

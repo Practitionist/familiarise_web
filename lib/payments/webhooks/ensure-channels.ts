@@ -148,7 +148,7 @@ export async function ensureChannelsForAppointment(
       },
       // A payment outlives the seat it bought, so event members come from seats holding access.
       participants: {
-        where: { role: "CONSULTEE", ...paidParticipant() },
+        where: { role: "LEARNER", ...paidParticipant() },
         select: { userId: true },
         orderBy: { createdAt: "asc" },
       },

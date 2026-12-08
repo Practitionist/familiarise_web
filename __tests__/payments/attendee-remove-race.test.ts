@@ -116,7 +116,7 @@ function runInteractiveTransaction(fn: unknown) {
           id: "part-1",
           appointmentId: "apt-1",
           userId: ATTENDEE_ID,
-          role: "CONSULTEE",
+          role: "LEARNER",
         }));
       },
     },
@@ -247,7 +247,7 @@ describe.each(CASES)(
       expect(mockParticipantUpdateMany).toHaveBeenCalledWith({
         where: {
           AND: [
-            { id: "part-1", role: "CONSULTEE" },
+            { id: "part-1", role: "LEARNER" },
             { status: { in: ["CONFIRMED"] } },
           ],
         },

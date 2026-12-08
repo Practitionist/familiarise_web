@@ -28,7 +28,7 @@ Stream Chat channels are created and reconciled exclusively on the server across
 
 1. **Eager Provisioning on Confirmed Payment / Approval (`ensureChannelsForAppointment` in `lib/payments/webhooks/ensure-channels.ts`, called from `lib/payments/webhooks/handlers.ts`)**:
    - When a paid **Consultation** or **Subscription** transitions into `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`), the server provisions or reuses the pair's canonical 1:1 DM channel (`createDirectMessageChannel(consultantUserId, consulteeUserId, organizationId)`).
-   - When a **Webinar** or **Class** enrollment is confirmed, the server adds every seat that still holds access to the group `team` channel (`webinar-<id>` / `class-<id>`), provisions each one's 1:1 DM with the consultant, and passes the same list to `addSeatHoldersToOpenCalls`. The list is the appointment's `CONSULTEE` seats matching `paidParticipant()`, never its `SUCCEEDED` payments: a payment outlives a leave, a removal or a refund, so a payment-built list put departed learners back on the next registration.
+   - When a **Webinar** or **Class** enrollment is confirmed, the server adds every seat that still holds access to the group `team` channel (`webinar-<id>` / `class-<id>`), provisions each one's 1:1 DM with the consultant, and passes the same list to `addSeatHoldersToOpenCalls`. The list is the appointment's `LEARNER` seats matching `paidParticipant()`, never its `SUCCEEDED` payments: a payment outlives a leave, a removal or a refund, so a payment-built list put departed learners back on the next registration.
    - **Free Trials (`TRIAL`)** are skipped: the function stamps `chatChannelEnsuredAt`, creates no channel and returns `skipped: "trial_chat_blocked"`. The DM gate also excludes trial-backed bookings (see the trial policy below).
    - If adopting an existing event channel fails to add the buyer, `addUserToEventChannel` returns `success: false` with `reason: "member_not_added"`, and `ensureChannelsForAppointment` returns `event_channel_member_not_added` without stamping `chatChannelEnsuredAt`, so the `reconcile-orphaned-confirmations` sweep retries. A Stream or consent refusal (`reason: "account_refused"`) is a deliberate skip and does not block the stamp.
 2. **On-Demand Resolution (`POST /api/stream/channels/open`)**:
@@ -135,7 +135,7 @@ Stream's server-side API bypasses its own permission system whenever a valid API
 
 ### Participant Sources
 
-An event channel's members are the plan owner, the `ACCEPTED` collaborators whose profiles are not deleted, and the `CONSULTEE` seats that hold access. A seat holds access when it matches `paidParticipant()` (`lib/booking/participants.ts`), the same fulfilled entitlement the meeting gate admits. That means a `CONFIRMED` or `ATTENDED` seat whose payment is `SUCCEEDED` or which has no payment, or a `HELD` seat whose capture settled and is not being returned. A `CANCELLED` or `REFUNDED` seat is never a member.
+An event channel's members are the plan owner, the `ACCEPTED` collaborators whose profiles are not deleted, and the `LEARNER` seats that hold access. A seat holds access when it matches `paidParticipant()` (`lib/booking/participants.ts`), the same fulfilled entitlement the meeting gate admits. That means a `CONFIRMED` or `ATTENDED` seat whose payment is `SUCCEEDED` or which has no payment, or a `HELD` seat whose capture settled and is not being returned. A `CANCELLED` or `REFUNDED` seat is never a member.
 
 Every writer that sets or extends the roster reads this definition:
 

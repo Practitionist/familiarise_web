@@ -357,7 +357,7 @@ export const auth = betterAuth({
       role: {
         type: "string",
         required: false,
-        defaultValue: "CONSULTEE",
+        defaultValue: "LEARNER",
         input: false,
       },
       onboardingCompleted: {
@@ -677,7 +677,7 @@ export const auth = betterAuth({
     // defaultRole must be a valid PlatformRole enum value — the plugin's
     // user.create.before hook otherwise writes "user" and breaks signup.
     admin({
-      defaultRole: "CONSULTEE",
+      defaultRole: "LEARNER",
       adminRoles: ["ADMIN", "STAFF"],
       // adminRoles must map to keys in `roles` or the plugin throws at
       // module load. STAFF = moderator: a subset of full admin capability.
@@ -778,7 +778,7 @@ export const auth = betterAuth({
           sentryUserId: isSentryIdentityEnabled()
             ? resolveSentryUserId(user.id)
             : undefined,
-          role: user.role ?? "CONSULTEE",
+          role: user.role ?? "LEARNER",
           onboardingCompleted: user.onboardingCompleted ?? false,
           phone: user.phone ?? undefined,
           address: user.address ?? undefined,

@@ -226,7 +226,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
     expect.objectContaining({
       appointmentId: "apt-1",
       userId: "buyer-user",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
     }),
   ]);

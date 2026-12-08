@@ -720,7 +720,7 @@ describe("sweep redrive", () => {
         where: {
           appointmentId: "appt-1",
           ...paidParticipant(),
-          role: "CONSULTEE",
+          role: "LEARNER",
           userId: { in: ["attendee-1"] },
         },
       }),

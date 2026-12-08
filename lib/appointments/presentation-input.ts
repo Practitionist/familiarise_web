@@ -248,7 +248,7 @@ export function toPresentationInput(
     seatStatus:
       a.webinar || a.class
         ? (a.participants.find(
-            (p) => p.userId === args.viewerId && p.role === "CONSULTEE",
+            (p) => p.userId === args.viewerId && p.role === "LEARNER",
           )?.status ?? null)
         : null,
     plan: planOf(a),
@@ -368,7 +368,7 @@ export function viewerSeatReleased(
   if (!a.webinar && !a.class) return false;
   const live = a.participants.some((p) => p.userId === userId);
   const host = a.participants.some(
-    (p) => p.userId === userId && p.role !== "CONSULTEE",
+    (p) => p.userId === userId && p.role !== "LEARNER",
   );
   return !live && !host && a.payment.some((p) => p.userId === userId);
 }

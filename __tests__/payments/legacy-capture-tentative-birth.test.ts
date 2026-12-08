@@ -100,7 +100,7 @@ const txStub = {
         id: `part-${i}`,
         appointmentId: "appt",
         userId: "user",
-        role: "CONSULTEE",
+        role: "LEARNER",
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
@@ -313,7 +313,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
           expect.objectContaining({
             appointmentId: "session-appt-1",
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
           }),
         ],
         skipDuplicates: true,

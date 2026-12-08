@@ -239,7 +239,7 @@ function withReleasedSeat(
       seatStatus: seat?.status,
       seatReleasedAt: seat?.updatedAt ?? null,
     },
-    "CONSULTEE",
+    "LEARNER",
     { zone },
   ).line;
   return {

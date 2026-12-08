@@ -86,7 +86,7 @@ import { persistSeatRevocation } from "@/lib/stream/access-revocation";
 const NOW = new Date("2026-11-09T12:00:00Z");
 const HOUR = 3_600_000;
 
-function parkedRow(initiatorRole: "CONSULTEE" | "CONSULTANT") {
+function parkedRow(initiatorRole: "LEARNER" | "CONSULTANT") {
   return {
     id: "c1",
     appointment: {
@@ -197,7 +197,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("records no strike when the consultee started the move", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     await cancelAgedParkedConsultations({ now: NOW });
     expect(mockStrike).not.toHaveBeenCalled();
     expect(mockStamp).toHaveBeenCalled();
@@ -216,7 +216,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("waits when another door's partial refund already holds the payment", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     mockPayments.mockResolvedValue([
       { id: "pay-1", refundOwedKey: "occ:x:pay:pay-1", refundOwedPaise: 500 },
     ]);
@@ -229,7 +229,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("is covered by a full-balance marker another door already holds", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     mockPayments.mockResolvedValue([
       {
         id: "pay-1",

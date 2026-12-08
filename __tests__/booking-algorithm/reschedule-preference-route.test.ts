@@ -67,7 +67,7 @@ function consulteeSession() {
     user: {
       id: "consultee-user",
       name: "John Doe",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "ce-001",
     },

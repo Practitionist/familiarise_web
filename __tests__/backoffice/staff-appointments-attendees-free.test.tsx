@@ -91,7 +91,7 @@ const freeConsultation = {
 it("counts consultee seats in a live status, never the host's row", async () => {
   const where = APPOINTMENT_HEADLINE_SELECT._count.select.participants.where;
   expect(where).toMatchObject({
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: { in: expect.arrayContaining(["CONFIRMED"]) },
   });
   expect(JSON.stringify(where)).not.toContain("CANCELLED");

@@ -22,7 +22,7 @@ export async function notifyAttendeesOfRemovedRecording(args: {
       mentorship: { select: { requestedBy: { select: { userId: true } } } },
       trial: { select: { learnerProfile: { select: { userId: true } } } },
       participants: {
-        where: { role: "CONSULTEE", status: { in: ["CONFIRMED", "ATTENDED"] } },
+        where: { role: "LEARNER", status: { in: ["CONFIRMED", "ATTENDED"] } },
         select: { userId: true },
       },
     },

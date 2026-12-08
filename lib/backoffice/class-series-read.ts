@@ -136,7 +136,7 @@ async function readSeats(
   now: Date,
 ): Promise<ClassSeriesView["seats"]> {
   const participants = await prisma.appointmentParticipant.findMany({
-    where: { appointmentId, role: "CONSULTEE" },
+    where: { appointmentId, role: "LEARNER" },
     orderBy: { createdAt: "asc" },
     select: {
       userId: true,

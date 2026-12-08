@@ -369,7 +369,7 @@ describe("cancels that record no strike", () => {
   it("the learner's own cancel", async () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "cee-1",
     };
@@ -469,7 +469,7 @@ describe("the learner's click binds the paid state the dialog showed", () => {
   const asLearner = () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "cee-1",
     };

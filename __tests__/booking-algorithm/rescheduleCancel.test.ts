@@ -1744,8 +1744,8 @@ describe("Cancel Route Handler - POST", () => {
       { id: "seat-9", status: "CONFIRMED" },
     ]);
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
-      { userId: "attendee-9", role: "CONSULTEE" },
-      { userId: "attendee-late", role: "CONSULTEE" },
+      { userId: "attendee-9", role: "LEARNER" },
+      { userId: "attendee-late", role: "LEARNER" },
       { userId: "consultant-1", role: "CONSULTANT" },
     ]);
 

@@ -89,7 +89,7 @@ const learnerUser = {
   ...operator,
   id: "u_learner",
   name: "Patrick Anderson",
-  role: "CONSULTEE",
+  role: "LEARNER",
   learnerProfileId: "cp_learner",
 } as unknown as User;
 const learner = viewedPerson(staffRead);
@@ -131,7 +131,7 @@ describe("viewed learner", () => {
     });
     expect(people.identity.name).toBe("Patrick Anderson");
     const own = personalShellPeople({
-      viewer: { name: "Patrick Anderson", image: null, role: "CONSULTEE" },
+      viewer: { name: "Patrick Anderson", image: null, role: "LEARNER" },
       owner: { name: "Patrick Anderson", image: null },
       operatorView: false,
       sideLabel: "Learner",

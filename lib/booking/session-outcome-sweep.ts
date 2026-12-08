@@ -375,7 +375,7 @@ async function writeSlotOutcomeTransaction(
           tx,
           {
             appointmentId: slot.appointmentId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             userId: { in: presentUserIds },
           },
           "ATTENDED",
@@ -689,7 +689,7 @@ async function stageMissedRecordingBells(
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
       participants: {
-        where: { role: "CONSULTEE", ...liveParticipant() },
+        where: { role: "LEARNER", ...liveParticipant() },
         select: {
           userId: true,
           user: { select: { learnerProfileId: true } },

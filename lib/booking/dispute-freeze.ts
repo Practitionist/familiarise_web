@@ -594,7 +594,7 @@ async function endDisputedSeat(
     where: {
       appointmentId,
       userId: payment.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
     select: { id: true, status: true },
@@ -602,7 +602,7 @@ async function endDisputedSeat(
   if (!seat) return false;
   const released = await releaseParticipant(
     tx,
-    { id: seat.id, role: "CONSULTEE" },
+    { id: seat.id, role: "LEARNER" },
     {
       fromIn: [seat.status],
       history: {

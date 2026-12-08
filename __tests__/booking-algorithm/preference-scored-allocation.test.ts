@@ -787,7 +787,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
             .filter((id) => id !== excluded)
             .map((id) => ({
               id,
-              initiatorRole: "CONSULTEE",
+              initiatorRole: "LEARNER",
               appointmentId: "appt-1",
               _count: { proposedTimes: 1 },
             }));
@@ -889,7 +889,7 @@ describe("#1340 — resolveConsumedPreferenceRequests and the confirming proposa
               .filter((r) => !where.proposedTimes || r.proposedTimes === 0)
               .map((r) => ({
                 id: r.id,
-                initiatorRole: "CONSULTEE",
+                initiatorRole: "LEARNER",
                 appointmentId: "appt-1",
                 _count: { proposedTimes: r.proposedTimes },
               })),

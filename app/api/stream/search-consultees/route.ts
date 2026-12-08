@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Capability, not PlatformRole (#org-appts): gate on owning a consultantProfile.
-    // An org EXPERT (whose top-level role may be CONSULTEE) legitimately searches
+    // An org EXPERT (whose top-level role may be LEARNER) legitimately searches
     // the consultees they're delivering to; the old `role !== "CONSULTANT"` half
     // wrongly blocked them. The query is already scoped to their own profile id.
     // consultantProfileId is already on the session (customSession) — no re-query.

@@ -2,11 +2,7 @@ import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import {
-  FileRouteError,
-  answerFileRoute,
-  fileApiError,
-} from "@/lib/documents/api-error";
+import { FileRouteError, answerFileRoute } from "@/lib/documents/api-error";
 import {
   lockAppointment,
   requireWritableParty,
@@ -61,7 +57,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
             id: documentId,
             appointmentId,
             deletedAt: null,
-            uploadedByRole: "CONSULTEE",
+            uploadedByRole: "LEARNER",
             reviewStatus: "PENDING",
             ...noNewerVersion,
           },

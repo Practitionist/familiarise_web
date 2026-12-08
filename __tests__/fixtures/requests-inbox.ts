@@ -309,7 +309,7 @@ export function serveInboxFixture(prisma: {
  * the proposal open (who asked, and whether they named times, vary by case).
  */
 export function movingConsultation(
-  initiatorRole: "CONSULTEE" | "CONSULTANT",
+  initiatorRole: "LEARNER" | "CONSULTANT",
   withTimes: boolean,
 ) {
   const appointment = wrapper("a-m", {

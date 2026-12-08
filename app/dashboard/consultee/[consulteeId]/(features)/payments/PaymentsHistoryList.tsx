@@ -56,7 +56,7 @@ interface Row {
 function toRow(payment: ConsulteePaymentRow, viewerZone: string): Row {
   const { moneyState } = derivePaymentPresentation(
     payment.presentation,
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   return { payment, moneyState };

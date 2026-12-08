@@ -319,7 +319,7 @@ async function classifyOpenOrders(
             },
           },
           participants: {
-            where: { userId: params.userId, role: "CONSULTEE" },
+            where: { userId: params.userId, role: "LEARNER" },
             select: { status: true },
           },
         },

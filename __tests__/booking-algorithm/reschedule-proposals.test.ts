@@ -118,7 +118,7 @@ describe("proposedSessionsOf", () => {
 describe("auto-confirmation is asymmetric", () => {
   it("lets a consultee's proposal confirm without the consultant", () => {
     // Published availability is standing consent to be booked inside it.
-    expect(mayAutoConfirm("CONSULTEE")).toBe(true);
+    expect(mayAutoConfirm("LEARNER")).toBe(true);
   });
 
   it("never lets a consultant's proposal confirm without the consultee", () => {

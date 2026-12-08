@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
 
     // #org-appts — profile ids are carried independently of the singular
     // platform role, so a dual-profile user (e.g. a host EXPERT whose
-    // marketplace role is CONSULTEE) must see a trial whether they are its
+    // marketplace role is LEARNER) must see a trial whether they are its
     // consultee OR its delivering consultant. Trials stay B2C: this is a pure
     // ownership union, never org-scoped. When neither side is requested via an
     // explicit `?consultant/learnerProfileId=`, we fall back to the union of

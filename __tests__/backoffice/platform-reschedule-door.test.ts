@@ -258,7 +258,7 @@ describe("platform reschedule door — authorization", () => {
     },
   );
 
-  it.each([["CONSULTANT"], ["CONSULTEE"]])(
+  it.each([["CONSULTANT"], ["LEARNER"]])(
     "refuses a %s before the booking is read",
     async (role) => {
       viewer.role = role;

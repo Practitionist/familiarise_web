@@ -153,7 +153,7 @@ export function storedSeat(pay: Pay) {
       participants: [
         {
           userId: "u-l",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: pay === "paid" ? "CONFIRMED" : "HELD",
           updatedAt: later(-60_000),
         },
@@ -217,7 +217,7 @@ export function storedLapsedMove() {
         round: 1,
         expiresAt: later(-60_000),
         originStatus: "APPROVED",
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: "u-l",
         createdAt: later(-3_600_000),
         preferredTimeOfDay: null,

@@ -46,7 +46,7 @@ const appointment = {
 it("a host-org operator cancels at the consultant tier without striking the expert", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-operator",
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   expect(actor.isHostOrgOperator).toBe(true);
   expect(actor.isConsultantInitiated).toBe(true);
@@ -66,7 +66,7 @@ it("the expert's own cancel still earns the strike", async () => {
 it("an operator who is also the buyer cancels as the buyer: no strike, buyer tier", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-buyer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: "cee-buyer",
   });
   expect(actor.isConsultantInitiated).toBe(false);

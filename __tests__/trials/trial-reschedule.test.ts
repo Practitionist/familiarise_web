@@ -118,7 +118,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
     id: "rr-1",
     status: "PENDING_REVIEW",
     expiresAt: new Date(NOW.getTime() + 48 * 3_600_000),
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     appointmentId: "apt-1",
     releasedOccurrenceIds: ["occ-1"],
     proposedTimes: [atom(NEW_START)],

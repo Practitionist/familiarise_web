@@ -46,7 +46,7 @@ import { NextRequest } from "next/server";
 import { POST } from "@/app/api/appointments/[appointmentId]/reschedule/respond/route";
 
 const open = (
-  initiatorRole: "CONSULTEE" | "CONSULTANT",
+  initiatorRole: "LEARNER" | "CONSULTANT",
   initiatedById: string,
 ) => ({
   id: "req-1",
@@ -83,9 +83,9 @@ beforeEach(() => {
 
 describe("reschedule answers on org-hosted plans", () => {
   it("a host-org operator answers a consultee's proposal", async () => {
-    mockFindFirst.mockResolvedValue(open("CONSULTEE", "consultee-user"));
+    mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
     mockHostActor.mockResolvedValue("host-org");
-    session.current = { id: "operator-user", role: "CONSULTEE" };
+    session.current = { id: "operator-user", role: "LEARNER" };
     const res = await decline();
     expect(res.status).toBe(200);
     expect(mockHostActor).toHaveBeenCalledWith(
@@ -102,20 +102,20 @@ describe("reschedule answers on org-hosted plans", () => {
 
   it("the consultee answers a proposal a host-org operator made", async () => {
     mockFindFirst.mockResolvedValue(open("CONSULTANT", "operator-user"));
-    session.current = { id: "consultee-user", role: "CONSULTEE" };
+    session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
   });
 
   it("the paying org's admin answers a consultant-side proposal", async () => {
     mockFindFirst.mockResolvedValue(open("CONSULTANT", "expert-user"));
     mockOrgAdmin.mockResolvedValue(true);
-    session.current = { id: "payer-admin", role: "CONSULTEE" };
+    session.current = { id: "payer-admin", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
   });
 
   it("nobody answers their own proposal, and staff never answer here", async () => {
-    mockFindFirst.mockResolvedValue(open("CONSULTEE", "consultee-user"));
-    session.current = { id: "consultee-user", role: "CONSULTEE" };
+    mockFindFirst.mockResolvedValue(open("LEARNER", "consultee-user"));
+    session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);
 
     mockHostActor.mockResolvedValue("staff");
@@ -125,8 +125,8 @@ describe("reschedule answers on org-hosted plans", () => {
   });
 
   it("a consultee cannot answer a consultee-side proposal on someone's behalf", async () => {
-    mockFindFirst.mockResolvedValue(open("CONSULTEE", "payer-admin"));
-    session.current = { id: "consultee-user", role: "CONSULTEE" };
+    mockFindFirst.mockResolvedValue(open("LEARNER", "payer-admin"));
+    session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(404);
   });
 });

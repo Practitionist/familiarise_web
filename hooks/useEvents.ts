@@ -124,7 +124,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
           ) {
             queryParam = `consultantProfileId=${userDetails.consultantProfile.id}`;
           } else if (
-            userDetails.role === "CONSULTEE" &&
+            userDetails.role === "LEARNER" &&
             userDetails.learnerProfile?.id
           ) {
             queryParam = `learnerProfileId=${userDetails.learnerProfile.id}`;

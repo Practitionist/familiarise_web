@@ -650,7 +650,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
 
   const learnerProposal = (releasedInHours: number, proposedInHours: number) =>
     proposalRow({
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       releasedOccurrenceIds: ["released-slot-1"],
       releasedSessions: [
         {
@@ -1195,7 +1195,7 @@ describe("who counts as the counterparty", () => {
     return openRequestRow({
       initiatedById,
       initiatorRole:
-        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "CONSULTEE",
+        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
         subscriptionId: null,

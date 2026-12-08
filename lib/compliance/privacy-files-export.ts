@@ -69,7 +69,7 @@ export async function readFilesExport(userId: string) {
       where: {
         deletedAt: null,
         OR: [
-          { appointment: asLearner, uploadedByRole: "CONSULTEE" },
+          { appointment: asLearner, uploadedByRole: "LEARNER" },
           { appointment: asExpert, uploadedByRole: "CONSULTANT" },
         ],
       },

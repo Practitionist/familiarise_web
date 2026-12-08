@@ -154,7 +154,7 @@ export async function resolveCaseChat(
     db.appointmentParticipant.findMany({
       where: {
         appointmentId: appointment.id,
-        role: "CONSULTEE",
+        role: "LEARNER",
         ...liveParticipant(),
       },
       select: { userId: true },

@@ -1303,7 +1303,7 @@ describe("Auto allocation", () => {
       }),
     );
 
-    // The CONSULTEE is already booked (with another consultant) every Monday
+    // The LEARNER is already booked (with another consultant) every Monday
     // 09:00 in the search window → auto-allocate must skip Monday and pick the
     // mutually-free Tuesday block.
     const consulteeBusy: unknown[] = [];
@@ -2674,14 +2674,14 @@ describe("deleteExistingAppointments", () => {
       }),
     );
     // ...and the consultant is NOT in the reconnect set: createAppointments
-    // seats them as CONSULTANT itself, so the CONSULTEE re-seat names only
+    // seats them as CONSULTANT itself, so the LEARNER re-seat names only
     // the learner.
     const reseatCalls = mockTx.appointmentParticipant.createMany.mock.calls;
     const reseated = reseatCalls.flatMap((c: { data?: SeatRow[] }[]) =>
       (c[0]?.data ?? [])
         .filter(
           (row: SeatRow) =>
-            row.appointmentId === "new-class-apt" && row.role === "CONSULTEE",
+            row.appointmentId === "new-class-apt" && row.role === "LEARNER",
         )
         .map((row: SeatRow) => row.userId),
     );
@@ -2969,8 +2969,7 @@ describe("deleteExistingAppointments", () => {
       (c: { data?: SeatRow[] }[]) =>
         (c[0]?.data ?? []).some(
           (row: SeatRow) =>
-            row.appointmentId === "paid-webinar-apt" &&
-            row.role === "CONSULTEE",
+            row.appointmentId === "paid-webinar-apt" && row.role === "LEARNER",
         ),
     );
     expect(reseat).toBeDefined();

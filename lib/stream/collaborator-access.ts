@@ -59,7 +59,7 @@ async function eventsWithoutPaidSeat(
       : await prisma.appointmentParticipant.findMany({
           where: {
             ...paidParticipant(userId),
-            role: "CONSULTEE",
+            role: "LEARNER",
             appointmentId: { in: appointmentIds },
           },
           select: { appointmentId: true },

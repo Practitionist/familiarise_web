@@ -160,7 +160,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
       booking("CANCELLED"),
@@ -193,7 +193,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(null);
     const res = await downloadDocument(
@@ -246,7 +246,7 @@ describe("DELETE binds the action to the caller's side", () => {
     const { where, data } = (prisma.appointmentDocument.updateMany as jest.Mock)
       .mock.calls[0][0];
     expect(where).toMatchObject({
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
       rootDocument: {
         is: {

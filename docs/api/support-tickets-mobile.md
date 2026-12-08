@@ -190,7 +190,7 @@ Content-Type: application/json
   "createdAt": "2025-12-31T12:00:00Z",
   "user": {
     "name": "John Doe",
-    "role": "CONSULTEE"
+    "role": "LEARNER"
   }
 }
 ```

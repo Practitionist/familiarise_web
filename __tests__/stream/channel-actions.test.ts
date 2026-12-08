@@ -520,7 +520,7 @@ describe("Channel Actions", () => {
 
     it("should reject a non-privileged caller who is not the creator", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "random-user", role: "CONSULTEE" },
+        user: { id: "random-user", role: "LEARNER" },
       });
       // mockReset flushes unconsumed query Onces leaked from earlier tests
       // (clearAllMocks doesn't), which would otherwise shift this value

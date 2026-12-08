@@ -133,7 +133,7 @@ function attendeeSeat(
   return {
     AND: [
       liveParticipant(),
-      { role: "CONSULTEE" },
+      { role: "LEARNER" },
       { userId: { notIn: hostSideUserIds } },
     ],
   };

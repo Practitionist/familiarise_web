@@ -136,13 +136,13 @@ it("refuses an initiator who has since left the host org", async () => {
 it("lets the buyer who opened it withdraw", async () => {
   caller.current = {
     id: "u-buyer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
   };
   open.current = {
     ...open.current,
     initiatedById: "u-buyer",
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
   };
   expect((await withdraw()).status).toBe(200);
 });
@@ -150,7 +150,7 @@ it("lets the buyer who opened it withdraw", async () => {
 it("answers 404 to anyone but the initiator", async () => {
   caller.current = {
     id: "u-other",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
   };
   expect((await withdraw()).status).toBe(404);
@@ -175,13 +175,13 @@ it("refuses a non-party STAFF initiator", async () => {
 it("refuses a buyer suspended in the organisation funding the booking", async () => {
   caller.current = {
     id: "u-buyer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
   };
   open.current = {
     ...open.current,
     initiatedById: "u-buyer",
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
   };
   mockSuspended.mockResolvedValue(true);
   const res = await withdraw();
@@ -191,7 +191,7 @@ it("refuses a buyer suspended in the organisation funding the booking", async ()
 });
 
 describe("a move an organisation actor opened", () => {
-  const BUYER = { id: "u-buyer", role: "CONSULTEE", consultantProfileId: null };
+  const BUYER = { id: "u-buyer", role: "LEARNER", consultantProfileId: null };
   const EXPERT = {
     id: "u-expert",
     role: "CONSULTANT",
@@ -202,7 +202,7 @@ describe("a move an organisation actor opened", () => {
     open.current = {
       ...open.current,
       initiatedById: "u-sponsor",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     };
   };
 
@@ -272,11 +272,11 @@ describe("a party's own move", () => {
     open.current = {
       ...open.current,
       initiatedById: "u-buyer",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     };
     caller.current = {
       id: "u-sponsor",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
     };
     expect((await withdraw()).status).toBe(404);

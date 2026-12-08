@@ -635,7 +635,7 @@ async function labelsEverywhere(
       names: { payer: "you", consultant: "the expert" },
       sponsorOrgName: null,
     }),
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC" },
   );
   const { vm: pageVm } = mapAppointmentDetail(detail, "consultee", now);

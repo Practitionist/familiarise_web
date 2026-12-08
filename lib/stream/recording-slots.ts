@@ -346,7 +346,7 @@ function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
         participants: {
           some: {
             userId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: [...ENTITLED_SEAT] },
           },
         },
@@ -981,7 +981,7 @@ function viewerBookingSelect(userId: string) {
     ...bookingSelect,
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
-      where: { userId, role: "CONSULTEE" as const },
+      where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
         createdAt: true,

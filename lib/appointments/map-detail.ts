@@ -205,7 +205,7 @@ export function mapAppointmentDetail(
     role === "consultee" && group
       ? appointment.participants.find(
           (p) =>
-            p.role === "CONSULTEE" &&
+            p.role === "LEARNER" &&
             (detail.rosterVisible ? p.userId === viewerUserId : true),
         )
       : undefined;
