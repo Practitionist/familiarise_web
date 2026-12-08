@@ -27,15 +27,23 @@ export interface GstTurnoverCheck {
 
 /**
  * Succeeded sales in the current financial year: by capture time, else creation
- * time for rails confirmed at checkout. A re-mint resets capturedAt. Checkout
- * flags its no-instrument sales (org rails, credits) as mock too; a flagged
- * gateway row is a development mock. A licence row is NONE and carries 0 paise.
+ * time for rails confirmed at checkout. A re-mint resets capturedAt. Checkout flags
+ * its no-instrument sales (wallet, invoice, credits) as mock too; a flagged gateway
+ * row is a development mock. A licensed seat is billed by its licence invoice, so
+ * its booking payment, which keeps the list price, is not a sale here.
  */
 export function financialYearPaymentWhere(financialYearStart: Date) {
   return {
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
-    AND: [{ OR: [{ isMockPayment: false }, { paymentMethod: "NONE" }] }],
+    AND: [
+      {
+        OR: [
+          { isMockPayment: false },
+          { paymentMethod: "NONE", legs: { none: { source: "LICENSE" } } },
+        ],
+      },
+    ],
     OR: [
       { capturedAt: { gte: financialYearStart } },
       { capturedAt: null, createdAt: { gte: financialYearStart } },

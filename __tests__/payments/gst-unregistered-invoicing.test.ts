@@ -206,6 +206,15 @@ it("counts every rail confirmed at checkout and leaves out only development mock
         isMockPayment: true,
         amountPaise: 0,
       }),
+      // A licensed seat: no instrument either, but the licence invoice is the sale.
+      row({
+        id: "licence",
+        paymentMethod: "NONE",
+        paymentIntent: "org_license_1",
+        isMockPayment: true,
+        amountPaise: 118_000,
+        legs: [{ source: "LICENSE", amountPaise: 0 }],
+      }),
       // The dev Mock Pay button: no gateway, no sale.
       row({
         id: "mock",

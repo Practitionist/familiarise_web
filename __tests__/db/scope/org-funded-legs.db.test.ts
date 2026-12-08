@@ -70,7 +70,9 @@ async function seedFundedBooking(
               create: [
                 {
                   source: funding.leg,
-                  amountPaise: BigInt(funding.amountPaise),
+                  amountPaise: BigInt(
+                    funding.leg === "LICENSE" ? 0 : funding.amountPaise,
+                  ),
                 },
               ],
             },
@@ -91,10 +93,11 @@ const WALLET: Funding = {
   amountPaise: 100_000,
   isMock: true,
 };
+// A licensed seat keeps the list price; its LICENSE leg carries 0 paise.
 const LICENSE: Funding = {
   method: "NONE",
   leg: "LICENSE",
-  amountPaise: 0,
+  amountPaise: 100_000,
   isMock: true,
 };
 const OWN_CARD: Funding = {
@@ -184,7 +187,8 @@ describe("org-funded readers read the legs", () => {
       { currency: "INR", paise: OWN_CARD.amountPaise + MOCK_CARD.amountPaise },
     ]);
 
-    // GST turnover: a checkout-confirmed rail counts though flagged mock; a mock card does not.
+    // GST turnover: a checkout-confirmed rail counts though flagged mock; a licensed seat
+    // (billed by its licence invoice) and a mock card do not.
     const turnover = await prisma.payment.findMany({
       where: {
         AND: [
@@ -195,7 +199,7 @@ describe("org-funded readers read the legs", () => {
       select: { id: true },
     });
     expect(turnover.map((p) => p.id).sort()).toEqual(
-      sorted(wallet.paymentId, licence.paymentId, ownCard.paymentId),
+      sorted(wallet.paymentId, ownCard.paymentId),
     );
   });
 });

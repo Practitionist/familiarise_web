@@ -34,7 +34,7 @@ Total: 62 entries (71 counting the sub-rows of AC-F2 and AC-F4). Each entry stan
 
 ### AC-A1. `Payment.paymentMethod`: the instrument, not the rail
 
-Built on the baseline branch ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)). The turnover alarm keys on `paymentMethod = 'NONE'` rather than a leg list; the record says why.
+Built on the baseline branch ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)). The turnover alarm keys on `paymentMethod = 'NONE'` without a `LICENSE` leg rather than a leg list; the record says why.
 
 **Today.** `String`, free text that mixes two facts. The funding **rail** is written as `WALLET`, `INVOICE`, `LICENSE`, `CREDITS` or `ENTERPRISE_INVOICE_ACCRUAL`; the **instrument** is written as `CARD` or Razorpay's `method` upper-cased, with a prepaid gateway wallet as `GATEWAY_WALLET`. Writers: `lib/payments/checkout/commit/payment-row.ts` (the rail ternary, `CARD` by default), `lib/payments/webhooks/standalone-sale-capture.ts` (`gatewayPaymentMethod`), `lib/payments/operations/approval-payment.ts` (`CARD`; it wrote lowercase until the fix recorded in `docs/decisions/2026-12-08-schema-audit-live-bugs.md`), `lib/payments/billing/overage-settlement.ts` (`CARD` and `ENTERPRISE_INVOICE_ACCRUAL`). Readers that treat it as a rail: `lib/payments/org-funded.ts` (`ORG_FUNDED_PAYMENT_METHODS = ["WALLET", "INVOICE", "LICENSE"]`), used by `lib/api/scope/list-appointments.ts`, `lib/data/consultee-payments.ts` and `lib/data/org-sponsored-seats.ts`; and `lib/compliance/gst-turnover.ts` (`["WALLET", "INVOICE", "CREDITS"]`). 29 production files name the field.
 
