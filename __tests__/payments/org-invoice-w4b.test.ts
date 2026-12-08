@@ -644,6 +644,34 @@ describe("gateway capture", () => {
       kind: "ALREADY_APPLIED",
     });
   });
+
+  it("dates the receipt with the IST day of the capture", async () => {
+    // 02:00 IST on 8 December is still 7 December in UTC.
+    jest.useFakeTimers({
+      now: new Date("2026-12-07T20:30:00.000Z"),
+      doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+    });
+    try {
+      const { tx, raw } = invoiceWorld({
+        status: "ISSUED",
+        totalPaise: 118_000,
+      });
+
+      const outcome = await applyOrgInvoiceCapture(tx, {
+        invoiceId: "inv-1",
+        gatewayPaymentId: "pay_night",
+        capturedPaise: 118_000,
+        notesOrganizationId: "org-1",
+      });
+
+      expect(outcome.kind).toBe("PAID");
+      const [{ data }] = raw.organizationInvoiceReceipt.create.mock
+        .calls[0] as unknown as [{ data: { receivedOn: Date } }];
+      expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("gateway capture redelivered concurrently", () => {

@@ -81,10 +81,10 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 
 ### 2b. Class Plan
 
-**UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForClass.tsx`
-**Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/events/class-service.ts`
-**API:** `POST /api/plans/classes` (`app/api/plans/classes/route.ts`)
-**Schema validation:** `ClassPlanBodySchema` in `schemas/plans.ts`
+**UI Component:** the offering editor's class adapter (`OFFERING_ADAPTERS` in `components/offerings/editor/adapters.ts`)
+**Service:** `ClassService` in `components/planner/services/events/class-service.ts`
+**API:** `POST /api/bookings/classes/crud-with-plan` (`app/api/bookings/classes/crud-with-plan/route.ts`), which creates the plan and its first class together. `/api/plans/classes` only lists plans (`GET`); it has no create handler.
+**Schema validation:** `PostClassWithPlanBodySchema`, built on `ClassPlanBodySchema` in `schemas/plans.ts`
 
 **Additional class-specific fields:**
 

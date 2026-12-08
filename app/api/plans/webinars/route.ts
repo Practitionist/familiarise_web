@@ -1,4 +1,3 @@
-import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -19,18 +18,6 @@ import {
   rankAndPaginate,
   getWebinarTrendingRank,
 } from "../shared/plan-filters";
-import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
-import { WebinarPlanSchema, maxParticipantsSchema } from "@/schemas/plans";
-import { purgePlanSurfaces } from "@/lib/data/public-cache";
-
-const WebinarRecordingFlagsSchema = WebinarPlanSchema.pick({
-  recordingEnabled: true,
-  shareRecordingsWithAllAttendees: true,
-}).partial();
 
 export async function GET(request: NextRequest) {
   try {
@@ -106,111 +93,6 @@ export async function GET(request: NextRequest) {
     console.error("Error fetching webinar plans:", error);
     return NextResponse.json(
       { error: "An error occurred while fetching webinar plans" },
-      { status: 500 },
-    );
-  }
-}
-
-export async function POST(request: NextRequest) {
-  const authResult = await requireApiAuth();
-  if (authResult.error) return authResult.error;
-  const { session } = authResult;
-
-  try {
-    const read = await readJsonBody(request);
-    if (read.error) return read.error;
-    const body = read.body;
-    const {
-      title,
-      description,
-      durationInHours,
-      pricePaise,
-      maxParticipants,
-      language,
-      level,
-      prerequisites,
-      materialProvided,
-      learningOutcomes,
-      topicIds,
-    } = body;
-    const recordingFlags = WebinarRecordingFlagsSchema.safeParse(body);
-    if (!recordingFlags.success) {
-      return NextResponse.json(
-        { error: "Invalid recording settings" },
-        { status: 400 },
-      );
-    }
-
-    // Ownership: non-privileged users can only create plans for themselves
-    const consultantProfileId = isPrivileged(session.user.role)
-      ? body.consultantProfileId
-      : session.user.consultantProfileId;
-
-    if (!consultantProfileId) {
-      return forbiddenResponse(
-        "You must have a consultant profile to create a webinar plan",
-      );
-    }
-
-    // Input validation
-    if (!title || !durationInHours || !pricePaise || !maxParticipants) {
-      return NextResponse.json(
-        { error: "Missing required fields" },
-        { status: 400 },
-      );
-    }
-
-    if (durationInHours <= 0 || pricePaise <= 0 || maxParticipants <= 0) {
-      return NextResponse.json(
-        { error: "Invalid numeric values" },
-        { status: 400 },
-      );
-    }
-
-    const capacity = maxParticipantsSchema.safeParse(maxParticipants);
-    if (!capacity.success) {
-      return NextResponse.json(
-        { error: capacity.error.issues[0]?.message ?? "Invalid capacity" },
-        { status: 400 },
-      );
-    }
-
-    const newWebinarPlan = await prisma.webinarPlan.create({
-      data: {
-        title,
-        description,
-        durationInHours,
-        pricePaise,
-        maxParticipants,
-        language,
-        level,
-        prerequisites,
-        materialProvided,
-        learningOutcomes,
-        recordingEnabled: recordingFlags.data.recordingEnabled ?? false,
-        shareRecordingsWithAllAttendees:
-          recordingFlags.data.shareRecordingsWithAllAttendees ?? false,
-        consultantProfile: { connect: { id: consultantProfileId } },
-        topics: topicIds
-          ? { connect: topicIds.map((id: string) => ({ id })) }
-          : undefined,
-      },
-      include: {
-        consultantProfile: { select: planConsultantSelect },
-        topics: true,
-      },
-    });
-
-    await purgePlanSurfaces(newWebinarPlan);
-    return NextResponse.json({ data: newWebinarPlan }, { status: 201 });
-  } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error creating webinar plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while creating the webinar plan" },
       { status: 500 },
     );
   }
