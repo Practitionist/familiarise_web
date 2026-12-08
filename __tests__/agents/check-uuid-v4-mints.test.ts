@@ -45,6 +45,16 @@ it("does not count a mention inside a comment, and flags a stale entry", () => {
   ]);
 });
 
+it("skips a block comment across lines and counts code after one closes", () => {
+  const source = [
+    "{/* a note that names",
+    "   randomUUID() on a line without a star */}",
+    "const a = /* inline */ randomUUID();",
+    'const glob = "src/**/*.ts"; const b = randomUUID();',
+  ].join("\n");
+  expect(countV4Mints("lib/x.tsx", source)).toBe(2);
+});
+
 it("scans application code and SQL, not tests or docs", () => {
   expect(isScanned("lib/ids/new-id.ts")).toBe(true);
   expect(isScanned("prisma/sql/uuidv7.sql")).toBe(true);

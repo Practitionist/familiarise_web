@@ -7,8 +7,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { commentOf } from "./check-comment-archaeology";
-
 const SELF = "scripts/ci/check-uuid-v4-mints.ts";
 
 export const V4_MINT =
@@ -168,17 +166,43 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "utils/appointmentlock.ts": { count: 1, why: "lock token" },
 };
 
+/** The source with every comment removed; text inside quotes stays, and a quote ends at its line's end. */
+export function codeOf(source: string, sql: boolean): string {
+  let out = "";
+  let quote: string | null = null;
+  let block = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    const pair = source.slice(i, i + 2);
+    if (block) {
+      if (pair === "*/") {
+        block = false;
+        i++;
+      } else if (c === "\n") out += c;
+      continue;
+    }
+    if (quote) {
+      out += c;
+      if (c === "\\" && !sql) out += source[++i] ?? "";
+      else if (c === quote || (c === "\n" && quote !== "`")) quote = null;
+      continue;
+    }
+    if (c === "'" || (!sql && (c === '"' || c === "`"))) {
+      quote = c;
+      out += c;
+    } else if (pair === "/*") {
+      block = true;
+      i++;
+    } else if (sql ? pair === "--" : pair === "//") {
+      while (i + 1 < source.length && source[i + 1] !== "\n") i++;
+    } else out += c;
+  }
+  return out;
+}
+
 /** Random-v4 calls in one file's code, not counting text inside comments. */
 export function countV4Mints(path: string, source: string): number {
-  const sql = path.endsWith(".sql");
-  let count = 0;
-  for (const line of source.split("\n")) {
-    const comment = commentOf(line, sql);
-    const code =
-      comment === null ? line : line.slice(0, line.length - comment.length);
-    count += code.match(V4_MINT)?.length ?? 0;
-  }
-  return count;
+  return codeOf(source, path.endsWith(".sql")).match(V4_MINT)?.length ?? 0;
 }
 
 export function isScanned(path: string): boolean {
