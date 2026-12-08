@@ -77,7 +77,8 @@ operational order.
    The refund-cap trigger carries its tightened body from the first migration.
    `btree_gist` moves to the `extensions` schema only after rehearsal 9 on a
    throwaway Supabase project confirms both exclusion constraints still
-   resolve (decided 2026-12-08; keeping it in `public` was rejected). The planner's unit test has kept every sidecar statement placed since the
+   resolve (decided 2026-12-08; keeping it in `public` was rejected; the owner's
+   steps are in "Rehearsal 9" below). The planner's unit test has kept every sidecar statement placed since the
    tooling pull request, so the render needs no inventory work on the day.
 8. **Create the production project in Mumbai, empty. [O]** Production is the
    new project, built from the history; today's shared project becomes
@@ -116,6 +117,96 @@ operational order.
     pull request.
 14. **Run the first contract rehearsal.** Use the Referral contract in
     `expand-contract.md` as the first real destructive change.
+
+## Rehearsal 9: the throwaway Supabase project
+
+Rehearsal 9 builds the baseline on a new, empty Supabase project and checks what
+only Supabase has: its roles, the Data API lockdown, `btree_gist` in
+`extensions`, the pinned `search_path`, UTC and the transaction pooler. An agent
+prepared the script (`scripts/db/rehearsal-9-supabase.ts`); every step below
+that touches Supabase is **[O]**. The script refuses the shared project and any
+project that already holds a table. What it checks is in
+`docs/prisma/03-sidecars-to-migrations-plan.md`, section 9.
+
+1. **Make room for the project. [O]** The Free plan allows two active free
+   projects across every organisation you own or administer; a paused project does
+   not count. If two are already active, creating a third is refused, and which one
+   to pause (or whether to use a new organisation on a paid plan) is your decision.
+   The rehearsal never needs, and never touches, an existing project.
+2. **Create the project. [O]** In the dashboard: New project, name
+   `familiarise-rehearsal-9`, region **Mumbai (ap-south-1)**, PostgreSQL version
+   **17**, a freshly generated database password that you keep for this run only,
+   and every other option at its default (leave the Data API on: the lockdown is
+   part of what is being tested). Enable nothing, create nothing, upload nothing.
+3. **Copy the project ref. [O]** Project Settings, General, Reference ID: twenty
+   lowercase letters, also in the dashboard URL. It must be the new project's
+   ref, never the shared project's: the script refuses that one in any variable.
+4. **Run the UTC statement. [O]** In the SQL editor, once:
+   `ALTER DATABASE postgres SET timezone TO 'UTC';` The script reads it back
+   and never runs it (step 9 of the checklist).
+5. **Copy the connection strings. [O]** Click Connect. You need two:
+   - the **Direct connection**
+     (`postgresql://postgres:[PASSWORD]@db.<ref>.supabase.co:5432/postgres`).
+     Free projects answer it over IPv6 only; on a network without IPv6 use the
+     **Session pooler** string instead (`postgres.<ref>@aws-...pooler.supabase.com:5432`).
+   - the **Transaction pooler**
+     (`postgres.<ref>@aws-...pooler.supabase.com:6543`).
+     Put the password into both. Use a password of letters and digits, or
+     percent-encode it. Optionally copy the project's `anon` or publishable key
+     (Project Settings, API Keys) to add the over-HTTP Data API check.
+6. **Run the script. [O]** From the cutover-tooling branch, with Docker running
+   (a local `postgres:17` is the old-way reference). Set the variables in this
+   shell only, never in `.env`:
+
+   ```sh
+   export REHEARSAL_SUPABASE_PROJECT_REF='<ref>'
+   export REHEARSAL_SUPABASE_URL='postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgres'
+   export REHEARSAL_SUPABASE_POOLER_URL='postgresql://postgres.<ref>:<password>@aws-0-ap-south-1.pooler.supabase.com:6543/postgres'
+   export REHEARSAL_SUPABASE_ANON_KEY='<optional>'
+   scripts/dev/cutover-rehearsal.sh --supabase /tmp/rehearsal-9.log
+   ```
+
+   The local rehearsal builds the 13 files in under a second, so the network
+   dominates the time. The report is `/tmp/rehearsal-9-report.md`
+   (`REHEARSAL_REPORT` overrides it); it holds the project ref and no password.
+   If the build fails partway, the project is no longer empty and the script
+   refuses a second run on it: delete the project (step 8) and make another.
+
+7. **Read the result.** The first line is `# Rehearsal 9: PASS` or `FAIL`; the
+   exit status matches. A passing run reads, in shape (these are the expected
+   lines, not yet measured):
+
+   ```text
+   # Rehearsal 9: PASS
+   - Migrations applied: 13 (`0_baseline` plus 12 rendered), a few seconds
+   - Hand edits applied: 0_baseline_02_extensions: btree_gist in the extensions schema; 0_baseline_01_data_api_lockdown: row-level security on OrgDataExportArtifact
+   | server version | PASS | PostgreSQL 17.x |
+   | roles | PASS | anon, authenticated, postgres, service_role |
+   | Data API grants (catalog) | PASS | anon: 0 of 192 tables, 0 sequences, 0 function grants held; authenticated: ... |
+   | anon reads Payment | PASS | permission denied (42501) |        (INFO "skipped" if postgres cannot SET ROLE)
+   | Data API over HTTP with the anon key | PASS | GET /rest/v1/Payment answered 401 or 404 |   (INFO when the key is unset)
+   | extensions and their schemas | PASS | btree_gist in extensions, ... |
+   | exclusion constraints resolve their operators | PASS | ...gist_text_ops in extensions... |
+   | occurrence_no_confirmed_overlap refuses an overlap | PASS | 5 inserts behaved ... |
+   | program_assignment_no_active_overlap refuses an overlap | PASS | 5 inserts behaved ... |
+   | functions pin search_path | PASS | 20 functions, all pinned to: search_path=public, pg_temp |
+   | time zone: database setting | PASS | timezone=UTC |
+   | pooler: ... (four rows) and Prisma query and $transaction | PASS | ... |
+   0 unexpected, 4 allowed, 0 stale allowlist entries.
+   ```
+
+   One row is expected to read INFO: "Data API function execute (PUBLIC
+   default)" lists public functions `anon` can still call, because the lockdown
+   revokes from `anon` and `authenticated` but not from `PUBLIC`. Send the report
+   back whole; do not edit it.
+
+8. **Delete the project. [O]** Project Settings, General, Delete project, then
+   `unset` the four variables. Nothing was written outside the project.
+9. **After a PASS,** `btree_gist` in `extensions` is confirmed and the cutover
+   pull request writes hand edits 2 and 3 into the generated migrations; add the
+   `btree_gist` pair to `scripts/db/cutover-rehearsal-allowlist.json` in the same
+   pull request. After a FAIL on the extension rows, decision 3 stays open and
+   `btree_gist` stays in `public`.
 
 ## When a migration fails
 

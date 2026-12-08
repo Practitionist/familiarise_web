@@ -9,6 +9,7 @@ import fs from "node:fs";
 import {
   ALLOWLIST_FILE,
   allowlistSchema,
+  catalogQueries,
   diffCatalogs,
   rehearsalServer,
 } from "@/scripts/db/cutover-rehearsal";
@@ -65,4 +66,22 @@ it("keeps a valid allowlist file", () => {
   expect(() =>
     allowlistSchema.parse(JSON.parse(fs.readFileSync(ALLOWLIST_FILE, "utf8"))),
   ).not.toThrow();
+});
+
+it("scopes a catalog read to one schema without grants, and keeps every schema and grant by default", () => {
+  const everything = catalogQueries();
+  expect(everything.relations).toContain("acl=' || coalesce(c.relacl::text");
+  expect(everything.relations).toContain("NOT (n.nspname LIKE");
+  expect(everything.default_privileges).toContain("pg_default_acl");
+  const scoped = catalogQueries({
+    onlySchema: "public",
+    ignoreAcl: true,
+    skipExtensions: ["plpgsql", "it's"],
+  });
+  expect(scoped.relations).toContain("n.nspname = 'public'");
+  expect(scoped.relations).not.toContain("relacl");
+  expect(scoped.triggers).toContain("'public'::regnamespace");
+  expect(scoped.sequences).toContain("'public'::regnamespace");
+  expect(scoped.default_privileges).not.toContain("pg_default_acl");
+  expect(scoped.extensions).toContain("NOT IN ('plpgsql', 'it''s')");
 });

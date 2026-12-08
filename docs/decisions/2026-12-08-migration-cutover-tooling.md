@@ -122,6 +122,8 @@ The owner decided three points of the plan on 2026-12-08:
 
 **Rehearsals 1 and 2 run in CI.** `scripts/db/cutover-rehearsal.ts` builds the history from empty and the old way (schema SQL plus the replayed sidecars, never `db push`) on two scratch databases in CI's Postgres container. It times the first build and fails on any catalog difference not in `scripts/db/cutover-rehearsal-allowlist.json`; an allowlist entry that matches nothing also fails. On 2026-12-08 the first run found four function bodies whose source differed, because the renderer removed blank lines inside them. Bodies are now copied unchanged, and the diff is empty.
 
+**Rehearsal 9 is scripted, and only the project is the owner's.** `scripts/db/rehearsal-9-supabase.ts` takes a throwaway Supabase project through `REHEARSAL_SUPABASE_URL`, `REHEARSAL_SUPABASE_POOLER_URL` and `REHEARSAL_SUPABASE_PROJECT_REF`, refuses the shared project's ref and any project that already holds a table, applies the history with `btree_gist` in `extensions`, checks the roles, the Data API lockdown, both exclusion constraints, the pinned `search_path`, UTC and the transaction pooler, and diffs the project's `public` catalog against the local old-way build. Rejected: a script that creates and deletes the project itself, because nothing in the repository may create or delete a Supabase project. CI runs the build, the diff and the checks that need no Supabase role on plain Postgres, so the one real run is not spent on a typo.
+
 ### 7. The refund cap
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.

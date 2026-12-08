@@ -244,13 +244,95 @@ renderer now keeps bodies byte for byte, and a unit test pins it.
 API `REVOKE` and the grants compare equal trivially there. The database time
 zone is a database setting, not a catalog object, so it is not compared.
 
-## 9. Not yet proven
+## 9. Rehearsal 9: the baseline on a throwaway Supabase project
 
-- **The hand edits.** Rehearsal 1 builds the rendered history without the five
-  hand edits in section 6. The row-level security line and the `btree_gist` move
-  are checked only once they are written into the cutover pull request.
-- **`btree_gist` in `extensions`** on a Supabase project, with the pooler and
-  the Data API roles present (rehearsal 9). Decision 3 waits on it.
+Rehearsals 1 and 2 cannot show what Supabase adds: its roles, its default
+privileges, its `extensions` schema and its poolers. Rehearsal 9 builds the
+history on an empty throwaway project and checks those. It is the proof that
+decision 3 waits on. `scripts/db/rehearsal-9-supabase.ts` runs it, the checks
+are in `scripts/db/rehearsal-9-checks.ts`, and the owner's steps are in the
+runbook (`.claude/skills/schema/references/runbook-cutover.md`, "Rehearsal 9").
+
+**The refusal guard.** The script reads `REHEARSAL_SUPABASE_URL` (the direct
+connection, or the session pooler on a network without IPv6),
+`REHEARSAL_SUPABASE_POOLER_URL` (the transaction pooler, port 6543) and
+`REHEARSAL_SUPABASE_PROJECT_REF`. It refuses a missing variable, a host that is
+not `db.<ref>.supabase.co` or `*.pooler.supabase.com`, a wrong port, two URLs
+that name different projects, a ref the owner did not retype, and the shared
+project's ref `pzmbxqdgibfkhjwzeprf` anywhere in any variable, however it is
+cased or encoded. It also stops before writing anything if `public` already
+holds a relation, so a project with data in it is never touched.
+
+**What it does, in order.**
+
+1. Builds the old-way reference on the local server (rehearsal 2's build).
+2. On the project, through the direct connection: checks the server is
+   PostgreSQL 17 and that `anon`, `authenticated`, `service_role` and `postgres`
+   exist (the lockdown's role guard skips silently otherwise), then records the
+   extensions that were there before.
+3. Applies `0_baseline` and the twelve rendered migrations, each timed, with
+   two of the section 6 hand edits written in: `btree_gist` in `extensions` and
+   row-level security on `OrgDataExportArtifact`.
+4. Checks what Supabase adds:
+   - **Data API.** From the catalog, `anon` and `authenticated` hold no
+     privilege on any table, sequence or function grant in `public`; a
+     `SET ROLE` read of an app table is refused with `42501`; and, with
+     `REHEARSAL_SUPABASE_ANON_KEY`, a `GET /rest/v1/Payment` over HTTP with the
+     anon key is not answered with data. It also reports, without failing, the
+     public functions `anon` can still call through the `PUBLIC` default, which
+     the `REVOKE` does not name.
+   - **Extensions.** `btree_gist` is in `extensions` and no extension is in
+     `public`.
+   - **Exclusion constraints.** Both exist, are valid, and their `gist_*`
+     operator classes live in `extensions`. A temporary clone of each table
+     carries the real constraint definition; overlapping rows raise `23P01`,
+     back-to-back rows, other hosts or members, tentative holds and closed
+     assignments are accepted. The clone avoids every foreign key and trigger.
+   - **`search_path`.** Every function in `public` pins it.
+   - **Time zone.** The three readings of runbook step 9: the database setting,
+     the connecting role's setting and a session. A missing database setting
+     fails the run with the owner's statement in the message; the script never
+     runs it.
+   - **Pooler (6543).** A simple query, a parameterised query (an unnamed
+     statement; the script never names one, as the transaction pooler refuses
+     them), `SHOW timezone` on a fresh session with no start-up option, a
+     transaction that keeps one backend, and the app's own wiring: a
+     `PrismaClient` over `@prisma/adapter-pg` running `payment.count()` and an
+     interactive `$transaction`.
+5. Diffs the project's `public` catalog against the local old-way build with
+   `rehearsal-9-allowlist.json`. Grants are left out of the lines on both sides,
+   because Supabase's default privileges differ from a plain server's, and the
+   Data API checks above cover them.
+6. Writes a markdown report with a PASS or FAIL verdict. It names the project
+   ref and never a URL or password.
+
+**The allowlist** holds four lines: `btree_gist in schema extensions` against
+`public`, and row-level security on `OrgDataExportArtifact`, which the old-way
+build leaves off because `org-data-export-artifacts.sql` is operator-applied.
+
+**CI runs the part that needs no project.** `scripts/dev/cutover-rehearsal.sh
+--dry-run-9` (the same code with `--local-dry-run`) builds the hand-edited history
+on plain Postgres, runs the extension, exclusion and `search_path` checks there,
+and diffs against the old-way build. It keeps the allowlist exact, so the one
+Supabase run does not spend itself on a typo. The database tier also runs the
+checks' SQL against real Postgres, with the three Data API roles created for
+the test. That run found one defect in the checks' SQL before any project did:
+the sequence privilege test needed a `CASE`, or the planner asked a sequence
+question of a TOAST table.
+
+**Not yet run.** Nobody has run it on a project; the expected output is in the
+runbook. Until it runs, decision 3 is not confirmed.
+
+## 10. Not yet proven
+
+- **Rehearsal 9 on a real project.** The script and its checks are built and
+  exercised on plain Postgres. Whether `btree_gist` in `extensions` resolves on
+  Supabase, whether the `REVOKE` takes effect against Supabase's default
+  privileges, and how the transaction pooler treats the checks are all open.
+- **The remaining hand edits.** Rehearsals 1, 2 and 9 build the history with
+  edits 2 and 3 of section 6 (rehearsal 9 only); edit 1 is the wrapper the
+  rehearsal applies itself, and edits 4 and 5 change nothing on an empty
+  database. The cutover pull request writes them into the files.
 
 ## Deprecated & Superseded Approaches
 

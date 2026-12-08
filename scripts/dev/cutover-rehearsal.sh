@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Cutover rehearsals 1 and 2 on a throwaway local Postgres 17 in UTC; the container goes on exit.
-# Usage: scripts/dev/cutover-rehearsal.sh [<log-file>]
+# Cutover rehearsals on a throwaway local Postgres 17 in UTC; the container goes on exit.
+# Usage: scripts/dev/cutover-rehearsal.sh [--supabase | --dry-run-9] [<log-file>]
+#   (none)       rehearsals 1 and 2
+#   --supabase   rehearsal 9: builds on the Supabase project named by REHEARSAL_SUPABASE_*; this container is the old-way reference
+#   --dry-run-9  rehearsal 9's build and diff on this container alone (CI runs the same code with --local-dry-run)
 set -uo pipefail
+
+SCRIPT=scripts/db/cutover-rehearsal.ts
+ARGS=()
+case "${1:-}" in
+  --supabase) SCRIPT=scripts/db/rehearsal-9-supabase.ts; ARGS=(--report "${REHEARSAL_REPORT:-/tmp/rehearsal-9-report.md}"); shift ;;
+  --dry-run-9) SCRIPT=scripts/db/rehearsal-9-supabase.ts; ARGS=(--local-dry-run --report "${REHEARSAL_REPORT:-/tmp/rehearsal-9-dry-run.md}"); shift ;;
+esac
 
 ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$ROOT" || exit 1
@@ -34,7 +44,7 @@ echo "server: $(docker exec "$NAME" postgres --version), port $PORT, container $
 
 export REHEARSAL_SERVER_URL="postgresql://postgres:postgres@localhost:$PORT/postgres"
 if [[ $# -gt 0 ]]; then
-  node_modules/.bin/tsx scripts/db/cutover-rehearsal.ts 2>&1 | tee "$1"
+  node_modules/.bin/tsx "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"} 2>&1 | tee "$1"
   exit "${PIPESTATUS[0]}"
 fi
-node_modules/.bin/tsx scripts/db/cutover-rehearsal.ts
+node_modules/.bin/tsx "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"}

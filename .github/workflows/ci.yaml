@@ -207,6 +207,14 @@ jobs:
           REHEARSAL_SERVER_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node_modules/.bin/tsx scripts/db/cutover-rehearsal.ts
 
+      - name: Cutover rehearsal 9 dry run (hand-edited history versus the old-way build)
+        # The Supabase rehearsal's build, extension, exclusion and search_path checks and its
+        # allowlisted catalog diff, on this container; the Supabase-only checks need the owner's project.
+        if: steps.changed.outputs.db == 'true'
+        env:
+          REHEARSAL_SERVER_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node_modules/.bin/tsx scripts/db/rehearsal-9-supabase.ts --local-dry-run --report "$RUNNER_TEMP/rehearsal-9-dry-run.md"
+
       - name: Support transaction races on disposable Postgres
         # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.
         if: steps.changed.outputs.db == 'true'
