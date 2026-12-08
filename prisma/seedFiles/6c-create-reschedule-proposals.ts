@@ -162,7 +162,7 @@ async function loadSubscriptionCandidates(
       appointmentType: "SUBSCRIPTION",
       deletedAt: null,
       rescheduleRequests: { none: {} },
-      subscription: { status: "APPROVED" },
+      mentorship: { status: "APPROVED" },
       occurrences: {
         some: {
           deletedAt: null,
@@ -175,10 +175,10 @@ async function loadSubscriptionCandidates(
       id: true,
       organizationId: true,
       occurrences: slotWindow(cutoff),
-      subscription: {
+      mentorship: {
         select: {
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: { consultantProfile: { select: { userId: true } } },
           },
         },
@@ -188,9 +188,9 @@ async function loadSubscriptionCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.subscription?.requestedBy.userId;
+    const consulteeUserId = appointment.mentorship?.requestedBy.userId;
     const consultantUserId =
-      appointment.subscription?.subscriptionPlan.consultantProfile.userId;
+      appointment.mentorship?.mentorshipPlan.consultantProfile.userId;
     if (!consulteeUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 

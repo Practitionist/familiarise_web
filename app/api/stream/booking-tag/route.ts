@@ -51,11 +51,11 @@ const tagAppointmentSelect = {
       consultationPlan: { select: planSelect },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       requestedBy: { select: { userId: true } },
-      subscriptionPlan: { select: planSelect },
+      mentorshipPlan: { select: planSelect },
     },
   },
   webinar: {

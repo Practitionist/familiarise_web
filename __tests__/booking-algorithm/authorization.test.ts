@@ -246,7 +246,7 @@ function makeConsultationAppointment() {
         user: { id: "consultee-user", name: "John Doe" },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -258,10 +258,10 @@ function makeSubscriptionAppointment() {
     appointmentType: "SUBSCRIPTION",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
         consultantProfile: {
@@ -286,7 +286,7 @@ function makeWebinarAppointment() {
     appointmentType: "WEBINAR",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -304,7 +304,7 @@ function makeClassAppointment() {
     appointmentType: "CLASS",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: {
       id: "cls-1",
@@ -498,7 +498,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultant who owns the plan", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -513,7 +513,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultee who requested the subscription", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -528,7 +528,7 @@ describe("authorizeEventAccess", () => {
     it("should reject stranger with 403", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(

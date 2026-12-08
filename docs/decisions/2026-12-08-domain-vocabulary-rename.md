@@ -153,8 +153,8 @@ Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `
 | Pull request | Surface                                                                                                                                                                         | State |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | 1            | The three models and their accessors: `prisma.subscription` becomes `prisma.mentorship`, and likewise for the plan and the content, with the generated type names and the mocks | Built |
-| 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Next  |
-| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | After |
+| 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Built |
+| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | Next  |
 | 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Last  |
 
 ### Pull request 1: what changed
@@ -167,6 +167,24 @@ Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `
 | Generated types                 | `Prisma.SubscriptionWhereInput`, `Prisma.SubscriptionPlanGetPayload`, the `SubscriptionPlan` model type | `Prisma.MentorshipWhereInput`, `Prisma.MentorshipPlanGetPayload`, `MentorshipPlan` |
 
 No enum is named after the model, so no enum moves in this pull request. The relation fields, the foreign keys, the relation names such as `SubscriptionCancelledBy`, the enum values, the string `"subscription"` that labels an appointment or inbox type, routes, file names, variables and prose keep their names in this pull request.
+
+### Pull request 2: what changed
+
+| Kind                                                      | Old                                                                                                                                                              | New                                                                     |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Relation fields (no column, so no `@map`)                 | `Appointment.subscription`, `RegularTime.subscription`, `PlanEndChoice.subscription`                                                                             | `mentorship`                                                            |
+|                                                           | `Mentorship.subscriptionPlan`, `Trial.subscriptionPlan`, `MentorshipContent.subscriptionPlan`, `PlanMaterial.subscriptionPlan`, `PlanFaq.subscriptionPlan`       | `mentorshipPlan`                                                        |
+|                                                           | `Organization.subscriptionPlans`, `ConsultantProfile.subscriptionPlans`, `Topic.subscriptionPlans`                                                               | `mentorshipPlans`                                                       |
+|                                                           | `MentorshipPlan.subscriptions`, `MentorshipPlan.subscriptionContents`                                                                                            | `mentorships`, `mentorshipContents`                                     |
+|                                                           | `LearnerProfile.subscriptionRequests`, `User.subscriptionsCancelled`, `Trial.convertedToSubscription`                                                            | `mentorshipRequests`, `mentorshipsCancelled`, `convertedToMentorship`   |
+| Include, select, where, order-by and `_count` keys, reads | `appointment.subscription?.subscriptionPlan`, `{ include: { subscription: true } }`, `_count: { select: { subscriptionPlans: true } }`                           | `appointment.mentorship?.mentorshipPlan` and so on                      |
+| Nested relation writes                                    | `data: { subscription: { create } }`, `{ subscriptionPlan: { connect } }`                                                                                        | `mentorship`, `mentorshipPlan`                                          |
+| Types that mirror a row                                   | `Prisma.AppointmentGetPayload<{ include: { subscription: true } }>`, hand-written row shapes with a `subscription` or `subscriptionPlan` member                  | `mentorship`, `mentorshipPlan`                                          |
+| JSON keys that mirror the relation                        | `subscription`, `subscriptionPlan`, `subscriptionPlans`, `subscriptionContents` in responses and plan request bodies that return or accept a row of these models | `mentorship`, `mentorshipPlan`, `mentorshipPlans`, `mentorshipContents` |
+
+The pull request is over 150 files because Prisma renames the field and the compiler then fails every reader of it (227 test files, the rest readers, seeds, scripts and docs); it is the same atomic exception as #3278. A local variable that held a relation keeps its name, and a shorthand key becomes `mentorship: subscription`, so the pull request renames the schema surface and nothing else.
+
+Relation names stay as they are: `SubscriptionCancelledBy` and `SubscriptionRenewal` are Prisma-only strings, and `TopicToSubscriptionPlan` names the implicit join table `_TopicToSubscriptionPlan`, which the shared database still has. The planner's own client event shape (`SubscriptionPlanEvent.subscriptionPlan`), the maps keyed by appointment type (`{ consultation, subscription, webinar, class }` in counts, labels, routes and seed volumes), the consultee-events list (`subscriptions`) and the `BillingSubscription` relation (`Organization.subscription`, `Contract.subscription`) are not relation fields and keep their names.
 
 ### Wire keys in word 3
 

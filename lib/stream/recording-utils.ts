@@ -32,8 +32,8 @@ export interface AppointmentWithOwnership {
   // 403'd, and isRecordingEnabledForAppointment reported false regardless of
   // what the plan said.
   consultation?: { consultationPlan?: OwnedPlan | null } | null;
-  subscription?: { subscriptionPlan?: OwnedPlan | null } | null;
-  trial?: { subscriptionPlan?: OwnedPlan | null } | null;
+  mentorship?: { mentorshipPlan?: OwnedPlan | null } | null;
+  trial?: { mentorshipPlan?: OwnedPlan | null } | null;
 }
 
 /**
@@ -49,8 +49,8 @@ export function resolveAppointmentPlan(
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
+    appointment.trial?.mentorshipPlan ??
     null
   );
 }
@@ -144,8 +144,8 @@ interface AppointmentWithTitles {
   webinar?: { webinarPlan?: { title?: string } | null } | null;
   class?: { classPlan?: { title?: string } | null } | null;
   consultation?: { consultationPlan?: { title?: string } | null } | null;
-  subscription?: { subscriptionPlan?: { title?: string } | null } | null;
-  trial?: { subscriptionPlan?: { title?: string } | null } | null;
+  mentorship?: { mentorshipPlan?: { title?: string } | null } | null;
+  trial?: { mentorshipPlan?: { title?: string } | null } | null;
 }
 
 /**
@@ -164,10 +164,10 @@ export function generateRecordingTitle(
     title = `Class: ${appointment.class.classPlan.title}`;
   } else if (appointment?.consultation?.consultationPlan?.title) {
     title = `Consultation: ${appointment.consultation.consultationPlan.title}`;
-  } else if (appointment?.subscription?.subscriptionPlan?.title) {
-    title = `Subscription: ${appointment.subscription.subscriptionPlan.title}`;
-  } else if (appointment?.trial?.subscriptionPlan?.title) {
-    title = `Trial: ${appointment.trial.subscriptionPlan.title}`;
+  } else if (appointment?.mentorship?.mentorshipPlan?.title) {
+    title = `Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
+  } else if (appointment?.trial?.mentorshipPlan?.title) {
+    title = `Trial: ${appointment.trial.mentorshipPlan.title}`;
   }
 
   const dateStr = recordedAt.toLocaleDateString("en-US", {

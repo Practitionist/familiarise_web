@@ -596,7 +596,7 @@ describe("resolveBookingRefundContext", () => {
       id: WRAPPER,
       cancellationPolicy: null,
       payment: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
-      subscription,
+      mentorship: subscription,
       occurrences: [
         {
           id: "occ-void",
@@ -648,7 +648,7 @@ describe("resolveBookingRefundContext", () => {
         voidedRow({}, [], {
           sessionsTotal: 4,
           sessionsRefunded: 0,
-          subscriptionPlan: { totalSessions: 4 },
+          mentorshipPlan: { totalSessions: 4 },
         }),
         [],
       ],

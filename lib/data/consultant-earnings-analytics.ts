@@ -164,8 +164,8 @@ export type ConsultantEarningsPayload = Awaited<
 function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
   return (
     a?.consultation?.consultationPlan.title ??
-    a?.subscription?.subscriptionPlan.title ??
-    a?.trial?.subscriptionPlan.title ??
+    a?.mentorship?.mentorshipPlan.title ??
+    a?.trial?.mentorshipPlan.title ??
     a?.webinar?.webinarPlan.title ??
     a?.class?.classPlan.title ??
     null

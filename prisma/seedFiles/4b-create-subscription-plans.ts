@@ -159,7 +159,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
         await prisma.mentorshipPlan.update({
           where: { id: plan.id },
           data: {
-            subscriptionContents: {
+            mentorshipContents: {
               create: SUBSCRIPTION_ROADMAP.slice(0, sessionCount).map(
                 (item, index) => ({
                   ...item,

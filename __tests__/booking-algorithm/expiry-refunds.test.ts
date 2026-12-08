@@ -172,7 +172,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-1",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfile: { user: { name: "Consultant", email: "" } },
       },
     };
@@ -209,7 +209,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
         id: "sub-1",
         requestedAt: new Date("2026-01-01"),
         requestedBy: { user: { name: "B", email: "" } },
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { name: "C", email: "" } },
         },
       },
@@ -303,7 +303,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-read",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfile: { user: { name: "Consultant", email: "" } },
       },
     };
@@ -380,7 +380,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     live,
     capturedAt: new Date(Date.now() - 49 * 60 * 60 * 1000),
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
       consultantProfile: { user: { id: "u-expert", name: "Expert" } },
     },

@@ -71,7 +71,7 @@ export function ExpertPricing({
     // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
       | ConsultantDetailData["consultationPlans"][number]
-      | ConsultantDetailData["subscriptionPlans"][number]
+      | ConsultantDetailData["mentorshipPlans"][number]
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
@@ -193,7 +193,7 @@ export function ExpertPricing({
     "consultation",
   );
   const subscriptionOptions = formatPricingOptions(
-    consultantDetails.subscriptionPlans.sort(
+    consultantDetails.mentorshipPlans.sort(
       (a, b) => a.durationInMonths - b.durationInMonths,
     ),
     "subscription",

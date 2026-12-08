@@ -68,7 +68,7 @@ const BOOKED = new Date("2026-11-01T09:00:00Z");
 const consultation: OutcomePartiesRow = {
   organizationId: null,
   consultation: { consultationPlan: plan("Career review") },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,

@@ -122,7 +122,7 @@ const materialFileSelect = {
   organizationId: true,
   sessionOrdinal: true,
   consultationPlan: { select: planOwnerSelect },
-  subscriptionPlan: { select: planOwnerSelect },
+  mentorshipPlan: { select: planOwnerSelect },
   webinarPlan: { select: planOwnerSelect },
   classPlan: { select: { ...planOwnerSelect, totalSessions: true } },
 } as const;
@@ -130,7 +130,7 @@ const materialFileSelect = {
 type MaterialFileRow = {
   organizationId: string | null;
   consultationPlan: { organizationId: string | null } | null;
-  subscriptionPlan: { organizationId: string | null } | null;
+  mentorshipPlan: { organizationId: string | null } | null;
   webinarPlan: { organizationId: string | null } | null;
   classPlan: { organizationId: string | null } | null;
 };
@@ -139,7 +139,7 @@ function materialOrganizationId(row: MaterialFileRow): string | null {
   return (
     row.organizationId ??
     row.consultationPlan?.organizationId ??
-    row.subscriptionPlan?.organizationId ??
+    row.mentorshipPlan?.organizationId ??
     row.webinarPlan?.organizationId ??
     row.classPlan?.organizationId ??
     null
@@ -190,7 +190,7 @@ export async function authorizePlanMaterial(
   }
   const ownerUserId =
     material.consultationPlan?.consultantProfile.userId ??
-    material.subscriptionPlan?.consultantProfile.userId ??
+    material.mentorshipPlan?.consultantProfile.userId ??
     material.webinarPlan?.consultantProfile?.userId ??
     material.classPlan?.consultantProfile?.userId;
   const viewerIsUploader = ownerUserId === userId;

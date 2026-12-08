@@ -96,8 +96,8 @@ function deliveredArms(
       },
     },
     {
-      subscription: {
-        subscriptionPlan: { ...planHost, consultantProfile: { userId: uid } },
+      mentorship: {
+        mentorshipPlan: { ...planHost, consultantProfile: { userId: uid } },
       },
     },
     {
@@ -117,7 +117,7 @@ function deliveredArms(
 function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId: uid } } },
-    { subscription: { requestedBy: { userId: uid } } },
+    { mentorship: { requestedBy: { userId: uid } } },
     {
       participants: {
         some: { ...liveParticipant(uid), ...NOT_COLLABORATOR_ROW },
@@ -159,7 +159,7 @@ export function orgOwnedAppointmentWhere(
         ],
       },
       { consultation: { consultationPlan: hostedHere } },
-      { subscription: { subscriptionPlan: hostedHere } },
+      { mentorship: { mentorshipPlan: hostedHere } },
       { webinar: { webinarPlan: hostedHere } },
       { class: { classPlan: hostedHere } },
     ],
@@ -190,7 +190,7 @@ export function buildWhere(
         {
           trial: {
             consultantProfile: { userId: uid },
-            subscriptionPlan: { organizationId: null },
+            mentorshipPlan: { organizationId: null },
           },
         },
         ...deliveredArms(uid, { organizationId: null }),
@@ -209,7 +209,7 @@ export function buildWhere(
         {
           trial: {
             consultantProfile: { userId: uid },
-            subscriptionPlan: { organizationId: orgId },
+            mentorshipPlan: { organizationId: orgId },
           },
         },
         ...deliveredArms(uid, { organizationId: orgId }),
@@ -313,7 +313,7 @@ export async function listAppointmentsScoped(
             },
           },
         },
-        subscription: {
+        mentorship: {
           select: {
             status: true,
             bookingSource: true,
@@ -321,7 +321,7 @@ export async function listAppointmentsScoped(
             planEndsAt: true,
             schedulingPeriodStartsAt: true,
             schedulingTimezone: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: {
                 title: true,
                 durationInMonths: true,
@@ -426,7 +426,7 @@ export async function listAppointmentsScoped(
     items: items.map((a) => {
       const expertUserId = (
         a.consultation?.consultationPlan ??
-        a.subscription?.subscriptionPlan ??
+        a.mentorship?.mentorshipPlan ??
         a.webinar?.webinarPlan ??
         a.class?.classPlan
       )?.consultantProfile?.user.id;
@@ -434,7 +434,7 @@ export async function listAppointmentsScoped(
         ...a,
         occurrences: latestById.get(a.id) ?? a.occurrences,
         parkedSessions: parked.get(a.id) ?? 0,
-        planEnded: planEndedOf(a.subscription, now),
+        planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
         // (the `payment` include is already this org's funded rails only).
         relatedParty:

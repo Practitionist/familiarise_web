@@ -21,8 +21,7 @@ export type CancelActorAppointment = {
   subscriptionId?: string | null;
   consultation:
     (CancelActorRequest & { consultationPlan: CancelActorPlan }) | null;
-  subscription:
-    (CancelActorRequest & { subscriptionPlan: CancelActorPlan }) | null;
+  mentorship: (CancelActorRequest & { mentorshipPlan: CancelActorPlan }) | null;
   webinar: { webinarPlan: CancelActorPlan } | null;
   class: { classPlan: CancelActorPlan } | null;
 };
@@ -58,7 +57,7 @@ export type CancelActor = {
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
   return (
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
     null
@@ -96,7 +95,7 @@ export async function resolveCancelActor(
   user: CancelActorUser,
 ): Promise<CancelActor> {
   const plan = planOf(appointment);
-  const request = appointment.consultation ?? appointment.subscription ?? null;
+  const request = appointment.consultation ?? appointment.mentorship ?? null;
   const consultantUserId = plan?.consultantProfile?.user.id ?? null;
   const consulteeUserId = request?.requestedBy.user.id ?? null;
   const hostProfileId = plan?.consultantProfileId ?? null;

@@ -53,7 +53,7 @@ export async function readLapsedPayLinks(
     }),
     prisma.mentorship.findMany({
       where: { ...recentlyExpired, appointment: personalOrgPin },
-      select: { id: true, subscriptionPlan: PLAN_SELECT },
+      select: { id: true, mentorshipPlan: PLAN_SELECT },
     }),
   ]);
   if (consultations.length === 0 && subscriptions.length === 0) return [];
@@ -98,11 +98,11 @@ export async function readLapsedPayLinks(
     ...subscriptions.map((s) => ({
       id: s.id,
       type: "subscription" as const,
-      title: s.subscriptionPlan.title,
+      title: s.mentorshipPlan.title,
       consultantName:
-        s.subscriptionPlan.consultantProfile.user.name ?? "your expert",
-      consultantProfileId: s.subscriptionPlan.consultantProfileId,
-      expertPublic: isPublicExpertProfile(s.subscriptionPlan.consultantProfile),
+        s.mentorshipPlan.consultantProfile.user.name ?? "your expert",
+      consultantProfileId: s.mentorshipPlan.consultantProfileId,
+      expertPublic: isPublicExpertProfile(s.mentorshipPlan.consultantProfile),
       history: historyById.get(s.id) ?? [],
     })),
   ];

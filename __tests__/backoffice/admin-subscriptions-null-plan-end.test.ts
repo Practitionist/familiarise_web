@@ -38,7 +38,7 @@ const legacy = (id: string, daysAgo: number) => ({
   planEndsAt: null,
   schedulingPeriodStartsAt: new Date(NOW.getTime() - daysAgo * DAY),
   schedulingTimezone: "UTC",
-  subscriptionPlan: { durationInMonths: 1 },
+  mentorshipPlan: { durationInMonths: 1 },
 });
 
 beforeEach(() => {
@@ -63,8 +63,8 @@ const call = (status: string) =>
   );
 
 const nullArmIds = (where: {
-  appointment: { subscription: { OR: { id?: { in: string[] } }[] } };
-}) => where.appointment.subscription.OR.find((arm) => arm.id)?.id?.in;
+  appointment: { mentorship: { OR: { id?: { in: string[] } }[] } };
+}) => where.appointment.mentorship.OR.find((arm) => arm.id)?.id?.in;
 
 describe("GET /api/admin/subscriptions — rows without a stored plan end", () => {
   it.each([
@@ -76,7 +76,7 @@ describe("GET /api/admin/subscriptions — rows without a stored plan end", () =
     async (status, ids) => {
       expect((await call(status)).status).toBe(200);
       const where = m.payment.findMany.mock.calls[0][0].where;
-      expect(where.appointment.subscription.status).toEqual({
+      expect(where.appointment.mentorship.status).toEqual({
         not: "CANCELLED",
       });
       expect(nullArmIds(where)).toEqual(ids);
@@ -88,7 +88,7 @@ describe("GET /api/admin/subscriptions — rows without a stored plan end", () =
     await call("cancelled");
     const counted = m.payment.count.mock.calls
       .map(([args]) => args.where)
-      .filter((where) => where.appointment?.subscription?.OR)
+      .filter((where) => where.appointment?.mentorship?.OR)
       .map(nullArmIds);
     expect(counted).toEqual([["sub-fresh"], ["sub-soon"], ["sub-ended"]]);
   });

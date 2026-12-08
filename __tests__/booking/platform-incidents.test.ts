@@ -252,7 +252,7 @@ function occ(
       classId: null,
       webinarId: null,
       trial: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       participants: [
         {
@@ -410,7 +410,7 @@ describe("the retroactive void", () => {
     });
     db.appointment.findUnique.mockResolvedValue({
       payment: [{ id: "pay-1" }],
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
         sessionsPerWeek: 4,
@@ -418,7 +418,7 @@ describe("the retroactive void", () => {
         schedulingPeriodStartsAt: at(0),
         schedulingTimezone: "UTC",
         planEndsAt: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
@@ -430,10 +430,10 @@ describe("the retroactive void", () => {
     });
     const livePlan = occ({
       subscriptionId: "s",
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
-        subscriptionPlan: { totalSessions: 12 },
+        mentorshipPlan: { totalSessions: 12 },
       },
     });
 
@@ -527,10 +527,10 @@ describe("the retroactive void", () => {
     ]);
     return occ({
       subscriptionId: "s",
-      subscription: {
+      mentorship: {
         status: "COMPLETED",
         sessionsTotal: 4,
-        subscriptionPlan: { totalSessions: 4 },
+        mentorshipPlan: { totalSessions: 4 },
       },
     });
   }

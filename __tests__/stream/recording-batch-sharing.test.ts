@@ -169,7 +169,7 @@ function bookingRow(run: Run) {
     id: run.appointmentId,
     appointmentType: world.kind,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar:
       world.kind === "WEBINAR"

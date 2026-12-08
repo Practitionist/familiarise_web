@@ -216,7 +216,7 @@ function paidPlanRow(id: string) {
     id,
     requestedAt: hoursAgo(40),
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
       consultantProfile: {
         id: "cp-1",

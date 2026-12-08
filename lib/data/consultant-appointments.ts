@@ -151,10 +151,10 @@ export function withPublicRequesterForStaff(
     consultantProfileId?: string | null;
   },
 ) {
-  const request = row.consultation ?? row.subscription;
+  const request = row.consultation ?? row.mentorship;
   const hostProfileId =
     row.consultation?.consultationPlan.consultantProfile.id ??
-    row.subscription?.subscriptionPlan.consultantProfile.id;
+    row.mentorship?.mentorshipPlan.consultantProfile.id;
   const isParty =
     (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
     (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
@@ -165,9 +165,9 @@ export function withPublicRequesterForStaff(
       ...row.consultation,
       requestedBy: publicRequester(row.consultation.requestedBy),
     },
-    subscription: row.subscription && {
-      ...row.subscription,
-      requestedBy: publicRequester(row.subscription.requestedBy),
+    mentorship: row.mentorship && {
+      ...row.mentorship,
+      requestedBy: publicRequester(row.mentorship.requestedBy),
     },
   };
 }
@@ -249,8 +249,8 @@ export async function readConsultantAppointmentsPage(
           },
         },
         {
-          subscription: {
-            subscriptionPlan: { consultantProfileId, ...planHost },
+          mentorship: {
+            mentorshipPlan: { consultantProfileId, ...planHost },
           },
         },
         {
@@ -304,7 +304,7 @@ export async function readConsultantAppointmentsPage(
           },
         },
         {
-          subscription: {
+          mentorship: {
             requestedBy: { id: learnerProfileId },
           },
         },
@@ -348,7 +348,7 @@ export async function readConsultantAppointmentsPage(
     whereClause.consultation = { id: eventIds.consultationId };
   }
   if (eventIds?.subscriptionId) {
-    whereClause.subscription = { id: eventIds.subscriptionId };
+    whereClause.mentorship = { id: eventIds.subscriptionId };
   }
 
   // FIX #551: Apply status filters that were previously parsed but never used.
@@ -363,7 +363,7 @@ export async function readConsultantAppointmentsPage(
   }
   if (statuses?.subscription) {
     statusFilters.push({
-      subscription: { status: statuses.subscription as AppointmentStatus },
+      mentorship: { status: statuses.subscription as AppointmentStatus },
     });
   }
   if (statuses?.webinar) {
@@ -498,10 +498,10 @@ export async function readConsultantAppointmentsPage(
         },
       },
     },
-    subscription: {
+    mentorship: {
       select: {
         id: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: {
               select: {

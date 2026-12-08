@@ -388,9 +388,9 @@ async function syncPaymentEarningsUnlocked(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   select: { consultantProfileId: true },
                 },
               },
@@ -469,7 +469,7 @@ async function syncPaymentEarningsUnlocked(
       const appointment = payment.appointment;
       const consultantProfileId =
         appointment?.consultation?.consultationPlan?.consultantProfileId ||
-        appointment?.subscription?.subscriptionPlan?.consultantProfileId ||
+        appointment?.mentorship?.mentorshipPlan?.consultantProfileId ||
         appointment?.webinar?.webinarPlan?.consultantProfileId ||
         appointment?.class?.classPlan?.consultantProfileId;
 

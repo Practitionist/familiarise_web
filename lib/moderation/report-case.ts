@@ -68,7 +68,7 @@ export function bookingPartyWhere(
         },
       },
       { consultation: { consultationPlan: { consultantProfile: owns } } },
-      { subscription: { subscriptionPlan: { consultantProfile: owns } } },
+      { mentorship: { mentorshipPlan: { consultantProfile: owns } } },
       {
         webinar: {
           webinarPlan: {
@@ -116,9 +116,9 @@ const CHANNEL_SELECT = {
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
           consultantProfile: { select: { userId: true } },
@@ -369,9 +369,9 @@ const CANDIDATE_SELECT = {
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           organizationId: true,
@@ -382,7 +382,7 @@ const CANDIDATE_SELECT = {
   },
   webinar: { select: { id: true, webinarPlan: { select: { title: true } } } },
   class: { select: { id: true, classPlan: { select: { title: true } } } },
-  trial: { select: { subscriptionPlan: { select: { title: true } } } },
+  trial: { select: { mentorshipPlan: { select: { title: true } } } },
   occurrences: {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" },
@@ -398,10 +398,10 @@ type CandidateRow = Prisma.AppointmentGetPayload<{
 function candidateTitle(row: CandidateRow): string | null {
   return (
     row.consultation?.consultationPlan?.title ??
-    row.subscription?.subscriptionPlan?.title ??
+    row.mentorship?.mentorshipPlan?.title ??
     row.webinar?.webinarPlan?.title ??
     row.class?.classPlan?.title ??
-    row.trial?.subscriptionPlan?.title ??
+    row.trial?.mentorshipPlan?.title ??
     null
   );
 }

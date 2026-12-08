@@ -246,11 +246,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
       consultationId: null,
       subscriptionId: "sub-1",
       consultation: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         requestedById: CONSULTEE_PROFILE,
         requestedBy,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Monthly plan",
           consultantProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
@@ -265,7 +265,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     appointmentType: "CONSULTATION",
     consultationId: "cons-1",
     subscriptionId: null,
-    subscription: null,
+    mentorship: null,
     consultation: {
       id: "cons-1",
       requestedById: CONSULTEE_PROFILE,
@@ -382,12 +382,12 @@ function bookingRows(c: Case) {
       // #1766 — the plan entitlement; every fixture's plan is exactly the
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
-      subscription:
+      mentorship:
         c.kind === "subscription"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
-              subscriptionPlan: { totalSessions: 0 },
+              mentorshipPlan: { totalSessions: 0 },
             }
           : null,
     },

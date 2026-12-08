@@ -44,7 +44,7 @@ export class SubscriptionValidationService {
     const subscription = await this.prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {
-        subscriptionPlan: true,
+        mentorshipPlan: true,
         appointment: {
           select: {
             id: true,

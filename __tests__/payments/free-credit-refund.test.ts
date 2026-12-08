@@ -819,10 +819,10 @@ it("returns the undelivered sessions of a cancelled credit-funded subscription",
     { amountPaise: 120_000, originalAmountPaise: 120_000 },
   ]);
   tx.appointment.findUnique.mockResolvedValue({
-    subscription: {
+    mentorship: {
       status: "CANCELLED",
       sessionsTotal: 12,
-      subscriptionPlan: { totalSessions: 12 },
+      mentorshipPlan: { totalSessions: 12 },
     },
   });
   tx.appointmentOccurrence.count.mockResolvedValue(10);

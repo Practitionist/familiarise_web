@@ -53,9 +53,9 @@ describe("buildOccupiedAppointmentFilter", () => {
 
   it("should include subscription filter with correct statuses", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[1]).toMatchObject({
-      subscription: {
+      mentorship: {
         status: { in: OCCUPIED_REQUEST_STATUSES },
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       },
     });
   });

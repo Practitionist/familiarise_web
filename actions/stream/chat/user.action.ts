@@ -474,7 +474,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
         prisma.mentorship
           .findMany({
             where: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 consultantProfileId: currentUser.consultantProfileId,
               },
               requestedById: { in: resultLearnerProfileIds },
@@ -528,7 +528,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
         prisma.mentorship
           .findMany({
             where: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 consultantProfileId: { in: resultConsultantProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
@@ -536,7 +536,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               ...excludeNonDmDirectBooking(),
             },
             select: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   consultantProfile: {
                     select: { user: { select: { id: true } } },
@@ -547,10 +547,8 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           })
           .then((rows) =>
             rows.forEach((r) => {
-              if (r.subscriptionPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.subscriptionPlan.consultantProfile.user.id,
-                );
+              if (r.mentorshipPlan?.consultantProfile?.user?.id)
+                relatedUserIds.add(r.mentorshipPlan.consultantProfile.user.id);
             }),
           ),
       );

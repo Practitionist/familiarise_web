@@ -158,7 +158,7 @@ const subscriptionEndSelect = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   cancelledAt: true,
 } satisfies Prisma.MentorshipSelect;
 
@@ -217,7 +217,7 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              subscription: { select: subscriptionEndSelect },
+              mentorship: { select: subscriptionEndSelect },
               trial: { select: { id: true } },
               occurrences: {
                 where: liveOccurrenceWhere,
@@ -267,11 +267,11 @@ async function resolveSession(
       lastSessionEndsAt: appointment.occurrences[0]?.endsAt ?? sessionEndedAt,
     };
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return {
       kind: "SUBSCRIPTION",
       subscriptionEndsAt: await cachedChainEnd(
-        appointment.subscription,
+        appointment.mentorship,
         chainEnds,
         deadline,
         db,

@@ -80,7 +80,7 @@ function booking(status: string, sessionEndsInDays = 3) {
         consultantProfile: person("e"),
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ startsAt: new Date(endsAt.getTime() - 3600_000), endsAt }],
     statusHistory: [],

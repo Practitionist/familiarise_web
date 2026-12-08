@@ -177,20 +177,19 @@ const uploadGateSelect = {
       },
       class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
       consultation: { select: { consultationPlan: { select: planSelect } } },
-      subscription: {
+      mentorship: {
         select: {
-          ...retentionAppointment.subscription.select,
-          subscriptionPlan: {
+          ...retentionAppointment.mentorship.select,
+          mentorshipPlan: {
             select: {
-              ...retentionAppointment.subscription.select.subscriptionPlan
-                .select,
+              ...retentionAppointment.mentorship.select.mentorshipPlan.select,
               ...planSelect,
             },
           },
         },
       },
       trial: {
-        select: { id: true, subscriptionPlan: { select: planSelect } },
+        select: { id: true, mentorshipPlan: { select: planSelect } },
       },
       participants: { where: liveLearnerSeat(), select: { userId: true } },
     },

@@ -51,7 +51,7 @@ beforeEach(() => {
     // The caller's own live learner seat; none unless a case seats them.
     participants: [],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: {
       webinarPlan: {
@@ -145,7 +145,7 @@ it("gives a paid trial's expert the host flow, so 'I was there' is the host's di
     appointmentType: "SUBSCRIPTION",
     webinar: null,
     trial: {
-      subscriptionPlan: { consultantProfile: { userId: "u-trial-expert" } },
+      mentorshipPlan: { consultantProfile: { userId: "u-trial-expert" } },
     },
   });
   const ctx = await buildSupportContext(
@@ -159,7 +159,7 @@ it("gives a paid trial's expert the host flow, so 'I was there' is the host's di
   const select = mockPrisma.appointment.findUnique.mock.calls[0][0].select;
   expect(select.trial).toEqual({
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: { consultantProfile: { select: { userId: true } } },
       },
     },
@@ -174,8 +174,8 @@ it("offers the report for the ended session the page names while upcoming action
     ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
     appointmentType: "SUBSCRIPTION",
     webinar: null,
-    subscription: {
-      subscriptionPlan: { title: "S", consultantProfile: { userId: "u-host" } },
+    mentorship: {
+      mentorshipPlan: { title: "S", consultantProfile: { userId: "u-host" } },
     },
     occurrences: [
       {

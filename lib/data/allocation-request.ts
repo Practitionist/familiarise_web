@@ -133,7 +133,7 @@ async function readAllocationRequestOrThrow(
         sessionMinutes: true,
         sessionsRefunded: true,
         requestedBy: requestedBySelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             consultantProfileId: true,
@@ -148,9 +148,9 @@ async function readAllocationRequestOrThrow(
         },
       },
     });
-    if (!subscription?.subscriptionPlan) return null;
+    if (!subscription?.mentorshipPlan) return null;
 
-    const plan = subscription.subscriptionPlan;
+    const plan = subscription.mentorshipPlan;
     const occurrences = subscription.appointment?.occurrences ?? [];
     const entitlement = subscriptionEntitlement({
       ...soldTermsOf(subscription),

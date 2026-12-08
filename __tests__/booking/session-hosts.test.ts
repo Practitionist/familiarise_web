@@ -37,7 +37,7 @@ const period = (
 
 const classRow = (collaborators: Period[]): SessionHostsRow => ({
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: {

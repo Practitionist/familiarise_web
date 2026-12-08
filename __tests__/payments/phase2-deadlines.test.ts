@@ -254,7 +254,7 @@ function primePhase1() {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],
@@ -269,7 +269,7 @@ function primePhase1() {
         consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   });

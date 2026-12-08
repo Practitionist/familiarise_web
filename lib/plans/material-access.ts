@@ -72,8 +72,8 @@ export function learnerMaterialWhere(
   return {
     OR: [
       { consultationPlan: { consultations: { some: paidRequest } } },
-      { subscriptionPlan: { subscriptions: { some: paidRequest } } },
-      { subscriptionPlan: { trials: { some: heldTrialWhere(userId) } } },
+      { mentorshipPlan: { mentorships: { some: paidRequest } } },
+      { mentorshipPlan: { trials: { some: heldTrialWhere(userId) } } },
       // Whole offering or one session of every run: a live seat on any run.
       { webinarId: null, webinarPlan: { webinars: { some: paidSeat } } },
       { webinar: { is: paidSeat } },
@@ -93,7 +93,7 @@ export const NO_LEARNER_ENTITLED = {
     consultations: { none: paidRequestWhere() },
   } satisfies Prisma.ConsultationPlanWhereInput,
   subscription: {
-    subscriptions: { none: paidRequestWhere() },
+    mentorships: { none: paidRequestWhere() },
     trials: { none: heldTrialWhere() },
   } satisfies Prisma.MentorshipPlanWhereInput,
   webinar: {
@@ -117,7 +117,7 @@ export function hostMaterialWhere(
   return {
     OR: [
       { consultationPlan: owns },
-      { subscriptionPlan: owns },
+      { mentorshipPlan: owns },
       { webinarPlan: { OR: [owns, cohost] } },
       { classPlan: { OR: [owns, cohost] } },
     ],

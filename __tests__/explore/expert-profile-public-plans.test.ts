@@ -163,7 +163,7 @@ it("lists only plans a buyer can purchase", async () => {
   };
   const published = { ...publicLive, status: "PUBLISHED" };
   expect(select.consultationPlans.where).toEqual(published);
-  expect(select.subscriptionPlans.where).toEqual(published);
+  expect(select.mentorshipPlans.where).toEqual(published);
   expect(select.webinarPlans.where).toEqual(publicLive);
   expect(select.classPlans.where).toEqual(publicLive);
   // Each class plan shows only its next batch still to start.

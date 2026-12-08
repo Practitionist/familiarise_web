@@ -76,8 +76,8 @@ const ROW_SELECT = {
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -92,7 +92,7 @@ type ReviewRecord = Prisma.ConsultantReviewGetPayload<{
 function offeringTitle(appointment: ReviewRecord["appointment"]) {
   return (
     appointment?.consultation?.consultationPlan.title ??
-    appointment?.subscription?.subscriptionPlan.title ??
+    appointment?.mentorship?.mentorshipPlan.title ??
     appointment?.webinar?.webinarPlan.title ??
     appointment?.class?.classPlan.title ??
     null

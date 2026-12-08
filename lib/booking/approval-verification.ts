@@ -34,12 +34,12 @@ export async function assertUnpaidApprovalVerified(
         })
       : await tx.mentorship.findUnique({
           where: { id },
-          select: { ...select, subscriptionPlan: expert },
+          select: { ...select, mentorshipPlan: expert },
         });
   if (!row || row.status === AppointmentStatus.APPROVED) return;
   if ((row.appointment?.payment?.length ?? 0) > 0) return;
   const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   const consultantProfileId = plan?.consultantProfileId;
   if (!consultantProfileId) return;
   await assertExpertStandsInTx(

@@ -7,7 +7,7 @@ import { Prisma } from "@prisma/client";
  * @typedef {Object} TConsulteeProfile
  * @property {Object} user - The user associated with this consultee profile.
  * @property {Object[]} consultationRequests - Consultation requests made by the consultee.
- * @property {Object[]} subscriptionRequests - Subscription requests made by the consultee.
+ * @property {Object[]} mentorshipRequests - Subscription requests made by the consultee.
  * @property {Object[]} occurrences - Appointment slots booked by the consultee.
  * @property {Object[]} consultantReviews - Reviews given by the consultee to consultants.
  */
@@ -15,7 +15,7 @@ export type TConsulteeProfile = Prisma.LearnerProfileGetPayload<{
   include: {
     user: true;
     consultationRequests: true;
-    subscriptionRequests: true;
+    mentorshipRequests: true;
     occurrences: true;
     consultantReviews: true;
   };
@@ -40,7 +40,7 @@ export type TConsulteeProfileWithBackground = Prisma.LearnerProfileGetPayload<{
       };
     };
     consultationRequests: true;
-    subscriptionRequests: true;
+    mentorshipRequests: true;
     occurrences: true;
     consultantReviews: true;
   };

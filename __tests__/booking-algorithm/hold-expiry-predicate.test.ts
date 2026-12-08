@@ -83,7 +83,7 @@ describe("isOccupiedByLiveAppointment — direct-checkout hold expiry", () => {
     expect(
       isOccupiedByLiveAppointment(
         {
-          subscription: {
+          mentorship: {
             ...pending("REQUEST_SUBMITTED"),
             requestedAt: hoursAgo(47),
           },
@@ -115,7 +115,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     );
     return count.mock.calls[0][0].where;
   };
-  const requestArm = (kind: "consultation" | "subscription") => {
+  const requestArm = (kind: "consultation" | "mentorship") => {
     const arms = (buildDeadHoldFilter(NOW).OR ?? []) as Array<
       Record<string, { requestedAt?: { lt: Date } } | undefined>
     >;
@@ -166,7 +166,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
   it("a plan request holds for its own 30-day window", () => {
     const at = (hours: number) =>
       isOccupiedByLiveAppointment(
-        { subscription: request(hours), payment: [], _count: NOT_MOVING },
+        { mentorship: request(hours), payment: [], _count: NOT_MOVING },
         NOW,
       );
     expect(at(29 * 24)).toBe(true);
@@ -198,8 +198,8 @@ describe("an unanswered request stops holding at the caps' clock", () => {
       NOT: BEING_MOVED,
     });
     expect(where.NOT).toEqual({ appointment: BEING_MOVED });
-    expect(requestArm("subscription")).toEqual({
-      subscription: {
+    expect(requestArm("mentorship")).toEqual({
+      mentorship: {
         status: "PENDING",
         bookingSource: "REQUEST_SUBMITTED",
         requestedAt: { lt: new Date(NOW.getTime() - 30 * 24 * HOUR_MS) },

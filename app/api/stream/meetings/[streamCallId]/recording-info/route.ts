@@ -99,9 +99,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                         recordingEnabled: true,
@@ -114,7 +114,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                         recordingEnabled: true,
@@ -147,9 +147,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       appointment?.webinar?.webinarPlan?.consultantProfileId ||
       appointment?.class?.classPlan?.consultantProfileId ||
       appointment?.consultation?.consultationPlan?.consultantProfileId ||
-      appointment?.subscription?.subscriptionPlan?.consultantProfileId ||
+      appointment?.mentorship?.mentorshipPlan?.consultantProfileId ||
       appointment?.trial?.consultantProfileId ||
-      appointment?.trial?.subscriptionPlan?.consultantProfileId;
+      appointment?.trial?.mentorshipPlan?.consultantProfileId;
 
     // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
     // Access is granted if ANY independent path passes; each path is an
@@ -191,7 +191,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (!hasAccess) {
       const consulteeUserId =
         appointment?.consultation?.requestedBy?.userId ||
-        appointment?.subscription?.requestedBy?.userId ||
+        appointment?.mentorship?.requestedBy?.userId ||
         appointment?.trial?.learnerProfile?.userId;
       hasAccess = consulteeUserId === session.user.id;
     }

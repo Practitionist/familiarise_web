@@ -124,7 +124,7 @@ function planTx(
           organizationId: null,
           classId: null,
           webinarId: null,
-          subscription: sub,
+          mentorship: sub,
         },
       })),
     },
@@ -168,7 +168,7 @@ const livePlan = (planEndsAt: Date = ENDS) => ({
   schedulingPeriodStartsAt: new Date("2027-01-01T00:00:00.000Z"),
   schedulingTimezone: "UTC",
   requestedBy: { user: { id: "u-learner" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     durationInMonths: 3,
     title: "Twelve weeks",
     consultantProfile: { user: { id: "u-expert" } },
@@ -380,7 +380,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
             organizationId: null,
             classId: "class-1",
             webinarId: null,
-            subscription: null,
+            mentorship: null,
           },
         })),
       },

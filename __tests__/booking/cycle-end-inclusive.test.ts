@@ -63,7 +63,7 @@ describe("SubscriptionValidationService at the cycle boundary", () => {
           planEndsAt: null,
           sessionsTotal: 4,
           sessionsRefunded: 0,
-          subscriptionPlan: {
+          mentorshipPlan: {
             sessionsPerWeek: 1,
             durationInMonths: 1,
             sessionDurationInHours: 0.5,

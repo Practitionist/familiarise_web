@@ -31,9 +31,9 @@ export default async function RequestRedirectPage({
   } else {
     const subscription = await prisma.mentorship.findUnique({
       where: { id: requestId },
-      select: { subscriptionPlan: { select: { consultantProfileId: true } } },
+      select: { mentorshipPlan: { select: { consultantProfileId: true } } },
     });
-    if (subscription?.subscriptionPlan.consultantProfileId === consultantId) {
+    if (subscription?.mentorshipPlan.consultantProfileId === consultantId) {
       type = "subscription";
     }
   }

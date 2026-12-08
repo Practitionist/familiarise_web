@@ -26,8 +26,8 @@ const COLLABORATOR_PERIODS = {
 /** Select on `Appointment`; feed the row to {@link sessionHostUserIds}. */
 export const SESSION_HOSTS_SELECT = {
   consultation: { select: { consultationPlan: { select: OWNER } } },
-  subscription: { select: { subscriptionPlan: { select: OWNER } } },
-  trial: { select: { subscriptionPlan: { select: OWNER } } },
+  mentorship: { select: { mentorshipPlan: { select: OWNER } } },
+  trial: { select: { mentorshipPlan: { select: OWNER } } },
   webinar: {
     select: {
       webinarPlan: {
@@ -61,8 +61,8 @@ function hostSide(
     ...new Set(
       [
         row.consultation?.consultationPlan.consultantProfile.userId,
-        row.subscription?.subscriptionPlan.consultantProfile.userId,
-        row.trial?.subscriptionPlan.consultantProfile.userId,
+        row.mentorship?.mentorshipPlan.consultantProfile.userId,
+        row.trial?.mentorshipPlan.consultantProfile.userId,
         plan?.consultantProfile?.userId,
         ...(plan?.collaborators ?? [])
           .filter(counts)

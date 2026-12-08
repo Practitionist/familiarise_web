@@ -413,12 +413,12 @@ export function AppointmentDetailClient({
   const returnActions = useSubscriptionReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
-    sessionsReturned: detail?.appointment.subscription?.sessionsReturned ?? 0,
+    sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
       role === "consultee" &&
-      detail?.appointment.subscription?.status === "APPROVED",
+      detail?.appointment.mentorship?.status === "APPROVED",
   });
 
   const moveControl = useRescheduleAnswer(appointmentId, role);
@@ -574,7 +574,7 @@ export function AppointmentDetailClient({
   // The consultant's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
-    detail.appointment.consultation ?? detail.appointment.subscription;
+    detail.appointment.consultation ?? detail.appointment.mentorship;
   const requestKind = detail.appointment.consultation
     ? AppointmentsType.CONSULTATION
     : AppointmentsType.SUBSCRIPTION;
@@ -645,15 +645,14 @@ export function AppointmentDetailClient({
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
-    detail.appointment.subscription?.requestedBy?.userId ??
+    detail.appointment.mentorship?.requestedBy?.userId ??
     detail.appointment.trial?.learnerProfile?.userId;
   const hostUserId =
     detail.appointment.consultation?.consultationPlan?.consultantProfile
       ?.userId ??
-    detail.appointment.subscription?.subscriptionPlan?.consultantProfile
-      ?.userId ??
+    detail.appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId ??
     detail.appointment.trial?.consultantProfile?.userId ??
-    detail.appointment.trial?.subscriptionPlan?.consultantProfile?.userId;
+    detail.appointment.trial?.mentorshipPlan?.consultantProfile?.userId;
   let viewerSide: RescheduleSide | null = null;
   if (viewerId && viewerId === requesterUserId) viewerSide = "LEARNER";
   else if (viewerId && viewerId === hostUserId) viewerSide = "CONSULTANT";
@@ -854,8 +853,8 @@ export function AppointmentDetailClient({
   };
   // The plan's weekly count, so the schedule can call out a short week.
   const sessionsPerWeek =
-    detail.appointment.subscription?.sessionsPerWeek ??
-    detail.appointment.subscription?.subscriptionPlan?.sessionsPerWeek ??
+    detail.appointment.mentorship?.sessionsPerWeek ??
+    detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
   // Move every session 24 h or more away to a new weekly pattern.

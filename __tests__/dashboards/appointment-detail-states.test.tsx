@@ -98,7 +98,7 @@ function subscriptionDetail(over: {
       webinar: null,
       class: null,
       trial: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         status: over.status,
         requestedAt: new Date(NOW - DAY),
@@ -107,7 +107,7 @@ function subscriptionDetail(over: {
           over.status === "APPROVED_PENDING_PAYMENT"
             ? "https://rzp.io/l/x"
             : null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           id: "plan-1",
           title: "Comprehensive Subscription",
           pricePaise: 600_000,
@@ -315,17 +315,14 @@ function confirmedOneOfFour(): TAppointmentDetail {
       },
     ] as unknown as TAppointmentDetail["appointment"]["payment"],
   });
-  const sub = paid.appointment.subscription as unknown as Record<
-    string,
-    unknown
-  >;
+  const sub = paid.appointment.mentorship as unknown as Record<string, unknown>;
   sub.sessionsTotal = 4;
   sub.sessionsRefunded = 0;
   sub.schedulingPeriodStartsAt = new Date(NOW);
   sub.schedulingTimezone = "UTC";
-  (sub.subscriptionPlan as Record<string, unknown>).totalSessions = 4;
-  (sub.subscriptionPlan as Record<string, unknown>).sessionsPerWeek = 2;
-  (sub.subscriptionPlan as Record<string, unknown>).durationInMonths = 1;
+  (sub.mentorshipPlan as Record<string, unknown>).totalSessions = 4;
+  (sub.mentorshipPlan as Record<string, unknown>).sessionsPerWeek = 2;
+  (sub.mentorshipPlan as Record<string, unknown>).durationInMonths = 1;
   paid.appointment.occurrences = [
     { ...paid.appointment.occurrences[0], isTentative: false },
   ];
@@ -398,7 +395,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
     appointment: {
       ...base.appointment,
       appointmentType: "WEBINAR",
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-1",
         status: "SCHEDULED",
@@ -482,7 +479,7 @@ function endedConsultationDetail(): TAppointmentDetail {
       organizationId: null,
       organization: null,
       deletedAt: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,

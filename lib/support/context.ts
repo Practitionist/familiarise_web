@@ -120,9 +120,9 @@ export async function buildSupportContext(
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: { title: true, consultantProfile: USER_ID },
           },
         },
@@ -130,7 +130,7 @@ export async function buildSupportContext(
       // A paid trial's expert is its plan's author, as `sessionHostUserIds` reads it.
       trial: {
         select: {
-          subscriptionPlan: { select: { consultantProfile: USER_ID } },
+          mentorshipPlan: { select: { consultantProfile: USER_ID } },
         },
       },
       // #1580 C-P1-3 — an ACCEPTED collaborator is on the provider side too,
@@ -310,7 +310,7 @@ export async function buildSupportContext(
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??
-      appt.subscription?.subscriptionPlan?.title ??
+      appt.mentorship?.mentorshipPlan?.title ??
       appt.webinar?.webinarPlan?.title ??
       appt.class?.classPlan?.title ??
       null,

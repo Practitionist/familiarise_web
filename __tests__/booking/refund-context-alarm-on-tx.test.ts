@@ -31,7 +31,7 @@ it("records the alarm with the transaction client it was handed", async () => {
         id: "appt-1",
         cancellationPolicy: null,
         payment: [payment("pay-1"), payment("pay-2")],
-        subscription: null,
+        mentorship: null,
         occurrences: [],
       })),
     },
