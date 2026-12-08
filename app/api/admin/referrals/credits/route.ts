@@ -17,6 +17,7 @@ import { CreditSource, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { searchId, searchUserId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
@@ -41,6 +42,32 @@ const GetQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
+
+/** A credit matches a search on its whole id, its user's whole id, or the user's email, name or referral code. */
+function creditSearchWhere(q: string): Prisma.ReferralCreditWhereInput {
+  const qId = searchId(q);
+  const qUserId = searchUserId(q);
+  return {
+    OR: [
+      ...(qId ? [{ id: qId }] : []),
+      ...(qUserId ? [{ userId: qUserId }] : []),
+      { user: { email: { contains: q, mode: "insensitive" } } },
+      { user: { name: { contains: q, mode: "insensitive" } } },
+      {
+        user: {
+          referralCode: {
+            is: {
+              OR: [
+                { code: { contains: q, mode: "insensitive" } },
+                { customCode: { contains: q, mode: "insensitive" } },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+}
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("referrals.read");
@@ -76,26 +103,7 @@ export async function GET(req: NextRequest) {
     andConditions.push({ source });
   }
   if (q) {
-    andConditions.push({
-      OR: [
-        { id: { contains: q, mode: "insensitive" } },
-        { userId: { contains: q, mode: "insensitive" } },
-        { user: { email: { contains: q, mode: "insensitive" } } },
-        { user: { name: { contains: q, mode: "insensitive" } } },
-        {
-          user: {
-            referralCode: {
-              is: {
-                OR: [
-                  { code: { contains: q, mode: "insensitive" } },
-                  { customCode: { contains: q, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-        },
-      ],
-    });
+    andConditions.push(creditSearchWhere(q));
   }
 
   const now = new Date();

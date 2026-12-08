@@ -140,3 +140,32 @@ describe("validateWebhookMetadata — Better Auth user ids", () => {
     expect(parsed.userId).toBe(userId);
   });
 });
+
+describe("validateWebhookMetadata — uuid record ids", () => {
+  // Webinars, classes and plans already carry uuid ids next to cuids, and every id is a uuid after the cutover.
+  const id = "0193a8b2-5c4e-7abc-8def-0123456789ab";
+  const SLOT = { startsAt: NEW_KEYS.startsAt, endsAt: NEW_KEYS.endsAt };
+  const cases: Record<string, Record<string, string>> = {
+    CONSULTATION: { planId: id, ...SLOT },
+    SUBSCRIPTION: { planId: id, ...SLOT },
+    WEBINAR: { eventId: id },
+    CLASS: { eventId: id },
+    TRIAL: { planId: id, trialId: id, ...SLOT },
+  };
+
+  it.each(Object.entries(cases))("accepts them for %s", (type, fields) => {
+    expect(() =>
+      validateWebhookMetadata({
+        appointmentType: type,
+        userId: BASE.userId,
+        ...fields,
+      }),
+    ).not.toThrow();
+  });
+
+  it("still rejects a planId that is not an id", () => {
+    expect(() =>
+      validateWebhookMetadata({ ...BASE, planId: "not-an-id", ...SLOT }),
+    ).toThrow();
+  });
+});

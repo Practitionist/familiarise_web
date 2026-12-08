@@ -295,6 +295,7 @@ Where every file lives, how it is keyed, who can read it and which job cleans it
 - [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - The storage rule, the eight owner decisions on files and media, the Elluminar boundary, what the replay research found and what changed while building
 - [2026-12-07-money-fields-paise-suffix.md](./decisions/2026-12-07-money-fields-paise-suffix.md) - Every INR money field ends in `Paise`: the 30 fields, the five pull requests by model group, the column kept with `@map` until the cutover, JSON wire keys renamed end to end, and the options not chosen
 - [2026-12-08-domain-vocabulary-rename.md](./decisions/2026-12-08-domain-vocabulary-rename.md) - Rename C: the new names for every old domain word, the database names kept with `@@map` until the cutover, wire keys renamed end to end, and word 1 (the newsletter mailing list)
+- [2026-12-08-id-format-agnostic-code.md](./decisions/2026-12-08-id-format-agnostic-code.md) - The code accepts cuid and uuid ids alike before the UUIDv7 cutover: one id rule, whole-id search, 400 for a malformed public id, uncast raw SQL, and what the cutover baseline still changes
 
 ---
 
