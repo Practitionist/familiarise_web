@@ -18,7 +18,7 @@ Several models carry names from an older product. The schema says `Subscription`
 | `NewsletterSubscriber` and its enums | `NewsletterMailingListMember`, with `…Status` and `…Source` | Word 1. Built in this pull request.           |
 | `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2, in four pull requests.                |
 | `Subscription`                       | `Mentorship`, `MentorshipPlan`, `MentorshipContent`         | Word 3.                                       |
-| `ConsultantX` (nine models)          | `ExpertX`                                                   | Word 4.                                       |
+| `ConsultantX` (eight models)         | `ExpertX`                                                   | Word 4.                                       |
 | `UserRole` and `MemberRole`          | `PlatformRole` and `OrgRole`                                | Inside rename C, with no change in behaviour. |
 
 The order of the words is newsletter, consultee, subscription, consultant. The newsletter list goes first because it is the smallest and proves the recipe for the larger words.
@@ -112,6 +112,36 @@ None change in pull request 1. The interface already says "Learner" for the role
 | JSON keys that mirror the relation                       | `consulteeProfile` in a response that returns a `User`, `Membership`, `ConsultantReview` or `Trial` row               | `learnerProfile`                 |
 
 The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it (about 60 jest suites, the rest readers, seeds and docs); it is the same atomic exception as #3278. Local variables that held a relation (`const consulteeProfile = ...`) are renamed with it, because a shorthand property makes the key and the variable one token. Foreign keys (`consulteeProfileId`), the role values, route params and URLs are unchanged.
+
+## Word 4: the expert
+
+Word 4 renames the `Consultant…` models to `Expert…`. The table above says nine models; the schema has eight, and two enums (`ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`) carry the prefix too. Like word 2, it lands by Prisma surface, each pull request compiler-atomic and branched from `dev` after the one before merged.
+
+| Pull request | Surface                                                                                                                                                       | State |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The eight models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
+| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings` | Next  |
+| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                    | After |
+| 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                           | Last  |
+
+### Pull request 1: what changed
+
+| Kind                           | Old                                                                                                                                                                                        | New                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Models (table kept by `@@map`) | `ConsultantProfile`, `ConsultantReview`, `ConsultantReviewRevision`, `ConsultantEarnings`, `ConsultantPayout`, `ConsultantTaxInfo`, `ConsultantFeeWaiver`, `ConsultantProfileVerification` | `ExpertProfile`, `ExpertReview`, `ExpertReviewRevision`, `ExpertEarnings`, `ExpertPayout`, `ExpertTaxInfo`, `ExpertFeeWaiver`, `ExpertProfileVerification` |
+| Prisma accessors               | `prisma.consultantProfile`, `tx.consultantEarnings`, `db.consultantPayout`                                                                                                                 | `prisma.expertProfile`, `tx.expertEarnings`, `db.expertPayout`                                                                                             |
+| Generated types                | `Prisma.ConsultantProfileGetPayload`, `Prisma.ConsultantPayoutWhereInput`, the model types imported from `@prisma/client`                                                                  | `Prisma.ExpertProfileGetPayload`, `Prisma.ExpertPayoutWhereInput`, `ExpertProfile`                                                                         |
+| Delegate-shaped keys           | `Pick<Tx, "consultantEarnings">`, `Tx["consultantReview"]`, the `moneyResultExtensions` keys, jest mocks and string-keyed doubles such as `"consultantProfile.findUnique"`                 | the `expert…` names                                                                                                                                        |
+
+The pull request is over 150 files because Prisma removes the old delegate and the compiler then fails every reader of `prisma.consultantProfile` and every jest mock of it; it is the same atomic exception as #3278. A relation field keeps its name even when it has the same spelling as a delegate: `appointment.consultantProfile` and `{ include: { consultantProfile: true } }` stay, while `prisma.consultantProfile.findMany` becomes `prisma.expertProfile.findMany`. A nested relation write (`data: { consultantProfile: { create } }`) is a relation key, so it stays too.
+
+### What stays old on purpose
+
+The database: the sidecars, `$queryRaw` strings and the `@@map` strings keep `"ConsultantProfile"` and the other table names. Also unchanged, for the later pull requests or the post-cutover sweep: relation fields, foreign keys, enum names and values, route params and URLs, local variables, prose and comments. Two stored strings spell a model name and keep it: the audit `target.kind` values (`"ConsultantPayout"`, `"ConsultantEarnings"`, `"ConsultantFeeWaiver"`, `"ConsultantProfile"`, `"ConsultantReview"`, `"ConsultantProfileVerification"`) and the entity-ref prefix `consultantPayout:<id>`, because rows already carry them and the trace readers match on them.
+
+### Wire keys, vendor ids and copy
+
+No wire change: no JSON or query key is a model name, and every key that mirrors a relation or a foreign key keeps its spelling until pull requests 2 and 3. No vendor-facing id carries a model name.
 
 ## Alternatives not chosen
 
