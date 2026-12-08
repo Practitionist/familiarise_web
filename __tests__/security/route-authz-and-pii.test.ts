@@ -77,8 +77,7 @@ describe("consultant statutory PII is never returned by a bare include", () => {
 
   // The plan reads. Two of these are PUBLIC (middleware.ts lists
   // /api/plans/classes and /api/plans/webinars), the rest answer any signed-in
-  // user; all six served the whole ConsultantProfile row until 2026-09-11. The
-  // write handlers in the same files still include the caller's OWN profile, so
+  // user. Write handlers in the same files include the caller's OWN profile, so
   // only the GET slice is asserted.
   const PLAN_READS = [
     "app/api/plans/classes/route.ts",
