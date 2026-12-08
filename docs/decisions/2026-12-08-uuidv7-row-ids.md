@@ -37,10 +37,10 @@ A v7 id shows the millisecond it was made in its first 48 bits, and two ids mint
 ## Decisions
 
 1. **`newId()` mints every application row id.** `lib/ids/new-id.ts` implements RFC 9562 version 7 directly: the 48-bit `Date.now()` timestamp, version `7`, variant `10`, then a 32-bit counter (section 6.2, Method 1) seeded with 31 random bits each new millisecond and stepped by one within it, then 42 random bits. When the clock steps back it keeps the last timestamp and steps the counter; when the counter is exhausted it advances the timestamp by one millisecond. It draws randomness from `globalThis.crypto.getRandomValues`, so it runs in Node, the edge runtime and the browser. It is in the repository because no installed package exports a v7: the `uuid` package is not a dependency, Node 22 (the runtime on Netlify and in CI) has no `randomUUIDv7`, and Prisma's generator is internal.
-2. **Raw SQL inserts call `uuidv7()`, uncast.** `prisma/sql/uuidv7.sql` defines `public.uuidv7()` on Postgres 17 from the tested seven-line body: the bytes of a `gen_random_uuid()` with the first 48 bits overwritten by the clock and the version nibble set to 7. It pins `SET search_path = public, pg_temp` like every sidecar function. Postgres 18 ships `pg_catalog.uuidv7()`, and name lookup searches `pg_catalog` before `public`, so on 18 the same calls reach the built-in and the sidecar is dropped. The shim is not monotonic within one millisecond; none of its three callers needs that. The value is not cast to `text`: an `INSERT` assigns a `uuid` to a `text` column through the I/O conversion cast, and assigns it to a `uuid` column directly, so the statements work before and after the retype unchanged. A `uuidv7()::text` would fail against a `uuid` column ("column is of type uuid but expression is of type text").
+2. **Raw SQL inserts call `uuidv7()`, uncast.** `prisma/sql/uuidv7.sql` defines `public.uuidv7()` on Postgres 17 from the tested seven-line body: the bytes of a `gen_random_uuid()` with the first 48 bits overwritten by the clock and the version nibble set to 7. It pins `SET search_path = public, pg_temp` like every sidecar function. Postgres 18 ships `pg_catalog.uuidv7()`, and name lookup searches `pg_catalog` before `public`, so on 18 the same calls reach the built-in and the sidecar is dropped. The shim is not monotonic within one millisecond; none of its three callers needs that. The value is not cast to `text`: an `INSERT` assigns a `uuid` to a `text` column through the I/O conversion cast, and assigns it to a `uuid` column directly, so the statements work before and after the retype unchanged. Accepted on 8 December: an inserted value carries no cast, the column's type decides, and a `uuid` value assigned to a `text` column converts automatically.
 3. **Every random v4 left in application code is a secret, token, nonce or idempotency key, and says so.** Each one carries a one-line `// Random v4, not newId(): <why>.` comment, and the guard lists it with its reason (table below).
 4. **`scripts/ci/check-uuid-v4-mints.ts` refuses any other v4 mint.** It counts `randomUUID(`, `gen_random_uuid(` and `uuidv4(` in the code (not the comments) of every tracked `.ts`, `.tsx`, `.js`, `.mjs`, `.mts`, `.sql` and `.prisma` file outside tests, docs and prompts, and compares each file's count with its allowlist entry. A new mint in an unlisted file, an extra mint in a listed file and a stale entry all fail. It runs as the "Row-id guard" step of the CI `checks` job; `__tests__/agents/check-uuid-v4-mints.test.ts` holds the red cases and runs the guard over the repository.
-5. **The invitation id stays version 4.** `Invitation.id` is the token in the accept link (`/organizations/invite/<id>`, `GET /api/invitations/preview?token=<id>`), so it is a bearer secret as well as a row id. Making the row id v7 needs a separate random token column, which is a schema change for the cutover baseline and the owner to decide.
+5. **The invitation id stays version 4 until the cutover baseline.** `Invitation.id` is the token in the accept link (`/organizations/invite/<id>`, `GET /api/invitations/preview?token=<id>`), so today it is a bearer secret as well as a row id. Decided on 8 December: the baseline gives `Invitation` a separate random `token` column, which the link and the preview read, and the id becomes a v7 like every other row id.
 
 ### What each site became
 
@@ -81,11 +81,52 @@ What stays random v4, by reason (the guard's allowlist has the per-file counts):
 
 Worked example: a support agent attaches two files to one case in the same millisecond, 10:00:00.000 UTC on 8 December 2026 (`1796724000000`, hex `01a255188500`). The first `newId()` seeds the counter with a random 31-bit value, say `0x1234abcd`; the second steps it to `0x1234abce`. The ids are `01a25518-8500-7123-92af-34…` and `01a25518-8500-7123-92af-38…`: the same time prefix, then the counter, so the second sorts after the first and both rows append at the right edge of the `SupportCaseAttachment` primary-key index.
 
+## Rolling this out against live data
+
+The function goes in first and the code second, the expand-first order every live-data change follows here.
+
+1. **Function first, then code.** The owner applies the sidecar to the live database; after the owner's review, the orchestrator merges the code. Code from before this change never calls `uuidv7()`: it mints with `crypto.randomUUID()` and `gen_random_uuid()`, so a database that has the function serves it unchanged. `CREATE OR REPLACE FUNCTION` creates a catalog entry only; it takes no table lock and holds no data.
+2. **The owner's command**, run from a checkout of this pull request's branch, because `dev` has no `prisma/sql/uuidv7.sql` until the merge:
+
+   ```sh
+   npm run db:sidecars
+   ```
+
+   It replays every sidecar in one transaction per file, this one included, then `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` must report every object present, `uuidv7` among the functions. If a sidecar file stops on the 6-second statement limit, rerun it as `PG_QUERY_TIMEOUT_MS=60000 npm run db:sidecars`; the replay is idempotent.
+
+3. **Read-only verification** on the live database, before the merge:
+
+   ```sql
+   SELECT u AS id, substr(u::text, 15, 1) AS version_nibble
+   FROM (SELECT uuidv7() AS u) g;
+   -- version_nibble = '7'
+
+   SELECT p.proname, p.proconfig, p.provolatile
+   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'uuidv7';
+   -- proconfig = {"search_path=public, pg_temp"}, provolatile = 'v'
+   ```
+
+   Neither statement writes anything. The version is read from the text form, because `uuid_extract_version()` does not exist before Postgres 17 and the shared project runs 15.
+
+4. **If the order is reversed**, the three inserts fail on that database with `42883 function uuidv7() does not exist` until the function is applied:
+   - the parked-capture insert (`materialiseParkedCaptures`) runs inside the Razorpay webhook's transaction when a delivery reaches an order marked as a parked non-INR capture, so that delivery fails and Razorpay retries it;
+   - the review insert (`insertReviewForOpenedPurchaseTx`) fails, so a buyer's first review of a product does not save;
+   - the session-end stamp (`recordSessionEnds`) is caught by its own guard, which logs, reports once per process to Sentry and lets the sign-out or revocation finish, so those sessions' end rows are missing from the CERT-In access log.
+5. **Rollback** is a revert of the merged code. The function can stay: nothing else calls it, it holds no data, and dropping it is never needed for a rollback.
+6. **At the cutover** the same function body becomes part of the sidecar migration (step 5 of the cutover plan), ahead of any statement that could insert a row, so a database built from the migrations has it from the start. After a move to Postgres 18 it is dropped.
+
+**Rehearsal.** The order and the verification were rehearsed on throwaway Docker databases, never the shared one:
+
+- `postgres:17` with the schema from `prisma migrate diff --from-empty` and the real runner: `scripts/db/apply-sidecars.ts --all` applied every sidecar twice without error, and `scripts/ci/check-db-sidecars.ts` reported 213 objects present, `uuidv7` among 20 functions.
+- `postgres:15`, the shared project's major version: `prisma/sql/uuidv7.sql` applied twice, and the two verification statements above returned version nibble `7`, `proconfig = {"search_path=public, pg_temp"}` and `provolatile = 'v'`.
+- On both, 100,000 values were distinct with version `7` and variant `10`, and the uncast `uuidv7()` inserted into a `text` id column and a `uuid` id column alike, through `INSERT … SELECT` and a multi-row `INSERT … VALUES`.
+
 ## For the cutover baseline
 
 - **Schema defaults.** Every primary key takes `@default(uuid(7)) @db.Uuid`. `DigitalProductAsset.lineageId` (`@default(dbgenerated("(gen_random_uuid())::text"))`) becomes `@default(uuid(7))` too; remove its guard entry in the same change.
 - **The three raw inserts need no edit at the retype.** They already call `uuidv7()` without a cast. The shim must exist before the first of them runs on the new project, so the folded sidecar migration (step 5 of the cutover plan) includes `prisma/sql/uuidv7.sql`.
-- **The invitation token.** Decide whether `Invitation` gets a separate random `token` column so its row id can be v7 (decision 5).
+- **The invitation token (decided).** `Invitation` gets a random `token` column (`crypto.randomUUID()` or a longer random value, unique), the accept link and `GET /api/invitations/preview` look the invitation up by `token`, and `Invitation.id` takes `@default(uuid(7))`. Remove the `lib/enterprise/invitations.ts` guard entry and its comment in the same change (decision 5).
 - **The sign-up decoy.** Under Better Auth `generateId: "uuid"`, `ctx.context.generateId()` returns a random v4, while real user ids become Prisma's v7. The decoy in `lib/auth/core-policy.ts` must then be `newId()`, or a duplicate sign-up is told apart by its id's version digit.
 - **The invoice healer's starting point.** `lib/payments/billing/consumer-invoice-healer.ts` starts its scan at a random v4. Once every payment id is v7 (all beginning `019`), a random first hex digit lands past the newest id fifteen times in sixteen, so each run starts from the oldest payment. Pick the starting point inside the id range at the cutover.
 - **After Postgres 18.** Drop `prisma/sql/uuidv7.sql`, its `scripts/db/apply-sidecars.ts` and `scripts/db/sidecar-objects.ts` entries and its guard entry, then `DROP FUNCTION public.uuidv7()`. Until it is dropped, the shim is shadowed by `pg_catalog.uuidv7()` (standard search-path rule; not yet tested on an upgraded project).
@@ -107,3 +148,4 @@ Worked example: a support agent attaches two files to one case in the same milli
 
 - `crypto.randomUUID()` and `gen_random_uuid()` for row ids: superseded by `newId()` and `uuidv7()`.
 - Casting a minted SQL id to `text` (`gen_random_uuid()::text`): superseded by the uncast `uuidv7()`, which fits a `text` or a `uuid` column.
+- `uuidv7()::text` in the raw inserts, considered while the id columns are `text`: rejected, because a `text` value cannot be assigned to a `uuid` column, so every insert would fail after the retype.
