@@ -552,12 +552,12 @@ describe("a capture rejected for its amount opens no group room", () => {
           trial: null,
           webinar: {
             status: "SCHEDULED",
-            webinarPlan: { id: "wp1", consultantProfileId: "host1" },
+            webinarPlan: { id: "wp1", expertProfileId: "host1" },
           },
         },
       },
     });
-    userFindUnique.mockResolvedValue({ consultantProfileId: null });
+    userFindUnique.mockResolvedValue({ expertProfileId: null });
     consentFindFirst.mockResolvedValue({ id: "consent1" });
     const seat: Row = {
       id: "held-seat1",

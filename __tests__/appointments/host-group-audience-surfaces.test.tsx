@@ -59,7 +59,7 @@ const webinar = {
     webinarPlan: {
       id: "wp_1",
       title: "Expert Workshop Webinar",
-      consultantProfileId: OWNER,
+      expertProfileId: OWNER,
       expertProfile: owner,
     },
   },
@@ -77,7 +77,7 @@ const klass = {
     classPlan: {
       id: "clp_1",
       title: "System Design Cohort",
-      consultantProfileId: OWNER,
+      expertProfileId: OWNER,
       expertProfile: owner,
     },
   },

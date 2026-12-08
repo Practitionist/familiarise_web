@@ -58,7 +58,7 @@ const tx = {
   ...quietBookingModels(),
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {

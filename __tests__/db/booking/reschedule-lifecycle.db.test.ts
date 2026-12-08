@@ -88,7 +88,7 @@ async function paidConsultation(startsAt = hoursAhead(24 * 5)) {
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, startsAt };
@@ -339,7 +339,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
     const live = await post(reschedule, "/reschedule", unpaid.appointmentId);
@@ -432,7 +432,7 @@ describe("a release spanning two plan weeks", () => {
         startsAt: second,
         endsAt: new Date(second.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "SCHEDULED",
       },
     });
@@ -440,7 +440,7 @@ describe("a release spanning two plan weeks", () => {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
     const live = () =>

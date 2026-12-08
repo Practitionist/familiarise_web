@@ -112,7 +112,7 @@ const mockDb = {
         consultation: null,
         mentorship: null,
         webinar: {
-          webinarPlan: { consultantProfileId: null, collaborators: [] },
+          webinarPlan: { expertProfileId: null, collaborators: [] },
         },
         class: null,
         payment: [{ hostOrganizationId: "org-host" }],

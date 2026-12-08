@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
 
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: user.expertProfile.id,
+      expertProfileId: user.expertProfile.id,
       notes: notes || "Resubmission after addressing feedback",
       documentIds: documentIds ?? [],
       carryOver: true,

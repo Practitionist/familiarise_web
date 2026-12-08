@@ -139,7 +139,7 @@ const CLAIM_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: {
         select: { userId: true, user: { select: { name: true } } },
       },
@@ -190,7 +190,7 @@ export interface NoShowClaim {
   occurrenceIds: string[];
   /** Their booked times, which an outage declared since the verdict must not overlap. */
   windows: { startsAt: Date; endsAt: Date }[];
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consulteeUserId: string;
   consultantName: string;
@@ -321,7 +321,7 @@ export function judgeNoShowClaim(
         startsAt: o.startsAt,
         endsAt: o.endsAt,
       })),
-      consultantProfileId: row.consultationPlan.consultantProfileId,
+      expertProfileId: row.consultationPlan.expertProfileId,
       consultantUserId,
       consulteeUserId,
       consultantName:
@@ -564,7 +564,7 @@ export async function claimNoShowTx(
   // One another door already owes is reported instead (first writer wins).
   const held = await stampOwedOrHeld(tx, noShowRefundOwed(claim.payment.id));
   await recordExpertStrike(tx, {
-    consultantProfileId: claim.consultantProfileId,
+    expertProfileId: claim.expertProfileId,
     organizationId: claim.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: claim.appointmentId,

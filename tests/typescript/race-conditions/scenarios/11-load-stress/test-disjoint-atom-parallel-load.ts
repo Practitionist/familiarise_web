@@ -76,7 +76,7 @@ async function runTest() {
     slots.map((slot, index) =>
       attemptIntervalBooking({
         userId: generateUserId(index + 1),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: slot,
       }),
     ),

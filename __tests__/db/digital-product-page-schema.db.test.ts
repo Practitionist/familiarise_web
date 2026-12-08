@@ -12,7 +12,7 @@ async function seedProduct() {
   const host = await seedHost();
   return prisma.digitalProduct.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       title: "Database tier product",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",

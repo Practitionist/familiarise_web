@@ -14,14 +14,14 @@ import {
 } from "@/lib/collaborators/availability";
 
 function makeDb(opts: {
-  collaborators: Array<{ name: string | null; consultantProfileId: string }>;
+  collaborators: Array<{ name: string | null; expertProfileId: string }>;
   conflictForProfileIds?: string[];
 }) {
   return {
     collaborator: {
       findMany: jest.fn().mockResolvedValue(
         opts.collaborators.map((c) => ({
-          consultantProfileId: c.consultantProfileId,
+          expertProfileId: c.expertProfileId,
           expertProfile: { user: { name: c.name } },
         })),
       ),
@@ -32,9 +32,9 @@ function makeDb(opts: {
         // shapes (consultation/subscription/webinar/class owner, plus webinar/
         // class collaborator). Extract from ALL of them so a regression in any
         // shape — notably the collaborator predicates — is actually exercised.
-        type Owned = { consultantProfileId?: string };
+        type Owned = { expertProfileId?: string };
         type Collab = {
-          collaborators?: { some?: { consultantProfileId?: string } };
+          collaborators?: { some?: { expertProfileId?: string } };
         };
         type Clause = {
           consultation?: { consultationPlan?: Owned };
@@ -43,12 +43,12 @@ function makeDb(opts: {
           class?: { classPlan?: Owned & Collab };
         };
         const profileIdOf = (c: Clause): string | undefined =>
-          c.consultation?.consultationPlan?.consultantProfileId ??
-          c.mentorship?.mentorshipPlan?.consultantProfileId ??
-          c.webinar?.webinarPlan?.consultantProfileId ??
-          c.webinar?.webinarPlan?.collaborators?.some?.consultantProfileId ??
-          c.class?.classPlan?.consultantProfileId ??
-          c.class?.classPlan?.collaborators?.some?.consultantProfileId;
+          c.consultation?.consultationPlan?.expertProfileId ??
+          c.mentorship?.mentorshipPlan?.expertProfileId ??
+          c.webinar?.webinarPlan?.expertProfileId ??
+          c.webinar?.webinarPlan?.collaborators?.some?.expertProfileId ??
+          c.class?.classPlan?.expertProfileId ??
+          c.class?.classPlan?.collaborators?.some?.expertProfileId;
         // #1319 — the commitment clauses moved under `appointment.AND[0]` so
         // the occupancy predicate can own `appointment.OR`.
         const orClauses: Clause[] = where.appointment.AND[0].OR;
@@ -79,7 +79,7 @@ describe("assertCollaboratorsAvailable", () => {
 
   it("resolves when accepted co-hosts have no overlapping commitment", async () => {
     const db = makeDb({
-      collaborators: [{ name: "Alice", consultantProfileId: "p1" }],
+      collaborators: [{ name: "Alice", expertProfileId: "p1" }],
     });
     await expect(
       assertCollaboratorsAvailable(db as never, base),
@@ -89,8 +89,8 @@ describe("assertCollaboratorsAvailable", () => {
   it("throws naming the clashing co-host(s)", async () => {
     const db = makeDb({
       collaborators: [
-        { name: "Alice", consultantProfileId: "p1" },
-        { name: "Bob", consultantProfileId: "p2" },
+        { name: "Alice", expertProfileId: "p1" },
+        { name: "Bob", expertProfileId: "p2" },
       ],
       conflictForProfileIds: ["p2"],
     });
@@ -104,7 +104,7 @@ describe("assertCollaboratorsAvailable", () => {
 
   it("excludes the event's own appointment from the conflict scan", async () => {
     const db = makeDb({
-      collaborators: [{ name: "Alice", consultantProfileId: "p1" }],
+      collaborators: [{ name: "Alice", expertProfileId: "p1" }],
     });
     await assertCollaboratorsAvailable(db as never, {
       ...base,
@@ -126,7 +126,7 @@ describe("assertCollaboratorsAvailable", () => {
    */
   it("counts a live tentative hold and ignores a dead one", async () => {
     const db = makeDb({
-      collaborators: [{ name: "Alice", consultantProfileId: "p1" }],
+      collaborators: [{ name: "Alice", expertProfileId: "p1" }],
     });
     await assertCollaboratorsAvailable(db as never, base);
     const where = db.appointmentOccurrence.findFirst.mock.calls[0][0].where;

@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     if (!query.ok) return query.response;
     const {
       learnerProfileId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startDateStr,
       endDateStr,
       unscheduled,
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
       classes = await prisma.class.findMany({
         where: {
           classPlan: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             ...(classPlanOrgWhere ?? {}),
           },
           ...dateFilter,

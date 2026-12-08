@@ -62,7 +62,7 @@ async function readProfile(userId: string) {
 /** The PAN state the 194-O rate reads, and the names the Verify PAN door compares. */
 async function readPanState(consultantProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: { panEncrypted: true, panLast4: true, panVerified: true },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
@@ -162,7 +162,7 @@ export async function readUser360(userId: string) {
   const verifications = await section("verifications", () =>
     consultantProfileId
       ? prisma.expertProfileVerification.findMany({
-          where: { consultantProfileId },
+          where: { expertProfileId: consultantProfileId },
           orderBy: [{ submittedAt: "desc" }, { id: "asc" }],
           take: TAKE,
           select: {

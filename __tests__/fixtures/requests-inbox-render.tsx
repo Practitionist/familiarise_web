@@ -36,7 +36,7 @@ export async function readInboxPayload(): Promise<RequestsInboxPayload> {
   return JSON.parse(
     JSON.stringify(
       await readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "consultation",
         sort: "priority",
         page: 1,
@@ -53,7 +53,7 @@ export function mountInbox(payload: RequestsInboxPayload, staleTime = 0): void {
   });
   client.setQueryData(
     inboxQueryKey({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       scope: "personal",
       type: "consultation",
       chip: null,
@@ -66,7 +66,7 @@ export function mountInbox(payload: RequestsInboxPayload, staleTime = 0): void {
   );
   render(
     <QueryClientProvider client={client}>
-      <RequestsInbox consultantProfileId={CP} viewerZone="Asia/Kolkata" />
+      <RequestsInbox expertProfileId={CP} viewerZone="Asia/Kolkata" />
     </QueryClientProvider>,
   );
 }

@@ -83,7 +83,7 @@ const operator = {
   image: null,
   role: "STAFF",
   learnerProfileId: "cp_operator",
-  consultantProfileId: null,
+  expertProfileId: null,
 } as unknown as User;
 const learnerUser = {
   ...operator,

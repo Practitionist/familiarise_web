@@ -69,7 +69,7 @@ export type WithdrawableRequest = {
       mentorshipPlan: ExpertUser;
     } | null;
     trial: {
-      consultantProfileId: string;
+      expertProfileId: string;
       learnerProfile: { userId: string };
     } | null;
   };

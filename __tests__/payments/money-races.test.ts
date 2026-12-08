@@ -159,7 +159,7 @@ const openDispute = () =>
 
 const activeHolds = (earningId: unknown) =>
   state.holds.filter(
-    (h) => h.consultantEarningsId === earningId && h.releasedAt === undefined,
+    (h) => h.expertEarningsId === earningId && h.releasedAt === undefined,
   );
 
 /** An earning is HELD or BATCHED, never both, and each state carries its own link. */

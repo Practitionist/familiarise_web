@@ -12,10 +12,10 @@
  * access is recorded, so a signing failure never closes the refund window.
  */
 jest.mock("server-only", () => ({}));
-type Viewer = { id: string; consultantProfileId: string | null; role: string };
+type Viewer = { id: string; expertProfileId: string | null; role: string };
 let mockViewer: Viewer = {
   id: "buyer_1",
-  consultantProfileId: null,
+  expertProfileId: null,
   role: "USER",
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -58,7 +58,7 @@ interface Asset {
   mimeType: string;
   durationSeconds: number | null;
   product: {
-    consultantProfileId: string;
+    expertProfileId: string;
     takenDownAt: Date | null;
     allowVideoDownload: boolean;
   };
@@ -195,7 +195,7 @@ const asset = (
   mimeType,
   durationSeconds: 3 * 3600,
   product: {
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
     takenDownAt: null,
     allowVideoDownload: false,
   },
@@ -228,7 +228,7 @@ beforeEach(() => {
     now: mockClock,
     doNotFake: ["nextTick", "setImmediate"],
   });
-  mockViewer = { id: "buyer_1", consultantProfileId: null, role: "USER" };
+  mockViewer = { id: "buyer_1", expertProfileId: null, role: "USER" };
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
 afterEach(() => jest.useRealTimers());
@@ -256,12 +256,12 @@ describe("play", () => {
     expect(refunded.status).toBe(403);
     expect((await refunded.json()).code).toBe("NOT_ENTITLED");
 
-    mockViewer = { id: "stranger", consultantProfileId: null, role: "USER" };
+    mockViewer = { id: "stranger", expertProfileId: null, role: "USER" };
     expect((await call(play)).status).toBe(403);
 
-    mockViewer = { id: "owner", consultantProfileId: "cp_owner", role: "USER" };
+    mockViewer = { id: "owner", expertProfileId: "cp_owner", role: "USER" };
     expect((await call(play)).status).toBe(200);
-    mockViewer = { id: "ops", consultantProfileId: null, role: "ADMIN" };
+    mockViewer = { id: "ops", expertProfileId: null, role: "ADMIN" };
     expect((await call(play)).status).toBe(200);
     // The owner and operators leave no access row; the buyer left one.
     expect(mockDownloads).toHaveLength(1);

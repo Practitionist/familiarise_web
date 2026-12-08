@@ -34,7 +34,7 @@ describe("digital_product_single_owner", () => {
     const host = await seedHost();
     const org = await seedOrg();
     await expect(
-      product({ consultantProfileId: host.consultantProfileId }),
+      product({ expertProfileId: host.expertProfileId }),
     ).resolves.toHaveProperty("id");
     await expect(product({ organizationId: org.id })).resolves.toHaveProperty(
       "id",
@@ -47,7 +47,7 @@ describe("digital_product_single_owner", () => {
     await expect(product({})).rejects.toThrow(/digital_product_single_owner/);
     await expect(
       product({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         organizationId: org.id,
       }),
     ).rejects.toThrow(/digital_product_single_owner/);
@@ -56,12 +56,12 @@ describe("digital_product_single_owner", () => {
   it("refuses an update that leaves the product without an owner", async () => {
     const host = await seedHost();
     const { id } = await product({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     });
     await expect(
       prisma.digitalProduct.update({
         where: { id },
-        data: { consultantProfileId: null },
+        data: { expertProfileId: null },
       }),
     ).rejects.toThrow(/digital_product_single_owner/);
   }, 30_000);
@@ -73,7 +73,7 @@ describe("digital_product_org_visibility", () => {
     const org = await seedOrg();
     await expect(
       product({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         visibility: "PUBLIC",
       }),
     ).resolves.toHaveProperty("id");
@@ -82,7 +82,7 @@ describe("digital_product_org_visibility", () => {
     ).resolves.toHaveProperty("id");
     await expect(
       product({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         visibility: "ORG_ONLY",
       }),
     ).rejects.toThrow(/digital_product_org_visibility/);

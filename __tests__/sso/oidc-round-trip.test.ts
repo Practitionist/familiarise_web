@@ -111,7 +111,7 @@ jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
 jest.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipRoleEffects: async () => ({
     learnerProfileId: "consultee_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     payoutRecipient: "SELF",
   }),
 }));
@@ -361,7 +361,7 @@ it("signs a user in through the IdP, creates the session and JIT-joins the org",
       role: "LEARNER",
       status: "ACTIVE",
       learnerProfileId: "consultee_1",
-      consultantProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
     },
   ]);

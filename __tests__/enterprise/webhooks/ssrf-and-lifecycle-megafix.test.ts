@@ -377,7 +377,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     const txStub = {
       ...supportScrubModels(),
       user: {
-        findUnique: jest.fn().mockResolvedValue({ consultantProfileId: null }),
+        findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
       membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },

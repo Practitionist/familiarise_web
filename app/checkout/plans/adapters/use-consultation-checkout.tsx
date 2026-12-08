@@ -374,7 +374,7 @@ export function useConsultationCheckout(
           }
         : null,
     missingMessage: null,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     header: {
       user: userDetails,
       headline: consultantDetails?.headline || "Consultant",

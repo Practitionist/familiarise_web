@@ -24,7 +24,7 @@ async function readActiveFeeWaivers(userId: string) {
   if (!profile) return [];
   const rows = await prisma.expertFeeWaiver.findMany({
     where: {
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       sessionsRemaining: { gt: 0 },
       expiresAt: { gt: new Date() },
     },

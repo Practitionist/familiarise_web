@@ -36,7 +36,7 @@ jest.mock("@/lib/reviews", () => ({
   resolveRatingCausePatch: () => ({}),
   resolveReviewableSession: async () => ({
     appointmentId: "appt_held",
-    consultantProfileId: "cp_michael",
+    expertProfileId: "cp_michael",
     track: "ONE_TO_ONE",
     ratingUnitId: null,
     title: "Career consultation",
@@ -64,7 +64,7 @@ function createdRow(verificationStatus: string, deletedAt: Date | null) {
     rating: 5,
     reviewDescription: null,
     isAnonymous: false,
-    consultantProfileId: "cp_michael",
+    expertProfileId: "cp_michael",
     updatedAt: new Date("2026-11-20T10:00:00.000Z"),
     replyDeletedAt: null,
     excludedFromAggregateAt: null,

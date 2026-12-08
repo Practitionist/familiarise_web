@@ -57,7 +57,7 @@ const expiredRow = (
   type: "consultation",
   title: "Career chat",
   consultantName: "Asha Rao",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertPublic: true,
   history: [{ fromStatus, toStatus: "EXPIRED", createdAt }],
 });

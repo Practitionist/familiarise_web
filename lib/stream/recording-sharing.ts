@@ -32,14 +32,14 @@ import {
 
 interface Actor {
   role: string | null | undefined;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
 }
 
 /** The plan predicate the batch and run update routes use: the owner, or ADMIN/STAFF. */
 function managedPlan(actor: Actor) {
   return isPrivileged(actor.role)
     ? {}
-    : { consultantProfileId: actor.consultantProfileId ?? "__none__" };
+    : { expertProfileId: actor.expertProfileId ?? "__none__" };
 }
 
 /** A run that has started a session that was not cancelled or moved. */

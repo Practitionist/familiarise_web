@@ -27,7 +27,7 @@ const STORED_COLLABORATOR = {
   status: "ACCEPTED",
   revenueShareBps: 4000,
   invitedById: "host-profile",
-  consultantProfileId: "cohost-profile",
+  expertProfileId: "cohost-profile",
 };
 
 type Select = Record<string, unknown>;
@@ -81,7 +81,7 @@ describe("appointments list by audience", () => {
   it("a collaborator's list row names each co-host's role and never a share", async () => {
     seedList();
     const { rows } = await readConsultantAppointmentsPage({
-      consultantProfileId: "crew-profile",
+      expertProfileId: "crew-profile",
       scope: { kind: "personal" },
     });
     const cohost = (
@@ -92,7 +92,7 @@ describe("appointments list by audience", () => {
     expect(cohost).toEqual({
       id: "collab-1",
       role: "CO_HOST",
-      consultantProfileId: "cohost-profile",
+      expertProfileId: "cohost-profile",
     });
     expect(cohost).not.toHaveProperty("revenueShareBps");
     expect(cohost).not.toHaveProperty("invitedById");

@@ -34,7 +34,7 @@ import {
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 
-const PLAN_OWNER_SELECT = { select: { consultantProfileId: true } } as const;
+const PLAN_OWNER_SELECT = { select: { expertProfileId: true } } as const;
 
 const REOPEN_SELECT = {
   id: true,
@@ -50,7 +50,7 @@ const REOPEN_SELECT = {
       endsAt: true,
       completionStatus: true,
       deletedAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       appointment: {
         select: {
           deletedAt: true,
@@ -63,19 +63,19 @@ const REOPEN_SELECT = {
           webinar: {
             select: {
               status: true,
-              webinarPlan: { select: { id: true, consultantProfileId: true } },
+              webinarPlan: { select: { id: true, expertProfileId: true } },
             },
           },
           class: {
             select: {
               status: true,
-              classPlan: { select: { id: true, consultantProfileId: true } },
+              classPlan: { select: { id: true, expertProfileId: true } },
             },
           },
           trial: {
             select: {
               status: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               mentorshipPlan: PLAN_OWNER_SELECT,
             },
           },
@@ -90,43 +90,43 @@ async function isAuthorizedReopenHost(
   occurrenceConsultantProfileId: string | null | undefined,
   appt: {
     consultation?: {
-      consultationPlan?: { consultantProfileId?: string | null } | null;
+      consultationPlan?: { expertProfileId?: string | null } | null;
     } | null;
     mentorship?: {
-      mentorshipPlan?: { consultantProfileId?: string | null } | null;
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: {
         id: string;
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
       } | null;
     } | null;
     class?: {
       classPlan?: {
         id: string;
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
       } | null;
     } | null;
     trial?: {
-      consultantProfileId?: string | null;
-      mentorshipPlan?: { consultantProfileId?: string | null } | null;
+      expertProfileId?: string | null;
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
   },
 ): Promise<boolean> {
   const userRecord = await prisma.user.findUnique({
     where: { id: userId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
-  const profileId = userRecord?.consultantProfileId;
+  const profileId = userRecord?.expertProfileId;
   if (!profileId) return false;
 
   const planOwnerId =
-    appt.consultation?.consultationPlan?.consultantProfileId ??
-    appt.mentorship?.mentorshipPlan?.consultantProfileId ??
-    appt.webinar?.webinarPlan?.consultantProfileId ??
-    appt.class?.classPlan?.consultantProfileId ??
-    appt.trial?.consultantProfileId ??
-    appt.trial?.mentorshipPlan?.consultantProfileId ??
+    appt.consultation?.consultationPlan?.expertProfileId ??
+    appt.mentorship?.mentorshipPlan?.expertProfileId ??
+    appt.webinar?.webinarPlan?.expertProfileId ??
+    appt.class?.classPlan?.expertProfileId ??
+    appt.trial?.expertProfileId ??
+    appt.trial?.mentorshipPlan?.expertProfileId ??
     null;
 
   if (
@@ -142,7 +142,7 @@ async function isAuthorizedReopenHost(
 
   const collab = await prisma.collaborator.findFirst({
     where: {
-      consultantProfileId: profileId,
+      expertProfileId: profileId,
       status: "ACCEPTED",
       expertProfile: { deletedAt: null },
       ...(webinarPlanId ? { webinarPlanId } : { classPlanId }),
@@ -250,7 +250,7 @@ export async function POST(
 
     const isAuthorizedHost = await isAuthorizedReopenHost(
       user.id,
-      meeting.occurrence.consultantProfileId,
+      meeting.occurrence.expertProfileId,
       meeting.occurrence.appointment,
     );
 

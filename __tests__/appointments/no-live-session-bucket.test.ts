@@ -80,7 +80,7 @@ describe("bookings with no live session", () => {
         mentorshipPlan: {
           id: "plan-s",
           title: "Weekly coaching",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           expertProfile: {
             id: "cp-1",
             userId: "u-cp",

@@ -22,35 +22,35 @@ export async function getConsultantProfileId(
       const event = await prisma.consultation.findUnique({
         where: { id: eventId },
         select: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.consultationPlan?.consultantProfileId ?? null;
+      return event?.consultationPlan?.expertProfileId ?? null;
     }
     case "subscription": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
-          mentorshipPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.mentorshipPlan?.consultantProfileId ?? null;
+      return event?.mentorshipPlan?.expertProfileId ?? null;
     }
     case "webinar": {
       const event = await prisma.webinar.findUnique({
         where: { id: eventId },
         select: {
-          webinarPlan: { select: { consultantProfileId: true } },
+          webinarPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.webinarPlan?.consultantProfileId ?? null;
+      return event?.webinarPlan?.expertProfileId ?? null;
     }
     case "class": {
       const event = await prisma.class.findUnique({
         where: { id: eventId },
-        select: { classPlan: { select: { consultantProfileId: true } } },
+        select: { classPlan: { select: { expertProfileId: true } } },
       });
-      return event?.classPlan?.consultantProfileId ?? null;
+      return event?.classPlan?.expertProfileId ?? null;
     }
     default:
       return null;

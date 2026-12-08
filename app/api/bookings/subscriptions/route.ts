@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
   const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -70,10 +70,12 @@ export async function GET(request: NextRequest) {
     if (!isPrivileged(session.user.role)) {
       const ownershipArms: Prisma.MentorshipWhereInput[] = [];
       if (consultantProfileId) {
-        if (consultantProfileId !== session.user.consultantProfileId) {
+        if (consultantProfileId !== session.user.expertProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ mentorshipPlan: { consultantProfileId } });
+        ownershipArms.push({
+          mentorshipPlan: { expertProfileId: consultantProfileId },
+        });
       }
       if (learnerProfileId) {
         if (learnerProfileId !== session.user.learnerProfileId) {
@@ -83,10 +85,10 @@ export async function GET(request: NextRequest) {
       }
       if (ownershipArms.length === 0) {
         // No explicit side → union whichever profiles the session carries.
-        if (session.user.consultantProfileId) {
+        if (session.user.expertProfileId) {
           ownershipArms.push({
             mentorshipPlan: {
-              consultantProfileId: session.user.consultantProfileId,
+              expertProfileId: session.user.expertProfileId,
             },
           });
         }
@@ -105,7 +107,7 @@ export async function GET(request: NextRequest) {
       // Privileged users can filter by any profile
       if (consultantProfileId) {
         whereClause.mentorshipPlan = {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         };
       }
 
@@ -166,7 +168,7 @@ export async function GET(request: NextRequest) {
               durationInMonths: true,
               sessionDurationInHours: true,
               totalSessions: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
@@ -267,7 +269,7 @@ export async function PATCH(request: NextRequest) {
     const isConsultant =
       !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
       existingSubscription.mentorshipPlan.expertProfile.id ===
-        session.user.consultantProfileId;
+        session.user.expertProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;

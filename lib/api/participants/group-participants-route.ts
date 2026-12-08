@@ -108,8 +108,8 @@ function buildPlanAccessClauses(
   return {
     OR: [
       // The plan's own expert, on an organisation's plan only while its active expert.
-      ...(session.user.consultantProfileId
-        ? [managedAsNamedExpertWhere(session.user.consultantProfileId)]
+      ...(session.user.expertProfileId
+        ? [managedAsNamedExpertWhere(session.user.expertProfileId)]
         : []),
       {
         organization: {
@@ -128,8 +128,7 @@ function buildPlanAccessClauses(
             {
               collaborators: {
                 some: {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
                   expertProfile: { deletedAt: null },
@@ -350,7 +349,7 @@ async function canOrganiserRemoveParticipant(
 ): Promise<boolean> {
   if (
     (staffBypass && isPrivileged(session.user.role)) ||
-    Boolean(session.user.consultantProfileId)
+    Boolean(session.user.expertProfileId)
   ) {
     return true;
   }
@@ -480,13 +479,13 @@ async function canRemoveForConduct(
   appointmentId: string,
   db: PrismaLike = prisma,
 ): Promise<boolean> {
-  const profileId = session.user.consultantProfileId ?? null;
+  const profileId = session.user.expertProfileId ?? null;
   const planSelect = {
-    consultantProfileId: true,
+    expertProfileId: true,
     organizationId: true,
     collaborators: {
       where: {
-        consultantProfileId: profileId ?? "__none__",
+        expertProfileId: profileId ?? "__none__",
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
         expertProfile: { deletedAt: null },
@@ -507,7 +506,7 @@ async function canRemoveForConduct(
   if (isPrivileged(session.user.role)) return true;
   if (
     profileId &&
-    plan.consultantProfileId === profileId &&
+    plan.expertProfileId === profileId &&
     !(await orgPlanEditRefusal(db, plan, profileId))
   ) {
     return true;

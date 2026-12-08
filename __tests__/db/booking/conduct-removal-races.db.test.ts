@@ -353,7 +353,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   // A collaboration is born an invitation; the accept is its own write.
   const invitation = await prisma.collaborator.create({
     data: {
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       collaboratorType: "WEBINAR",
       webinarPlanId: webinar.planId,
       role: "CO_HOST",
@@ -368,7 +368,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   sessionUser.current = {
     id: cohost.userId,
     role: "CONSULTANT",
-    consultantProfileId: profile.id,
+    expertProfileId: profile.id,
   };
   mockBeforeLock.run = () =>
     prisma.collaborator.update({

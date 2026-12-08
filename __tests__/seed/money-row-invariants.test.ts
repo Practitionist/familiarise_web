@@ -120,7 +120,7 @@ describe("seeded payouts", () => {
 
   it("a COMPLETED payout's journal balances: Dr CONSULTANT_PAYABLE == Cr CASH", () => {
     const postings = buildSeedPayoutPostings({
-      consultantProfileId: "cprof_1",
+      expertProfileId: "cprof_1",
       amountPaise: 250_000,
     });
     const debits = postings

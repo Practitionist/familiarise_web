@@ -16,7 +16,7 @@ Every route needs a signed-in session (401 `UNAUTHORIZED` otherwise). Bodies and
 | Route                                                       | Who                                                     | Body                                                                                        | Success                                                                                                     |
 | ----------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `GET /api/collaborations/{webinar\|class}/[planId]`         | A manager, a collaborator or an invitee of the plan.    | None                                                                                        | `{ data: CollaboratorView[], viewer, canManage }`, projected for the caller.                                |
-| `POST /api/collaborations/{webinar\|class}/[planId]`        | A manager who may write.                                | `{ consultantProfileId, role, sharePercent }`                                               | 201 `{ data }`, the new `PENDING` row.                                                                      |
+| `POST /api/collaborations/{webinar\|class}/[planId]`        | A manager who may write.                                | `{ expertProfileId, role, sharePercent }`                                                   | 201 `{ data }`, the new `PENDING` row.                                                                      |
 | `PATCH /api/collaborations/{webinar\|class}/[planId]/[id]`  | A manager who may write.                                | `{ role?, sharePercent? }`, at least one.                                                   | `{ data }`. Pending rows only.                                                                              |
 | `DELETE /api/collaborations/{webinar\|class}/[planId]/[id]` | A manager (any row), or a collaborator (their own row). | None                                                                                        | `{ data }`, the ended row.                                                                                  |
 | `PATCH /api/collaborations/[id]/respond`                    | The invited expert.                                     | `{ response: "ACCEPTED", seenTerms: { role, sharePercent } }` or `{ response: "DECLINED" }` | `{ data }`.                                                                                                 |
@@ -65,7 +65,7 @@ sequenceDiagram
     participant S as inviteCollaborator
     participant DB as Postgres
 
-    M->>R: consultantProfileId, role, sharePercent
+    M->>R: expertProfileId, role, sharePercent
     R->>R: resolve the viewer, require a manager who may write
     R->>R: parse the body, then apply the invite rate limit
     R->>S: invite

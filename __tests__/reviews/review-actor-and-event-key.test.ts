@@ -102,7 +102,7 @@ describe("reply takedown attribution (#1562)", () => {
     deletedAt: null,
     replyDeletedAt: null,
     replyRemovedBy: null,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     expertProfile: { userId: "consultant-user" },
   };
   const call = () =>

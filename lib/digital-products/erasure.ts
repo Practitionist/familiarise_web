@@ -19,7 +19,7 @@ export async function scrubDigitalProductsTx(
   now: Date,
 ): Promise<
   {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     slug: string;
     organization?: { slug: string } | null;
   }[]
@@ -27,7 +27,7 @@ export async function scrubDigitalProductsTx(
   const ownProducts = { expertProfile: { userId } };
   const onSale = await tx.digitalProduct.findMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },
-    select: { consultantProfileId: true, slug: true },
+    select: { expertProfileId: true, slug: true },
   });
   await tx.digitalProduct.updateMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },
@@ -56,7 +56,7 @@ export async function scrubDigitalProductsTx(
     select: {
       product: {
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           slug: true,
           organization: { select: { slug: true } },
         },

@@ -183,7 +183,7 @@ function noShowCandidate(payment: {
     id: "cons-1",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       expertProfile: {
         userId: CONSULTANT_USER,
         user: { name: "Consultant" },
@@ -235,7 +235,7 @@ function proposedClaimRow(payment: { id: string }) {
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       expertProfile: {
         userId: CONSULTANT_USER,
         user: { name: "Consultant" },

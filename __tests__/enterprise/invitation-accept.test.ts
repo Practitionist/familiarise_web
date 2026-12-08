@@ -97,7 +97,7 @@ describe("who-is-acting identity gates (#819)", () => {
       applyMembershipRoleEffects(tx, { userId: "u-1", role: "LEARNER" }),
     ).resolves.toEqual({
       learnerProfileId: "cp-1",
-      consultantProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
     });
     expect(upsert).toHaveBeenCalledWith(

@@ -26,7 +26,7 @@ const tx = {
         {
           startsAt: START,
           endsAt: new Date(START.getTime() + 3_600_000),
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
         },
       ],
     }),

@@ -170,7 +170,7 @@ async function paidSeat(price = SEAT) {
   const payment = seat.payment!;
   const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: webinar.host.consultantProfileId,
+      expertProfileId: webinar.host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(price),
       platformFeePaise: BigInt(price / 5),
@@ -945,7 +945,7 @@ describe("rejoining after a conduct removal", () => {
     expect(
       await prisma.earningsHold.count({
         where: {
-          consultantEarningsId: earningId,
+          expertEarningsId: earningId,
           sourceRef: caseId,
           releasedAt: null,
         },

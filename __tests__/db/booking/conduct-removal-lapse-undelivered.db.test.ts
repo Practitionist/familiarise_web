@@ -59,7 +59,7 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(SEAT),
       totalSessions: SESSIONS,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -85,7 +85,7 @@ async function seedClass(shape: { delivered: number; underWay?: boolean }) {
         startsAt: start,
         endsAt: new Date(start.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -136,7 +136,7 @@ async function seatOn(
   });
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: event.host.consultantProfileId,
+      expertProfileId: event.host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(seat.paise),
       platformFeePaise: BigInt(seat.paise / 5),

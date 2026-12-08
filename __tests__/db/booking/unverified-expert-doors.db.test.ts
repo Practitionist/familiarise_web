@@ -155,7 +155,7 @@ async function rejectingAt(
   run: () => Promise<unknown>,
 ): Promise<unknown> {
   mockReject.at = point;
-  mockReject.profileId = host.consultantProfileId;
+  mockReject.profileId = host.expertProfileId;
   try {
     return await run().then(
       () => "done",
@@ -169,7 +169,7 @@ async function rejectingAt(
 
 const setStatus = (host: SeededHost, status: ConsultantVerificationStatus) =>
   prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: status },
   });
 
@@ -179,7 +179,7 @@ async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
     data: {
       title: "Trial plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -197,7 +197,7 @@ async function postTrial(host: SeededHost, planId: string) {
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   const startsAt = futureAt(3, 10);
@@ -207,7 +207,7 @@ async function postTrial(host: SeededHost, planId: string) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         learnerProfileId: buyer.learnerProfileId,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         mentorshipPlanId: planId,
         slot: {
           startsAt: startsAt.toISOString(),
@@ -225,7 +225,7 @@ async function postRequest(
 ) {
   await publishEveryHour(host);
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: {
       acceptingRequests: true,
       bookingMode: "REQUEST",
@@ -236,12 +236,12 @@ async function postRequest(
     data: {
       title: "Requestable consultation",
       pricePaise: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
   const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
   const consultee = await seedConsultee();
@@ -255,7 +255,7 @@ async function postRequest(
         "Idempotency-Key": randomUUID(),
       },
       body: JSON.stringify({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         consultationPlanId: plan.id,
         availabilityWindowCustomId: row.id,
         startsAt: startsAt.toISOString(),
@@ -354,7 +354,7 @@ describe("an expert who is not verified takes no new booking", () => {
       data: {
         title: "Direct consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -426,7 +426,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
     expect(
       await prisma.consultation.count({
         where: {
-          consultationPlan: { consultantProfileId: host.consultantProfileId },
+          consultationPlan: { expertProfileId: host.expertProfileId },
         },
       }),
     ).toBe(0);
@@ -444,7 +444,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
         data: {
           title: "Direct consultation",
           pricePaise: BigInt(price),
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           durationInHours: 1,
         },
       });
@@ -575,7 +575,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
       },
     );
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: { deletedAt: new Date() },
     });
 
@@ -613,7 +613,7 @@ describe("an approval refused for an unverified expert", () => {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       learnerProfileId: null,
     };
     const sentry = jest.requireMock("@sentry/nextjs") as {
@@ -732,9 +732,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       }),
     ).toBe(0);
 
-    expect(effects.unverifiedConsultantProfileId).toBe(
-      host.consultantProfileId,
-    );
+    expect(effects.unverifiedConsultantProfileId).toBe(host.expertProfileId);
     const kept = await prisma.consultation.findUniqueOrThrow({
       where: { id: paid.consultationId! },
       select: {

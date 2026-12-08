@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
   try {
     const opened = await openOneOnOnePlanCreate(request);
     if (!opened.ok) return opened.response;
-    const { consultantProfileId, planData } = opened;
+    const { expertProfileId: consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = ConsultationPlanBodySchema.safeParse(planData);

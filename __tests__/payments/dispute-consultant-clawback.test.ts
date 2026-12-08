@@ -162,7 +162,7 @@ interface ConsultantEarningRow {
   status: EarningStatus;
   consultantSharePaise: number;
   refundedShareAmount: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   payoutId: string | null;
   /**
    * The relation the handler selects: `status` gates on "the cash actually
@@ -349,7 +349,7 @@ function seedEarning(
     status: "PAID",
     consultantSharePaise: 6_000,
     refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     payoutId: "cpay_1",
     payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 0 },
     ...over,
@@ -365,7 +365,7 @@ function consultantClawbackCalls() {
           source: {
             kind: string;
             consultantPayoutId: string;
-            consultantProfileId: string;
+            expertProfileId: string;
           };
           amountPaise: number;
           refundId: string;
@@ -458,7 +458,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(calls[0].source).toEqual({
       kind: "CONSULTANT_CLAWBACK",
       consultantPayoutId: "cpay_1",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
     // GROSS vs NET. The earnings reversal stays GROSS (`refundedShareAmount`
     // measures earnings, not cash). The clawback is the NET actually

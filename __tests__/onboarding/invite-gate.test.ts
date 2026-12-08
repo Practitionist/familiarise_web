@@ -86,7 +86,7 @@ function sessionUser(overrides: Record<string, unknown> = {}) {
     role: "LEARNER",
     banned: false,
     onboardingCompleted: false,
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: null,
     staffProfileId: null,
     orgWorkspaceProfileId: null,

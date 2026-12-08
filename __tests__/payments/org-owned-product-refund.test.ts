@@ -53,7 +53,7 @@ function paymentRow() {
       {
         id: "oe-1",
         organizationId: ORG,
-        consultantProfileId: null,
+        expertProfileId: null,
         role: "OWNER",
         grossAmountPaise: GROSS,
         platformFeePaise: FEE,

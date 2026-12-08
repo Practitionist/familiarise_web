@@ -56,7 +56,7 @@ function pollutedSlot(id: string, startsAt: string) {
     isTentative: false,
     completionStatus: "SCHEDULED",
     completedAt: null,
-    consultantProfileId: "consultant-1",
+    expertProfileId: "consultant-1",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -148,7 +148,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -194,7 +194,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -226,7 +226,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         durationInHours: 1,
       },
       appointment: {
@@ -303,7 +303,7 @@ describe("readAllocationRequest subscription entitlement", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       mentorshipPlan: {
         title: "Intensive",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         sessionsPerWeek: 4,
         sessionDurationInHours: 1,
         durationInMonths: 3,

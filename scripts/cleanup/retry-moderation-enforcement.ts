@@ -964,7 +964,7 @@ async function retryUnpaidSalesEnding(
       await import("@/lib/booking/unverified-expert-notices");
     // The learner notices are staged in their outboxes; the drain delivers them.
     const outcome = await endUnverifiedExpertSales({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       actorUserId: row.takenById ?? row.report.targetUserId,
       outOfTime: budget.outOfTime,
     });

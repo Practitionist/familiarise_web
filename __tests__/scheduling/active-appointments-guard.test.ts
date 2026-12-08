@@ -61,7 +61,7 @@ describe("checkActiveAppointments", () => {
       .trial.count;
     expect(trialCount).toHaveBeenCalledWith({
       where: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     });

@@ -81,7 +81,7 @@ describe("reschedule notice floor, end to end", () => {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
 

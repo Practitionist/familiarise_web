@@ -75,5 +75,5 @@ it("tombstones the loser's hold in the capture commit and the sweep leaves it al
     where: { id: hold.occurrenceId },
   });
   expect(after.isTentative).toBe(true);
-  expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+  expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
 });

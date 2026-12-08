@@ -73,7 +73,7 @@ export type ConsultationPlanEvent = {
     id?: string;
     // From the API; `price` is the editor form's rupees.
     pricePaise: number;
-    consultantProfileId: string;
+    expertProfileId: string;
     expertProfile?: ConsultantProfileSummary | null;
     consultations?: TConsultation[];
     // #1494 — sole-owner archive/restore toggle.
@@ -91,7 +91,7 @@ export type SubscriptionPlanEvent = {
     // From the API; `price` and `trialPrice` are the editor form's rupees.
     pricePaise: number;
     trialPricePaise?: number;
-    consultantProfileId: string;
+    expertProfileId: string;
     expertProfile?: ConsultantProfileSummary | null;
     mentorships?: TSubscription[];
     sessionDurationInHours?: number;
@@ -154,7 +154,7 @@ export type FormData = {
   whatsIncluded?: string[];
   faqs?: PlanFaqInput[];
   topics: string[];
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   durationInHours?: number;
   durationInMonths?: number;
   sessionsPerWeek?: number;
@@ -270,7 +270,7 @@ export type WebinarFormInput = {
     materialProvided?: string | null;
     learningOutcomes: string[];
     topics: string[];
-    consultantProfileId: string;
+    expertProfileId: string;
   };
 };
 
@@ -295,6 +295,6 @@ export type ClassFormInput = {
     learningOutcomes: string[];
     topics: string[];
     classContents: ClassContentInput[];
-    consultantProfileId: string;
+    expertProfileId: string;
   };
 };

@@ -122,7 +122,7 @@ export function readFirstRunSteps(
         c.digitalProducts >
       0,
     payout: payoutRequirements({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       taxInfo: row.taxInfo,
       defaultAccount: row.payoutAccounts[0] ?? null,
       earningsCount: 0,

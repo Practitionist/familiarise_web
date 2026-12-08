@@ -47,7 +47,7 @@ jest.mock("../../lib/meetings/call-provisioning", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: async () => ({ consultantProfileId: "cp-host" }) },
+    user: { findUnique: async () => ({ expertProfileId: "cp-host" }) },
     collaborator: { findFirst: async () => null },
     meeting: {
       findUnique: async () => ({
@@ -63,14 +63,14 @@ jest.mock("../../lib/prisma", () => ({
           endsAt: new Date(Date.now() + 20 * 60_000),
           completionStatus: "SCHEDULED",
           deletedAt: null,
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
           appointment: {
             id: "appt-1",
             appointmentType: "CONSULTATION",
             deletedAt: null,
             consultation: {
               status: "APPROVED",
-              consultationPlan: { consultantProfileId: "cp-host" },
+              consultationPlan: { expertProfileId: "cp-host" },
             },
             mentorship: null,
             webinar: null,

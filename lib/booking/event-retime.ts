@@ -82,7 +82,7 @@ export async function retimeWebinar(args: {
             select: {
               id: true,
               title: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
@@ -101,7 +101,7 @@ export async function retimeWebinar(args: {
           id: true,
           startsAt: true,
           endsAt: true,
-          consultantProfileId: true,
+          expertProfileId: true,
         },
       },
     },
@@ -135,7 +135,7 @@ export async function retimeWebinar(args: {
       (session.endsAt.getTime() - session.startsAt.getTime()),
   );
   const plan = webinar.webinarPlan;
-  const hostProfileId = session.consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = session.expertProfileId ?? plan.expertProfileId;
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
     ...(await acceptedCohostProfileIds("WEBINAR", plan.id)),
@@ -167,7 +167,7 @@ export async function retimeWebinar(args: {
               );
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
-                  consultantProfileId: hostProfileId,
+                  expertProfileId: hostProfileId,
                   consultantUserId: plan.expertProfile?.user.id ?? "",
                   startsAt,
                   endsAt,

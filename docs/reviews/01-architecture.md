@@ -4,7 +4,7 @@ This page describes what a review is anchored to, who can write, answer and remo
 
 ## One review per (consultant, consultee)
 
-A review is about a person, so it anchors to the **relationship**: `@@unique([consultantProfileId, learnerProfileId])`. A reader wants one considered opinion of a person, not four near-identical ones from the same client; the reviewer edits theirs as the relationship develops, and `appointmentId` records which session last prompted that. Practo's one-feedback-per-patient-per-doctor is the closest published analogue, and it is relationship-anchored for exactly our reason: a subscription holding up to twenty-four meetings with one expert is Practo-shaped, not Uber-shaped.
+A review is about a person, so it anchors to the **relationship**: `@@unique([expertProfileId, learnerProfileId])`. A reader wants one considered opinion of a person, not four near-identical ones from the same client; the reviewer edits theirs as the relationship develops, and `appointmentId` records which session last prompted that. Practo's one-feedback-per-patient-per-doctor is the closest published analogue, and it is relationship-anchored for exactly our reason: a subscription holding up to twenty-four meetings with one expert is Practo-shaped, not Uber-shaped.
 
 ADR 29 specifies a three-column key that adds `track`, so a client who attends a webinar and later books the same consultant one-to-one holds one review of each product. Widening the key is deferred to #1549 for a deployment-ordering reason that is set out in full in [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md). Until it lands, a mixed-mode client holds one review, filed under whichever product they reviewed first.
 

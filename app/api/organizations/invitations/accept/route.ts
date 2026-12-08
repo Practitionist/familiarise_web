@@ -345,7 +345,7 @@ export async function POST(req: NextRequest) {
       const roleData = {
         role: normalizedRole,
         learnerProfileId: roleEffects.learnerProfileId,
-        consultantProfileId: roleEffects.consultantProfileId,
+        expertProfileId: roleEffects.expertProfileId,
         payoutRecipient: roleEffects.payoutRecipient,
       };
       const created = rejoining
@@ -457,7 +457,7 @@ export async function POST(req: NextRequest) {
   type RoleData = {
     role: typeof normalizedRole;
     learnerProfileId: string | null;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     payoutRecipient: "SELF" | "ORGANIZATION";
   };
 
@@ -489,8 +489,8 @@ export async function POST(req: NextRequest) {
     const rejoined = await tx.membership.findUniqueOrThrow({
       where: { id: membershipId },
     });
-    if (rejoined.role === "EXPERT" && rejoined.consultantProfileId) {
-      await recomputeConsultantIsIndependent(tx, rejoined.consultantProfileId);
+    if (rejoined.role === "EXPERT" && rejoined.expertProfileId) {
+      await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);
     }
     return rejoined;
   }

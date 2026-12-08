@@ -61,7 +61,7 @@ const tx = {
   ...supportScrubModels(),
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: null })),
+    findUnique: jest.fn(async () => ({ expertProfileId: null })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
@@ -266,14 +266,14 @@ describe("erasure purges the public caches after commit", () => {
 
   it("purges each archived product after commit", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
 
     await scrubUser(dbWithCaches as never, "u-erased-1");
 
     expect(mockPurgeProduct).toHaveBeenCalledTimes(1);
     expect(mockPurgeProduct).toHaveBeenCalledWith({
-      consultantProfileId: "cp1",
+      expertProfileId: "cp1",
       slug: "pack",
     });
   });
@@ -310,7 +310,7 @@ describe("erasure purges the public caches after commit", () => {
 
   it("does not purge products when the transaction throws", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
     db.$transaction.mockRejectedValueOnce(new Error("tx failed"));
 

@@ -197,7 +197,7 @@ describe("a retried no-show intent", () => {
         ordinal: 2,
         startsAt: new Date(Date.now() - 2 * HOUR_MS),
         endsAt: new Date(Date.now() - HOUR_MS),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
       },
     });

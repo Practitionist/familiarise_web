@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   }
 
   const frozen = await prisma.payoutAccount.updateMany({
-    where: { consultantProfileId: profile.id, payoutsFrozenAt: null },
+    where: { expertProfileId: profile.id, payoutsFrozenAt: null },
     data: { payoutsFrozenAt: new Date() },
   });
   await recordSystemEventSafe({

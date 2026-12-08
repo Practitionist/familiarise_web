@@ -182,7 +182,7 @@ export default function SubscriptionPricingToggle({
 
         // Check eligibility
         const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&consultantProfileId=${consultantDetails?.id}&mentorshipPlanId=${selectedPlanDetails.id}`,
+          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&expertProfileId=${consultantDetails?.id}&mentorshipPlanId=${selectedPlanDetails.id}`,
         );
 
         if (eligibilityResponse.ok) {
@@ -505,7 +505,7 @@ export default function SubscriptionPricingToggle({
           {step === "trial" && selectedPlanDetails ? (
             <DialogBody className="flex min-h-0 flex-col p-0">
               <MentorshipTrialStep
-                consultantProfileId={consultantDetails?.id || ""}
+                expertProfileId={consultantDetails?.id || ""}
                 consultantName={consultantDetails?.user?.name || "this expert"}
                 mentorshipPlanId={selectedPlanDetails.id}
                 planTitle={selectedPlanDetails.title}

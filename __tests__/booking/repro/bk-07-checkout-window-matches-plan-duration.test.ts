@@ -43,7 +43,7 @@ beforeEach(() => {
       archivedAt: null,
       visibility: "PUBLIC",
       status: "PUBLISHED",
-      consultantProfileId: "cons-profile",
+      expertProfileId: "cons-profile",
       expertProfile: {
         id: "cons-profile",
         userId: "cons-user",

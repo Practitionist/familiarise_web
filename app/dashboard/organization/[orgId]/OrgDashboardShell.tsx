@@ -177,7 +177,7 @@ function OrgDashboardShellInner({
         role: org?.membership.role ?? "LEARNER",
         canSponsor: org?.organization.canSponsor ?? false,
         canHost: org?.organization.canHost ?? false,
-        consultantProfileId: org?.membership.consultantProfileId ?? null,
+        expertProfileId: org?.membership.expertProfileId ?? null,
         suspended: org?.membership.status === "SUSPENDED",
       }),
       // Help › My support cases is the viewer's own page, never this org's

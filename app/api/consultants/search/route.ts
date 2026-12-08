@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    let canSearch = Boolean(session.user.consultantProfileId);
+    let canSearch = Boolean(session.user.expertProfileId);
     if (!canSearch) {
       const memberships = await prisma.membership.findMany({
         where: {

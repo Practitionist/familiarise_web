@@ -92,7 +92,7 @@ const matured = new Date(0);
 const notYet = new Date("2999-01-01");
 
 type Row = FakeEarning & {
-  consultantProfileId: string;
+  expertProfileId: string;
   payment: { refunds: unknown[]; disputes: unknown[] };
 };
 
@@ -104,7 +104,7 @@ function earning(
   return {
     id,
     paymentId: "pay-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     status,
     preHoldStatus: null,
     holdUntil: matured,
@@ -120,7 +120,7 @@ function storeWith(rows: Row[]) {
     ...store.db,
     user: {
       update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+      findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
     },
     session: { deleteMany: jest.fn(async () => ({ count: 1 })) },
     collaborator: { findMany: jest.fn(async () => []) },

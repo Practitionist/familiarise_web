@@ -20,7 +20,7 @@ const consulteeProfileExists = cache(async (id: string) => {
 
 type Viewer = {
   role: string;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
 };
 
@@ -31,9 +31,7 @@ export async function viewerMayOpenProfile(
   viewer: Viewer,
 ): Promise<boolean> {
   const owned =
-    kind === "consultant"
-      ? viewer.consultantProfileId
-      : viewer.learnerProfileId;
+    kind === "consultant" ? viewer.expertProfileId : viewer.learnerProfileId;
   if (owned === profileId) return true;
   if (!isOperatorRole(viewer.role)) return false;
   return kind === "consultant"

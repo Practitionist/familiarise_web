@@ -61,7 +61,7 @@ function canManageBookingLifecycle(
   if (vm.kind === "WEBINAR" || vm.kind === "CLASS") {
     return (
       (!vm.collaboratorRole || vm.collaboratorRole === "HOST") &&
-      (!vm.consultantProfileId || vm.consultantProfileId === consultantId)
+      (!vm.expertProfileId || vm.expertProfileId === consultantId)
     );
   }
   return true;
@@ -172,8 +172,7 @@ export function useConsultantAppointmentsAdapter(
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consultantProfileId &&
-        viewer.consultantProfileId === consultantId) ||
+      ((viewer.expertProfileId && viewer.expertProfileId === consultantId) ||
         [consultantUserIdOf(vm), consulteeUserIdOf(vm)].includes(viewer.id)),
     );
 

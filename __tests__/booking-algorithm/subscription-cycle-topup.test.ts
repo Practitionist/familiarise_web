@@ -82,7 +82,7 @@ const subscription = {
   schedulingTimezone: "UTC",
   mentorshipPlan: {
     title: "Intensive",
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
     durationInMonths: 3,
     sessionsPerWeek: 4,
     sessionDurationInHours: 1,

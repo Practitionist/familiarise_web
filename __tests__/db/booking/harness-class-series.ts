@@ -26,7 +26,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(shape.price),
       totalSessions: shape.sessions,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -46,7 +46,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: i < shape.delivered ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -104,7 +104,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
   sessionUser.current = {
     id: host.userId,
     role: "CONSULTANT",
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
   };
@@ -125,7 +125,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
 export async function seedLateJoinClass(host: SeededHost, price: number) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {

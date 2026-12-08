@@ -60,7 +60,7 @@ function flatness(name: string, one: number, thirty: number) {
 const hostEarning = (consultantProfileId: string, paymentId: string) =>
   prisma.expertEarnings.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId,
       grossAmount: BigInt(SHAPE.price),
       platformFeePaise: BigInt(160_000),
@@ -78,10 +78,10 @@ const hostEarning = (consultantProfileId: string, paymentId: string) =>
  */
 async function heldTopUp(
   cls: { occurrenceIds: string[] },
-  host: { consultantProfileId: string },
+  host: { expertProfileId: string },
   paymentId: string,
 ) {
-  await hostEarning(host.consultantProfileId, paymentId);
+  await hostEarning(host.expertProfileId, paymentId);
   for (const occurrenceId of cls.occurrenceIds.slice(2, 4)) {
     await prisma.$transaction((tx) =>
       stampOwedOrHeld(tx, {
@@ -443,7 +443,7 @@ describe("a webinar seat on a whole-event door keeps its refundable balance", ()
         startsAt: second,
         endsAt: new Date(second.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: webinar.host.consultantProfileId,
+        expertProfileId: webinar.host.expertProfileId,
       },
     });
     const { payment } = await seedHeldSeat(webinar, {
