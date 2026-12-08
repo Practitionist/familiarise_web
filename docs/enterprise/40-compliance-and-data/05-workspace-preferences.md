@@ -20,8 +20,9 @@ channel control, exactly as for every other user.
 Cross-org operators (users who own / manage more than one Organization)
 get a per-account preferences row on `OrgWorkspaceProfile`. The
 preferences back the **Settings** tab on the workspace dashboard
-(`/dashboard/org-workspace/[id]/settings`) and influence the workspace
-shell's routing and number / date formatting.
+(`/dashboard/org-workspace/[id]/settings`). The default landing org decides
+where the workspace shell opens; the stored `locale` formats nothing yet (see
+[`locale`](#locale) below).
 
 These are **per-operator**, **cross-org** preferences. Per-organization
 settings (branding, SSO, billing config) live on the org itself at

@@ -195,7 +195,7 @@ Each section also lists:
 ### B.3 Payouts — ✅ Wired (HOST orgs)
 
 - **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
-- **Code paths:** [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
+- **Code paths:** [`lib/payments/payouts/org-payout-service.ts:createOrgPayoutBatches`](../../../lib/payments/payouts/org-payout-service.ts) (the `create-payout-batch` job) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
 - **Org dashboard surface:** `/payouts` (and `/billing`)
 - **Why:** Payouts run as a weekly batch; per-org idempotency keys ensure re-running the cron in the same window is a no-op. The Novu fan-out is co-located with the status transition so a future status-change call site cannot silently forget to notify.
 - **Future work:** Live RazorpayX submission (`ENABLE_LIVE_PAYOUTS`).
@@ -255,9 +255,9 @@ Each section also lists:
 
 ### C.3 OrgWorkspace (cross-org operator) — ✅ Wired
 
-- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference and white-label columns: `defaultLandingOrganizationId`, `locale`, `bannerUrl`, `customDomain`, `cnameTarget`, `hidePlatformBranding`.
+- **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference columns: `defaultLandingOrganizationId`, `locale` (stored, not read yet) and the unread `notificationRoutingMode`. Workspace white-label branding (a banner, a custom domain, hiding platform branding) is not modelled; per-org branding lives on `OrgBrandingProfile`.
 - **Code paths:** [`app/dashboard/org-workspace/`](../../../app/dashboard/org-workspace) — 6 pages.
-- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences and branding controls across the orgs they have access to, without polluting `Membership` (which is per-org).
+- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences across the orgs they have access to, without polluting `Membership` (which is per-org).
 - **Future work:** none open.
 
 ### C.4 SSO + Domain Claims + Policy-Flip Session Revocation (`#1241`) — ✅ Wired
@@ -422,7 +422,7 @@ See `system-events`. Raw engineering payloads go here, never to `OrgAuditLog`. `
 ### G.5 MaintenanceWindow — ✅ Wired (read-side, C.2)
 
 - **Schema:** `MaintenanceWindow.organizationId` (nullable; NULL = platform-wide).
-- **Code paths:** [`lib/maintenance.ts:getActiveOrgMaintenanceWindow`](../../../lib/maintenance.ts); [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) skips a single tenant on an active OFFLINE window.
+- **Code paths:** [`lib/maintenance.ts:getActiveOrgMaintenanceWindow`](../../../lib/maintenance.ts); [`lib/payments/payouts/org-payout-service.ts:createOrgPayoutBatches`](../../../lib/payments/payouts/org-payout-service.ts) (the `create-payout-batch` job) skips a single tenant on an active OFFLINE window.
 - **Why:** Per-org maintenance lets ops pause finance jobs for one tenant (e.g. mid-migration, mid-audit) without affecting the rest of the batch.
 - **Future work:** Admin write API, per-org Redis keys, Novu on window start/end, wire into `generate-subscription-invoices.ts` (filed as follow-up under `#746`).
 
