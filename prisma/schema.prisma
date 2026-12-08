@@ -3250,6 +3250,10 @@ model DataBreach {
   rootCause       String    @db.Text
   dpbReference    String?
 
+  // The Board is owed a first notice without delay and a detailed report within
+  // 72 hours of detectedAt. This is the first notice; reportedAt is the report.
+  boardInitialNoticeAt DateTime? @db.Timestamptz
+
   // #778 §D — DPDP requires notifying affected data principals as well as the
   // Board (dual 72-hour duty under the 2025 Rules). reportedAt alone only
   // proves the Board leg; these prove the principal leg.
