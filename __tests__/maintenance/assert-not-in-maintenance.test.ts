@@ -128,6 +128,18 @@ describe("assertNotInMaintenance", () => {
     expect(mockPublishMirror).not.toHaveBeenCalled();
   });
 
+  it("leaves the mirror alone when the window gains its incident id after the commit", async () => {
+    windowSays("OFFLINE");
+    mockPostgresState.mockResolvedValue({
+      phase: "OFFLINE",
+      ...NO_CONFIG,
+      betterstackIncidentId: "incident-1",
+    });
+
+    await assertNotInMaintenance(PLAIN_JOB).catch(() => undefined);
+    expect(mockPublishMirror).not.toHaveBeenCalled();
+  });
+
   it("drill (a): the Redis mirror is down, Postgres decides", async () => {
     mockMget.mockRejectedValue(new Error("upstash unreachable"));
     mockPostgresState.mockResolvedValue({ phase: "DEGRADED" });

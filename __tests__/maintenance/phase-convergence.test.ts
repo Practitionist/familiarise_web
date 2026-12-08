@@ -9,6 +9,7 @@
 import type * as EdgeModule from "@/lib/maintenance-edge";
 import type * as CronModule from "@/lib/maintenance-cron";
 import type * as MaintenanceModule from "@/lib/maintenance";
+import type * as GateModule from "@/lib/maintenance-money-gate";
 
 type Edge = typeof EdgeModule;
 type Cron = typeof CronModule;
@@ -31,6 +32,10 @@ const mockWriteError = { value: null as Error | null };
 // Fails only the mirror publish script, after the transition has committed.
 const mockPublishError = { value: null as Error | null };
 const mockAudit: { action: string; after: unknown }[] = [];
+// One-shot hooks: a transition that commits while a reader is between its two reads.
+const mockOnWindowRead = { value: null as null | (() => Promise<void>) };
+const mockMirrorReadGate = { value: null as Promise<void> | null };
+const mockOnPublish = { value: null as null | (() => void) };
 
 type Row = {
   id: string;
@@ -81,7 +86,12 @@ const mockAuditModel = {
 const mockWindowModel = {
   findFirst: async () => {
     if (mockDbDown.value) throw new Error("connection refused");
-    return mockActive();
+    const active = mockActive();
+    const snapshot = active ? { ...active } : null;
+    const hook = mockOnWindowRead.value;
+    mockOnWindowRead.value = null;
+    if (hook) await hook();
+    return snapshot;
   },
   update: async ({
     where,
@@ -156,6 +166,9 @@ jest.mock("../../lib/redis", () => ({
     },
     mget: async (...keys: string[]) => {
       mockRedisCall("mget");
+      const gate = mockMirrorReadGate.value;
+      mockMirrorReadGate.value = null;
+      if (gate) await gate;
       return keys.map((key) => mockStore.get(key) ?? null);
     },
     mset: async (values: Record<string, string>) => {
@@ -179,6 +192,9 @@ jest.mock("../../lib/redis", () => ({
       mockRedisCall("publish");
       if (!script.includes("-- maintenance-mirror-publish"))
         throw new Error("unexpected script");
+      const onPublish = mockOnPublish.value;
+      mockOnPublish.value = null;
+      onPublish?.();
       return mockMirrorWrite(() => {
         if (Number(args[2]) < Number(mockStore.get(keys[2]) ?? "0")) return 0;
         keys.forEach((key, i) => mockStore.set(key, args[i]));
@@ -258,6 +274,9 @@ beforeEach(() => {
   mockWriteError.value = null;
   mockPublishError.value = null;
   mockAudit.length = 0;
+  mockOnWindowRead.value = null;
+  mockMirrorReadGate.value = null;
+  mockOnPublish.value = null;
   nowMs = T0;
   jest.spyOn(Date, "now").mockImplementation(() => nowMs);
   jest
@@ -515,4 +534,79 @@ it("a Node read restores a mirror key that went missing, at the same revision", 
   expect(await phasesAt(T0 + BOUND_MS, [], [node])).toEqual(["OFFLINE"]);
   expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
   expect(await phasesAt(T0 + 2 * BOUND_MS, [edge], [])).toEqual(["OFFLINE"]);
+});
+
+it("a transition after audit retention removed every revisioned row still publishes above the mirror's revision", async () => {
+  const edge = loadEdge();
+  const writer = loadNode();
+  // The audit rows that carried revisions 1-7 aged out; Redis still holds what revision 7 published.
+  mockStore.set("maintenance:revision", "7");
+  mockStore.set("maintenance:intent", "7");
+
+  await writer.maintenance.setMaintenanceState("OFFLINE", {
+    actor,
+    reason: "Database upgrade",
+  });
+
+  expect(mockStore.get(PHASE_KEY)).toBe("OFFLINE");
+  expect(Number(mockStore.get("maintenance:revision"))).toBeGreaterThan(7);
+  expect(await phasesAt(T0 + BOUND_MS, [edge], [])).toEqual(["OFFLINE"]);
+});
+
+it("a publish Redis refuses as older than its stored revision fails the transition, which stays committed", async () => {
+  const writer = loadNode();
+  // Something raised the stored revision between the commit and the publish.
+  mockOnPublish.value = () => mockStore.set("maintenance:revision", "99");
+
+  const error = await writer.maintenance
+    .setMaintenanceState("OFFLINE", { actor, reason: "Database upgrade" })
+    .catch((e: unknown) => e);
+
+  expect(error).toBeInstanceOf(writer.maintenance.MaintenancePublishError);
+  expect(mockActive()?.phase).toBe("OFFLINE");
+  expect(mockStore.get(PHASE_KEY)).toBe("OFF");
+});
+
+it("the money gate answers from the snapshot its mirror repair published, not an older window read", async () => {
+  const writer = loadNode();
+  let gate: typeof GateModule | undefined;
+  jest.isolateModules(() => {
+    gate = jest.requireActual<typeof GateModule>(
+      "../../lib/maintenance-money-gate",
+    );
+  });
+  if (!gate) throw new Error("money gate did not load");
+  // The gate's window read sees OFF; OFFLINE commits and publishes before its mirror read.
+  let mirrorReadMayRun: () => void = () => undefined;
+  mockMirrorReadGate.value = new Promise<void>((resolve) => {
+    mirrorReadMayRun = resolve;
+  });
+  mockOnWindowRead.value = async () => {
+    await writer.maintenance.setMaintenanceState("OFFLINE", {
+      actor,
+      reason: "Database upgrade",
+    });
+    mirrorReadMayRun();
+  };
+
+  await expect(
+    gate.moneyEffectRefusal("support-removal-overturn"),
+  ).resolves.toMatchObject({ code: "MAINTENANCE", phase: "OFFLINE" });
+});
+
+it("ending a window Postgres already shows ended republishes OFF above the revision Redis holds", async () => {
+  const edge = loadEdge();
+  const writer = loadNode();
+  // A restore dropped the OFFLINE window and its audit rows; Redis still holds what they published.
+  mockStore.set(PHASE_KEY, "OFFLINE");
+  mockStore.set("maintenance:revision", "9");
+  mockStore.set("maintenance:intent", "9");
+
+  await writer.maintenance.setMaintenanceState("OFF", {
+    actor,
+    auditReason: "Recovery verified",
+  });
+
+  expect(mockStore.get(PHASE_KEY)).toBe("OFF");
+  expect(await phasesAt(T0 + BOUND_MS, [edge], [])).toEqual(["OFF"]);
 });

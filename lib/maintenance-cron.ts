@@ -79,18 +79,16 @@ export async function readMaintenancePhase(
   return options?.requireCurrentMirror && !mirrorCurrent ? null : phase;
 }
 
-/** The window fields the Redis config key carries; the writer and the reader's comparison share them. */
+/** The window fields the edge reads from the Redis config key; the writer and the reader's comparison share them. */
 export function mirrorConfigOf(state: {
   reason: string | null;
   estimatedEnd: string | null;
   bypassSecret: string | null;
-  betterstackIncidentId: string | null;
 }) {
   return {
     reason: state.reason,
     estimatedEnd: state.estimatedEnd,
     bypassSecret: state.bypassSecret,
-    betterstackIncidentId: state.betterstackIncidentId,
   };
 }
 
@@ -98,7 +96,6 @@ const mirrorConfigSchema = z.object({
   reason: z.string().nullable().optional(),
   estimatedEnd: z.string().nullable().optional(),
   bypassSecret: z.string().nullable().optional(),
-  betterstackIncidentId: z.string().nullable().optional(),
 });
 
 function parseMirrorConfig(raw: unknown) {
@@ -164,9 +161,13 @@ async function readWindowPhase(jobName: string): Promise<{
     )
       return { phase: state.phase, fromWindow: true, mirrorCurrent: true };
     // The edge reads only the mirror; a publish that failed or landed late is rewritten here.
+    // The repair re-reads the window under the lock; that snapshot answers, so a current mirror
+    // is never paired with a phase read before a transition committed.
+    let phase = state.phase;
     let mirrorCurrent = false;
     try {
       const published = await maintenance.publishMaintenanceMirror();
+      if (published) phase = published.phase;
       mirrorCurrent =
         published !== null &&
         published.applied &&
@@ -184,7 +185,7 @@ async function readWindowPhase(jobName: string): Promise<{
     } catch (error) {
       reportPhaseReadFailure(jobName, "mirror repair", error);
     }
-    return { phase: state.phase, fromWindow: true, mirrorCurrent };
+    return { phase, fromWindow: true, mirrorCurrent };
   }
 
   // Without Postgres, a mirror behind its recorded intent may show a superseded phase.

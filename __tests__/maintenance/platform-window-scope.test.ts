@@ -13,7 +13,10 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
 }));
 jest.mock("../../lib/redis", () => ({
   __esModule: true,
-  maintenanceRedis: { eval: jest.fn(async () => 1) },
+  maintenanceRedis: {
+    eval: jest.fn(async () => 1),
+    mget: jest.fn(async () => [null, null]),
+  },
   withCircuitBreaker: jest.fn(),
 }));
 

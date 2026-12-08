@@ -87,13 +87,16 @@ every cache that enforces the phase uses `MAINTENANCE_CACHE_MS` (15 s, `lib/main
 so every instance enforces a committed phase within one period. Never add a longer phase
 cache or a second constant. `readMaintenancePhase()` reads the Postgres window and the Redis
 mirror together; the window decides and a disagreeing mirror is rewritten through
-`publishMaintenanceMirror()`. A transition takes its revision under the
-`platform-maintenance` lock as one more than the newest `maintenance.transition` audit row's
-(a counter, never a clock), stores it in its audit row, and records it as
-`maintenance:intent` before commit; if the intent cannot be written the transition rolls
-back. Write the mirror only through `publishMaintenanceMirror()`: the
+`publishMaintenanceMirror()`; the repair's own window snapshot is the answer. A transition
+takes its revision under the `platform-maintenance` lock as one more than the highest of the
+newest `maintenance.transition` audit row's, the mirror's revision and its intent (a counter,
+never a clock), stores it in its audit row, and records it as `maintenance:intent` before
+commit; if the intent cannot be written the transition rolls back. Audit retention keeps the
+newest transition row. Write the mirror only through `publishMaintenanceMirror()`: the
 `-- maintenance-mirror-publish` script refuses a revision below the stored
-one (an equal one is the same transition and may restore a missing key). The edge
+one (an equal one is the same transition and may restore a missing key), and the setter
+throws `MaintenancePublishError` (committed, not published) when it is refused or fails.
+Change Better Stack incidents only after a transition commits. The edge
 and the money gate treat a mirror behind its intent (`mirrorBehindIntent`) as unreadable, so
 money and booking writes stay closed until a publish confirms it. Keep Redis calls on
 `maintenanceRedis`, never put Upstash's error text in a log (it echoes the bypass secret),

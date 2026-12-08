@@ -467,6 +467,18 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   });
 });
 
+it("keeps the newest maintenance transition, which carries the revision the next one builds on", async () => {
+  db.opsActionLog.findFirst.mockImplementation(
+    async ({ where }: { where: { action?: string } }) =>
+      where.action === "maintenance.transition" ? { id: "transition-7" } : null,
+  );
+  await pruneAuditLogs();
+  const other = db.opsActionLog.findMany.mock.calls
+    .map(([args]) => args.where)
+    .find((where) => where.surface.in);
+  expect(other).toMatchObject({ id: { not: "transition-7" } });
+});
+
 it("nulls referral request signals and payer hashes past their windows, one bounded page each, and reports the counts", async () => {
   db.referral.findMany.mockResolvedValue([{ id: "ref-1" }, { id: "ref-2" }]);
   db.referral.updateMany.mockResolvedValue({ count: 2 });

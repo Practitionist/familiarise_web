@@ -11,7 +11,11 @@ import {
   recordOpsAction,
   type OpsActor,
 } from "@/lib/backoffice/ops-action-log";
-import { REDIS_KEYS } from "@/lib/maintenance-keys";
+import {
+  MAINTENANCE_TRANSITION_ACTION,
+  REDIS_KEYS,
+  storedRevision,
+} from "@/lib/maintenance-keys";
 import {
   invalidateMaintenancePhaseCache,
   mirrorConfigOf,
@@ -72,19 +76,29 @@ if tonumber(ARGV[3]) < current then return 0 end
 redis.call("MSET", KEYS[1], ARGV[1], KEYS[2], ARGV[2], KEYS[3], ARGV[3])
 return 1`;
 
-const TRANSITION_ACTION = "maintenance.transition";
 const revisionOf = z.object({ revision: z.number().int().positive() });
 
 /** The newest transition's revision, from its audit row; 0 before the first. Call under the transition lock. */
 async function latestRevision(db: PrismaLike): Promise<number> {
   const rows = await db.opsActionLog.findMany({
-    where: { targetKind: "MaintenanceWindow", action: TRANSITION_ACTION },
+    where: {
+      targetKind: "MaintenanceWindow",
+      action: MAINTENANCE_TRANSITION_ACTION,
+    },
     select: { after: true },
   });
   return rows.reduce((max, row) => {
     const parsed = revisionOf.safeParse(row.after);
     return parsed.success ? Math.max(max, parsed.data.revision) : max;
   }, 0);
+}
+
+/** The transition committed, but the mirror the edge reads does not hold it yet. */
+export class MaintenancePublishError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MaintenancePublishError";
+  }
 }
 
 // Upstash errors echo the command, and the config carries the bypass secret.
@@ -104,6 +118,7 @@ async function mirrorCall<T>(what: string, call: () => Promise<T>): Promise<T> {
  * revision than the stored one, so a copy that lands late cannot replace a newer transition.
  */
 export async function publishMaintenanceMirror(): Promise<{
+  phase: MaintenancePhase;
   revision: number;
   applied: boolean;
 } | null> {
@@ -122,13 +137,14 @@ export async function publishMaintenanceMirror(): Promise<{
       [state.phase, JSON.stringify(mirrorConfigOf(state)), String(revision)],
     ),
   );
-  return { revision, applied: applied === 1 };
+  return { phase: state.phase, revision, applied: applied === 1 };
 }
 
 /**
  * Commit the platform window, then publish its Redis mirror. The window row and
  * its mirror are production state, so another deploy writes neither.
- * Every transition is audited against the operator who made it.
+ * Every transition is audited against the operator who made it. Any other throw
+ * means nothing committed; MaintenancePublishError means the window committed.
  */
 export async function setMaintenanceState(
   phase: MaintenancePhase,
@@ -148,8 +164,17 @@ export async function setMaintenanceState(
       : undefined;
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('platform-maintenance'))`;
-    // A counter, not a clock: one more than the newest committed transition, under the lock.
-    const revision = (await latestRevision(tx)) + 1;
+    // A counter, not a clock, above every revision Postgres or Redis holds, since a restore
+    // can drop the newest audit rows while Redis keeps what they published.
+    const [mirrorRevision, mirrorIntent] = await mirrorCall("read", () =>
+      maintenanceRedis.mget<unknown[]>(REDIS_KEYS.REVISION, REDIS_KEYS.INTENT),
+    );
+    const revision =
+      Math.max(
+        await latestRevision(tx),
+        storedRevision(mirrorRevision),
+        storedRevision(mirrorIntent),
+      ) + 1;
     const activeWindow = await tx.maintenanceWindow.findFirst({
       where: { organizationId: null, phase: { not: MaintenancePhase.OFF } },
       orderBy: { createdAt: "desc" },
@@ -189,36 +214,47 @@ export async function setMaintenanceState(
         },
       });
     }
-    if (row) {
-      await recordOpsAction(tx, {
-        actorUserId: config.actor.userId,
-        actorRole: config.actor.role,
-        surface: "maintenance.manage",
-        action: TRANSITION_ACTION,
-        targetKind: "MaintenanceWindow",
-        targetId: row.id,
-        reason: config.auditReason ?? config.reason ?? "Maintenance recovery",
-        before: { phase: activeWindow?.phase ?? "OFF" },
-        after: { phase, revision },
-      });
-      // Last before commit: if Redis cannot record the intent, the transition rolls back.
-      await mirrorCall("intent", () =>
-        maintenanceRedis.eval(
-          MIRROR_INTENT_SCRIPT,
-          [REDIS_KEYS.INTENT],
-          [String(revision)],
-        ),
-      );
-    }
+    // An OFF with no active window still takes a revision, so it can republish OFF over a
+    // mirror that a restore left ahead.
+    await recordOpsAction(tx, {
+      actorUserId: config.actor.userId,
+      actorRole: config.actor.role,
+      surface: "maintenance.manage",
+      action: MAINTENANCE_TRANSITION_ACTION,
+      targetKind: "MaintenanceWindow",
+      targetId: row?.id ?? "platform",
+      reason: config.auditReason ?? config.reason ?? "Maintenance recovery",
+      before: { phase: activeWindow?.phase ?? "OFF" },
+      after: { phase, revision },
+    });
+    // Last before commit: if Redis cannot record the intent, the transition rolls back.
+    await mirrorCall("intent", () =>
+      maintenanceRedis.eval(
+        MIRROR_INTENT_SCRIPT,
+        [REDIS_KEYS.INTENT],
+        [String(revision)],
+      ),
+    );
   });
 
   // A failed publish leaves the window committed and the intent ahead: the edge holds money and
   // booking writes closed, Node gates read the window, and a retry or a Node read republishes.
+  let published: Awaited<ReturnType<typeof publishMaintenanceMirror>>;
   try {
-    await publishMaintenanceMirror();
+    published = await publishMaintenanceMirror();
+  } catch (error) {
+    throw new MaintenancePublishError(
+      error instanceof Error
+        ? error.message
+        : "Maintenance mirror write failed",
+    );
   } finally {
     invalidateMaintenancePhaseCache();
   }
+  if (published && !published.applied)
+    throw new MaintenancePublishError(
+      `Maintenance mirror holds a revision above ${published.revision}; retry the maintenance control`,
+    );
 }
 
 /**
