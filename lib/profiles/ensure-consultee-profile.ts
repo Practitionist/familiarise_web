@@ -15,8 +15,9 @@
  * the same atomic unit (booking + profile creation either both commit
  * or neither do).
  *
- * A racing create is safe: `LearnerProfile.userId` is unique, so the loser's
- * upsert takes the `update: {}` branch and returns the same id.
+ * A racing create is safe: the non-empty `update` makes Prisma compile one
+ * `INSERT ... ON CONFLICT ("userId") DO UPDATE`, so the loser gets the same id
+ * (an empty `update` compiles to a read then a plain INSERT that can raise P2002).
  */
 
 import type { PrismaLike } from "@/lib/prisma";
@@ -38,7 +39,7 @@ export async function ensureConsulteeProfile(
   const profile = await db.learnerProfile.upsert({
     where: { userId },
     create: { userId },
-    update: {},
+    update: { userId },
     select: { id: true },
   });
 
