@@ -27,7 +27,27 @@ The platform's maintenance state is a row in Postgres, mirrored to Redis for the
 
 Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System Jobs pre-check read the window uncached, so they stop at once.
 
-OFFLINE is not a writer drain on its own. The edge exempts some routes (`EXEMPT_PREFIXES` in `lib/maintenance-edge.ts`: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/` and the maintenance control), so a Razorpay or Stream webhook can still write payment and other rows while the phase is OFFLINE, and the checklist above drains jobs but does not stop webhook ingestion. For a step that must have no writer (the id swap in entry 9), add an explicit, verified drain. Run the swap and deploy the new build in the same window, so a vendor delivery that arrives mid-swap gets a failure response and is retried by the vendor after the window. Then, immediately before the swap, check that nothing else is writing: `SELECT pid, state, xact_start, left(query, 80) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle'` must list nothing that touches the affected tables. If something does, wait for it or stop it deliberately; do not swap under it.
+OFFLINE is not a writer drain, and a check that nothing is writing is not a fence. The edge exempts some routes (`EXEMPT_PREFIXES` in `lib/maintenance-edge.ts`: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/` and the maintenance control), and `docs/maintenance/04-webhook-behavior.md` says inbound webhooks are strictly exempt from DEGRADED and OFFLINE. So a Razorpay payment webhook can still write a payment while the phase is OFFLINE. A `pg_stat_activity` check that lists no active writer proves nothing about the next connection: in the test it showed 0 active app sessions, and a fresh connection inserted a row straight afterwards. A step that must have no writer (the id swap in entry 9, and the final backfill of entry 6, because a sign-up writes `User.role` through the exempt `/api/auth/`) needs a fence that stays up from before the last pass until the new build is serving.
+
+**What the codebase supports, and what it does not.** No fence exists for the exempt write routes. There is no maintenance flag that makes a webhook return `503` with `Retry-After`: `WRITE_BLOCKED_IN_DEGRADED` and the OFFLINE gate cover only non-exempt routes, and the webhook routes were exempted on purpose so payments keep landing. What exists is incidental. `isDbHealthy()` in `lib/webhooks/event-log.ts` is a read (`prisma.user.findFirst`), so it keeps passing while writes are refused, and the behaviour document says Stream, Resend and Stripe return a 5xx when their write fails and Razorpay returns `503` on an unhealthy pre-flight. Razorpay's response to a refused write after a passing pre-flight is not verified here; rehearse it on a preview before relying on it. Vendor retry windows differ: Razorpay retries with backoff for 24 hours and then disables the endpoint, and Stream makes up to five attempts within 15 seconds and then stops, so a fence that lasts minutes drops Stream's deliveries and relies on the repository's own catch-up for them, which this file has not verified. Keep every window under the 15 minutes that document asks for.
+
+**The fence to use, in two layers.**
+
+1. **A database fence, which exists today and was probed.** Make every new session of the application's role read-only, then end the sessions that are already open:
+
+```sql
+-- Raise the fence BEFORE draining in-flight work.
+ALTER ROLE app_role SET default_transaction_read_only = on;
+-- Give in-flight transactions a few seconds to finish, then end what is left, so the pooler reopens read-only sessions.
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+ WHERE usename = 'app_role' AND pid <> pg_backend_pid();
+-- ... final passes, swap, and the new build serving ...
+ALTER ROLE app_role RESET default_transaction_read_only;   -- lift
+```
+
+The test showed each part. A fresh connection's insert failed with `25006` (read-only transaction), so the next webhook cannot slip a row in, and the vendor gets a failure and redelivers. A session opened before the fence kept writing until it was terminated, so the terminate step is not optional (a pooler keeps server connections open, which is the same case). The role's own migration session can still write by opening its transaction `READ WRITE`. The fence is lifted with `RESET`, and the next fresh connection wrote again. This is a backstop that no route can forget, but it makes handlers fail with a 5xx and not a deliberate `503`, and it is a setting on a role: confirm that the application role and the migration role on the target project may be altered this way before the day, because Supabase's managed roles are not verified here. 2. **An application fence, which does not exist and is a prerequisite to build** if a deliberate `503` with `Retry-After` is wanted: every write entry point, the exempt webhooks included, checks one published flag and answers `503` with a `Retry-After` header, so a vendor redelivers on a clean signal. Until it is built, rely on layer 1 and accept 5xx responses. This file lists it as **(planned)** and does not describe it as present.
+
+**The order inside a window.** Raise the fence, then drain: wait a few seconds, end the remaining sessions of the role, and publish OFFLINE for the interactive routes and jobs. Run the final passes and the swap with the fence still up. Deploy the new build and wait until it is serving. Only then lift the fence, and verify with a write through the new build.
 
 A window is a cost, not a default. Use it only for the steps this file names. Everything else is expand and contract with no downtime.
 
@@ -155,7 +175,7 @@ If the whole point is the spelling in code and on the wire, `@map` on the value 
 
 Two places also store the value outside the enum column. Entry 15 covers JSON payloads, and entry 17 covers old mobile builds that compare the JSON string.
 
-**Rollback.** Before step 3 (no row holds the new value), stop writing it and revert. After the backfill, rows hold the new value, so an old reader that asks only for the old one would miss them. Reverse it in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'CONSULTEE' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that no row holds the new value, and only then revert the readers to the old value. The added label cannot be removed, which is harmless.
+**Rollback.** The test is not whether the forward backfill started but whether any writer has written the new value. Step 2 starts writing it, so from step 2 on a row may hold it: a probe showed an old-only reader seeing 2 of 3 rows after one new-value write with no backfill at all. So after ANY new-value write, reverse in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'CONSULTEE' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that `SELECT count(*) FROM "users" WHERE role = 'LEARNER'` and the same for every column that holds the enum returns 0, and only then revert the readers to the old value. After that reverse backfill the old-only reader saw all 3 rows in the probe. The added label cannot be removed, which is harmless.
 
 ## 7. Money fields
 
@@ -286,19 +306,14 @@ CREATE TABLE "IdMap" ("table" text NOT NULL, "oldId" text NOT NULL,
                       "newId" uuid NOT NULL, PRIMARY KEY ("table","oldId"));
 COMMIT;
 
--- Backfill in batches. The new id carries the row's own createdAt, so ids sort like the rows.
+-- FIRST PASS, in batches, with writers still running. The new id carries the row's own createdAt,
+-- so ids sort like the rows.
 UPDATE "Expert"  SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
 UPDATE "Booking" SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
 UPDATE "Booking" b SET "expertId_new" = e.id_new
   FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS NULL;
--- Writers keep running, so a booking moved to another expert after this point
--- leaves "expertId_new" stale, and the IS NULL predicate above never revisits it.
--- Add a mirror trigger on every child, or stop writers and run the FINAL pass:
-UPDATE "Booking" b SET "expertId_new" = e.id_new
-  FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS DISTINCT FROM e.id_new;
-INSERT INTO "IdMap"
-  SELECT 'Expert', id, id_new FROM "Expert"
-  UNION ALL SELECT 'Booking', id, id_new FROM "Booking";
+-- This pass leaves two gaps that only the final passes below close: a row inserted after it has
+-- id_new IS NULL, and a booking moved to another expert keeps a stale "expertId_new".
 ```
 
 `uuidv7_at(ts)` is a small helper (PostgreSQL 17 has no `uuidv7()`; the test confirmed `function uuidv7() does not exist`). It overlays the 48-bit millisecond timestamp on a random uuid and sets the version bits:
@@ -318,24 +333,50 @@ The test produced `01a25518-8500-74eb-…` for 10:00 UTC on 8 December 2026: the
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 ALTER TABLE "Booking" DROP CONSTRAINT "Booking_expertId_fkey";
-ALTER TABLE "Expert"  DROP CONSTRAINT "Expert_pkey", DROP COLUMN id, ADD PRIMARY KEY (id_new);
+-- Retain the old columns for the rollback window (renamed, not dropped).
+ALTER TABLE "Expert"  DROP CONSTRAINT "Expert_pkey";
+ALTER TABLE "Expert"  RENAME COLUMN id TO id_old;
 ALTER TABLE "Expert"  RENAME COLUMN id_new TO id;
-ALTER TABLE "Booking" DROP CONSTRAINT "Booking_pkey", DROP COLUMN id, DROP COLUMN "expertId",
-                      ADD PRIMARY KEY (id_new);
+ALTER TABLE "Expert"  ADD PRIMARY KEY (id);
+ALTER TABLE "Booking" DROP CONSTRAINT "Booking_pkey";
+ALTER TABLE "Booking" RENAME COLUMN id TO id_old;
 ALTER TABLE "Booking" RENAME COLUMN id_new TO id;
+ALTER TABLE "Booking" ADD PRIMARY KEY (id);
+ALTER TABLE "Booking" RENAME COLUMN "expertId" TO "expertId_old";
 ALTER TABLE "Booking" RENAME COLUMN "expertId_new" TO "expertId";
+ALTER TABLE "Booking" ALTER COLUMN "expertId" SET NOT NULL;
+-- The retained columns keep the NOT NULL they had, so a new-build insert that supplies only the
+-- uuid would fail with 23502. A row created after the swap has no old id: make them nullable.
+ALTER TABLE "Expert"  ALTER COLUMN id_old DROP NOT NULL;
+ALTER TABLE "Booking" ALTER COLUMN id_old DROP NOT NULL, ALTER COLUMN "expertId_old" DROP NOT NULL;
 ALTER TABLE "Booking" ADD CONSTRAINT "Booking_expertId_fkey"
   FOREIGN KEY ("expertId") REFERENCES "Expert"(id) NOT VALID;
 COMMIT;
 ALTER TABLE "Booking" VALIDATE CONSTRAINT "Booking_expertId_fkey";  -- online, after the window
 ```
 
-Three refinements make it survivable at the real scale of 185 models:
+**The final passes run once the fence is up and the writers are gone** (section 1), and **in this order**, because each pass depends on the one before it. Run them for every table, then verify, then swap.
+
+```sql
+-- 1. Fill the missing primary-key shadows: a row inserted after the first pass has id_new IS NULL.
+UPDATE "Expert"  SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
+UPDATE "Booking" SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
+-- 2. Reconcile the foreign-key shadows against the now-complete parent shadows: catches both a
+--    late row and a booking moved to another expert after its first backfill.
+UPDATE "Booking" b SET "expertId_new" = e.id_new
+  FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS DISTINCT FROM e.id_new;
+-- 3. Populate the map (idempotent), then verify coverage.
+INSERT INTO "IdMap" SELECT 'Expert',  id, id_new FROM "Expert"  ON CONFLICT ("table","oldId") DO NOTHING;
+INSERT INTO "IdMap" SELECT 'Booking', id, id_new FROM "Booking" ON CONFLICT ("table","oldId") DO NOTHING;
+```
+
+The order is not cosmetic. In the test, running the map insert first failed on a late row with `null value in column "newId"` (`23502`), because that row's `id_new` was still null. In the order above the map insert succeeded, no row lacked a primary-key shadow, no foreign-key shadow was stale, and coverage was 0 missing.
+
+These refinements make it survivable at the real scale of 185 models:
 
 - **Build the keys before the window.** `ADD PRIMARY KEY (id_new)` builds an index under `ACCESS EXCLUSIVE`. Instead run `CREATE UNIQUE INDEX CONCURRENTLY` on the shadow column first, then in the window use `ADD CONSTRAINT … PRIMARY KEY USING INDEX …` after `SET NOT NULL`. That form worked in the test and does not build anything in the window. Prove `NOT NULL` with a validated `CHECK` first (entry 11).
-- **Keep the old columns until you are sure.** Rename them to `id_old` and `"expertId_old"` inside the swap instead of dropping them, so reversing is a second transaction of renames. They double the width of the tables until the contract. They are only a rollback path for the instant of the swap: they do not see rows written afterwards, and a booking created after the swap has no old id, so rolling back later needs a reverse mapping and reconciliation, or a restore.
-- **Complete the map after the writers stop.** A row created after the first insert into `IdMap` has no mapping, so its old links would not resolve. Re-run the insert idempotently with writers stopped, `INSERT INTO "IdMap" SELECT 'Booking', id, id_new FROM "Booking" ON CONFLICT ("table", "oldId") DO NOTHING`, for every table, and verify coverage before any old id is dropped: `SELECT count(*) FROM "Booking" b LEFT JOIN "IdMap" m ON m."table" = 'Booking' AND m."oldId" = b.id WHERE m."oldId" IS NULL OR m."newId" IS DISTINCT FROM b.id_new` must be 0 (tested: 1 before the re-run, 0 after).
-- **Prove the shadows are current before the swap.** For each foreign key, `SELECT count(*) FROM "Booking" b JOIN "Expert" e ON e.id = b."expertId" WHERE b."expertId_new" IS DISTINCT FROM e.id_new` must be 0, with writers already stopped by the window. A stale shadow would attach the booking to the wrong expert, and the `NOT VALID` foreign key would not notice. In the test, a booking moved from one expert to another after its first backfill stayed stale after the `IS NULL` pass and was fixed by the `IS DISTINCT FROM` final pass.
+- **Keep the old columns until you are sure, and make them nullable.** Rename them to `id_old` and `"expertId_old"` inside the swap instead of dropping them, so reversing is a second transaction of renames. A renamed primary-key column keeps its `NOT NULL`, and the old foreign-key column may have one too, so the new build's insert, which supplies only the uuid, fails with `23502` (reproduced). The swap therefore runs `DROP NOT NULL` on every retained old id and every required old foreign-key column. The alternative, keeping them populated during the window, was rejected: a row created after the swap has no old id to put there, and inventing one would make the rollback map lie. They double the width of the tables until the contract. They are only a rollback path for the instant of the swap: they do not see rows written afterwards, a row created after the swap has a null old id (checked), and so rolling back later needs a reverse mapping and reconciliation, or a restore.
+- **Prove the map and the shadows before the swap.** With the final passes done, `SELECT count(*) FROM "Booking" b LEFT JOIN "IdMap" m ON m."table" = 'Booking' AND m."oldId" = b.id WHERE m."oldId" IS NULL OR m."newId" IS DISTINCT FROM b.id_new` must be 0, `SELECT count(*) FROM "Booking" WHERE id_new IS NULL` must be 0, and `SELECT count(*) FROM "Booking" b JOIN "Expert" e ON e.id = b."expertId" WHERE b."expertId_new" IS DISTINCT FROM e.id_new` must be 0, for every table and every foreign key. A stale shadow would attach a booking to the wrong expert, and the `NOT VALID` foreign key would not notice.
 - **Generate the statements.** Every foreign key to a changed key is dropped and re-added, so produce the list from `pg_constraint` rather than by hand, and rehearse the whole swap on a restored copy of production to get the window length.
 
 **The map is permanent, because ids leave the database.** New ids break anything that stored an old one:
@@ -415,7 +456,7 @@ The order that avoids both is three deploys around one backfill, with the constr
    Nothing else reads an invitation by link: `lib/sso/jit-membership.ts` finds by email and status, the expiry sweep in `lib/auth/cleanup-auth-tokens.ts` updates by status and date, and `POST .../members/bulk-import` returns the row id as an admin handle.
 
 3. **Deploy 2: writers mint tokens.** Only now do new invitations get a random token, a version 7 id and a link built from the token. A token link can only reach a reader from deploy 1.
-4. **Drain the old writers, then backfill every row.** Wait until no instance or job older than deploy 2 can create an invitation. Then, in batches with the predicate repeated, `UPDATE "invitations" SET token = id WHERE token IS NULL`. Every status gets a token (pending, expired, accepted, cancelled), so every link already in an inbox resolves and the column can be required. Reusing the old id is safe because it was already the secret.
+4. **Drain the old writers, then backfill every row.** Wait until no instance or job older than deploy 2 can create an invitation. Invitations are created only by the organisation invitation routes and bulk import, which OFFLINE refuses (it denies every non-exempt API), so no fence on the exempt routes is needed here; the final read in step 5 is what catches a straggler. Then, in batches with the predicate repeated, `UPDATE "invitations" SET token = id WHERE token IS NULL`. Every status gets a token (pending, expired, accepted, cancelled), so every link already in an inbox resolves and the column can be required. Reusing the old id is safe because it was already the secret.
 5. **Verify zero nulls over the whole table, then add the constraint.** `SELECT count(*) FROM "invitations" WHERE token IS NULL` returns 0 with no status filter. Only then add `CHECK ("token" IS NOT NULL) NOT VALID`, run `VALIDATE CONSTRAINT` (which fails if a straggler slipped a null row in between, in which case backfill again and validate again), `SET NOT NULL` (which skips its scan because the check is validated), and drop the check (entry 11).
 6. **Deploy 3: readers go token-only.** Remove the id branch. Every old link still resolves, because its token equals its old id. Old rows keep their ids. A row whose token equals its id keeps that id as a live secret until the invitation is accepted or expires; only rows created from deploy 2 on have a version 7 id that is not a secret.
 
