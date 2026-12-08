@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import { VerificationSubmitSchema } from "@/schemas/verifications";
-import { canSubmitVerification } from "@/utils/onboarding-shared";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -47,8 +47,8 @@ export async function POST(request: NextRequest) {
     }
     const { linkedinUrl, notes, documentIds } = parsed.data;
 
-    // A profile row can outlive a role change, so existence alone must not
-    // authorize a review-queue write (review comment on #1698).
+    // The caller's own expert profile authorizes the review-queue write; a
+    // back-office account acts as no expert.
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
@@ -63,18 +63,15 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       );
     }
-    if (
-      !canSubmitVerification({
-        role: expertProfile.user.role,
-        hasConsultantProfile: true,
-      })
-    ) {
+    if (isOperatorRole(expertProfile.user.role)) {
       return NextResponse.json(
-        { success: false, error: "Only consultants can submit verification" },
+        {
+          success: false,
+          error: "Back-office accounts cannot file verification",
+        },
         { status: 403 },
       );
     }
-
     // A re-file after NEEDS_INFO or REJECTED carries the unflagged documents
     // of the previous request forward, so only what was flagged is re-uploaded.
     const outcome = await submitVerificationRequest({

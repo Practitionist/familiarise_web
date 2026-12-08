@@ -11,8 +11,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { PlatformRole, ExpertVerificationStatus } from "@prisma/client";
+import { ExpertVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
+import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -46,16 +47,11 @@ export async function POST(req: NextRequest) {
         expertProfile: { select: { id: true, verificationStatus: true } },
       },
     });
-    if (user?.role !== PlatformRole.CONSULTANT) {
+    // The expert profile is the persona; a back-office account acts as no expert.
+    if (!user?.expertProfile || isOperatorRole(user.role)) {
       return NextResponse.json(
-        { error: "Only consultants can resubmit verification" },
+        { error: "Only an expert account can resubmit verification" },
         { status: 403 },
-      );
-    }
-    if (!user.expertProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
       );
     }
     if (

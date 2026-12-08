@@ -17,7 +17,6 @@
  */
 
 import {
-  canSubmitVerification,
   canUploadVerificationDoc,
   resolveOnboardingEmailUpdate,
 } from "../../utils/onboarding-shared";
@@ -123,26 +122,6 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
         hasConsultantProfile: false,
         user: { role: "STAFF", onboardingCompleted: true },
       }),
-    ).toBe(false);
-  });
-});
-
-describe("canSubmitVerification (review comment on #1698)", () => {
-  it("requires both a consultant profile and the live CONSULTANT role", () => {
-    expect(
-      canSubmitVerification({ role: "CONSULTANT", hasConsultantProfile: true }),
-    ).toBe(true);
-    expect(
-      canSubmitVerification({ role: "LEARNER", hasConsultantProfile: true }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({
-        role: "CONSULTANT",
-        hasConsultantProfile: false,
-      }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({ role: null, hasConsultantProfile: true }),
     ).toBe(false);
   });
 });
