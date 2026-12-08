@@ -331,7 +331,10 @@ describe("lib/prisma.ts", () => {
       }));
       await import("../../lib/prisma");
     });
-    return PrismaPg.mock.calls[0]?.[0];
+    // lib/prisma.ts hands the adapter a built pg Pool; its options are the config it was built from.
+    const pool: { options: PoolConfig } | undefined =
+      PrismaPg.mock.calls[0]?.[0];
+    return pool?.options ?? {};
   }
 
   it("asks every direct connection for UTC", async () => {
