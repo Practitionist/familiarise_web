@@ -1410,7 +1410,7 @@ erDiagram
         string ownerContractId
         int platformBps
         int orgBps
-        int consultantBps
+        int expertBps
         datetime effectiveFrom
         datetime effectiveTo
     }
@@ -1570,7 +1570,7 @@ erDiagram
         string orgPayoutId
         int orgSharePaise
         int platformFeePaise
-        int consultantSharePaise
+        int expertSharePaise
         EarningStatus status
     }
     OrganizationPayout {

@@ -23,7 +23,7 @@ async function seedLadder() {
       version: 900 + Math.floor(Math.random() * 1_000_000),
       // A booking keeps the version it was sold under, archived or not.
       status: "ARCHIVED",
-      consultantInitiatedBps: 10_000,
+      expertInitiatedBps: 10_000,
       tiers: {
         create: [
           { hoursBefore: 72, refundBps: 10_000 },

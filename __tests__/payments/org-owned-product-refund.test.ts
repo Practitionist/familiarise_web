@@ -58,7 +58,7 @@ function paymentRow() {
         grossAmountPaise: GROSS,
         platformFeePaise: FEE,
         orgSharePaise: ORG_SHARE,
-        consultantSharePaise: 0,
+        expertSharePaise: 0,
         refundedAmountPaise: 0,
         status: "PENDING",
         orgPayoutId: null,

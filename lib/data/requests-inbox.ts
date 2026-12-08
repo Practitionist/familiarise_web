@@ -79,7 +79,6 @@ import {
 } from "@/lib/data/needs-you";
 import { BUYER_PAYMENT_DISPLAY_SELECT } from "@/lib/data/payments-select";
 import { toPlain } from "@/lib/data/serialize";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 
 export interface ReadRequestsInboxArgs {
@@ -240,24 +239,14 @@ interface ReadWindow {
 /** `(requestedAt, id)` in one direction: a total order, so paging is stable. */
 const orderOf = (dir: Prisma.SortOrder) => [{ requestedAt: dir }, { id: dir }];
 
-/** Rows past the cursor row in the window's direction, at the column's microseconds. */
-async function keysetWhere(
-  table: "Consultation" | "Subscription" | "Trial",
-  dir: Prisma.SortOrder,
-  after: InboxCursor | null,
-) {
+/** Rows past the cursor row in the window's direction, by `(requestedAt, id)`. */
+function keysetWhere(dir: Prisma.SortOrder, after: InboxCursor | null) {
   if (!after) return {};
-  const band = await exactKeysetBand(table, dir, {
-    id: after.id,
-    at: after.requestedAt,
-  });
+  const past = <T>(key: T) => (dir === "asc" ? { gt: key } : { lt: key });
   return {
     OR: [
-      {
-        requestedAt:
-          dir === "asc" ? { gte: band.boundary } : { lt: band.boundary },
-      },
-      { id: { in: band.ids } },
+      { requestedAt: past(after.requestedAt) },
+      { requestedAt: after.requestedAt, id: past(after.id) },
     ],
   };
 }
@@ -289,7 +278,7 @@ function liveInboxReminderExpiry(r: ReminderRequest, now: Date): Date | null {
 
 // Typed off the calls, not GetPayload: the read-path `$extends` hands money
 // back as `number`, which GetPayload still spells `bigint`.
-const findConsultations = async (
+const findConsultations = (
   where: Prisma.ConsultationWhereInput,
   w: ReadWindow,
 ) =>
@@ -297,28 +286,25 @@ const findConsultations = async (
     // No `deletedAt`: a request is retired by `status` + `cancelledAt`, both
     // written by the transition that closed it. See the Consultation model.
     where: {
-      AND: [where, await keysetWhere("Consultation", w.dir, w.after)],
+      AND: [where, keysetWhere(w.dir, w.after)],
     },
     select: CONSULTATION_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
   });
-const findSubscriptions = async (
-  where: Prisma.MentorshipWhereInput,
-  w: ReadWindow,
-) =>
+const findSubscriptions = (where: Prisma.MentorshipWhereInput, w: ReadWindow) =>
   prisma.mentorship.findMany({
     where: {
-      AND: [where, await keysetWhere("Subscription", w.dir, w.after)],
+      AND: [where, keysetWhere(w.dir, w.after)],
       deletedAt: null,
     },
     select: SUBSCRIPTION_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
   });
-const findTrials = async (where: Prisma.TrialWhereInput, w: ReadWindow) =>
+const findTrials = (where: Prisma.TrialWhereInput, w: ReadWindow) =>
   prisma.trial.findMany({
-    where: { AND: [where, await keysetWhere("Trial", w.dir, w.after)] },
+    where: { AND: [where, keysetWhere(w.dir, w.after)] },
     select: TRIAL_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
@@ -920,7 +906,7 @@ function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
       ) {
         const batch: EntitlementRow[] = await prisma.mentorship.findMany({
           where: {
-            AND: [where, await keysetWhere("Subscription", "asc", after)],
+            AND: [where, keysetWhere("asc", after)],
           },
           select: ENTITLEMENT_SELECT,
           orderBy: orderOf("asc"),
@@ -1140,7 +1126,7 @@ export async function readRequestsInbox(
   const total = args.chip ? extra : counts[args.type] + extra;
 
   if (cursorPaged) {
-    // Already in the source's SQL order; a JS re-sort would drop microseconds.
+    // Already in the source's `(requestedAt, id)` SQL order.
     const rows = listed.slice(0, limit);
     const last = rows[rows.length - 1];
     return toPlain({

@@ -118,7 +118,7 @@ export async function GET(
       _sum: {
         orgSharePaise: true,
         platformFeePaise: true,
-        consultantSharePaise: true,
+        expertSharePaise: true,
         refundedAmountPaise: true,
       },
       _count: { _all: true },
@@ -137,7 +137,7 @@ export async function GET(
       count: g._count._all,
       orgSharePaise: sumPaise(g._sum.orgSharePaise),
       platformFeePaise: sumPaise(g._sum.platformFeePaise),
-      consultantSharePaise: sumPaise(g._sum.consultantSharePaise),
+      expertSharePaise: sumPaise(g._sum.expertSharePaise),
       refundedAmountPaise: sumPaise(g._sum.refundedAmountPaise),
     })),
   });

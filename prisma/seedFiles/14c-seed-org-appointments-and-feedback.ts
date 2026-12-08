@@ -43,7 +43,7 @@ interface SeedCompletedOrgConsultationArgs {
   }>;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   rating: number;
   comment: string;
 }
@@ -145,7 +145,7 @@ async function seedCompletedOrgConsultation(
       grossAmountPaise: args.totalPricePaise,
       platformFeePaise: args.platformFeePaise,
       orgSharePaise: args.orgSharePaise,
-      consultantSharePaise: args.consultantSharePaise,
+      expertSharePaise: args.expertSharePaise,
       status: EarningStatus.READY,
       holdUntil: new Date(args.endsAt.getTime() + dayMs),
     },
@@ -385,7 +385,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           ],
       platformFeePaise,
       orgSharePaise,
-      consultantSharePaise,
+      expertSharePaise: consultantSharePaise,
       rating: 5 - i,
       comment:
         i === 0
@@ -486,7 +486,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       ],
       platformFeePaise: Math.round(pricePaise * 0.1),
       orgSharePaise: Math.round(pricePaise * 0.1),
-      consultantSharePaise: Math.round(pricePaise * 0.8),
+      expertSharePaise: Math.round(pricePaise * 0.8),
       rating: 5,
       comment: "Clear, well-structured LearnPro coaching session.",
     });
@@ -550,7 +550,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       ],
       platformFeePaise,
       orgSharePaise,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       rating: 5,
       comment: "Invaluable faculty mentorship on our thesis methodology.",
     });

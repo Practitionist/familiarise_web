@@ -242,7 +242,7 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 
 Nothing on the wire changed in that pull request. The session and JSON `role` keys carry values and keep their names, and the in-process `userRole` argument that route handlers pass to the scope parser is not a wire key. `UserRoleEnum` in `schemas/user.ts` is a local Zod export, not the Prisma type, and keeps its name until the post-cutover sweep.
 
-This is only the rename. The two axes are still entangled with personas: before the cutover a separate design pull request splits them, so that `PlatformRole` becomes `STAFF`, `ADMIN` and `ORG_OPERATOR` and the expert and learner personas come from the profiles a user holds. That split is not built and not decided here.
+This is only the rename. The two axes are still entangled with personas. The owner accepted the split on 8 December 2026, to land before the cutover: `PlatformRole` becomes `USER`, `ORG_OPERATOR`, `STAFF` and `ADMIN`, the expert and learner personas come from the profiles a user holds, and `OrgRole` keeps the management roles with a `MEMBER` floor and a `persona` on the membership. It is not built here; the design, the decisions and the implementation order are [the role split record](2026-12-08-role-split-platform-role-persona.md).
 
 ## Word 4: the expert
 
@@ -253,6 +253,7 @@ Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight m
 | 1            | The eight `Consultant…` models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
 | 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`               | Built |
 | 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | Built |
+| 3b           | The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps`, each with `@map` | Built |
 | 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                                         | Last  |
 
 ### Pull request 1: what changed
@@ -302,6 +303,16 @@ The pull request is over 150 files because Prisma renames the field and the comp
 The default index, unique and foreign-key names derive from the mapped column, so the schema diff stays empty and no `map:` was needed. The pull request is over 150 files for the same reason as pull request 1: Prisma drops the old field and the compiler fails every reader.
 
 What stays old on purpose: every `$queryRaw` string and sidecar (they name the column; the one raw read that feeds a renamed row type, `lib/digital-products/review-reminders.ts`, aliases the column `AS "expertProfileId"`), the `[consultantProfileId]` route segment of `/api/consultants/[consultantProfileId]/plan-client`, the plural body key `consultantProfileIds` of the admin payout batch (it is not a schema field), the log and Sentry context keys and the stored `SystemEvent.context` key of the expert-reliability strike (the identifier sweep takes them after the cutover), local variables, prose and comments. The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps` are not foreign keys and move in their own pull request before the cutover.
+
+### Pull request 3b: what changed
+
+| Kind                                                             | Old                                                                                                                                                                                                                                                 | New                                                                                                                   |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Money and basis-point scalars (column kept by `@map`)            | `ExpertEarnings.consultantSharePaise`, `OrganizationEarnings.consultantSharePaise`, `RateCard.consultantBps`, `OrganizationEarnings.consultantBpsApplied`, `BookingUtilization.consultantBpsAtBooking`, `CancellationPolicy.consultantInitiatedBps` | `expertSharePaise`, `expertBps`, `expertBpsApplied`, `expertBpsAtBooking`, `expertInitiatedBps`                       |
+| The result-extension map that turns `BigInt` paise into `number` | `consultantSharePaise: f("consultantSharePaise")` under `organizationEarnings` and `expertEarnings` in `lib/prisma-extensions.ts`                                                                                                                   | `expertSharePaise: f("expertSharePaise")`: the key is the field name and the argument is the field name, so both move |
+| JSON and body keys that mirror the fields                        | the rate-card request body and response (`consultantBps`), earnings rows (`consultantSharePaise`, `consultantBpsApplied`), the rate-card wizard form key                                                                                            | `expertBps`, `expertSharePaise`, `expertBpsApplied`                                                                   |
+
+The default index and constraint names derive from the mapped column, so the schema diff stays empty. The sidecar constraints `organization_earnings_*` and `rate_card_bps_sum_is_whole` in `prisma/sql/check-constraints.sql` and every `$queryRaw` string name the columns and are unchanged. `scripts/ci/check-money-columns.ts` (no `Int` money column) and the BigInt drift guard `__tests__/lib/prisma-money-extension.test.ts` pass against the new names. The derived percent `consultantInitiatedPct` is not a schema field and keeps its name.
 
 ## Alternatives not chosen
 

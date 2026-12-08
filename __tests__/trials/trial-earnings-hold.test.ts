@@ -33,7 +33,7 @@ it("completion stamps only the rows still waiting", async () => {
         findMany: jest.fn().mockResolvedValue([{ expertProfileId: "cp" }]),
         findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
         aggregate: jest.fn().mockResolvedValue({
-          _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
+          _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
         }),
       },
       organizationEarnings: { updateMany },

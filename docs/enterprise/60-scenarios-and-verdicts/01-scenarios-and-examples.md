@@ -158,7 +158,7 @@ BOOKING  booking:<paymentId>
 
 LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarnings`. Settlement: `ORG_PAYOUT` to LearnPro, `PAYOUT` to the expert, each withholding TDS. **`PayoutRecipient = SELF`** — the expert is paid directly (contrast §5.5).
 
-> **Time-scoped rate cards:** if LearnPro bumps its card to 10/20/70 at month 3 (`bumpRateCard()`), earnings already created keep settling at their snapshot (`consultantBpsApplied = 8000`) — the bump never rewrites history ([booking-to-earnings §2](../../finance/50-b2b/03-rate-cards-and-overage.md)).
+> **Time-scoped rate cards:** if LearnPro bumps its card to 10/20/70 at month 3 (`bumpRateCard()`), earnings already created keep settling at their snapshot (`expertBpsApplied = 8000`) — the bump never rewrites history ([booking-to-earnings §2](../../finance/50-b2b/03-rate-cards-and-overage.md)).
 
 ### 5.5 Acme Advisory — HOST · salaried consultants (consulting firm as provider)
 
@@ -266,7 +266,7 @@ Default card `platform=1000, org=1000, consultant=8000` bps; gross ₹10,000 = `
 ```
 platformFeePaise     = 1000000 * 1000 / 10000 = 100000
 orgSharePaise        = 1000000 * 1000 / 10000 = 100000
-consultantSharePaise = 1000000 * 8000 / 10000 = 800000
+expertSharePaise = 1000000 * 8000 / 10000 = 800000
 ```
 
 Integer division; any ±₹0.01 rounding remainder is absorbed in the platform line so the legs always sum to the gross. Splits are **basis points**, never floats ([money-model-overview](../../finance/20-ledger/01-double-entry-model.md)).

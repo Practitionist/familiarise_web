@@ -194,7 +194,7 @@ interface ConsultantEarningRow {
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
   holdUntil?: Date | null;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
   expertProfileId: string;
   payoutId: string | null;
@@ -443,7 +443,7 @@ function ce(
     status: "READY",
     preHoldStatus: null,
     holdUntil: null,
-    consultantSharePaise: 8_000,
+    expertSharePaise: 8_000,
     refundedShareAmount: 0,
     expertProfileId: "cp_1",
     payoutId: null,
@@ -703,7 +703,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         id: "ce_paid1",
         paymentId: "pay_db_1",
         status: "PAID",
-        consultantSharePaise: 6_000,
+        expertSharePaise: 6_000,
         refundedShareAmount: 0,
         expertProfileId: "cp_1",
         payoutId: "payout_1",
@@ -712,7 +712,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         id: "ce_paid2",
         paymentId: "pay_db_1",
         status: "PAID",
-        consultantSharePaise: 2_000,
+        expertSharePaise: 2_000,
         refundedShareAmount: 0,
         expertProfileId: "cp_2",
         payoutId: null,
@@ -743,7 +743,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
       id: "ce_paid1",
       paymentId: "pay_db_1",
       status: "PAID",
-      consultantSharePaise: 6_000,
+      expertSharePaise: 6_000,
       refundedShareAmount: 0,
       expertProfileId: "cp_1",
       payoutId: "payout_1",

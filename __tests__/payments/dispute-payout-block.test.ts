@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { consultantSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedShareAmount: 0 },
       }),
     },
     expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },

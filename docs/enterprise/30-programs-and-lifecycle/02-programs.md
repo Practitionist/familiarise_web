@@ -355,7 +355,7 @@ model BookingUtilization {
   // Rate-card snapshot (ties to OrganizationEarnings for settlement).
   platformBpsAtBooking   Int?
   orgBpsAtBooking        Int?
-  consultantBpsAtBooking Int?
+  expertBpsAtBooking Int?
 
   // Reversal marker. Row is never deleted.
   reversedAt     DateTime?

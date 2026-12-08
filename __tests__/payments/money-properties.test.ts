@@ -275,7 +275,7 @@ describe("allocateCycleClawback", () => {
       rs.map((r, i) => ({
         id: `r${i}`,
         cycleOrdinal: r.ordinal,
-        consultantSharePaise: r.share,
+        expertSharePaise: r.share,
         refundedShareAmount: Math.floor(r.share * r.refundedFrac),
         status: r.status,
         holdUntil: r.undelivered ? null : new Date("2026-01-01T00:00:00Z"),
@@ -294,7 +294,7 @@ describe("allocateCycleClawback", () => {
             rows
               .filter((r) => r.status !== "REFUNDED")
               .map((r) =>
-                Math.max(0, r.consultantSharePaise - r.refundedShareAmount),
+                Math.max(0, r.expertSharePaise - r.refundedShareAmount),
               ),
           );
           expect(new Set(out.map((a) => a.id)).size).toBe(out.length);
@@ -304,8 +304,7 @@ describe("allocateCycleClawback", () => {
             expect(row?.status).not.toBe("REFUNDED");
             expect(a.absorbPaise).toBeGreaterThan(0);
             expect(a.absorbPaise).toBeLessThanOrEqual(
-              (row?.consultantSharePaise ?? 0) -
-                (row?.refundedShareAmount ?? 0),
+              (row?.expertSharePaise ?? 0) - (row?.refundedShareAmount ?? 0),
             );
           });
           expect(sum(out.map((a) => a.absorbPaise))).toBe(
@@ -334,7 +333,7 @@ describe("allocateCycleClawback", () => {
             .forEach((r) => {
               const cap = Math.max(
                 0,
-                r.consultantSharePaise - r.refundedShareAmount,
+                r.expertSharePaise - r.refundedShareAmount,
               );
               expect(absorbed.get(r.id) ?? 0).toBe(cap);
             });
@@ -448,16 +447,18 @@ describe("sequences of partial refunds", () => {
         minLength: 4,
         maxLength: 4,
       }),
-      consultantBps: fc.integer({ min: 0, max: 10_000 }),
+      expertBps: fc.integer({ min: 0, max: 10_000 }),
     })
-    .map(({ hours, bps, consultantBps }): CancellationPolicyTerms => ({
-      ...PLATFORM_DEFAULT_TERMS,
-      tiers: tiersFromBps([
-        ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
-        { hoursBefore: 0, refundBps: bps[3] },
-      ]),
-      consultantInitiatedPct: consultantBps / 100,
-    }));
+    .map(
+      ({ hours, bps, expertBps: consultantBps }): CancellationPolicyTerms => ({
+        ...PLATFORM_DEFAULT_TERMS,
+        tiers: tiersFromBps([
+          ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
+          { hoursBefore: 0, refundBps: bps[3] },
+        ]),
+        consultantInitiatedPct: consultantBps / 100,
+      }),
+    );
 
   const attempt = fc.record({
     policy: terms,
