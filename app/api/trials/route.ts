@@ -177,7 +177,7 @@ export async function GET(request: NextRequest) {
     const scope = scopeResolution.scope;
     const delivered = (cp: string): Prisma.TrialWhereInput => ({
       consultantProfileId: cp,
-      subscriptionPlan: { ...scopeToPlanHostWhere(scope) },
+      mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
     });
     const booked = (ce: string): Prisma.TrialWhereInput => ({
       learnerProfileId: ce,
@@ -235,7 +235,7 @@ export async function GET(request: NextRequest) {
       name: {
         learnerProfile: { user: { name: sortOrder as "asc" | "desc" } },
       },
-      plan: { subscriptionPlan: { title: sortOrder as "asc" | "desc" } },
+      plan: { mentorshipPlan: { title: sortOrder as "asc" | "desc" } },
     };
     const orderBy = orderByMap[sortBy] || orderByMap.requestedAt;
 
@@ -268,14 +268,14 @@ export async function GET(request: NextRequest) {
               },
             },
           },
-          subscriptionPlan: true,
+          mentorshipPlan: true,
           appointment: {
             include: {
               occurrences: true,
               _count: { select: PARKED_SESSIONS_COUNT },
             },
           },
-          convertedToSubscription: true,
+          convertedToMentorship: true,
         },
         orderBy,
         skip: (page - 1) * limit,

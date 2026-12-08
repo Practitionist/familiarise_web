@@ -31,7 +31,7 @@ const row = (patch: Partial<FirstRunRow> = {}): FirstRunRow => ({
     availabilityWindowsWeekly: 3,
     availabilityWindowsCustom: 0,
     consultationPlans: 1,
-    subscriptionPlans: 0,
+    mentorshipPlans: 0,
     webinarPlans: 0,
     classPlans: 0,
     digitalProducts: 0,
@@ -111,7 +111,7 @@ describe("FIRST_RUN_PROFILE_SELECT", () => {
 
   it("counts only discoverable 1:1 and subscription plans, so a draft stays out", () => {
     expect(c.consultationPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
-    expect(c.subscriptionPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
+    expect(c.mentorshipPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
     expect(oneOnOnePlanDiscoverableWhere().status).toBe("PUBLISHED");
   });
 

@@ -53,7 +53,7 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     appointment: {
-      findUnique: jest.fn(async () => ({ subscription: subscriptionRow })),
+      findUnique: jest.fn(async () => ({ mentorship: subscriptionRow })),
     },
     membership: { findFirst: jest.fn().mockResolvedValue(null) },
     paymentLeg: {
@@ -118,7 +118,7 @@ afterEach(() => jest.restoreAllMocks());
 it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the pool, residual on 0", async () => {
   subscriptionRow = {
     sessionsTotal: 10,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 10,
       sessionsPerWeek: 3,
       durationInMonths: 1,

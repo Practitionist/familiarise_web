@@ -230,7 +230,7 @@ export function duplicateFormValues(
     title: `Copy of ${String(plan.title ?? "")}`.trim(),
     faqs: withoutIds(plan.faqs),
     classContents: withoutIds(plan.classContents),
-    subscriptionContents: withoutIds(plan.subscriptionContents),
+    mentorshipContents: withoutIds(plan.mentorshipContents),
   };
 }
 
@@ -275,7 +275,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       emailSupport: "GENERAL",
-      subscriptionContents: [],
+      mentorshipContents: [],
       recordingEnabled: false,
       trialEnabled: false,
       trialDurationMinutes: 30,

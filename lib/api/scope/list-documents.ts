@@ -103,7 +103,7 @@ export function buildUserAppointmentAccessOr(
   };
   return [
     { consultation: { requestedBy: { userId } } },
-    { subscription: { requestedBy: { userId } } },
+    { mentorship: { requestedBy: { userId } } },
     { trial: { learnerProfile: { userId } } },
     { trial: { consultantProfile: { userId } } },
     {
@@ -119,8 +119,8 @@ export function buildUserAppointmentAccessOr(
       },
     },
     {
-      subscription: {
-        subscriptionPlan: {
+      mentorship: {
+        mentorshipPlan: {
           consultantProfile: { userId },
         },
       },

@@ -131,7 +131,7 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
         id: "appt-perm-1",
         appointmentType: "CLASS",
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: {
           id: "cls-1",

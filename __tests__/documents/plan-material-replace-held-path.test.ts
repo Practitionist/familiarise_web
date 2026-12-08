@@ -76,7 +76,7 @@ jest.mock("@/lib/prisma", () => ({
                 consultantProfile: { id: "expert-profile", userId: "expert" },
                 organizationId: null,
               },
-              subscriptionPlan: null,
+              mentorshipPlan: null,
               webinarPlan: null,
               classPlan: null,
             }

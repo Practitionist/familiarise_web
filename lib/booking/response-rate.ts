@@ -84,7 +84,7 @@ export async function getConsultantResponseRate(
         organizationId: null,
         OR: [
           { consultation: { consultationPlan: { consultantProfileId } } },
-          { subscription: { subscriptionPlan: { consultantProfileId } } },
+          { mentorship: { mentorshipPlan: { consultantProfileId } } },
         ],
       },
     },

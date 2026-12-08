@@ -154,7 +154,7 @@ function oneToOne(over: Record<string, unknown> = {}) {
       consultationId: "c-1",
       webinarId: null as string | null,
       classId: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       occurrences: [],
       webinar: null as Record<string, unknown> | null,

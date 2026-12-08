@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
         if (consultantProfileId !== session.user.consultantProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ subscriptionPlan: { consultantProfileId } });
+        ownershipArms.push({ mentorshipPlan: { consultantProfileId } });
       }
       if (learnerProfileId) {
         if (learnerProfileId !== session.user.learnerProfileId) {
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
         // No explicit side → union whichever profiles the session carries.
         if (session.user.consultantProfileId) {
           ownershipArms.push({
-            subscriptionPlan: {
+            mentorshipPlan: {
               consultantProfileId: session.user.consultantProfileId,
             },
           });
@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
     } else {
       // Privileged users can filter by any profile
       if (consultantProfileId) {
-        whereClause.subscriptionPlan = {
+        whereClause.mentorshipPlan = {
           consultantProfileId,
         };
       }
@@ -195,7 +195,7 @@ export async function GET(request: NextRequest) {
           sessionsPerWeek: true,
           sessionMinutes: true,
           sessionsRefunded: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               id: true,
               title: true,
@@ -222,8 +222,8 @@ export async function GET(request: NextRequest) {
       // weekly cap and session length the buyer bought.
       data: subscriptions.map((sub) => ({
         ...sub,
-        subscriptionPlan: {
-          ...sub.subscriptionPlan,
+        mentorshipPlan: {
+          ...sub.mentorshipPlan,
           sessionsPerWeek: soldSessionsPerWeek(sub),
           sessionDurationInHours: soldSessionMinutes(sub) / 60,
         },
@@ -279,7 +279,7 @@ export async function PATCH(request: NextRequest) {
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: PARTY_PROFILE_SELECT,
           },
@@ -308,7 +308,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!existingSubscription.subscriptionPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -324,8 +324,8 @@ export async function PATCH(request: NextRequest) {
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.subscriptionPlan?.consultantProfile?.id &&
-      existingSubscription.subscriptionPlan.consultantProfile.id ===
+      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
+      existingSubscription.mentorshipPlan.consultantProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
@@ -398,7 +398,7 @@ export async function PATCH(request: NextRequest) {
       const subscription = await prisma.mentorship.findUniqueOrThrow({
         where: { id },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: PARTY_PROFILE_SELECT,
             },

@@ -66,7 +66,7 @@ beforeEach(() => {
   findFirst.mockResolvedValue({
     appointmentType: "WEBINAR",
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: { webinarPlan: { title: "Deep work" } },
     class: null,
     trial: null,

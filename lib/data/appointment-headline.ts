@@ -38,7 +38,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
       requestedBy: USER_ID,
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       id: true,
       status: true,
@@ -46,7 +46,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
       planEndsAt: true,
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           id: true,
           title: true,
@@ -63,7 +63,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
     select: {
       status: true,
       agreedPricePaise: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           trialPricePaise: true,
@@ -145,10 +145,10 @@ export interface HeadlineInput {
     };
     requestedBy: UserRef;
   } | null;
-  subscription: {
+  mentorship: {
     status: string;
     bookingSource: BookingSource | null;
-    subscriptionPlan: { title: string; consultantProfile: UserRef };
+    mentorshipPlan: { title: string; consultantProfile: UserRef };
     requestedBy: UserRef;
   } | null;
   trial: HeadlineTrial | null;
@@ -165,7 +165,7 @@ export interface HeadlineInput {
 interface HeadlineTrial {
   status: string;
   agreedPricePaise: number | bigint | null;
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: string;
     trialPricePaise: number | bigint;
     trialDurationMinutes: number;
@@ -185,8 +185,8 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
     for (const id of [
       row.consultation?.consultationPlan.consultantProfile.userId,
       row.consultation?.requestedBy.userId,
-      row.subscription?.subscriptionPlan.consultantProfile.userId,
-      row.subscription?.requestedBy.userId,
+      row.mentorship?.mentorshipPlan.consultantProfile.userId,
+      row.mentorship?.requestedBy.userId,
       row.webinar?.webinarPlan.consultantProfile?.userId,
       row.class?.classPlan.consultantProfile?.userId,
       row.trial?.consultantProfile.userId,
@@ -200,9 +200,7 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
 
 /** The trial price the buyer agreed to, else the plan's (rows from before the column). */
 export function trialPricePaise(trial: HeadlineTrial): number {
-  return Number(
-    trial.agreedPricePaise ?? trial.subscriptionPlan.trialPricePaise,
-  );
+  return Number(trial.agreedPricePaise ?? trial.mentorshipPlan.trialPricePaise);
 }
 
 /** One booking's headline; a trial wrapper whose trial row is gone says so in its title. */
@@ -228,11 +226,11 @@ export function appointmentHeadline(
       if (!t) return { ...empty, title: "Trial (record removed)" };
       return {
         ...empty,
-        title: t.subscriptionPlan.title,
+        title: t.mentorshipPlan.title,
         expert: userOf(t.consultantProfile.userId),
         learner: userOf(t.learnerProfile.userId),
         lifecycleStatus: t.status,
-        durationMinutes: t.subscriptionPlan.trialDurationMinutes,
+        durationMinutes: t.mentorshipPlan.trialDurationMinutes,
       };
     }
     case "CONSULTATION": {
@@ -249,12 +247,12 @@ export function appointmentHeadline(
       };
     }
     case "SUBSCRIPTION": {
-      const s = row.subscription;
+      const s = row.mentorship;
       if (!s) return empty;
       return {
         ...empty,
-        title: s.subscriptionPlan.title,
-        expert: userOf(s.subscriptionPlan.consultantProfile.userId),
+        title: s.mentorshipPlan.title,
+        expert: userOf(s.mentorshipPlan.consultantProfile.userId),
         learner: userOf(s.requestedBy.userId),
         lifecycleStatus: s.status,
         bookingSource: s.bookingSource,

@@ -76,9 +76,7 @@ describe("org appointment detail binds both ids", () => {
     expect(src).toContain(
       'const mayReschedule = canActForOrg(role, "reschedule")',
     );
-    expect(src).toContain(
-      "appointment.consultation ?? appointment.subscription",
-    );
+    expect(src).toContain("appointment.consultation ?? appointment.mentorship");
     expect(src).toMatch(
       /canCancel=\{\s*mayCancel &&\s*status !== null &&\s*fundedByOrg &&/,
     );

@@ -92,7 +92,7 @@ export async function readFilesExport(userId: string) {
       where: {
         OR: [
           { consultationPlan: ownPlan },
-          { subscriptionPlan: ownPlan },
+          { mentorshipPlan: ownPlan },
           { webinarPlan: ownPlan },
           { classPlan: ownPlan },
         ],
@@ -108,7 +108,7 @@ export async function readFilesExport(userId: string) {
         uploadedAt: true,
         updatedAt: true,
         consultationPlan: planTitle,
-        subscriptionPlan: planTitle,
+        mentorshipPlan: planTitle,
         webinarPlan: planTitle,
         classPlan: planTitle,
       },

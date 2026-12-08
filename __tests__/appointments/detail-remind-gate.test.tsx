@@ -49,7 +49,7 @@ const row = (
   deletedAt: null,
   webinarId: null,
   classId: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,

@@ -151,7 +151,7 @@ it.each([
           requestedBy: party("c"),
           consultationPlan: { title: "Plan", consultantProfile: party("e") },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
       },
     });

@@ -104,7 +104,7 @@ export async function getMyProgramData(params: {
         ...(learnerProfileId
           ? [
               { consultation: { requestedById: learnerProfileId } },
-              { subscription: { requestedById: learnerProfileId } },
+              { mentorship: { requestedById: learnerProfileId } },
               { trial: { learnerProfileId } },
             ]
           : []),
@@ -130,8 +130,8 @@ export async function getMyProgramData(params: {
           consultationPlan: { select: { title: true } },
         },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -146,7 +146,7 @@ export async function getMyProgramData(params: {
       const slot = a.occurrences[0];
       const title =
         a.consultation?.consultationPlan?.title ??
-        a.subscription?.subscriptionPlan?.title ??
+        a.mentorship?.mentorshipPlan?.title ??
         a.webinar?.webinarPlan?.title ??
         a.class?.classPlan?.title ??
         a.appointmentType;

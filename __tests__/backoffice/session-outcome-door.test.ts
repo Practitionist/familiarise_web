@@ -96,7 +96,7 @@ const completedTx = (outcome: "LEARNER_ABSENT" | "HELD") =>
         seatsSettledAt: null,
         deletedAt: null,
         isTentative: false,
-        appointment: { classId: null, subscription: null },
+        appointment: { classId: null, mentorship: null },
       }),
       updateMany: async () => ({ count: 1 }),
     },
@@ -161,7 +161,7 @@ it("an expert absent that runs the no-show claim stages the reviewed notice with
         appointment: {
           classId: null,
           organizationId: null,
-          subscription: null,
+          mentorship: null,
           consultation: { consultationPlan: { consultantProfileId: "cp-1" } },
         },
       }),

@@ -92,7 +92,7 @@ function seedWebinar(organizationId: string | null = null) {
             id: "seat",
           })),
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: { webinarPlanId: "plan-1" },
           class: null,
         };

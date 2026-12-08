@@ -21,7 +21,7 @@ const TERMINAL_BOOKING_STATUSES: readonly AppointmentStatus[] = [
  */
 export interface TerminalCheckAppointment {
   consultation?: { status: AppointmentStatus } | null;
-  subscription?: { status: AppointmentStatus } | null;
+  mentorship?: { status: AppointmentStatus } | null;
   webinar?: { status: WebinarStatus } | null;
   class?: { status: ClassStatus } | null;
 }
@@ -32,8 +32,8 @@ export function isBookingTerminal(
   if (appointment.consultation) {
     return TERMINAL_BOOKING_STATUSES.includes(appointment.consultation.status);
   }
-  if (appointment.subscription) {
-    return TERMINAL_BOOKING_STATUSES.includes(appointment.subscription.status);
+  if (appointment.mentorship) {
+    return TERMINAL_BOOKING_STATUSES.includes(appointment.mentorship.status);
   }
   if (appointment.webinar) {
     return appointment.webinar.status === WebinarStatus.CANCELLED;

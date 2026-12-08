@@ -103,7 +103,7 @@ function dbOccupying(instants: Date[]) {
               {
                 id: "booked-appointment",
                 consultation: { status: "SCHEDULED" },
-                subscription: null,
+                mentorship: null,
                 payment: [],
                 occurrences: instants.map((startsAt, i) => ({
                   id: `booked-slot-${i}`,

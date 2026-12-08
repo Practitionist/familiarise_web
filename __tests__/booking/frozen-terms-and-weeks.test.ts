@@ -165,7 +165,7 @@ describe("sold terms", () => {
       sessionsPerWeek: 3,
       sessionMinutes: 60,
       sessionsRefunded: 0,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     };
     expect(soldSessionsPerWeek(sub)).toBe(3);
     expect(soldSessionMinutes(sub)).toBe(60);
@@ -183,7 +183,7 @@ describe("sold terms", () => {
       sessionsPerWeek: null,
       sessionMinutes: null,
       sessionsRefunded: 0,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     };
     expect(soldSessionsPerWeek(sub)).toBe(5);
     expect(soldSessionMinutes(sub)).toBe(120);
@@ -233,7 +233,7 @@ describe("schedulableSessionsOf", () => {
       schedulableSessionsOf({
         sessionsTotal: 78,
         sessionsRefunded: 9,
-        subscriptionPlan: { totalSessions: 72 },
+        mentorshipPlan: { totalSessions: 72 },
       }),
     ).toBe(69);
   });
@@ -243,7 +243,7 @@ describe("schedulableSessionsOf", () => {
       schedulableSessionsOf({
         sessionsTotal: null,
         sessionsRefunded: 0,
-        subscriptionPlan: { totalSessions: 72 },
+        mentorshipPlan: { totalSessions: 72 },
       }),
     ).toBe(72);
   });

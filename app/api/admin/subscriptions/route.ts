@@ -30,7 +30,7 @@ const NULL_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
 } satisfies Prisma.MentorshipSelect;
 
 /**
@@ -153,7 +153,7 @@ export async function GET(req: NextRequest) {
     const where: Prisma.PaymentWhereInput = {
       appointment: {
         appointmentType: "SUBSCRIPTION",
-        subscription: subscriptionFilter,
+        mentorship: subscriptionFilter,
       },
     };
 
@@ -187,7 +187,7 @@ export async function GET(req: NextRequest) {
           ...baseWhere,
           appointment: {
             appointmentType: "SUBSCRIPTION",
-            subscription: filterFor(bucket),
+            mentorship: filterFor(bucket),
           },
         },
       });
@@ -212,9 +212,9 @@ export async function GET(req: NextRequest) {
                     completionStatus: true,
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       include: {
                         consultantProfile: PARTY_PROFILE_SELECT,
                       },
@@ -240,8 +240,8 @@ export async function GET(req: NextRequest) {
       ]);
 
     const formattedSubscriptions = subscriptions.map((s) => {
-      const subscription = s.appointment?.subscription;
-      const plan = subscription?.subscriptionPlan;
+      const subscription = s.appointment?.mentorship;
+      const plan = subscription?.mentorshipPlan;
       const consultantUser = plan?.consultantProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(

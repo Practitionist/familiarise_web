@@ -476,7 +476,7 @@ export function OfferingEditorContainer({
             roadmap: (
               <ContentItemsEditor
                 control={form.control}
-                name="subscriptionContents"
+                name="mentorshipContents"
                 itemNoun="sessions"
               />
             ),

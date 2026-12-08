@@ -179,7 +179,7 @@ describe("reconcile-occurrence-availability result semantics (QA #1741)", () => 
             },
           },
         },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,

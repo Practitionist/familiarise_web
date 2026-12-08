@@ -53,7 +53,7 @@ const appointmentRow = {
     },
     requestedBy: { user: { id: "u-consultee", name: "E" } },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   occurrences: [{ startsAt: new Date("2030-01-01T10:00:00Z") }],

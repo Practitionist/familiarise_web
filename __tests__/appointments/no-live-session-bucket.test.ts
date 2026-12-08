@@ -74,10 +74,10 @@ describe("bookings with no live session", () => {
       appointmentType: "SUBSCRIPTION",
       organizationId: null,
       occurrences: [],
-      subscription: {
+      mentorship: {
         id: "s-1",
         status: "APPROVED",
-        subscriptionPlan: {
+        mentorshipPlan: {
           id: "plan-s",
           title: "Weekly coaching",
           consultantProfileId: "cp-1",

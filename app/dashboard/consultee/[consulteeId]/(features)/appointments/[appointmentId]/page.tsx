@@ -48,7 +48,7 @@ export default async function AppointmentDetailPage({
   const { appointment } = detail;
   const owns =
     appointment.consultation?.requestedBy?.id === consulteeId ||
-    appointment.subscription?.requestedBy?.id === consulteeId ||
+    appointment.mentorship?.requestedBy?.id === consulteeId ||
     appointment.trial?.learnerProfile?.id === consulteeId ||
     appointment.participants.some((seat) => seat.userId === profile.userId) ||
     // A payer whose seat was released (e.g. after a refund) still opens the

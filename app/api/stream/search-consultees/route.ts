@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     );
     const subscriptionScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
-      "subscriptionPlan",
+      "mentorshipPlan",
     );
     const webinarScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
     // 2. Get consultees from active subscriptions
     const subscriptions = await prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfileId: consultantProfileId,
         },
         status: {

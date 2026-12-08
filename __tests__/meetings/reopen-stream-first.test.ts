@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => ({
               status: "APPROVED",
               consultationPlan: { consultantProfileId: "cp-host" },
             },
-            subscription: null,
+            mentorship: null,
             webinar: null,
             class: null,
             trial: null,

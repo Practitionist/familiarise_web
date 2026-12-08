@@ -428,13 +428,13 @@ function processSubscription(
         isTentative: s.isTentative,
         appointmentId: s.appointmentId,
       })) ?? [],
-    subscription: {
-      subscriptionPlan: {
-        title: subscription.subscriptionPlan?.title,
+    mentorship: {
+      mentorshipPlan: {
+        title: subscription.mentorshipPlan?.title,
       },
       requestedBy: {
         user: {
-          name: subscription.subscriptionPlan?.consultantProfile?.user?.name,
+          name: subscription.mentorshipPlan?.consultantProfile?.user?.name,
         },
       },
     },
@@ -443,11 +443,11 @@ function processSubscription(
   return {
     id: subscription.id,
     type: "subscription",
-    title: subscription.subscriptionPlan?.title ?? "Subscription",
+    title: subscription.mentorshipPlan?.title ?? "Subscription",
     consultantName:
-      subscription.subscriptionPlan?.consultantProfile?.user?.name ?? "Expert",
+      subscription.mentorshipPlan?.consultantProfile?.user?.name ?? "Expert",
     consultantImage:
-      subscription.subscriptionPlan?.consultantProfile?.user?.image,
+      subscription.mentorshipPlan?.consultantProfile?.user?.image,
     startsAt: nextSlot?.startsAt ?? null,
     endsAt: nextSlot?.endsAt ?? null,
     status: subscription.status ?? "PENDING",
@@ -717,10 +717,10 @@ function processTrial(
   return {
     id: trial.id,
     type: "trial",
-    title: trial.subscriptionPlan?.title ?? "Trial",
+    title: trial.mentorshipPlan?.title ?? "Trial",
     consultantName:
-      trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: trial.subscriptionPlan?.consultantProfile?.user?.image,
+      trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Expert",
+    consultantImage: trial.mentorshipPlan?.consultantProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: trial.status ?? "PENDING",

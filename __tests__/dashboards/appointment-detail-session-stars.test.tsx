@@ -108,7 +108,7 @@ function detail() {
       organizationId: null,
       organization: null,
       deletedAt: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,

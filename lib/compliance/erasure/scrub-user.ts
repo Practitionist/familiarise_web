@@ -663,11 +663,11 @@ async function cleanupUserRecordingsOnErasure(
                   },
                 },
                 {
-                  subscription: {
+                  mentorship: {
                     OR: [
                       { requestedBy: { userId } },
                       {
-                        subscriptionPlan: {
+                        mentorshipPlan: {
                           consultantProfile: { userId },
                         },
                       },
@@ -680,7 +680,7 @@ async function cleanupUserRecordingsOnErasure(
                       { learnerProfile: { userId } },
                       { consultantProfile: { userId } },
                       {
-                        subscriptionPlan: {
+                        mentorshipPlan: {
                           consultantProfile: { userId },
                         },
                       },

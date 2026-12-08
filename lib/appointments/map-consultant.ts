@@ -43,7 +43,7 @@ export interface ConsultantTrialLike {
     id: string;
     user: { id: string; name: string; image: string | null };
   };
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
     trialPricePaise?: number | null;
@@ -112,7 +112,7 @@ type AppointmentWithTrial = TAppointment & {
   trial?: {
     id?: string;
     status?: string | null;
-    subscriptionPlan?: { title?: string | null } | null;
+    mentorshipPlan?: { title?: string | null } | null;
     learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
@@ -139,10 +139,9 @@ function eventFacts(
       };
     case "SUBSCRIPTION":
       return {
-        title:
-          appointment.subscription?.subscriptionPlan?.title ?? "Subscription",
-        counterpart: person(appointment.subscription?.requestedBy?.user),
-        status: normalizeStatus(appointment.subscription?.status?.toString()),
+        title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
+        counterpart: person(appointment.mentorship?.requestedBy?.user),
+        status: normalizeStatus(appointment.mentorship?.status?.toString()),
       };
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
@@ -182,7 +181,7 @@ function eventFacts(
     }
     case "TRIAL":
       return {
-        title: appt.trial?.subscriptionPlan?.title ?? "Trial",
+        title: appt.trial?.mentorshipPlan?.title ?? "Trial",
         counterpart: person(appt.trial?.learnerProfile?.user),
         status: normalizeStatus(appt.trial?.status?.toString()),
       };
@@ -216,7 +215,7 @@ export function consultantHomeStatus(
       status: getAppointmentLifecycleStatus(appointment),
       source:
         appointment.consultation?.bookingSource ??
-        appointment.subscription?.bookingSource,
+        appointment.mentorship?.bookingSource,
       reschedule: listStatusFacts(appointment, []).reschedule,
     },
     "CONSULTANT",
@@ -294,7 +293,7 @@ function mapSingle(
   const kind = appointment.appointmentType;
   const source =
     appointment.consultation?.bookingSource ??
-    appointment.subscription?.bookingSource ??
+    appointment.mentorship?.bookingSource ??
     null;
   const facts = listStatusFacts(appointment, occurrences, {
     side: "CONSULTANT",
@@ -325,7 +324,7 @@ function mapSingle(
     pendingPaymentUrl: null,
     bookingSource: source,
     ...facts,
-    planEnded: planEndedOf(appointment.subscription, now),
+    planEnded: planEndedOf(appointment.mentorship, now),
     collaborators: [],
     collaboratorRole: collaboratorRoleOf(appointment, consultantId),
     raw: {
@@ -354,7 +353,7 @@ function mapGroup(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
   const target = nextActionableChild(children, now);
-  const source = first.subscription?.bookingSource ?? null;
+  const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {
     side: "CONSULTANT",
     userId: viewerUserId,
@@ -382,7 +381,7 @@ function mapGroup(
     ),
     bookingSource: source,
     ...facts,
-    planEnded: planEndedOf(first.subscription, now),
+    planEnded: planEndedOf(first.mentorship, now),
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
@@ -435,7 +434,7 @@ function mapTrial(
     consultantProfileId: consultantId,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
-    title: t.subscriptionPlan.title,
+    title: t.mentorshipPlan.title,
     counterpart: person(t.learnerProfile.user),
     status,
     ...deriveBucket(
@@ -446,7 +445,7 @@ function mapTrial(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
-    meta: trialMeta(t.subscriptionPlan.trialPricePaise ?? null, null),
+    meta: trialMeta(t.mentorshipPlan.trialPricePaise ?? null, null),
     organizationId: null,
     pendingPaymentUrl: null,
     collaborators: [],

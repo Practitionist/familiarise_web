@@ -72,7 +72,7 @@ const SET_UP_PROFILE = {
     availabilityWindowsWeekly: 3,
     availabilityWindowsCustom: 0,
     consultationPlans: 1,
-    subscriptionPlans: 0,
+    mentorshipPlans: 0,
     webinarPlans: 0,
     classPlans: 0,
     digitalProducts: 0,
