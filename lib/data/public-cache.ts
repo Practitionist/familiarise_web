@@ -40,7 +40,7 @@ export function purgeProgramSurfaces(): void {
 }
 
 export type PlanSurfaceRef = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 };
 
@@ -58,7 +58,7 @@ export async function purgePlanSurfaces(
   const list: readonly PlanSurfaceRef[] = Array.isArray(plans)
     ? plans
     : [plans as PlanSurfaceRef];
-  for (const id of new Set(list.map((p) => p.consultantProfileId))) {
+  for (const id of new Set(list.map((p) => p.expertProfileId))) {
     if (id) revalidatePath(`${EXPERTS_DIRECTORY}/${id}`);
   }
   const orgIds = [
@@ -139,12 +139,12 @@ export function purgeOrgSurfaces(
 
 /** A digital product went on or off sale or its live listing changed: its page and its seller's page. */
 export function purgeDigitalProductSurfaces(product: {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   slug: string;
   organization?: { slug: string } | null;
 }): void {
-  if (product.consultantProfileId) {
-    revalidatePath(`${EXPERTS_DIRECTORY}/${product.consultantProfileId}`);
+  if (product.expertProfileId) {
+    revalidatePath(`${EXPERTS_DIRECTORY}/${product.expertProfileId}`);
   } else if (product.organization) {
     revalidatePath(`${ORGANISATIONS_DIRECTORY}/${product.organization.slug}`);
   }

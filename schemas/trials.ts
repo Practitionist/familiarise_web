@@ -5,7 +5,7 @@ import { MAX_TEXT_LENGTH } from "@/lib/validation/input-limits";
 export const CreateTrialSchema = z.object({
   // Absent: the caller's own learner profile, created by their first booking.
   learnerProfileId: z.string().min(1).optional(),
-  consultantProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
   mentorshipPlanId: z.string().min(1, "Subscription plan ID is required"),
   notes: z.string().max(MAX_TEXT_LENGTH).optional(), // #831
   // Enterprise (arch-4) — optional org attribution. When the booker is a

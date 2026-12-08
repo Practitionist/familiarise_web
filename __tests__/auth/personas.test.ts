@@ -6,12 +6,12 @@ import { personasOf } from "@/lib/auth/personas";
 
 // customSession spreads the user row and maps each missing profile id to undefined.
 const sessionUser = (
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   learnerProfileId: string | undefined,
 ) => ({
   id: "u1",
   role: "CONSULTANT",
-  consultantProfileId,
+  expertProfileId,
   learnerProfileId,
   staffProfileId: undefined,
   adminProfileId: undefined,

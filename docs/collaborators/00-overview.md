@@ -15,7 +15,7 @@ Only `WebinarPlan` and `ClassPlan` carry collaborators. The plan may belong to a
 
 | Term            | Meaning                                                                                                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Host            | The plan's own expert (`consultantProfileId` on the plan). An organisation plan may have none.                                                                              |
+| Host            | The plan's own expert (`expertProfileId` on the plan). An organisation plan may have none.                                                                                  |
 | Manager         | Whoever may change a plan's team: the host, or an operator of the plan's organisation who holds `catalog.manage`.                                                           |
 | Presenter       | The one co-presenter a plan may carry: `CO_HOST` on a webinar, `CO_INSTRUCTOR` on a class.                                                                                  |
 | Crew            | Every other role. Speaking crew (`GUEST_SPEAKER`, `GUEST_LECTURER`, `TEACHING_ASSISTANT`) and support crew (`MODERATOR`, `TECHNICAL_SUPPORT`, `CONTENT_CREATOR`).           |

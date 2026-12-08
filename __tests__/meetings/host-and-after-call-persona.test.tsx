@@ -22,7 +22,7 @@ import { useSessionInfo } from "../../app/meetings/[id]/session-info";
 const dual = {
   id: "u1",
   role: "LEARNER",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   learnerProfileId: "ce-1",
 };
 

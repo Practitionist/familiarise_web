@@ -340,8 +340,8 @@ export function EventManagementDashboard({
   // The stats route is session-derived: only the owner's own stats are theirs.
   const { data: session } = useSession();
   const isOwner =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
   const stats = useQuery({
     queryKey: offeringStatsQueryKey(consultantId),
     queryFn: fetchOfferingStats,
@@ -366,7 +366,7 @@ export function EventManagementDashboard({
   );
   const expertShareHref = useExpertShareHref(consultantId);
   // The owner's own standing: unverified, their published offerings are hidden from learners.
-  const ownsPlanner = session?.user?.consultantProfileId === consultantId;
+  const ownsPlanner = session?.user?.expertProfileId === consultantId;
   const listed = useOfferingsListed(session?.user?.id, ownsPlanner);
 
   const archive: Record<

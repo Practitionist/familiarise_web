@@ -46,7 +46,7 @@ describe("requirePersonalProfileAccess", () => {
   });
 
   it("lets an expert open their own consultant profile", async () => {
-    session({ role: "CONSULTANT", consultantProfileId: "ca1" });
+    session({ role: "CONSULTANT", expertProfileId: "ca1" });
     await expect(
       requirePersonalProfileAccess("consultant", "ca1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
@@ -77,7 +77,7 @@ describe("requirePersonalProfileAccess", () => {
   });
 
   it("does not accept the other profile kind's id as ownership", async () => {
-    session({ role: "CONSULTANT", consultantProfileId: "ca1" });
+    session({ role: "CONSULTANT", expertProfileId: "ca1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ca1"),
     ).rejects.toThrow("REDIRECT /dashboard");

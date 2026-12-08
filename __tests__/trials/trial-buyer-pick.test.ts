@@ -73,7 +73,7 @@ const createdData = (tx: ReturnType<typeof fakeTx>["tx"]) =>
 
 const args = (paid: boolean) => ({
   learnerProfileId: "cee-1",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   mentorshipPlanId: "plan-1",
   notes: null,
   organizationId: null,
@@ -104,7 +104,7 @@ it("a free pick writes a confirmed session and moves the trial straight to SCHED
           startsAt: START,
           endsAt: END,
           isTentative: false,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         }),
       },
     },

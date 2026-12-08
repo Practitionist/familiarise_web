@@ -590,7 +590,7 @@ async function vestExpertReferral(
   await tx.expertFeeWaiver.createMany({
     data: [
       {
-        consultantProfileId: referee.id,
+        expertProfileId: referee.id,
         reason: "REFERRED_EXPERT" as const,
         sessionsRemaining: cfg.expertWaiverSessions,
         expiresAt,
@@ -599,7 +599,7 @@ async function vestExpertReferral(
       ...(referrerProfileId
         ? [
             {
-              consultantProfileId: referrerProfileId,
+              expertProfileId: referrerProfileId,
               reason: "REFERRING_EXPERT" as const,
               sessionsRemaining: cfg.expertWaiverSessions,
               expiresAt,

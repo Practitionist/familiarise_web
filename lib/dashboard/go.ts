@@ -11,7 +11,7 @@ export type GoFacet = "expert" | "client" | "auto" | "library";
 
 export interface GoViewer {
   role: string | null | undefined;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
   /** ACTIVE memberships (session). */
@@ -62,8 +62,8 @@ function join(base: string, path: readonly string[]): string {
 }
 
 function expertHref(viewer: GoViewer, path: readonly string[]): string | null {
-  return viewer.consultantProfileId
-    ? join(`/dashboard/consultant/${viewer.consultantProfileId}`, path)
+  return viewer.expertProfileId
+    ? join(`/dashboard/consultant/${viewer.expertProfileId}`, path)
     : null;
 }
 

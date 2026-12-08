@@ -61,7 +61,7 @@ describe("a plan editor's move", () => {
     const invitee = await seedHost();
     const pending = await prisma.collaborator.create({
       data: {
-        consultantProfileId: invitee.consultantProfileId,
+        expertProfileId: invitee.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: webinar.planId,
         role: "GUEST_SPEAKER",

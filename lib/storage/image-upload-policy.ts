@@ -78,7 +78,7 @@ function targetUnion<T extends z.ZodRawShape>(extra: T) {
     z.object({ target: z.literal("DISPLAY_IMAGE"), ...extra }),
     z.object({
       target: z.literal("CONSULTANT_COVER"),
-      consultantProfileId: id,
+      expertProfileId: id,
       ...extra,
     }),
     z.object({

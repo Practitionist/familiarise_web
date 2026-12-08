@@ -287,7 +287,7 @@ describe("no code reads a persona from the platform role", () => {
     ['switch (user.role) { case "CONSULTANT": break; }'],
     // A destructured role.
     [
-      'const { role, consultantProfileId } = session.user;\nif (role === "CONSULTANT" && consultantProfileId) {}',
+      'const { role, expertProfileId } = session.user;\nif (role === "CONSULTANT" && expertProfileId) {}',
     ],
     ['const { role: platform } = user;\nconst b = platform !== "LEARNER";'],
     // An element access.

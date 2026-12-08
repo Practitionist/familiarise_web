@@ -12,17 +12,17 @@
  * stranger are refused before anything is minted, written or removed.
  */
 
-type Actor = { id: string; role: "USER"; consultantProfileId: string | null };
+type Actor = { id: string; role: "USER"; expertProfileId: string | null };
 const ACTORS: Record<string, Actor> = {
-  manager: { id: "u_mgr", role: "USER", consultantProfileId: null },
-  member: { id: "u_member", role: "USER", consultantProfileId: null },
-  otherOrg: { id: "u_other", role: "USER", consultantProfileId: null },
+  manager: { id: "u_mgr", role: "USER", expertProfileId: null },
+  member: { id: "u_member", role: "USER", expertProfileId: null },
+  otherOrg: { id: "u_other", role: "USER", expertProfileId: null },
   consultantOwner: {
     id: "u_cp_owner",
     role: "USER",
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
   },
-  stranger: { id: "u_x", role: "USER", consultantProfileId: null },
+  stranger: { id: "u_x", role: "USER", expertProfileId: null },
 };
 let mockActor: Actor = ACTORS.manager;
 

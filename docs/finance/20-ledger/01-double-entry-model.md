@@ -19,11 +19,11 @@ Every movement of money on the platform is recorded as one balanced transaction 
 
 ## 2. The three things in the journal
 
-| Thing               | Role                                                                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or a consultant. Its id is its scope: `<kind>\|<org or _>\|<consultantProfileId or _>\|<currency>`. |
-| `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum.      |
-| `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                         |
+| Thing               | Role                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LedgerAccount`     | A bucket, scoped to the platform, an organisation or a consultant. Its id is its scope: `<kind>\|<org or _>\|<expertProfileId or _>\|<currency>`. |
+| `LedgerTransaction` | One balanced event. `idempotencyKey` is unique and names the flow (`booking:<paymentId>`), and `kind` is the typed `LedgerTransactionKind` enum.  |
+| `LedgerEntry`       | One line: an account, a direction and a positive amount. `LedgerEntry.transactionId` is `onDelete: Restrict`.                                     |
 
 Two ledgers exist, not one. The money journal above records cash. `UsageLedgerEntry` is a separate single-entry log that counts engagements a member has consumed against a programme cap; it answers a different question and has its own immutability trigger.
 

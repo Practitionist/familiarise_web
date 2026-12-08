@@ -65,14 +65,14 @@ describe("receivableSwitches", () => {
     expect(
       showsQuietHours({
         role: "ORG_WORKSPACE",
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         hasOrgMembership: true,
       }),
     ).toBe(true);
     expect(
       showsQuietHours({
         role: "LEARNER",
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         hasOrgMembership: false,
       }),
     ).toBe(true);
@@ -149,7 +149,7 @@ describe("alwaysSentNotices", () => {
   it("an expert sees verification and every booking and co-hosting kind once", () => {
     const list = text({
       role: "CONSULTANT",
-      consultantProfileId: "cp1",
+      expertProfileId: "cp1",
       hasOrgMembership: false,
     });
     expect(list).toContain("profile verification updates");

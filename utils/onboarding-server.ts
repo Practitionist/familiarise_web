@@ -187,7 +187,7 @@ async function upsertConsultantProfile(
     timezone,
   );
 
-  return { consultantProfileId: expertProfile.id };
+  return { expertProfileId: expertProfile.id };
 }
 
 async function syncAvailabilitySlots(
@@ -207,10 +207,10 @@ async function syncAvailabilitySlots(
   const rowTimezone = resolveWeeklyTimezone(timezone);
   if (scheduleType === ScheduleType.WEEKLY) {
     await tx.availabilityWindowCustom.deleteMany({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
     });
     await tx.availabilityWindowWeekly.deleteMany({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
     });
 
     // The contract refuses an empty set: a CONSULTANT with scheduleType WEEKLY
@@ -243,7 +243,7 @@ async function syncAvailabilitySlots(
         startTimeUtc: slot.startTimeUtc,
         endDay: slot.endDay,
         endTimeUtc: slot.endTimeUtc,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         utcOffsetMinutes,
         timezone: slot.timezone,
         localStartMinutes: slot.localStartMinutes,
@@ -254,10 +254,10 @@ async function syncAvailabilitySlots(
     });
   } else if (scheduleType === ScheduleType.CUSTOM) {
     await tx.availabilityWindowWeekly.deleteMany({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
     });
     await tx.availabilityWindowCustom.deleteMany({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
     });
 
     const customSlotsToCreate =
@@ -274,7 +274,7 @@ async function syncAvailabilitySlots(
         customSlotsToCreate.map((slot) => ({
           startsAt: new Date(slot.startsAt),
           endsAt: new Date(slot.endsAt),
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         })),
       ),
     });
@@ -331,7 +331,7 @@ export async function addConsultantIdentity(
       select: {
         role: true,
         onboardingCompleted: true,
-        consultantProfileId: true,
+        expertProfileId: true,
         timezone: true,
       },
     });
@@ -356,22 +356,19 @@ export async function addConsultantIdentity(
         );
         ({ removedCertificateFiles } = await persistProfessionalBackground(
           userId,
-          profileFkData.consultantProfileId,
+          profileFkData.expertProfileId,
           body as Record<string, unknown>,
           tx,
         ));
-        if (profileFkData.consultantProfileId) {
-          await recomputeProfileCompletion(
-            tx,
-            profileFkData.consultantProfileId,
-          );
+        if (profileFkData.expertProfileId) {
+          await recomputeProfileCompletion(tx, profileFkData.expertProfileId);
         }
         await recordOnboardingConsent(tx, userId, validatedBody, provenance);
         // CAS on the empty link: two tabs adding at once cannot both win.
         const linked = await tx.user.updateMany({
-          where: { id: userId, consultantProfileId: null },
+          where: { id: userId, expertProfileId: null },
           data: {
-            consultantProfileId: profileFkData.consultantProfileId,
+            expertProfileId: profileFkData.expertProfileId,
             ...(current.role === PlatformRole.LEARNER
               ? { role: PlatformRole.CONSULTANT }
               : {}),
@@ -421,7 +418,7 @@ async function upsertProfileByRole(
   validatedBody: OnboardingData,
   tx: Tx,
 ): Promise<{
-  consultantProfileId?: string;
+  expertProfileId?: string;
   learnerProfileId?: string;
 }> {
   switch (validatedBody.role) {
@@ -512,12 +509,12 @@ export async function persistProfessionalBackground(
 
   if (consultantProfileId && achievements !== null) {
     await tx.achievement.deleteMany({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
     });
     if (achievements.length > 0) {
       await tx.achievement.createMany({
         data: achievements.map((ach) => ({
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           title: ach.title,
           description: ach.description || null,
           url: ach.url || null,
@@ -629,7 +626,7 @@ async function submitVerificationRequest(
 
   const outcome = await submitVerificationRequestCore({
     userId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     notes: verificationNotes || null,
     linkedinUrl: verificationLinkedinUrl,
     documentIds,
@@ -673,7 +670,7 @@ type OnboardingResult = {
   // Only the user id and profile ids cross to the client; never the full row.
   user?: {
     id: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   };
   error?: string;
@@ -690,7 +687,7 @@ function onboardingResultUser(
 ): NonNullable<OnboardingResult["user"]> {
   return {
     id: user.id,
-    consultantProfileId: user.consultantProfileId,
+    expertProfileId: user.expertProfileId,
     learnerProfileId: user.learnerProfileId,
   };
 }
@@ -728,13 +725,13 @@ async function runOnboardingTransaction(
 
       const { removedCertificateFiles } = await persistProfessionalBackground(
         userId,
-        profileFkData.consultantProfileId,
+        profileFkData.expertProfileId,
         body as Record<string, unknown>,
         tx,
       );
 
-      if (profileFkData.consultantProfileId) {
-        await recomputeProfileCompletion(tx, profileFkData.consultantProfileId);
+      if (profileFkData.expertProfileId) {
+        await recomputeProfileCompletion(tx, profileFkData.expertProfileId);
       }
 
       await recordOnboardingConsent(tx, userId, validatedBody, provenance);
@@ -808,7 +805,7 @@ async function maybeSubmitConsultantVerification(
   body: unknown,
 ): Promise<{ warning?: string; deferred?: boolean } | undefined> {
   // Only an account holding an expert profile has anything to verify.
-  if (!updatedUser.consultantProfileId) return undefined;
+  if (!updatedUser.expertProfileId) return undefined;
 
   const verificationBody = body as VerificationBody;
   const { hasDocuments, hasLinkedin } =
@@ -834,7 +831,7 @@ async function maybeSubmitConsultantVerification(
   try {
     const { staged } = await submitVerificationRequest(
       userId,
-      updatedUser.consultantProfileId,
+      updatedUser.expertProfileId,
       verificationBody,
     );
     attemptBellsAfterResponse(staged);
@@ -849,7 +846,7 @@ async function maybeSubmitConsultantVerification(
         : new Error(String(verificationError)),
       {
         tags: { subsystem: "onboarding", op: "verification-submit" },
-        extra: { userId, consultantProfileId: updatedUser.consultantProfileId },
+        extra: { userId, consultantProfileId: updatedUser.expertProfileId },
       },
     );
     return {

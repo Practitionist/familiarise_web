@@ -47,7 +47,7 @@ export function stubRazorpayXGateway(): jest.Mock {
 /** An APPROVED ₹5,000 payout, below the FY threshold: zero TDS, the gateway gets the full amount. */
 export const APPROVED = {
   id: "po_1",
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   amount: 500000,
   currency: "INR",
   provider: "RAZORPAY",

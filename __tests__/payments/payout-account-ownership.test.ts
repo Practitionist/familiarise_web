@@ -66,7 +66,7 @@ beforeEach(() => {
   mockFindProfile.mockResolvedValue({ id: "cp-1" });
   mockFindAccount.mockResolvedValue({
     id: "pa-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     isDefault: false,
   });
 });
@@ -90,7 +90,7 @@ describe.each([
     const missing = await call();
     mockFindAccount.mockResolvedValueOnce({
       id: "pa-1",
-      consultantProfileId: "cp-other",
+      expertProfileId: "cp-other",
     });
     const foreign = await call();
 

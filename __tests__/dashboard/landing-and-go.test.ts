@@ -41,8 +41,8 @@ describe("resolveDashboardLanding", () => {
     ["LEARNER", null, null, "/form/onboarding"],
   ])(
     "role %s with expert %s and learner %s lands on %s",
-    (role, consultantProfileId, learnerProfileId, home) => {
-      const user = { role, consultantProfileId, learnerProfileId };
+    (role, expertProfileId, learnerProfileId, home) => {
+      const user = { role, expertProfileId, learnerProfileId };
       expect(resolveDashboardLanding(user)).toBe(home);
       const tree = home.replace(/\/home$/, "");
       const personal = tree.startsWith("/dashboard/consult");
@@ -79,7 +79,7 @@ describe("resolveGoHref", () => {
   });
   const dual = {
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: "ce-1",
     organizationIds: ["o1"],
   };
@@ -148,20 +148,20 @@ describe("go/library", () => {
     expect(
       resolveGoHref("library", [], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/consultee/ce-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
       resolveGoHref("auto", ["library"], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
@@ -194,7 +194,7 @@ describe("support requests targets", () => {
     expect(
       resolveGoHref("auto", ["support"], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/support");
     expect(

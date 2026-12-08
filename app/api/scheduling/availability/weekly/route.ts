@@ -28,7 +28,7 @@ import { readJsonBody } from "@/lib/api/parse";
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     // #1583 D-P1-06 — the same validated, clamped paging the request lists
     // got in #1704; a bad value is a 400, not NaN reaching Prisma.
     const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
         const [slots, count] = await Promise.all([
           prisma.availabilityWindowWeekly.findMany({
             where: {
-              consultantProfileId: consultantProfileId,
+              expertProfileId: consultantProfileId,
             },
             orderBy: [{ startDay: "asc" }, { startTimeUtc: "asc" }],
             include: {
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
             take: limit,
           }),
           prisma.availabilityWindowWeekly.count({
-            where: { consultantProfileId: consultantProfileId },
+            where: { expertProfileId: consultantProfileId },
           }),
         ]);
         // The row count rides in an attribute rather than in the span NAME: a
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
     const {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startDay,
       endDay,
       startTimeUtc,
@@ -290,7 +290,7 @@ export async function POST(req: NextRequest) {
           // away, so the covering row is what the client is answered with.
           await tx.availabilityWindowWeekly.create({
             data: {
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               startDay,
               endDay,
               startTimeUtc,

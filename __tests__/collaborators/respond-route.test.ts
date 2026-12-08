@@ -128,7 +128,7 @@ describe("PATCH /api/collaborations/[id]/respond", () => {
       response: "ACCEPTED",
       seenTerms,
       collaboratorId: "c-invitee",
-      consultantProfileId: "cp-invitee",
+      expertProfileId: "cp-invitee",
       userId: "u-invitee",
     });
   });
@@ -139,7 +139,7 @@ describe("PATCH /api/collaborations/[id]/respond", () => {
     expect(mockRespond).toHaveBeenCalledWith({
       response: "DECLINED",
       collaboratorId: "c-invitee",
-      consultantProfileId: "cp-invitee",
+      expertProfileId: "cp-invitee",
       userId: "u-invitee",
     });
   });
@@ -151,7 +151,7 @@ describe("PATCH /api/collaborations/[id]/respond", () => {
     );
     const res = await respond({
       response: "DECLINED",
-      consultantProfileId: "cp-invitee",
+      expertProfileId: "cp-invitee",
       userId: "u-invitee",
     });
     expect(await refusalOf(res)).toMatchObject({
@@ -161,7 +161,7 @@ describe("PATCH /api/collaborations/[id]/respond", () => {
     expect(mockRespond).toHaveBeenCalledWith({
       response: "DECLINED",
       collaboratorId: "c-invitee",
-      consultantProfileId: "cp-expert",
+      expertProfileId: "cp-expert",
       userId: "u-expert",
     });
   });

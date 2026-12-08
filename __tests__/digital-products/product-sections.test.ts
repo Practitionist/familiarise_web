@@ -12,13 +12,13 @@
 type Actor = {
   id: string;
   role: "USER" | "ADMIN";
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 };
 const ACTORS: Record<string, Actor> = {
-  owner: { id: "u_owner", role: "USER", consultantProfileId: "cp_owner" },
-  otherExpert: { id: "u_x", role: "USER", consultantProfileId: "cp_x" },
-  manager: { id: "u_mgr", role: "USER", consultantProfileId: null },
-  member: { id: "u_member", role: "USER", consultantProfileId: null },
+  owner: { id: "u_owner", role: "USER", expertProfileId: "cp_owner" },
+  otherExpert: { id: "u_x", role: "USER", expertProfileId: "cp_x" },
+  manager: { id: "u_mgr", role: "USER", expertProfileId: null },
+  member: { id: "u_member", role: "USER", expertProfileId: null },
 };
 // null is a signed-out caller.
 let mockActor: Actor | null = ACTORS.owner;
@@ -41,7 +41,7 @@ jest.mock("next/cache", () => ({
 
 type Product = {
   id: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   organization: { slug: string } | null;
   slug: string;
@@ -132,12 +132,12 @@ jest.mock("../../lib/prisma", () => {
       }: {
         where: {
           id: string;
-          consultantProfileId: string | null;
+          expertProfileId: string | null;
           organizationId?: { not: null };
         };
       }) => {
         const p = productOf(where.id);
-        if (!p || p.consultantProfileId !== where.consultantProfileId) {
+        if (!p || p.expertProfileId !== where.expertProfileId) {
           return null;
         }
         if (where.organizationId && p.organizationId === null) return null;
@@ -306,7 +306,7 @@ beforeEach(() => {
   mockDb.products = [
     {
       id: "dp_cp",
-      consultantProfileId: "cp_owner",
+      expertProfileId: "cp_owner",
       organizationId: null,
       organization: null,
       slug: "guide-1",
@@ -316,7 +316,7 @@ beforeEach(() => {
     },
     {
       id: "dp_org",
-      consultantProfileId: null,
+      expertProfileId: null,
       organizationId: "org_a",
       organization: { slug: "org-a" },
       slug: "org-guide",

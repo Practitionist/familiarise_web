@@ -34,7 +34,7 @@ import {
 } from "./interest/lifecycle";
 
 export interface BackupWindow {
-  consultantProfileId: string;
+  expertProfileId: string;
   windowStart: Date;
   windowEnd: Date;
 }
@@ -43,7 +43,7 @@ export interface BackupWindow {
 const overlapping = (
   w: BackupWindow,
 ): Prisma.WindowBackupInterestWhereInput => ({
-  consultantProfileId: w.consultantProfileId,
+  expertProfileId: w.expertProfileId,
   windowStart: { lt: w.windowEnd },
   windowEnd: { gt: w.windowStart },
 });
@@ -51,7 +51,7 @@ const overlapping = (
 /** Register (idempotent on the window), capped at three open rows. */
 export async function registerBackupInterest(args: {
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   windowStart: Date;
   windowEnd: Date;
   planKind: AppointmentsType;
@@ -69,8 +69,8 @@ export async function registerBackupInterest(args: {
   return prisma.$transaction(
     async (tx) => {
       const key = {
-        consultantProfileId_userId_windowStart: {
-          consultantProfileId: args.consultantProfileId,
+        expertProfileId_userId_windowStart: {
+          expertProfileId: args.expertProfileId,
           userId: args.userId,
           windowStart: args.windowStart,
         },
@@ -92,7 +92,7 @@ export async function registerBackupInterest(args: {
       return tx.windowBackupInterest.upsert({
         where: key,
         create: {
-          consultantProfileId: args.consultantProfileId,
+          expertProfileId: args.expertProfileId,
           userId: args.userId,
           windowStart: args.windowStart,
           windowEnd: args.windowEnd,
@@ -131,7 +131,7 @@ export function listBackupInterest(userId: string) {
     orderBy: { windowStart: "asc" },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       windowStart: true,
       windowEnd: true,
       planKind: true,
@@ -188,7 +188,7 @@ export async function stageBackupInterestNotices(
     select: {
       id: true,
       userId: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       planKind: true,
       planId: true,
       windowStart: true,
@@ -265,14 +265,14 @@ export async function markAppointmentWindowsBooked(
     where: {
       appointmentId,
       ...liveOccurrenceWhere,
-      consultantProfileId: { not: null },
+      expertProfileId: { not: null },
     },
-    select: { consultantProfileId: true, startsAt: true, endsAt: true },
+    select: { expertProfileId: true, startsAt: true, endsAt: true },
   });
   for (const w of windows) {
-    if (!w.consultantProfileId) continue;
+    if (!w.expertProfileId) continue;
     await markBackupInterestBooked(tx, userId, {
-      consultantProfileId: w.consultantProfileId,
+      expertProfileId: w.expertProfileId,
       windowStart: w.startsAt,
       windowEnd: w.endsAt,
     });
@@ -331,19 +331,19 @@ export async function stageNoticesForAppointmentHolds(
       deletedAt: null,
       completionStatus: "SCHEDULED",
       endsAt: { gt: now },
-      consultantProfileId: { not: null },
+      expertProfileId: { not: null },
       ...(opts.includeConfirmed ? {} : { isTentative: true }),
     },
-    select: { consultantProfileId: true, startsAt: true, endsAt: true },
+    select: { expertProfileId: true, startsAt: true, endsAt: true },
   });
   const bells: StagedTrigger[] = [];
   const emails: StagedRecipientEmail[] = [];
   for (const row of held) {
-    if (!row.consultantProfileId) continue;
+    if (!row.expertProfileId) continue;
     const staged = await stageBackupInterestNotices(
       tx,
       {
-        consultantProfileId: row.consultantProfileId,
+        expertProfileId: row.expertProfileId,
         windowStart: row.startsAt,
         windowEnd: row.endsAt,
       },
@@ -379,7 +379,7 @@ export async function stageNoticesForFreedWindows(
     const staged = await stageBackupInterestNotices(
       tx,
       {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         windowStart: window.startsAt,
         windowEnd: window.endsAt,
       },

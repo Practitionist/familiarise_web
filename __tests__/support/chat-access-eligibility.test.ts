@@ -77,8 +77,8 @@ function chatDb(appointment: Record<string, unknown> | null) {
                 mentorship: null,
                 webinar: {
                   webinarPlan: {
-                    consultantProfileId: "cp-host",
-                    collaborators: [{ consultantProfileId: "cp-presenter" }],
+                    expertProfileId: "cp-host",
+                    collaborators: [{ expertProfileId: "cp-presenter" }],
                   },
                 },
                 class: null,

@@ -55,7 +55,7 @@ it("a COMPLETED payout with netAmount null counts as amount − tdsDeducted in t
   const { totals } = await buildConsultantEarningsPayload("cp_1");
 
   expect(findMany.mock.calls[0][0].where).toEqual({
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     status: "COMPLETED",
   });
   expect(totals.paidOut).toBe(99_900 + 49_950);

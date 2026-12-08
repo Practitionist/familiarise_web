@@ -46,7 +46,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[0]).toMatchObject({
       consultation: {
         status: { in: OCCUPIED_REQUEST_STATUSES },
-        consultationPlan: { consultantProfileId: "cp-001" },
+        consultationPlan: { expertProfileId: "cp-001" },
       },
     });
   });
@@ -55,7 +55,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[1]).toMatchObject({
       mentorship: {
         status: { in: OCCUPIED_REQUEST_STATUSES },
-        mentorshipPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { expertProfileId: "cp-001" },
       },
     });
   });
@@ -64,7 +64,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[2]).toMatchObject({
       webinar: {
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
-        webinarPlan: { consultantProfileId: "cp-001" },
+        webinarPlan: { expertProfileId: "cp-001" },
       },
     });
   });
@@ -73,7 +73,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[3]).toMatchObject({
       class: {
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
-        classPlan: { consultantProfileId: "cp-001" },
+        classPlan: { expertProfileId: "cp-001" },
       },
     });
   });
@@ -82,7 +82,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     // AWAITING_PAYMENT occupies too: a paid trial holds its slot while the learner pays.
     expect(buildOccupiedAppointmentFilter("cp-001")[4]).toMatchObject({
       trial: {
-        is: { consultantProfileId: "cp-001", status: { in: occupyingTrial } },
+        is: { expertProfileId: "cp-001", status: { in: occupyingTrial } },
       },
     });
   });
@@ -103,7 +103,7 @@ describe("buildOccupiedAppointmentFilter", () => {
       trial: { is: { status: { in: occupyingTrial } } },
     });
     expect(trial).not.toMatchObject({
-      trial: { is: { consultantProfileId: expect.anything() } },
+      trial: { is: { expertProfileId: expect.anything() } },
     });
   });
 });

@@ -13,7 +13,7 @@ import {
 import type { ReferralPricing } from "@/lib/referrals/promo-math";
 
 const querySchema = z.object({
-  consultantProfileId: z.string().min(1).max(64),
+  expertProfileId: z.string().min(1).max(64),
 });
 
 /**
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const rl = await applyRateLimit(checkoutContextLimiter, session.user.id);
   if (rl) return rl;
   const query = querySchema.safeParse({
-    consultantProfileId: req.nextUrl.searchParams.get("consultantProfileId"),
+    expertProfileId: req.nextUrl.searchParams.get("expertProfileId"),
   });
   if (!query.success) {
     return NextResponse.json(
@@ -38,12 +38,12 @@ export async function GET(req: NextRequest) {
   }
   try {
     const consultant = await prisma.expertProfile.findUnique({
-      where: { id: query.data.consultantProfileId },
+      where: { id: query.data.expertProfileId },
       select: { id: true, userId: true },
     });
     const attribution = await resolveCheckoutAttribution(prisma, {
       buyerUserId: session.user.id,
-      consultantProfileId: consultant?.id ?? null,
+      expertProfileId: consultant?.id ?? null,
       consultantUserId: consultant?.userId ?? null,
       viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
       orgFunded: false,

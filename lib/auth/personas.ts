@@ -3,14 +3,14 @@ export type Persona = "EXPERT" | "LEARNER";
 
 /** The profile ids the session carries; a persona is never read from `User.role`. */
 export interface PersonaSource {
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
 }
 
 /** The account's personas, always in the order expert then learner. */
 export function personasOf(user: PersonaSource): Persona[] {
   const personas: Persona[] = [];
-  if (user.consultantProfileId) personas.push("EXPERT");
+  if (user.expertProfileId) personas.push("EXPERT");
   if (user.learnerProfileId) personas.push("LEARNER");
   return personas;
 }
@@ -21,8 +21,8 @@ export function personaHomeHref(
   user: PersonaSource,
 ): string | null {
   if (persona === "EXPERT") {
-    return user.consultantProfileId
-      ? `/dashboard/consultant/${user.consultantProfileId}/home`
+    return user.expertProfileId
+      ? `/dashboard/consultant/${user.expertProfileId}/home`
       : null;
   }
   return user.learnerProfileId

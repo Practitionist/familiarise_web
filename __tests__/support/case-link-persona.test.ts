@@ -44,8 +44,8 @@ describe("support case link", () => {
     ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1"],
   ])(
     "role %s with expert %s and learner %s opens in %s",
-    async (role, consultantProfileId, learnerProfileId, tree) => {
-      signedIn({ role, consultantProfileId, learnerProfileId });
+    async (role, expertProfileId, learnerProfileId, tree) => {
+      signedIn({ role, expertProfileId, learnerProfileId });
       await expect(open()).rejects.toThrow(
         `REDIRECT ${tree}/support/requests/c_${CASE_ID}`,
       );
@@ -56,7 +56,7 @@ describe("support case link", () => {
     signedIn({
       role: "ORG_WORKSPACE",
       orgWorkspaceProfileId: "ow-1",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     await expect(open()).rejects.toThrow(
       `REDIRECT /dashboard/org-workspace/ow-1/support/requests/c_${CASE_ID}`,

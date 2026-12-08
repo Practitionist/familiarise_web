@@ -68,7 +68,7 @@ async function seedPlan(opts: {
       totalSessions: 4,
       sessionsPerWeek: 1,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const subscription = await prisma.mentorship.create({
@@ -100,7 +100,7 @@ async function seedPlan(opts: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: shape,
         ...(shape === "COMPLETED" && { completedAt: startsAt }),
         ...(shape === "VOIDED" && { voidedAt: startsAt }),

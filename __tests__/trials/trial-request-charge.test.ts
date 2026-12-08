@@ -87,7 +87,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => ({
         id: "plan-1",
         title: "Mentorship",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         trialEnabled: true,
         trialDurationMinutes: 30,
         trialPricePaise: plan.trialPricePaise,
@@ -164,7 +164,7 @@ const post = (body: Record<string, unknown> = {}) =>
       method: "POST",
       body: JSON.stringify({
         learnerProfileId: "cp-b",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         mentorshipPlanId: "plan-1",
         slot: slot(),
         ...body,

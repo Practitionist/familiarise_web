@@ -19,7 +19,7 @@ import {
  * (`consultantProfileId`), or a learner's own time in a 1:1 (`learnerUserId`).
  */
 export interface HeldHostTime {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   learnerUserId: string | null;
   startsAt: Date;
   endsAt: Date;
@@ -31,7 +31,7 @@ function heldTimeOf(key: string): HeldHostTime | null {
   const learner = parseLearnerTimeKey(key);
   return learner
     ? {
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerUserId: learner.userId,
         startsAt: learner.startsAt,
         endsAt: learner.endsAt,
@@ -78,7 +78,7 @@ export async function lockHostTimeInTx(
   const [fallback] = entries;
   throw refusal(
     heldTimeOf(keys[Number(first.i) - 1] ?? "") ?? {
-      consultantProfileId: fallback?.consultantProfileId ?? null,
+      expertProfileId: fallback?.expertProfileId ?? null,
       learnerUserId: null,
       startsAt: new Date(fallback?.startsAt ?? Number.NaN),
       endsAt: new Date(fallback?.endsAt ?? Number.NaN),

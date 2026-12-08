@@ -90,19 +90,19 @@ async function handleMockPaymentCaptured(
       include: {
         consultation: {
           include: {
-            consultationPlan: { select: { consultantProfileId: true } },
+            consultationPlan: { select: { expertProfileId: true } },
           },
         },
         mentorship: {
           include: {
-            mentorshipPlan: { select: { consultantProfileId: true } },
+            mentorshipPlan: { select: { expertProfileId: true } },
           },
         },
         webinar: {
-          include: { webinarPlan: { select: { consultantProfileId: true } } },
+          include: { webinarPlan: { select: { expertProfileId: true } } },
         },
         class: {
-          include: { classPlan: { select: { consultantProfileId: true } } },
+          include: { classPlan: { select: { expertProfileId: true } } },
         },
       },
     },
@@ -150,10 +150,10 @@ async function handleMockPaymentCaptured(
     const apt = payment.appointment;
     if (!apt) return "";
     return (
-      apt.consultation?.consultationPlan?.consultantProfileId ||
-      apt.mentorship?.mentorshipPlan?.consultantProfileId ||
-      apt.webinar?.webinarPlan?.consultantProfileId ||
-      apt.class?.classPlan?.consultantProfileId ||
+      apt.consultation?.consultationPlan?.expertProfileId ||
+      apt.mentorship?.mentorshipPlan?.expertProfileId ||
+      apt.webinar?.webinarPlan?.expertProfileId ||
+      apt.class?.classPlan?.expertProfileId ||
       ""
     );
   };

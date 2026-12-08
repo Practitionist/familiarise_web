@@ -92,7 +92,7 @@ const MEETING_SESSION_INCLUDE = {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
                   expertProfile: { select: { userId: true } },
                 },
@@ -105,7 +105,7 @@ const MEETING_SESSION_INCLUDE = {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
                   expertProfile: { select: { userId: true } },
                 },
@@ -119,7 +119,7 @@ const MEETING_SESSION_INCLUDE = {
                   id: true,
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
                   expertProfile: { select: { userId: true } },
                 },
@@ -133,7 +133,7 @@ const MEETING_SESSION_INCLUDE = {
                   id: true,
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
                   expertProfile: { select: { userId: true } },
                 },
@@ -142,13 +142,13 @@ const MEETING_SESSION_INCLUDE = {
           },
           trial: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               status: true,
               mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
                   expertProfile: { select: { userId: true } },
                 },
@@ -313,7 +313,7 @@ export async function resolveMeetingAccess(
 
   const userProfile = await prisma.user.findUnique({
     where: { id: userId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
 
   // A group-event room opens on the seat alone, so it needs a fulfilled entitlement
@@ -330,14 +330,14 @@ export async function resolveMeetingAccess(
   const isParticipant = seat !== null;
 
   const consultantProfileId =
-    appointment.consultation?.consultationPlan?.consultantProfileId ??
-    appointment.mentorship?.mentorshipPlan?.consultantProfileId ??
-    appointment.webinar?.webinarPlan?.consultantProfileId ??
-    appointment.class?.classPlan?.consultantProfileId ??
-    appointment.trial?.consultantProfileId ??
+    appointment.consultation?.consultationPlan?.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan?.expertProfileId ??
+    appointment.webinar?.webinarPlan?.expertProfileId ??
+    appointment.class?.classPlan?.expertProfileId ??
+    appointment.trial?.expertProfileId ??
     null;
   const occurrenceConsultantProfileId =
-    meeting.occurrence.consultantProfileId ?? null;
+    meeting.occurrence.expertProfileId ?? null;
 
   const grant = async (
     role: Exclude<MeetingRole, null>,
@@ -440,14 +440,14 @@ export async function resolveMeetingAccess(
 
   if (
     (consultantProfileId &&
-      userProfile?.consultantProfileId === consultantProfileId) ||
+      userProfile?.expertProfileId === consultantProfileId) ||
     (occurrenceConsultantProfileId &&
-      userProfile?.consultantProfileId === occurrenceConsultantProfileId)
+      userProfile?.expertProfileId === occurrenceConsultantProfileId)
   ) {
     return grant("host", "Access granted as meeting host");
   }
 
-  if (userProfile?.consultantProfileId) {
+  if (userProfile?.expertProfileId) {
     const webinarPlanId = appointment.webinar?.webinarPlan?.id;
     const classPlanId = appointment.class?.classPlan?.id;
     const plan: PlanRef | null = webinarPlanId
@@ -459,7 +459,7 @@ export async function resolveMeetingAccess(
     if (plan) {
       const collab = await prisma.collaborator.findFirst({
         where: {
-          consultantProfileId: userProfile.consultantProfileId,
+          expertProfileId: userProfile.expertProfileId,
           status: "ACCEPTED",
           expertProfile: { deletedAt: null },
           ...planWhere(plan),

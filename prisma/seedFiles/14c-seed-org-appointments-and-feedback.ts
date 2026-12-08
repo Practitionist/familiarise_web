@@ -26,7 +26,7 @@ interface SeedCompletedOrgConsultationArgs {
   learnerUserId: string;
   learnerOrgId: string;
   expertUserId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   hostOrgId: string;
   appointmentOrgId: string;
   billingAccountId: string | null;
@@ -75,7 +75,7 @@ async function seedCompletedOrgConsultation(
   const occurrence = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: appointment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       ordinal: 1,
       startsAt: args.startsAt,
       endsAt: args.endsAt,
@@ -140,7 +140,7 @@ async function seedCompletedOrgConsultation(
     data: {
       organizationId: args.hostOrgId,
       paymentId: payment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       role: EarningRole.OWNER,
       grossAmountPaise: args.totalPricePaise,
       platformFeePaise: args.platformFeePaise,
@@ -155,7 +155,7 @@ async function seedCompletedOrgConsultation(
     data: {
       appointmentId: appointment.id,
       appointmentOccurrenceId: occurrence.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       userId: args.learnerUserId,
       organizationId: args.appointmentOrgId,
       rating: args.rating,
@@ -212,7 +212,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           where: {
             role: "EXPERT",
             status: "ACTIVE",
-            consultantProfileId: { not: null },
+            expertProfileId: { not: null },
           },
           include: {
             user: true,
@@ -268,7 +268,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   ) {
     const existing = await prisma.consultationPlan.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
         pricePaise,
         archivedAt: null,
@@ -278,7 +278,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     if (existing) return existing;
     return await prisma.consultationPlan.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
         title,
         description: "Enterprise coaching consultation session.",
@@ -353,7 +353,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: learnerMembership.userId,
       learnerOrgId: wipro.id,
       expertUserId: expertMembership.userId,
-      consultantProfileId: expertProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: wipro.id,
       billingAccountId: wipro.billingAccountId,
@@ -471,7 +471,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: learnerUser.id,
       learnerOrgId: learnPro.id,
       expertUserId: hostExpert.userId,
-      consultantProfileId: expertProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: learnPro.id,
       billingAccountId: null,
@@ -535,7 +535,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: studentMembership.userId,
       learnerOrgId: iitMadras.id,
       expertUserId: profMembership.userId,
-      consultantProfileId: profProfile.id,
+      expertProfileId: profProfile.id,
       hostOrgId: iitMadras.id,
       appointmentOrgId: iitMadras.id,
       billingAccountId: iitMadras.billingAccountId,

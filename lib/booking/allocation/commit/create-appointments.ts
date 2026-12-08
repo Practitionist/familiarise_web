@@ -187,7 +187,7 @@ export async function createAppointments(
             SCHEDULING_INTERVAL_MS,
         ),
         isTentative: false,
-        consultantProfileId: consultantProfileRow.id,
+        expertProfileId: consultantProfileRow.id,
       };
       const inherited = inheritedOrdinals[callIndex] !== undefined;
       return inherited && isHostMove(row, hostMoves)

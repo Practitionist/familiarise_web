@@ -47,7 +47,7 @@ export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
 ];
 
 export type ClawbackPayee =
-  | { rail: "CONSULTANT"; consultantProfileId: string }
+  | { rail: "CONSULTANT"; expertProfileId: string }
   | { rail: "ORG"; organizationId: string };
 
 export function clawbackRecoveryKey(payoutId: string): string {
@@ -62,7 +62,7 @@ function payableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
         kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: payee.consultantProfileId,
+        expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_PAYABLE", organizationId: payee.organizationId };
 }
@@ -72,7 +72,7 @@ function receivableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
         kind: "CONSULTANT_RECEIVABLE",
-        consultantProfileId: payee.consultantProfileId,
+        expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_RECEIVABLE", organizationId: payee.organizationId };
 }
@@ -182,7 +182,7 @@ const MIRRORED_TXN_SELECT = {
         select: {
           kind: true,
           organizationId: true,
-          consultantProfileId: true,
+          expertProfileId: true,
         },
       },
     },
@@ -197,7 +197,7 @@ interface MirroredTxn {
     account: {
       kind: LedgerAccountKind;
       organizationId: string | null;
-      consultantProfileId: string | null;
+      expertProfileId: string | null;
     };
   }>;
 }
@@ -208,7 +208,7 @@ function mirrorPostings(txn: MirroredTxn): Posting[] {
     account: {
       kind: e.account.kind,
       organizationId: e.account.organizationId,
-      consultantProfileId: e.account.consultantProfileId,
+      expertProfileId: e.account.expertProfileId,
     },
     direction: e.direction === "DEBIT" ? "CREDIT" : "DEBIT",
     amountPaise: sumPaise(e.amountPaise),
@@ -262,10 +262,10 @@ export async function releaseClawbackRecovery(
 /** The payee whose payable a recovery journal debited. */
 function payeeOf(txn: MirroredTxn): ClawbackPayee | null {
   for (const { account } of txn.entries) {
-    if (account.consultantProfileId) {
+    if (account.expertProfileId) {
       return {
         rail: "CONSULTANT",
-        consultantProfileId: account.consultantProfileId,
+        expertProfileId: account.expertProfileId,
       };
     }
     if (account.organizationId) {
@@ -298,7 +298,7 @@ function owedRaisingEntries(payee: ClawbackPayee) {
 export async function voidClawbacksRaisedOnPayout(
   tx: PrismaLike,
   input: { payoutId: string } & (
-    { consultantProfileId: string } | { organizationId: string }
+    { expertProfileId: string } | { organizationId: string }
   ),
 ): Promise<{ voidedPaise: number; alreadyRecoveredPaise: number }> {
   const { payoutId } = input;
@@ -312,8 +312,8 @@ export async function voidClawbacksRaisedOnPayout(
   if (raised.length === 0) return { voidedPaise: 0, alreadyRecoveredPaise: 0 };
 
   const payee: ClawbackPayee =
-    "consultantProfileId" in input
-      ? { rail: "CONSULTANT", consultantProfileId: input.consultantProfileId }
+    "expertProfileId" in input
+      ? { rail: "CONSULTANT", expertProfileId: input.expertProfileId }
       : { rail: "ORG", organizationId: input.organizationId };
   const balance = await outstandingClawbackPaise(tx, payee);
   const debits = await tx.ledgerEntry.findMany({

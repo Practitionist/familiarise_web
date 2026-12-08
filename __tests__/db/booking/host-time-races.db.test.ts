@@ -143,10 +143,10 @@ async function liveOverlapPairs(host: SeededHost): Promise<number> {
       WHERE o."deletedAt" IS NULL AND o."hostCancelledAt" IS NULL
         AND o."completionStatus" <> 'CANCELLED'
         AND (w.id IS NULL OR w.status <> 'DRAFT')
-        AND (o."consultantProfileId" = ${host.consultantProfileId}
+        AND (o."consultantProfileId" = ${host.expertProfileId}
              OR EXISTS (SELECT 1 FROM "Collaborator" c
                         WHERE c."webinarPlanId" = wp.id
-                          AND c."consultantProfileId" = ${host.consultantProfileId}
+                          AND c."consultantProfileId" = ${host.expertProfileId}
                           AND c.status = 'ACCEPTED'))
     )
     SELECT count(*)::int AS pairs FROM live a JOIN live b
@@ -166,7 +166,7 @@ async function seedHostWebinar(
       pricePaise: BigInt(50_000),
       maxParticipants: 20,
       durationInHours: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const webinar = await prisma.webinar.create({
@@ -182,7 +182,7 @@ async function seedHostWebinar(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: status === "DRAFT",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   await prisma.appointmentParticipant.create({
@@ -283,14 +283,14 @@ describe("request-for-approval × webinar publish", () => {
   async function seedRequestable(host: SeededHost) {
     await publishEveryHour(host);
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Requestable consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -305,7 +305,7 @@ describe("request-for-approval × webinar publish", () => {
   ) {
     const rowId = (
       await prisma.availabilityWindowCustom.findFirstOrThrow({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       })
     ).id;
@@ -318,7 +318,7 @@ describe("request-for-approval × webinar publish", () => {
           "Idempotency-Key": randomUUID(),
         },
         body: JSON.stringify({
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           consultationPlanId: planId,
           availabilityWindowCustomId: rowId,
           startsAt: startsAt.toISOString(),
@@ -378,13 +378,13 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     const owner = await seedHost();
     const webinar = await seedHostWebinar(owner, startsAt, "SCHEDULED");
     await prisma.expertProfile.update({
-      where: { id: cohost.consultantProfileId },
+      where: { id: cohost.expertProfileId },
       data: { verificationStatus: "VERIFIED" },
     });
     const invite = await prisma.collaborator.create({
       data: {
         webinarPlanId: webinar.planId,
-        consultantProfileId: cohost.consultantProfileId,
+        expertProfileId: cohost.expertProfileId,
         collaboratorType: "WEBINAR",
         status: "PENDING",
         role: "CO_HOST",
@@ -399,7 +399,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
   const acceptInvite = (inviteId: string, cohost: SeededHost) =>
     respondToInvitation({
       collaboratorId: inviteId,
-      consultantProfileId: cohost.consultantProfileId,
+      expertProfileId: cohost.expertProfileId,
       userId: cohost.userId,
       response: "ACCEPTED",
       seenTerms: { role: "CO_HOST", sharePercent: 10 },

@@ -110,8 +110,8 @@ export function ExperienceForm() {
   // viewer silently saw and could overwrite THEIR OWN experience under
   // someone else's settings URL.
   const isOwnDashboard =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
 
   const query = useQuery({
     queryKey: experienceKey,

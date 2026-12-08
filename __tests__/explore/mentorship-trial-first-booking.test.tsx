@@ -92,7 +92,7 @@ beforeEach(() => {
 it("posts the first trial without a learner profile, and the route's schema accepts it", async () => {
   render(
     <MentorshipTrialStep
-      consultantProfileId="cp-other"
+      expertProfileId="cp-other"
       consultantName="Other Expert"
       mentorshipPlanId="plan-1"
       planTitle="Mentorship"

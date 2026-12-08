@@ -13,7 +13,7 @@ export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
   mentorship: { select: { requestedBy: { select: { userId: true } } } },
   trial: {
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       learnerProfile: { select: { userId: true } },
     },
   },
@@ -26,7 +26,7 @@ type SideAppointment = {
   consultation: { requestedBy: { userId: string } } | null;
   mentorship: { requestedBy: { userId: string } } | null;
   trial: {
-    consultantProfileId: string;
+    expertProfileId: string;
     learnerProfile: { userId: string };
   } | null;
 };
@@ -67,9 +67,7 @@ export async function actsForRescheduleSide(
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }
   if (appointment.trial) {
-    return (
-      session.user.consultantProfileId === appointment.trial.consultantProfileId
-    );
+    return session.user.expertProfileId === appointment.trial.expertProfileId;
   }
   const event = eventOf(appointment);
   if (!event) return false;

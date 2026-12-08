@@ -56,7 +56,7 @@ export function userRoleLabel(role: string | null | undefined): string {
 
 export interface PersonalProfileIds {
   orgWorkspaceProfileId?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
 }
 
@@ -66,8 +66,8 @@ export function resolvePersonalDashboardHref(
   if (user.orgWorkspaceProfileId) {
     return `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/home`;
   }
-  if (user.consultantProfileId) {
-    return `/dashboard/consultant/${user.consultantProfileId}/home`;
+  if (user.expertProfileId) {
+    return `/dashboard/consultant/${user.expertProfileId}/home`;
   }
   if (user.learnerProfileId) {
     return `/dashboard/consultee/${user.learnerProfileId}/home`;
@@ -153,13 +153,13 @@ export function resolveDashboardFacets(
   input: DashboardFacetInput,
 ): DashboardFacets {
   const you: DashboardFacet[] = [];
-  if (input.consultantProfileId) {
+  if (input.expertProfileId) {
     you.push({
       kind: "expert",
       key: "expert",
       label: PERSONAL_SIDE_LABEL.consultant,
       sublabel: "Your practice",
-      href: `/dashboard/consultant/${input.consultantProfileId}/home`,
+      href: `/dashboard/consultant/${input.expertProfileId}/home`,
     });
   }
   if (input.learnerProfileId) {

@@ -14,11 +14,11 @@ import {
 
 describe("bookingBlockFor", () => {
   it.each([
-    [{ role: "CONSULTANT", consultantProfileId: "cp-other" }, null],
-    [{ role: "LEARNER", consultantProfileId: null }, null],
-    [{ role: "CONSULTANT", consultantProfileId: "cp-1" }, "own-plan"],
-    [{ role: "STAFF", consultantProfileId: null }, "backoffice"],
-    [{ role: "ADMIN", consultantProfileId: null }, "backoffice"],
+    [{ role: "CONSULTANT", expertProfileId: "cp-other" }, null],
+    [{ role: "LEARNER", expertProfileId: null }, null],
+    [{ role: "CONSULTANT", expertProfileId: "cp-1" }, "own-plan"],
+    [{ role: "STAFF", expertProfileId: null }, "backoffice"],
+    [{ role: "ADMIN", expertProfileId: null }, "backoffice"],
     [null, null],
   ])("viewer %j on cp-1's plans → %s", (viewer, block) => {
     expect(bookingBlockFor(viewer, "cp-1")).toBe(block);

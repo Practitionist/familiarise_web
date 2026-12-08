@@ -96,7 +96,7 @@ function classWith(rows: ReturnType<typeof customRows>) {
     classPlanId: "plan-1",
     classPlan: {
       id: "plan-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       organizationId: null,
       durationInMonths: 12,
       sessionsPerWeek: 1,
@@ -347,7 +347,7 @@ describe("the search's time budget", () => {
     expect(budgetWarnings()[0][1]).toMatchObject({
       budgetMs: 10_000,
       consultantUserId: "consultant-user-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       eventType: "class",
       eventId: "class-1",
       customRows: 120,

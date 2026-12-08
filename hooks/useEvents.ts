@@ -77,12 +77,12 @@ export function eventsQueryForUser(user: {
   learnerProfile?: { id: string } | null;
 }): string | null {
   const source = {
-    consultantProfileId: user.expertProfile?.id,
+    expertProfileId: user.expertProfile?.id,
     learnerProfileId: user.learnerProfile?.id,
   };
   const [persona] = personasOf(source);
   if (persona === "EXPERT") {
-    return `consultantProfileId=${source.consultantProfileId}`;
+    return `expertProfileId=${source.expertProfileId}`;
   }
   if (persona === "LEARNER") {
     return `learnerProfileId=${source.learnerProfileId}`;
@@ -152,7 +152,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             return;
           }
         } else if (modeType === "consultant") {
-          queryParam = `consultantProfileId=${identifier}`;
+          queryParam = `expertProfileId=${identifier}`;
         } else {
           queryParam = `learnerProfileId=${identifier}`;
         }
@@ -224,8 +224,8 @@ export const useEventsByConsultee = (learnerProfileId: string) =>
   useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
 /** Fetch events for a consultant profile */
-export const useEventsByConsultant = (consultantProfileId: string) =>
-  useEventsInternal({ type: "consultant", profileId: consultantProfileId });
+export const useEventsByConsultant = (expertProfileId: string) =>
+  useEventsInternal({ type: "consultant", profileId: expertProfileId });
 
 /** Fetch events for a user (auto-detects role) */
 export const useEventsByUser = (userId: string) =>

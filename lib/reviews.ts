@@ -315,7 +315,7 @@ async function recomputeSingleConsultantRating(
   now: Date,
 ): Promise<void> {
   const liveRows = await tx.expertReview.findMany({
-    where: { consultantProfileId, deletedAt: null },
+    where: { expertProfileId: consultantProfileId, deletedAt: null },
     select: {
       rating: true,
       track: true,
@@ -355,14 +355,14 @@ function collectPresentersByAppointment(
     id: string;
     webinar: {
       webinarPlan: {
-        consultantProfileId: string | null;
-        collaborators: Array<{ consultantProfileId: string }>;
+        expertProfileId: string | null;
+        collaborators: Array<{ expertProfileId: string }>;
       };
     } | null;
     class: {
       classPlan: {
-        consultantProfileId: string | null;
-        collaborators: Array<{ consultantProfileId: string }>;
+        expertProfileId: string | null;
+        collaborators: Array<{ expertProfileId: string }>;
       };
     } | null;
   }>,
@@ -376,13 +376,13 @@ function collectPresentersByAppointment(
 
   for (const appt of appointments) {
     const plan = appt.webinar?.webinarPlan ?? appt.class?.classPlan;
-    if (plan?.consultantProfileId !== primaryConsultantProfileId) {
+    if (plan?.expertProfileId !== primaryConsultantProfileId) {
       continue;
     }
     const presenterIds = [
       ...new Set(
         plan.collaborators
-          .map((c) => c.consultantProfileId)
+          .map((c) => c.expertProfileId)
           .filter((id) => id !== primaryConsultantProfileId),
       ),
     ];
@@ -431,7 +431,7 @@ async function syncPresenterReviewCopy(
       data: {
         rating: source.rating,
         reviewDescription: source.reviewDescription,
-        consultantProfileId: presenterId,
+        expertProfileId: presenterId,
         learnerProfileId: source.learnerProfileId,
         appointmentId: source.appointmentId,
         isAnonymous: source.isAnonymous,
@@ -487,7 +487,7 @@ async function fanOutGroupSessionReviews(
 ): Promise<void> {
   const groupReviews = await tx.expertReview.findMany({
     where: {
-      consultantProfileId: primaryConsultantProfileId,
+      expertProfileId: primaryConsultantProfileId,
       track: "GROUP",
       appointmentId: { not: null },
       ratingUnitId: { not: null },
@@ -522,10 +522,10 @@ async function fanOutGroupSessionReviews(
         select: {
           webinarPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               collaborators: {
                 where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { consultantProfileId: true },
+                select: { expertProfileId: true },
               },
             },
           },
@@ -535,10 +535,10 @@ async function fanOutGroupSessionReviews(
         select: {
           classPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               collaborators: {
                 where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { consultantProfileId: true },
+                select: { expertProfileId: true },
               },
             },
           },
@@ -566,14 +566,14 @@ async function fanOutGroupSessionReviews(
   // enforces uniqueness across all non-null track rows regardless of soft deletion.
   const existingRows = await tx.expertReview.findMany({
     where: {
-      consultantProfileId: { in: targetPresenterIds },
+      expertProfileId: { in: targetPresenterIds },
       learnerProfileId: { in: consulteeIds },
       track: "GROUP",
       ratingUnitId: { in: unitIds },
     },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       learnerProfileId: true,
       ratingUnitId: true,
       rating: true,
@@ -591,7 +591,7 @@ async function fanOutGroupSessionReviews(
   ): string => `${consultantId}|${consulteeId}|${unitId}`;
   const existingMap = new Map(
     existingRows.map((row) => [
-      keyOf(row.consultantProfileId, row.learnerProfileId, row.ratingUnitId!),
+      keyOf(row.expertProfileId, row.learnerProfileId, row.ratingUnitId!),
       row,
     ]),
   );
@@ -640,7 +640,7 @@ export async function recomputeConsultantRating(
 /** One session a consultee is entitled to review. */
 export interface ReviewableSession {
   appointmentId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Whose profile this review lands on — the card says the name, because that
    *  is who the user thinks they are reviewing. */
   consultantName: string | null;
@@ -694,7 +694,7 @@ function loadReviewableAppointments(
           consultation: {
             requestedById: learnerProfileId,
             ...(consultantProfileId
-              ? { consultationPlan: { consultantProfileId } }
+              ? { consultationPlan: { expertProfileId: consultantProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
@@ -703,7 +703,7 @@ function loadReviewableAppointments(
           mentorship: {
             requestedById: learnerProfileId,
             ...(consultantProfileId
-              ? { mentorshipPlan: { consultantProfileId } }
+              ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
@@ -712,7 +712,9 @@ function loadReviewableAppointments(
           trial: {
             learnerProfileId,
             status: { in: ["COMPLETED", "CONVERTED"] },
-            ...(consultantProfileId ? { consultantProfileId } : {}),
+            ...(consultantProfileId
+              ? { expertProfileId: consultantProfileId }
+              : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
@@ -724,7 +726,11 @@ function loadReviewableAppointments(
         {
           webinarId: { not: null },
           ...(consultantProfileId
-            ? { webinar: { webinarPlan: { consultantProfileId } } }
+            ? {
+                webinar: {
+                  webinarPlan: { expertProfileId: consultantProfileId },
+                },
+              }
             : {}),
           NOT: {
             webinar: {
@@ -742,7 +748,7 @@ function loadReviewableAppointments(
         {
           classId: { not: null },
           ...(consultantProfileId
-            ? { class: { classPlan: { consultantProfileId } } }
+            ? { class: { classPlan: { expertProfileId: consultantProfileId } } }
             : {}),
           NOT: {
             class: {
@@ -770,7 +776,7 @@ function loadReviewableAppointments(
           consultationPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: {
                 select: {
                   ...publicProfileFacts,
@@ -786,7 +792,7 @@ function loadReviewableAppointments(
           mentorshipPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: {
                 select: {
                   ...publicProfileFacts,
@@ -799,7 +805,7 @@ function loadReviewableAppointments(
       },
       trial: {
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           expertProfile: {
             select: { ...publicProfileFacts, user: { select: { name: true } } },
           },
@@ -810,7 +816,7 @@ function loadReviewableAppointments(
           webinarPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: {
                 select: {
                   ...publicProfileFacts,
@@ -826,7 +832,7 @@ function loadReviewableAppointments(
           classPlan: {
             select: {
               title: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: {
                 select: {
                   ...publicProfileFacts,
@@ -882,11 +888,11 @@ function describe(
   reviewByConsultant: Map<string, (ExistingReview & ReviewKey)[]>,
 ): ReviewableSession | null {
   const consultantProfileId =
-    row.consultation?.consultationPlan?.consultantProfileId ??
-    row.mentorship?.mentorshipPlan?.consultantProfileId ??
-    row.trial?.consultantProfileId ??
-    row.webinar?.webinarPlan?.consultantProfileId ??
-    row.class?.classPlan?.consultantProfileId ??
+    row.consultation?.consultationPlan?.expertProfileId ??
+    row.mentorship?.mentorshipPlan?.expertProfileId ??
+    row.trial?.expertProfileId ??
+    row.webinar?.webinarPlan?.expertProfileId ??
+    row.class?.classPlan?.expertProfileId ??
     null;
   // Group plans may carry no consultant at all; there is nobody to review.
   if (!consultantProfileId) return null;
@@ -912,7 +918,7 @@ function describe(
 
   return {
     appointmentId: row.id,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     consultantName: profile?.user?.name ?? null,
     track,
     ratingUnitId,
@@ -956,7 +962,7 @@ async function reviewsByConsultant(
     where: {
       learnerProfileId,
       deletedAt: null,
-      consultantProfileId: { in: consultantProfileIds },
+      expertProfileId: { in: consultantProfileIds },
     },
     select: {
       id: true,
@@ -964,13 +970,13 @@ async function reviewsByConsultant(
       reviewDescription: true,
       ratingCause: true,
       isAnonymous: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       track: true,
       ratingUnitId: true,
     },
   });
   const out = new Map<string, (ExistingReview & ReviewKey)[]>();
-  for (const { consultantProfileId, ...r } of rows) {
+  for (const { expertProfileId: consultantProfileId, ...r } of rows) {
     const acc = out.get(consultantProfileId);
     if (acc) acc.push(r);
     else out.set(consultantProfileId, [r]);
@@ -989,7 +995,7 @@ async function orgHostedAppointmentIds(
   rows: {
     id: string;
     organizationId: string | null;
-    consultantProfileId: string;
+    expertProfileId: string;
   }[],
 ): Promise<Set<string>> {
   const scoped = rows.filter((r) => r.organizationId !== null);
@@ -1001,20 +1007,18 @@ async function orgHostedAppointmentIds(
       payoutRecipient: "ORGANIZATION",
       OR: scoped.map((r) => ({
         organizationId: r.organizationId!,
-        consultantProfileId: r.consultantProfileId,
+        expertProfileId: r.expertProfileId,
       })),
     },
-    select: { organizationId: true, consultantProfileId: true },
+    select: { organizationId: true, expertProfileId: true },
   });
   const key = (org: string, consultant: string) => `${org}:${consultant}`;
   const hostedKeys = new Set(
-    hosted.map((m) => key(m.organizationId, m.consultantProfileId!)),
+    hosted.map((m) => key(m.organizationId, m.expertProfileId!)),
   );
   return new Set(
     scoped
-      .filter((r) =>
-        hostedKeys.has(key(r.organizationId!, r.consultantProfileId)),
-      )
+      .filter((r) => hostedKeys.has(key(r.organizationId!, r.expertProfileId)))
       .map((r) => r.id),
   );
 }
@@ -1034,12 +1038,12 @@ async function describeAll(
     described.map(({ row, session }) => ({
       id: row.id,
       organizationId: row.organizationId,
-      consultantProfileId: session.consultantProfileId,
+      expertProfileId: session.expertProfileId,
     })),
   );
   const eligible = described.filter(({ row }) => !hostedIds.has(row.id));
   const consultantIds = [
-    ...new Set(eligible.map(({ session }) => session.consultantProfileId)),
+    ...new Set(eligible.map(({ session }) => session.expertProfileId)),
   ];
   const byConsultant = await reviewsByConsultant(
     learnerProfileId,

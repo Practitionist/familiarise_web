@@ -81,7 +81,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
         mustPayByDate: true,
         amount: true, // ConsultantPayout stores paise in `amount`
         status: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     }),
   ]);
@@ -101,7 +101,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
       mustPayByDate: r.mustPayByDate,
       amountPaise: r.amount,
       status: r.status as string,
-      ownerId: r.consultantProfileId,
+      ownerId: r.expertProfileId,
     })),
   ].sort(
     (a, b) =>

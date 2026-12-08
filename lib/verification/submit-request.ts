@@ -28,7 +28,7 @@ import { stageNewApplicationBells } from "./notify-admins";
 
 export interface SubmitVerificationInput {
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   notes?: string | null;
   linkedinUrl?: string | null;
   /** Ids of the caller's own unlinked uploads to attach. */
@@ -79,7 +79,7 @@ export async function countAnsweredRounds(
 ): Promise<number> {
   const lastDecision = await db.expertProfileVerification.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { in: ["APPROVED", "REJECTED"] },
     },
     orderBy: { reviewedAt: "desc" },
@@ -87,7 +87,7 @@ export async function countAnsweredRounds(
   });
   return db.expertProfileVerification.count({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { in: ["NEEDS_INFO", "SUPERSEDED"] },
       reviewedAt: { not: null },
       ...(lastDecision?.reviewedAt
@@ -106,7 +106,7 @@ export async function submitVerificationRequest(
       prisma.$transaction(
         async (tx) => {
           const profile = await tx.expertProfile.findUnique({
-            where: { id: input.consultantProfileId },
+            where: { id: input.expertProfileId },
             select: { userId: true, verificationStatus: true },
           });
           if (profile?.userId !== input.userId) {
@@ -120,7 +120,7 @@ export async function submitVerificationRequest(
           // already in the queue; VERIFIED has nothing to submit.
           const claimed = await tx.expertProfile.updateMany({
             where: {
-              id: input.consultantProfileId,
+              id: input.expertProfileId,
               verificationStatus: { in: ["PENDING_VERIFICATION", "REJECTED"] },
             },
             data: { verificationStatus: "UNDER_REVIEW", isVerified: false },
@@ -137,7 +137,7 @@ export async function submitVerificationRequest(
           // 2. Supersede the open request (there is at most one).
           const previous = await tx.expertProfileVerification.findFirst({
             where: {
-              consultantProfileId: input.consultantProfileId,
+              expertProfileId: input.expertProfileId,
               status: { in: ["PENDING", "NEEDS_INFO"] },
             },
             orderBy: { createdAt: "desc" },
@@ -149,7 +149,7 @@ export async function submitVerificationRequest(
             (input.carryOver
               ? await tx.expertProfileVerification.findFirst({
                   where: {
-                    consultantProfileId: input.consultantProfileId,
+                    expertProfileId: input.expertProfileId,
                     status: "REJECTED",
                   },
                   orderBy: { reviewedAt: "desc" },
@@ -167,11 +167,11 @@ export async function submitVerificationRequest(
           }
 
           const round =
-            (await countAnsweredRounds(tx, input.consultantProfileId)) + 1;
+            (await countAnsweredRounds(tx, input.expertProfileId)) + 1;
 
           const created = await tx.expertProfileVerification.create({
             data: {
-              consultantProfileId: input.consultantProfileId,
+              expertProfileId: input.expertProfileId,
               status: "PENDING",
               notes: input.notes ?? null,
             },

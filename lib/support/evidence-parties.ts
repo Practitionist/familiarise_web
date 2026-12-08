@@ -28,12 +28,12 @@ export async function deliveringPartiesByAppointment(
 ): Promise<Map<string, BookingParties>> {
   const result = new Map<string, BookingParties>();
   if (appointmentIds.length === 0) return result;
-  const plan = { consultantProfileId: true } as const;
+  const plan = { expertProfileId: true } as const;
   const groupPlan = {
     ...plan,
     collaborators: {
       where: { status: "ACCEPTED" as const, tier: "PRESENTER" as const },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     },
   };
   const bookings = await db.appointment.findMany({
@@ -60,24 +60,24 @@ export async function deliveringPartiesByAppointment(
   });
   const profileIdsOf = (booking: (typeof bookings)[number]) =>
     [
-      booking.consultation?.consultationPlan.consultantProfileId,
-      booking.mentorship?.mentorshipPlan.consultantProfileId,
-      booking.webinar?.webinarPlan.consultantProfileId,
-      booking.class?.classPlan.consultantProfileId,
+      booking.consultation?.consultationPlan.expertProfileId,
+      booking.mentorship?.mentorshipPlan.expertProfileId,
+      booking.webinar?.webinarPlan.expertProfileId,
+      booking.class?.classPlan.expertProfileId,
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
       ...(booking.class?.classPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
     ].filter((profileId): profileId is string => Boolean(profileId));
   const presenterProfileIdsOf = (booking: (typeof bookings)[number]) =>
     [
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
       ...(booking.class?.classPlan.collaborators ?? []).map(
-        (c) => c.consultantProfileId,
+        (c) => c.expertProfileId,
       ),
     ].filter((profileId): profileId is string => Boolean(profileId));
   const allProfileIds = [...new Set(bookings.flatMap(profileIdsOf))];

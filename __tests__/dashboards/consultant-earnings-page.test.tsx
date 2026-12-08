@@ -31,7 +31,7 @@ const earning = (
   over: Partial<Earning> = {},
 ): Earning => ({
   id,
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   paymentId: `pay_${id}`,
   payoutId: null,
   grossAmount: 100_000,
@@ -87,7 +87,7 @@ const payout = (status: Payout["status"]): Payout => ({
 
 const data: EarningsResponse = {
   summary: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     totalEarnings: 0,
     pendingEarnings: 0,
     readyEarnings: 0,
@@ -97,7 +97,7 @@ const data: EarningsResponse = {
     pendingTrustEarnings: 0,
   },
   eligibility: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     isEligible: false,
     reason: "NO_ACCOUNT" as const,
     readyAmount: 75_000,

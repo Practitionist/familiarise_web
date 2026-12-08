@@ -14,14 +14,14 @@ describe("canAddConsultantIdentity", () => {
       canAddConsultantIdentity({
         role: "LEARNER",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(true);
     expect(
       canAddConsultantIdentity({
         role: "ORG_WORKSPACE",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(true);
   });
@@ -31,7 +31,7 @@ describe("canAddConsultantIdentity", () => {
       canAddConsultantIdentity({
         role: "CONSULTANT",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce1",
       }),
     ).toBe(true);
@@ -39,7 +39,7 @@ describe("canAddConsultantIdentity", () => {
       canAddConsultantIdentity({
         role: "LEARNER",
         onboardingCompleted: true,
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
       }),
     ).toBe(false);
   });
@@ -49,7 +49,7 @@ describe("canAddConsultantIdentity", () => {
       canAddConsultantIdentity({
         role: "LEARNER",
         onboardingCompleted: false,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(false);
   });
@@ -59,7 +59,7 @@ describe("canAddConsultantIdentity", () => {
       canAddConsultantIdentity({
         role: "CONSULTANT",
         onboardingCompleted: true,
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
       }),
     ).toBe(false);
   });
@@ -70,7 +70,7 @@ describe("canAddConsultantIdentity", () => {
         canAddConsultantIdentity({
           role,
           onboardingCompleted: true,
-          consultantProfileId: null,
+          expertProfileId: null,
         }),
       ).toBe(false);
     }

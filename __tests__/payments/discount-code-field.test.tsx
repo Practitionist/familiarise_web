@@ -19,7 +19,7 @@ let harness: Harness | null = null;
 function Field() {
   const discount = useDiscountCode({
     amountPaise: 100000,
-    consultantProfileId: "cp1",
+    expertProfileId: "cp1",
   });
   harness = { refuse: discount.refuse, requote: discount.requote };
   return (

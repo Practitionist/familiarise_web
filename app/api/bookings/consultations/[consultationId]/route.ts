@@ -111,7 +111,7 @@ export async function GET(
     const learnerProfileId = consultationData.requestedBy?.id;
     const isConsultant =
       !!consultantProfileId &&
-      consultantProfileId === session.user.consultantProfileId;
+      consultantProfileId === session.user.expertProfileId;
     const isConsultee =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
@@ -267,7 +267,7 @@ export async function PATCH(
     const isConsultant =
       !!existingConsultation.consultationPlan?.expertProfile?.id &&
       existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.consultantProfileId;
+        session.user.expertProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;

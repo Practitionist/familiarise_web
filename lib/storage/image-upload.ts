@@ -48,7 +48,7 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
-  | { target: "CONSULTANT_COVER"; consultantProfileId: string; userId: string }
+  | { target: "CONSULTANT_COVER"; expertProfileId: string; userId: string }
   | { target: "PLAN_COVER"; planType: PlanImageType; planId: string }
   | { target: "ORG_LOGO" | "ORG_BANNER"; orgId: string; memberId: string };
 
@@ -71,7 +71,7 @@ function imageFolder(owner: ImageOwner): string {
     case "DISPLAY_IMAGE":
       return profileFolder("display", owner.userId);
     case "CONSULTANT_COVER":
-      return profileFolder("covers", owner.consultantProfileId);
+      return profileFolder("covers", owner.expertProfileId);
     case "PLAN_COVER":
       return `${owner.planType}/${owner.planId}`;
     case "ORG_LOGO":
@@ -127,7 +127,7 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
     }
     case "CONSULTANT_COVER": {
       const profile = await prisma.expertProfile.findUnique({
-        where: { id: owner.consultantProfileId },
+        where: { id: owner.expertProfileId },
         select: { coverImagePath: true },
       });
       return profile?.coverImagePath ?? null;
@@ -224,7 +224,7 @@ async function swapColumn(
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
         tx.expertProfile.updateMany({
           where: {
-            id: owner.consultantProfileId,
+            id: owner.expertProfileId,
             userId: owner.userId,
             coverImagePath: previous,
             user: { erasedAt: null },
@@ -232,7 +232,7 @@ async function swapColumn(
           data: { coverImagePath: next },
         }),
       );
-      if (swapped === "won") purgeExpertSurfaces(owner.consultantProfileId);
+      if (swapped === "won") purgeExpertSurfaces(owner.expertProfileId);
       return swapped;
     }
     case "PLAN_COVER":
@@ -264,7 +264,7 @@ async function swapPlanCover(
           : await prisma.webinarPlan.updateMany(args);
       if (count !== 1) return false;
       const where = { id: planId };
-      const select = { consultantProfileId: true, organizationId: true };
+      const select = { expertProfileId: true, organizationId: true };
       const owner =
         planType === "class-plans"
           ? await prisma.classPlan.findUnique({ where, select })
@@ -286,7 +286,7 @@ async function swapPlanCover(
       const product = await prisma.digitalProduct.findUnique({
         where: { id: planId },
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           slug: true,
           status: true,
           takenDownAt: true,

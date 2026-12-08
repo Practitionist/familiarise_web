@@ -23,7 +23,7 @@ const SEEDED_STATUSES: CollaboratorStatus[] = [
   "DECLINED",
 ];
 
-type SeedPlan = { id: string; consultantProfileId: string | null };
+type SeedPlan = { id: string; expertProfileId: string | null };
 
 /**
  * One invitation, then its answer. A row is born PENDING and the database
@@ -43,7 +43,7 @@ async function seedCollaborator(
   try {
     const invited = await prisma.collaborator.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         collaboratorType: planType,
         ...(planType === "WEBINAR"
           ? { webinarPlanId: plan.id }
@@ -53,7 +53,7 @@ async function seedCollaborator(
         revenueShareBps: faker.helpers.arrayElement([
           1000, 1500, 2000, 2500, 3000,
         ]),
-        invitedById: plan.consultantProfileId,
+        invitedById: plan.expertProfileId,
       },
       select: { id: true },
     });
@@ -85,11 +85,11 @@ export async function createCollaborators() {
 
   const [webinarPlans, classPlans] = await Promise.all([
     prisma.webinarPlan.findMany({
-      select: { id: true, consultantProfileId: true },
+      select: { id: true, expertProfileId: true },
       take: 10,
     }),
     prisma.classPlan.findMany({
-      select: { id: true, consultantProfileId: true },
+      select: { id: true, expertProfileId: true },
       take: 10,
     }),
   ]);
@@ -103,7 +103,7 @@ export async function createCollaborators() {
   for (const { planType, plans } of batches) {
     for (const plan of plans.slice(0, Math.ceil(plans.length * 0.5))) {
       const others = expertProfiles.filter(
-        (profile) => profile.id !== plan.consultantProfileId,
+        (profile) => profile.id !== plan.expertProfileId,
       );
       const invitees = faker.helpers
         .shuffle(others)

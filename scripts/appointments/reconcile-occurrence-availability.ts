@@ -376,7 +376,7 @@ async function detectDoubleBookings(): Promise<{
       Array<{
         slot: (typeof confirmedSlots)[0];
         consultantId: string;
-        consultantProfileId: string;
+        expertProfileId: string;
         consultantName: string;
       }>
     >();
@@ -409,7 +409,7 @@ async function detectDoubleBookings(): Promise<{
       slotsByConsultant.get(consultantId)!.push({
         slot,
         consultantId,
-        consultantProfileId: expertProfile.id,
+        expertProfileId: expertProfile.id,
         consultantName,
       });
     }
@@ -458,12 +458,12 @@ async function detectDoubleBookings(): Promise<{
           if (!alreadyRecorded) {
             await recordSystemErrorSafe({
               category: "BOOKING",
-              summary: `double-booking detected for consultant ${current.consultantProfileId}`,
+              summary: `double-booking detected for consultant ${current.expertProfileId}`,
               err: new Error(
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
               context: {
-                consultantProfileId: current.consultantProfileId,
+                consultantProfileId: current.expertProfileId,
                 occurrenceIds: [current.slot.id, next.slot.id],
                 appointmentIds: doubleBooking.appointments,
               },

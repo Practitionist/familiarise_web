@@ -5,7 +5,7 @@ import prisma from "@/lib/prisma";
  * Who may read `/api/scheduling/appointments` when the query does not name
  * the session's own profile id (FAMILIARISE_WEB-2V, #1703 B10).
  *
- * The route compared the `?consultantProfileId=` filter against the SESSION's
+ * The route compared the `?expertProfileId=` filter against the SESSION's
  * profile ids, and those lag the database: a consultant who onboarded after
  * signing in carried no `consultantProfileId` on the cookie-cached session,
  * so their own allocate page answered 403 on the event-slots read. The
@@ -16,7 +16,7 @@ import prisma from "@/lib/prisma";
  */
 
 export interface EventSlotsFilter {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   learnerProfileId: string | null;
 }
 
@@ -28,7 +28,7 @@ export interface EventSlotsEventIds {
 }
 
 interface EventParties {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   requestedById: string | null;
   /** The organisation that owns a webinar or class plan; null for any other event. */
   groupPlanOrganizationId: string | null;
@@ -42,13 +42,12 @@ async function eventParties(
       where: { id: ids.consultationId },
       select: {
         requestedById: true,
-        consultationPlan: { select: { consultantProfileId: true } },
+        consultationPlan: { select: { expertProfileId: true } },
       },
     });
     return row
       ? {
-          consultantProfileId:
-            row.consultationPlan?.consultantProfileId ?? null,
+          expertProfileId: row.consultationPlan?.expertProfileId ?? null,
           requestedById: row.requestedById,
           groupPlanOrganizationId: null,
         }
@@ -59,12 +58,12 @@ async function eventParties(
       where: { id: ids.mentorshipId },
       select: {
         requestedById: true,
-        mentorshipPlan: { select: { consultantProfileId: true } },
+        mentorshipPlan: { select: { expertProfileId: true } },
       },
     });
     return row
       ? {
-          consultantProfileId: row.mentorshipPlan?.consultantProfileId ?? null,
+          expertProfileId: row.mentorshipPlan?.expertProfileId ?? null,
           requestedById: row.requestedById,
           groupPlanOrganizationId: null,
         }
@@ -75,13 +74,13 @@ async function eventParties(
       where: { id: ids.webinarId },
       select: {
         webinarPlan: {
-          select: { consultantProfileId: true, organizationId: true },
+          select: { expertProfileId: true, organizationId: true },
         },
       },
     });
     return row
       ? {
-          consultantProfileId: row.webinarPlan?.consultantProfileId ?? null,
+          expertProfileId: row.webinarPlan?.expertProfileId ?? null,
           requestedById: null,
           groupPlanOrganizationId: row.webinarPlan?.organizationId ?? null,
         }
@@ -92,13 +91,13 @@ async function eventParties(
       where: { id: ids.classId },
       select: {
         classPlan: {
-          select: { consultantProfileId: true, organizationId: true },
+          select: { expertProfileId: true, organizationId: true },
         },
       },
     });
     return row
       ? {
-          consultantProfileId: row.classPlan?.consultantProfileId ?? null,
+          expertProfileId: row.classPlan?.expertProfileId ?? null,
           requestedById: null,
           groupPlanOrganizationId: row.classPlan?.organizationId ?? null,
         }
@@ -114,13 +113,14 @@ export async function canReadEventSlots(params: {
 }): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: params.userId },
-    select: { consultantProfileId: true, learnerProfileId: true },
+    select: { expertProfileId: true, learnerProfileId: true },
   });
   if (!user) return false;
 
-  const { consultantProfileId, learnerProfileId } = params.filter;
+  const { expertProfileId: consultantProfileId, learnerProfileId } =
+    params.filter;
   // Grant 1: the filter names the caller's own (fresh) profile.
-  if (consultantProfileId && consultantProfileId === user.consultantProfileId)
+  if (consultantProfileId && consultantProfileId === user.expertProfileId)
     return true;
   if (learnerProfileId && learnerProfileId === user.learnerProfileId)
     return true;
@@ -132,10 +132,7 @@ export async function canReadEventSlots(params: {
   const isRequestingConsultee =
     !!user.learnerProfileId && parties.requestedById === user.learnerProfileId;
   if (isRequestingConsultee) return true;
-  if (
-    !user.consultantProfileId ||
-    parties.consultantProfileId !== user.consultantProfileId
-  )
+  if (!user.expertProfileId || parties.expertProfileId !== user.expertProfileId)
     return false;
   // On an organisation's webinar or class plan the named expert delivers only
   // while an active expert of that organisation.
@@ -144,7 +141,7 @@ export async function canReadEventSlots(params: {
     isActiveOrgExpert(
       prisma,
       parties.groupPlanOrganizationId,
-      user.consultantProfileId,
+      user.expertProfileId,
     )
   );
 }

@@ -51,7 +51,7 @@ function retryInstantOf(error: ApiResponseError): Date | null {
 }
 
 export interface MentorshipTrialStepProps {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantName: string;
   mentorshipPlanId: string;
   planTitle: string;
@@ -70,7 +70,7 @@ export interface MentorshipTrialStepProps {
  * goes to checkout.
  */
 export function MentorshipTrialStep({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   consultantName,
   mentorshipPlanId: subscriptionPlanId,
   planTitle,
@@ -132,7 +132,7 @@ export function MentorshipTrialStep({
         const eligibility = eligibilityAnswerSchema.parse(
           await requireJsonResponse(
             await fetch(
-              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&consultantProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
+              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
             ),
             "Eligibility check failed",
           ),
@@ -155,7 +155,7 @@ export function MentorshipTrialStep({
         body: JSON.stringify(
           trialCreateBody({
             learnerProfileId,
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             mentorshipPlanId: subscriptionPlanId,
             notes: notes.trim() || undefined,
             pick,

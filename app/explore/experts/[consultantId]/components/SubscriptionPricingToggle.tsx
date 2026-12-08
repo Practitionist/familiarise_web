@@ -479,7 +479,7 @@ export default function SubscriptionPricingToggle({
           {step === "trial" && selectedPlanDetails ? (
             <DialogBody className="flex min-h-0 flex-col p-0">
               <MentorshipTrialStep
-                consultantProfileId={consultantDetails?.id || ""}
+                expertProfileId={consultantDetails?.id || ""}
                 consultantName={consultantDetails?.user?.name || "this expert"}
                 mentorshipPlanId={selectedPlanDetails.id}
                 planTitle={selectedPlanDetails.title}

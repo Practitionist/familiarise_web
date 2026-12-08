@@ -407,7 +407,7 @@ export async function classSeatHold(at: {
 }) {
   const host = await seedHost();
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {

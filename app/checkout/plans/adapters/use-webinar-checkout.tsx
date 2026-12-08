@@ -269,7 +269,7 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: userDetails,
       headline:

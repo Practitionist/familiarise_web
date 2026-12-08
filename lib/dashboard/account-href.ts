@@ -12,7 +12,7 @@ export type AccountSection = "account" | "notifications";
 
 export interface AccountHrefUser {
   role?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
 }
@@ -21,7 +21,7 @@ export interface AccountHrefUser {
 function personalBase(user: AccountHrefUser): string | null {
   const [persona] = personasOf(user);
   if (persona === "EXPERT")
-    return `/dashboard/consultant/${user.consultantProfileId}`;
+    return `/dashboard/consultant/${user.expertProfileId}`;
   if (persona === "LEARNER")
     return `/dashboard/consultee/${user.learnerProfileId}`;
   return null;

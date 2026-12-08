@@ -44,7 +44,7 @@ const mockTx = {
         {
           startsAt: START,
           endsAt: new Date(START.getTime() + 3_600_000),
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         },
       ],
     })),
@@ -86,7 +86,7 @@ jest.mock("../../lib/auth-helpers", () =>
   jest.requireActual("../fixtures/route-auth-mock").routeAuthMock(() => ({
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   })),
 );

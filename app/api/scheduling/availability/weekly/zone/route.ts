@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
             return notProfileZone();
           }
           const rows = await tx.availabilityWindowWeekly.findMany({
-            where: { consultantProfileId: profile.id },
+            where: { expertProfileId: profile.id },
             select: {
               id: true,
               timezone: true,
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
           const { usable, refused } = partitionWeeklyRows(rows);
           reportIncompleteWeeklyRows(refused, {
             op: "convert-weekly-zone",
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
           });
           const toConvert = usable.filter(
             (row) => !sameTimeZone(row.timezone, zone),

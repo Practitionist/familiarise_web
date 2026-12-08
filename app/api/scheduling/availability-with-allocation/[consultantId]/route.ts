@@ -166,7 +166,7 @@ async function isOrgAdminOfConsultant(
   const expertMember = {
     memberships: {
       some: {
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         role: "EXPERT" as const,
         status: "ACTIVE" as const,
       },
@@ -267,7 +267,7 @@ export async function GET(
     // read only happens when it disagrees.
     const isOwningConsultant =
       !!session?.user?.id &&
-      (session.user.consultantProfileId === consultantId ||
+      (session.user.expertProfileId === consultantId ||
         (await prisma.expertProfile.count({
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
@@ -444,7 +444,7 @@ export async function GET(
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
-          mentorshipPlan: { consultantProfileId: consultantId },
+          mentorshipPlan: { expertProfileId: consultantId },
         },
         select: {
           id: true,
@@ -529,7 +529,7 @@ export async function GET(
     const collabSelect = {
       where: { status: "ACCEPTED" as const },
       select: {
-        consultantProfileId: true,
+        expertProfileId: true,
         expertProfile: {
           select: {
             id: true,
@@ -543,7 +543,7 @@ export async function GET(
       },
     };
     type EventCollaboratorRow = {
-      consultantProfileId: string;
+      expertProfileId: string;
       expertProfile?: {
         id?: string;
         userId?: string;
@@ -566,7 +566,7 @@ export async function GET(
         const w = await prisma.webinar.findFirst({
           where: {
             id: webinarId,
-            webinarPlan: { consultantProfileId: consultantId },
+            webinarPlan: { expertProfileId: consultantId },
           },
           select: {
             appointment: { select: { id: true } },
@@ -584,7 +584,7 @@ export async function GET(
         const c = await prisma.class.findFirst({
           where: {
             id: classId,
-            classPlan: { consultantProfileId: consultantId },
+            classPlan: { expertProfileId: consultantId },
           },
           select: {
             appointment: { select: { id: true } },
@@ -709,7 +709,7 @@ export async function GET(
     // #1689 — When allocating a webinar or class, load ACCEPTED co-hosts so the
     // grid reflects both their busy commitments and their availability schedules.
     type CoHostScheduleProfile = {
-      consultantProfileId: string;
+      expertProfileId: string;
       userId: string;
       firstName: string | null;
       scheduleType?: string;
@@ -727,9 +727,9 @@ export async function GET(
         for (const row of rawCollabs) {
           const cp = row.expertProfile;
           const uid = cp?.userId ?? cp?.user?.id;
-          if (!row.consultantProfileId || !uid) continue;
+          if (!row.expertProfileId || !uid) continue;
           coHostProfiles.push({
-            consultantProfileId: row.consultantProfileId,
+            expertProfileId: row.expertProfileId,
             userId: uid,
             firstName: cp?.user?.name?.trim().split(/\s+/)[0] || null,
             scheduleType: cp?.scheduleType,
@@ -859,7 +859,7 @@ export async function GET(
                 {
                   OR: coHostProfiles.map((ch) =>
                     buildConsultantOccupancyWhere(
-                      ch.consultantProfileId,
+                      ch.expertProfileId,
                       ch.userId,
                       now,
                     ),
@@ -985,7 +985,7 @@ export async function GET(
     );
     reportIncompleteWeeklyRows(weeklyPartition.refused, {
       op: "availability-grid",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
     });
     const weeklySlots: WeeklySlot[] = weeklyPartition.usable
       .filter((slot) => {
@@ -1095,9 +1095,9 @@ export async function GET(
           );
           reportIncompleteWeeklyRows(refused, {
             op: "availability-grid-cohost",
-            consultantProfileId: ch.consultantProfileId,
+            expertProfileId: ch.expertProfileId,
           });
-          return [ch.consultantProfileId, createWeeklyCoverage(usable)];
+          return [ch.expertProfileId, createWeeklyCoverage(usable)];
         }),
       );
       const isCoveredByCoHost = (
@@ -1108,7 +1108,7 @@ export async function GET(
         if (ch.scheduleType === "WEEKLY") {
           return (
             weeklyCoverageByCoHost
-              .get(ch.consultantProfileId)
+              .get(ch.expertProfileId)
               ?.covers(slotStart.getTime(), slotEnd.getTime()) ?? false
           );
         }

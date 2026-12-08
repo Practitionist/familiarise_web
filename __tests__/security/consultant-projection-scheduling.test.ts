@@ -81,7 +81,7 @@ describe("scheduling consultant projection (behavioural)", () => {
   it("getConsultantAppointments selects id, userId and a user projection only", async () => {
     mockAppointmentFindMany.mockResolvedValue([]);
     await getConsultantAppointments({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       scope: { kind: "personal" },
     });
     const args = mockAppointmentFindMany.mock.calls[0][0];

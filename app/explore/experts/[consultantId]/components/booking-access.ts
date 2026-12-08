@@ -8,17 +8,14 @@ export type BookingBlock = "backoffice" | "own-plan";
  */
 export function bookingBlockFor(
   viewer:
-    | { role?: string | null; consultantProfileId?: string | null }
+    | { role?: string | null; expertProfileId?: string | null }
     | null
     | undefined,
   expertProfileId: string,
 ): BookingBlock | null {
   if (!viewer) return null;
   if (isOperatorRole(viewer.role)) return "backoffice";
-  if (
-    viewer.consultantProfileId &&
-    viewer.consultantProfileId === expertProfileId
-  ) {
+  if (viewer.expertProfileId && viewer.expertProfileId === expertProfileId) {
     return "own-plan";
   }
   return null;
@@ -59,7 +56,7 @@ export async function readTrialEligibility(
   const { data: learnerProfile } = await profileResponse.json();
   if (!learnerProfile?.id) return { isEligible: true };
   const eligibilityResponse = await fetchFn(
-    `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&consultantProfileId=${query.expertProfileId}&mentorshipPlanId=${query.mentorshipPlanId}`,
+    `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&expertProfileId=${query.expertProfileId}&mentorshipPlanId=${query.mentorshipPlanId}`,
   );
   if (!eligibilityResponse.ok) return { isEligible: true };
   const { data } = await eligibilityResponse.json();

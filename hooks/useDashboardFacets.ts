@@ -13,7 +13,7 @@ async function fetchDashboardFacets() {
 interface FacetUser {
   id?: string;
   role?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
   staffProfileId?: string | null;
@@ -38,7 +38,7 @@ export function useDashboardFacets(
       "dashboard-facets",
       user?.id,
       user?.role,
-      user?.consultantProfileId,
+      user?.expertProfileId,
       user?.learnerProfileId,
       user?.orgWorkspaceProfileId,
       user?.staffProfileId,

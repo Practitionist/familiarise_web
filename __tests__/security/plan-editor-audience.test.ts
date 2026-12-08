@@ -55,7 +55,7 @@ const STORED_COLLABORATOR = {
   status: "ACCEPTED",
   revenueShareBps: 4000,
   invitedById: "host-profile",
-  consultantProfileId: "cohost-profile",
+  expertProfileId: "cohost-profile",
 };
 
 type Select = Record<string, unknown>;
@@ -81,7 +81,7 @@ function seedPlan(organizationId: string | null = null) {
             ],
           }
         : {
-            consultantProfileId: "host-profile",
+            expertProfileId: "host-profile",
             organizationId,
             archivedAt: null,
             organization: organizationId ? { status: "ACTIVE" } : null,
@@ -92,8 +92,8 @@ function seedPlan(organizationId: string | null = null) {
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockEditorDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
   mockEditorDb.membership.count.mockResolvedValue(0);

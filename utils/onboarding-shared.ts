@@ -227,7 +227,7 @@ export interface OnboardingStateUser extends PersonaSource {
  */
 export function isFullyOnboarded(user: OnboardingStateUser): boolean {
   if (user.onboardingCompleted !== true) return false;
-  if (user.role === "CONSULTANT") return !!user.consultantProfileId;
+  if (user.role === "CONSULTANT") return !!user.expertProfileId;
   if (user.role === "STAFF") return !!user.staffProfileId;
   return true;
 }

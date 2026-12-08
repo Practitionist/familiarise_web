@@ -147,8 +147,8 @@ function eventFacts(
       const plan = appointment.webinar?.webinarPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Webinar",
         counterpart: isCollaborator
@@ -165,8 +165,8 @@ function eventFacts(
       const plan = appointment.class?.classPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Class",
         counterpart: isCollaborator
@@ -223,7 +223,7 @@ export function consultantHomeStatus(
 }
 
 interface PlanCollaboratorLike {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
 }
 
@@ -243,14 +243,14 @@ function collaboratorRoleOf(
   if (!plan) return null;
   const collaborators = (plan as { collaborators?: PlanCollaboratorLike[] })
     .collaborators;
-  if (plan.consultantProfileId === consultantId) {
+  if (plan.expertProfileId === consultantId) {
     return Array.isArray(collaborators) && collaborators.length > 0
       ? "HOST"
       : null;
   }
   if (Array.isArray(collaborators)) {
     const collab = collaborators.find(
-      (c) => c.consultantProfileId === consultantId,
+      (c) => c.expertProfileId === consultantId,
     );
     if (collab) return collab.role;
   }
@@ -302,7 +302,7 @@ function mapSingle(
   return {
     id: `appointment-${appointment.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: appointment.id,
     kind: appointment.appointmentType as AppointmentVM["kind"],
     title,
@@ -365,7 +365,7 @@ function mapGroup(
   return {
     id: groupId,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: target?.id ?? first.id,
     kind: first.appointmentType as AppointmentVM["kind"],
     title,
@@ -431,7 +431,7 @@ function mapTrial(
     id: `trial-${t.id}`,
     trialId: t.id,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
     title: t.mentorshipPlan.title,
@@ -467,7 +467,7 @@ function mapUnscheduledClass(
   return {
     id: `unscheduled-class-${c.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "CLASS",
     title: plan.title,
@@ -502,7 +502,7 @@ function mapUnscheduledWebinar(
   return {
     id: `unscheduled-webinar-${w.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "WEBINAR",
     title: w.webinarPlan.title,

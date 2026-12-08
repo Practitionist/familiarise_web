@@ -31,7 +31,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
       await prisma.mentorshipPlan.createMany({
         data: [
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Basic Subscription",
             description:
               "Perfect for beginners. Get 1 call per week for 1 month to establish foundational knowledge and skills.",
@@ -66,7 +66,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: basicTrialPriceInPaise,
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Extended Subscription",
             description:
               "Comprehensive learning program with 2 calls per week for 6 months. Ideal for intermediate learners seeking deeper expertise.",
@@ -103,7 +103,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: extendedTrialPriceInPaise,
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Comprehensive Subscription",
             description:
               "Intensive program with 3 calls per week for 12 months. Designed for advanced learners and professionals seeking mastery.",
@@ -147,7 +147,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
       // attached in a second pass. Without this the week-by-week outline the
       // profile page already renders is empty in every local database.
       const created = await prisma.mentorshipPlan.findMany({
-        where: { consultantProfileId: consultant.expertProfile.id },
+        where: { expertProfileId: consultant.expertProfile.id },
         select: { id: true, durationInMonths: true },
       });
       for (const [planIndex, plan] of created.entries()) {

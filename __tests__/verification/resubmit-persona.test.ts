@@ -92,7 +92,7 @@ describe.each(doors)("POST /api/verification/%s", (_door, call) => {
     const res = await call();
     expect(res.status).toBe(200);
     expect(mockSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: "u1", consultantProfileId: "cp1" }),
+      expect.objectContaining({ userId: "u1", expertProfileId: "cp1" }),
     );
   });
 

@@ -319,7 +319,7 @@ describe("Issue #1999 — POST /api/meetings/[meetingId]/stage (Host & Co-Presen
     mockCollaboratorFindMany.mockResolvedValue([
       {
         id: "collab-1",
-        consultantProfileId: "cp-crew",
+        expertProfileId: "cp-crew",
         role: "MODERATOR",
         tier: "CREW",
         revenueShareBps: 500,

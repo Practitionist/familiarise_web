@@ -15,7 +15,7 @@ export interface LandingUser {
   role: string | null | undefined;
   staffProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   /** The session's ACTIVE memberships of ACTIVE orgs. */
   organizationMemberships?: readonly FallbackOrgCandidate[] | null;

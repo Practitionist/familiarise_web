@@ -124,7 +124,7 @@ export async function tryAutoConfirmProposal(
           await restoreEarningsHold(tx, request.appointmentId);
           await stageNoticesForFreedWindows(
             tx,
-            moved.consultantProfileId,
+            moved.expertProfileId,
             moved.freedWindows,
             moved.placed,
           );

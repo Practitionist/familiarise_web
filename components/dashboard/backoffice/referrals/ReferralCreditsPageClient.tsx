@@ -124,7 +124,7 @@ interface CreditsResponse {
 
 interface FeeWaiverItem {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   reason: "REFERRED_EXPERT" | "REFERRING_EXPERT" | "FOUNDING_EXPERT";
   sessionsRemaining: number;
   expiresAt: string;

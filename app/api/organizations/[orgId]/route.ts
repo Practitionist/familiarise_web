@@ -174,7 +174,7 @@ export async function GET(
       // Drives the Requests nav gate: delivery surfaces belong to whoever
       // holds a consultant profile, which is not the same set as OrgRole
       // EXPERT (an OWNER can also deliver).
-      consultantProfileId: access.member.consultantProfileId,
+      expertProfileId: access.member.expertProfileId,
     },
   });
 }

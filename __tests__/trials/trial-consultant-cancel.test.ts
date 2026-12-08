@@ -18,7 +18,7 @@ const state = {
   session: {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1" as string | null,
+    expertProfileId: "cp-1" as string | null,
     learnerProfileId: null as string | null,
   },
   trialStatus: "SCHEDULED",
@@ -137,7 +137,7 @@ const trialRow = () => ({
   id: "trial-1",
   status: state.trialStatus,
   learnerProfileId: "cee-1",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   appointmentId: "apt-1",
   paymentId: state.paid ? "pay-1" : null,
   organizationId: null,
@@ -207,7 +207,7 @@ const asExpert = () => {
   state.session = {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   };
 };
@@ -233,7 +233,7 @@ describe("the expert cancels a scheduled trial", () => {
       reason: expect.stringContaining("consultant-initiated"),
     });
     expect(recordExpertStrike).toHaveBeenCalledWith(expect.anything(), {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       cause: "EXPERT_CANCEL",
       appointmentId: "apt-1",
       occurrenceIds: ["occ-1"],
@@ -370,7 +370,7 @@ describe("cancels that record no strike", () => {
     state.session = {
       id: "u-learner",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
@@ -383,7 +383,7 @@ describe("cancels that record no strike", () => {
     state.session = {
       id: "u-learner",
       role: "STAFF",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
@@ -428,7 +428,7 @@ describe("an operator who is not a party", () => {
     state.session = {
       id: "u-ops",
       role,
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
     };
   };
@@ -470,7 +470,7 @@ describe("the learner's click binds the paid state the dialog showed", () => {
     state.session = {
       id: "u-learner",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
   };

@@ -28,7 +28,7 @@ export async function calculateRevenueSplit(
     const share = Math.floor((totalAmount * member.revenueShareBps) / 10_000);
     teamTotal += share;
     splits.push({
-      consultantProfileId: member.consultantProfileId,
+      expertProfileId: member.expertProfileId,
       share,
       role: member.role,
     });
@@ -38,18 +38,18 @@ export async function calculateRevenueSplit(
     ref.planType === "webinar"
       ? await db.webinarPlan.findUnique({
           where: { id: ref.planId },
-          select: { consultantProfileId: true, organizationId: true },
+          select: { expertProfileId: true, organizationId: true },
         })
       : await db.classPlan.findUnique({
           where: { id: ref.planId },
-          select: { consultantProfileId: true, organizationId: true },
+          select: { expertProfileId: true, organizationId: true },
         });
-  const ownerConsultantProfileId = plan?.consultantProfileId ?? null;
+  const ownerConsultantProfileId = plan?.expertProfileId ?? null;
   const ownerOrganizationId = plan?.organizationId ?? null;
 
   if (ownerConsultantProfileId || ownerOrganizationId) {
     splits.unshift({
-      consultantProfileId: ownerConsultantProfileId,
+      expertProfileId: ownerConsultantProfileId,
       organizationId: ownerOrganizationId,
       share: totalAmount - teamTotal,
       role: "OWNER",

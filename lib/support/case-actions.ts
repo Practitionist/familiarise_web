@@ -1030,7 +1030,7 @@ async function reverseModerationIfOverturned(
   );
   if (!reversal.ok)
     throw new CaseActionError("COMPENSATING_ACTION_REQUIRED", reversal.error);
-  return reversal.consultantProfileId;
+  return reversal.expertProfileId;
 }
 
 async function recordCaseDecisionTx(

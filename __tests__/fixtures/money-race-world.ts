@@ -60,13 +60,13 @@ export const earningsTable = {
       const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
       const byProfile = new Map<string, Row[]>();
       for (const r of matched) {
-        const key = String(r.consultantProfileId);
+        const key = String(r.expertProfileId);
         byProfile.set(key, [...(byProfile.get(key) ?? []), r]);
       }
       const floor = args.having?.consultantSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
         .map(([consultantProfileId, rows]) => ({
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           _sum: { consultantSharePaise: sum(rows, "consultantSharePaise") },
         }))
         .filter((g) => g._sum.consultantSharePaise >= floor);
@@ -280,7 +280,7 @@ export function seedEarning(over: Row = {}): Row {
     seedPayment(String(over.paymentId ?? "pay-1"));
   const row: Row = {
     id: `ce-${state.earnings.length + 1}`,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     paymentId: payment.id,
     payment,
     status: "READY",

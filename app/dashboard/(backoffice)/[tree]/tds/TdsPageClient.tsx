@@ -120,7 +120,7 @@ const quarterlySummarySchema = z.object({
 
 const consultantBreakdownSchema = z.object({
   deducteeKey: z.string(),
-  consultantProfileId: z.string().nullable(),
+  expertProfileId: z.string().nullable(),
   organizationId: z.string().nullable(),
   userId: z.string().nullable(),
   consultantName: z.string().nullable(),
@@ -505,7 +505,7 @@ export default function AdminTDSPage() {
         selectedFY,
         c.consultantName ?? "Unnamed Expert",
         c.consultantEmail ?? "",
-        c.userId ?? c.consultantProfileId ?? "",
+        c.userId ?? c.expertProfileId ?? "",
         c.panLast4 ? `XXXXXX${c.panLast4}` : "Missing",
         (c.totalCredited / 100).toFixed(2),
         (c.totalTDS / 100).toFixed(2),
@@ -696,7 +696,7 @@ export default function AdminTDSPage() {
           perPage={CONSULTANTS_PAGE_SIZE}
           rowKey={(c) =>
             c.deducteeKey ??
-            c.consultantProfileId ??
+            c.expertProfileId ??
             c.userId ??
             String(c.totalCredited)
           }
@@ -768,7 +768,7 @@ function buildConsultantTdsColumns(basePath: string) {
             </Link>
           ) : (
             <span className="font-medium">
-              {c.consultantName || c.consultantProfileId || "—"}
+              {c.consultantName || c.expertProfileId || "—"}
             </span>
           )}
           {c.consultantEmail && (

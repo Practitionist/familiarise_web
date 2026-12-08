@@ -13,7 +13,7 @@ const session = {
     id: "u-dual",
     role: "CONSULTANT",
     learnerProfileId: "cee-dual" as string | undefined,
-    consultantProfileId: "cp-dual",
+    expertProfileId: "cp-dual",
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -143,7 +143,7 @@ jest.mock("../../lib/prisma", () => {
         findUnique: jest.fn(async () => ({
           id: "plan-1",
           title: "Mentorship",
-          consultantProfileId: state.planOwner,
+          expertProfileId: state.planOwner,
           trialEnabled: true,
           trialDurationMinutes: 30,
           trialPricePaise: 0,
@@ -202,7 +202,7 @@ const post = (body: Record<string, unknown> = {}) =>
       method: "POST",
       body: JSON.stringify({
         learnerProfileId: "cee-dual",
-        consultantProfileId: state.planOwner,
+        expertProfileId: state.planOwner,
         mentorshipPlanId: "plan-1",
         slot: pickedSlot,
         ...body,
@@ -213,7 +213,7 @@ const post = (body: Record<string, unknown> = {}) =>
 beforeEach(() => {
   jest.clearAllMocks();
   session.user.role = "CONSULTANT";
-  session.user.consultantProfileId = "cp-dual";
+  session.user.expertProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
   state.lockedSettings = null;
@@ -308,17 +308,17 @@ it("a busy cap lock answers 409 REQUEST_CAP_BUSY with a retry hint", async () =>
 
 describe("an expert's first trial, before any learner profile exists", () => {
   // The body MentorshipTrialStep sends when the profile read answers 404.
-  const firstTrial = () => {
+  const firstTrial = (extra: Record<string, unknown> = {}) => {
     const { learnerProfileId: _omitted, ...body } = trialCreateBody({
       learnerProfileId: "unused",
-      consultantProfileId: state.planOwner,
+      expertProfileId: state.planOwner,
       mentorshipPlanId: "plan-1",
       pick: pickedSlot,
     });
     return POST(
       new NextRequest("http://localhost/api/trials", {
         method: "POST",
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, ...extra }),
       }),
     );
   };
@@ -345,6 +345,15 @@ describe("an expert's first trial, before any learner profile exists", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("SELF_BOOKING");
     expect(learnerUpsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses an org tag without a LEARNER membership before creating any profile", async () => {
+    state.learnerMembership = false;
+    const res = await firstTrial({ organizationId: "org-b" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("ORG_LEARNER_REQUIRED");
+    expect(learnerUpsert).not.toHaveBeenCalled();
+    expect(trialCreate).not.toHaveBeenCalled();
   });
 
   it("refuses a back-office caller that names no learner profile", async () => {

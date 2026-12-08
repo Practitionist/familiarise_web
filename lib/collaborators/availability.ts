@@ -54,28 +54,41 @@ function commitmentClauses(
 ): Prisma.AppointmentWhereInput[] {
   return [
     { participants: { some: timeHoldingParticipant(now, consultantUserId) } },
-    { consultation: { consultationPlan: { consultantProfileId } } },
-    { mentorship: { mentorshipPlan: { consultantProfileId } } },
-    { webinar: { webinarPlan: { consultantProfileId } } },
-    { class: { classPlan: { consultantProfileId } } },
-    { trial: { is: { consultantProfileId } } },
+    {
+      consultation: {
+        consultationPlan: { expertProfileId: consultantProfileId },
+      },
+    },
+    {
+      mentorship: { mentorshipPlan: { expertProfileId: consultantProfileId } },
+    },
+    { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+    { class: { classPlan: { expertProfileId: consultantProfileId } } },
+    { trial: { is: { expertProfileId: consultantProfileId } } },
     {
       webinar: {
         webinarPlan: {
-          collaborators: { some: { consultantProfileId, status: "ACCEPTED" } },
+          collaborators: {
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+          },
         },
       },
     },
     {
       class: {
         classPlan: {
-          collaborators: { some: { consultantProfileId, status: "ACCEPTED" } },
+          collaborators: {
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+          },
         },
       },
     },
     {
       occurrences: {
-        some: { consultantProfileId, ...OCCUPYING_OCCURRENCE_WHERE },
+        some: {
+          expertProfileId: consultantProfileId,
+          ...OCCUPYING_OCCURRENCE_WHERE,
+        },
       },
     },
   ];
@@ -145,7 +158,7 @@ export async function assertCollaboratorsAvailableForWindows(
         : { classPlanId: planId }),
     },
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
@@ -184,7 +197,7 @@ export async function assertCollaboratorsAvailableForWindows(
   const anyClash = await db.appointmentOccurrence.findFirst({
     where: overlapWhere({
       OR: collaborators.flatMap((c) =>
-        commitmentClauses(c.consultantProfileId, c.expertProfile.user.id, now),
+        commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
       ),
     }),
     select: { id: true },
@@ -197,16 +210,12 @@ export async function assertCollaboratorsAvailableForWindows(
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: overlapWhere({
-        OR: commitmentClauses(
-          c.consultantProfileId,
-          c.expertProfile.user.id,
-          now,
-        ),
+        OR: commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
       }),
       select: { id: true },
     });
     if (conflict) {
-      clashing.push(c.expertProfile.user.name ?? c.consultantProfileId);
+      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
     }
   }
 
@@ -251,7 +260,7 @@ export async function assertCollaboratorsAvailable(
 export async function assertConsultantAvailableForWindows(
   db: Tx | typeof prisma,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId?: string;
     windows: CollaboratorWindow[];
     excludeAppointmentIds?: string[];
@@ -276,7 +285,7 @@ export async function assertConsultantAvailableForWindows(
       ...OCCUPYING_OCCURRENCE_WHERE,
       ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
       appointment: buildConsultantOccupancyWhere(
-        params.consultantProfileId,
+        params.expertProfileId,
         params.consultantUserId ?? "",
         now,
       ),
@@ -302,7 +311,7 @@ export async function assertConsultantAvailableForWindows(
 export async function assertConsultantAvailable(
   db: Tx | typeof prisma,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId?: string;
     startsAt: Date;
     endsAt: Date;
@@ -310,7 +319,7 @@ export async function assertConsultantAvailable(
   },
 ): Promise<void> {
   return assertConsultantAvailableForWindows(db, {
-    consultantProfileId: params.consultantProfileId,
+    expertProfileId: params.expertProfileId,
     consultantUserId: params.consultantUserId,
     windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
     excludeAppointmentIds: params.excludeAppointmentId

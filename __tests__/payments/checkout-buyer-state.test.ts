@@ -133,7 +133,7 @@ it("a free 1:1 marks the booker's overlapping wait BOOKED and leaves another lea
   };
   resetDouble({
     "appointmentOccurrence.findMany": () => [
-      { consultantProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
+      { expertProfileId: "cons-profile", startsAt: at(9), endsAt: at(10) },
     ],
     "windowBackupInterest.updateMany": (args) => {
       const { where, data } = args as {
