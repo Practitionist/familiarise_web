@@ -66,7 +66,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
   it("resolves null when nothing is org-funded", () => {
     expect(
       bookingOrgId({
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
         appointment: { organizationId: null },
       }),
     ).toBeNull();
@@ -80,7 +80,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
   it("has no plural arm left to disagree over", () => {
     expect(
       bookingOrgId({
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
         appointment: { organizationId: "org_funded" },
       }),
     ).toBe("org_funded");
@@ -112,13 +112,16 @@ describe("no site re-types the precedence chain", () => {
     expect(read(rel)).toContain("bookingOrgId");
   });
 
-  it.each(CONSUMERS)("%s has not drifted back to a local chain", (_label, rel) => {
-    const src = read(rel);
-    expect(src).not.toContain("consultationPlan?.organizationId ??");
-    expect(src).not.toContain("subscriptionPlan?.organizationId ??");
-    expect(src).not.toContain("consultationPlan.organizationId ??");
-    expect(src).not.toContain("subscriptionPlan.organizationId ??");
-  });
+  it.each(CONSUMERS)(
+    "%s has not drifted back to a local chain",
+    (_label, rel) => {
+      const src = read(rel);
+      expect(src).not.toContain("consultationPlan?.organizationId ??");
+      expect(src).not.toContain("subscriptionPlan?.organizationId ??");
+      expect(src).not.toContain("consultationPlan.organizationId ??");
+      expect(src).not.toContain("subscriptionPlan.organizationId ??");
+    },
+  );
 
   it.each([
     ["creators", "actions/stream/chat/channel.action.ts"],
@@ -167,6 +170,20 @@ describe("channel ids stay inside Stream's cap without throwing", () => {
     expect(id.length).toBeLessThanOrEqual(STREAM_CHANNEL_ID_MAX);
     // Deterministic, or the fallback would strand the conversation.
     expect(getDmChannelId(UUID_B, UUID_A)).toBe(id);
+  });
+
+  it("hashes every pair that holds a 36-character UUIDv7 id", () => {
+    const V7_A = "0193a8b2-5c4e-7abc-8def-0123456789ab";
+    const V7_B = "0193a8b2-5c4f-7123-9abc-fedcba987654";
+    for (const [a, b] of [
+      [V7_A, V7_B],
+      [V7_A, CUID_A],
+    ]) {
+      const id = getDmChannelId(a, b);
+      expect(`dm-${a}-${b}`.length).toBeGreaterThan(STREAM_CHANNEL_ID_MAX);
+      expect(id).toMatch(/^dmh-[0-9a-f]{40}$/);
+      expect(getDmChannelId(b, a)).toBe(id);
+    }
   });
 
   it("keeps the three namespaces distinct", () => {

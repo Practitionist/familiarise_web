@@ -64,11 +64,11 @@ describe("seeded payments", () => {
   it("an approved plan is paid by its own learner, so it never finishes unpaid", () => {
     expect(
       seedPaymentOutcome(
-        { subscription: { requestedBy: { userId: "u-learner" } } },
+        { mentorship: { requestedBy: { userId: "u-learner" } } },
         "u-drawn",
       ),
     ).toEqual({ userId: "u-learner", paymentStatus: "SUCCEEDED" });
-    expect(seedPaymentOutcome({ subscription: null }, "u-drawn").userId).toBe(
+    expect(seedPaymentOutcome({ mentorship: null }, "u-drawn").userId).toBe(
       "u-drawn",
     );
   });

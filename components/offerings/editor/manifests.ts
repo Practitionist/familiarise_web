@@ -412,7 +412,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       icon: CalendarRange,
       fields: [],
       slot: "roadmap",
-      slotFields: ["subscriptionContents"],
+      slotFields: ["mentorshipContents"],
     },
     materialsSection,
     faqSection,

@@ -88,9 +88,9 @@ export async function POST(req: NextRequest) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -116,21 +116,21 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
 
     const normalizedMeeting =
       meeting.occurrence?.appointment?.trial &&
-      !meeting.occurrence.appointment.subscription
+      !meeting.occurrence.appointment.mentorship
         ? {
             ...meeting,
             occurrence: {
               ...meeting.occurrence,
               appointment: {
                 ...meeting.occurrence.appointment,
-                subscription: meeting.occurrence.appointment.trial,
+                mentorship: meeting.occurrence.appointment.trial,
               },
             },
           }

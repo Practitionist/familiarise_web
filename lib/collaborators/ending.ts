@@ -80,7 +80,7 @@ export async function endCollaboration(
   });
   if (!collaborator) return null;
   const ref = refOf(collaborator);
-  const profile = await tx.consultantProfile.findUnique({
+  const profile = await tx.expertProfile.findUnique({
     where: { id: collaborator.consultantProfileId },
     select: { userId: true },
   });

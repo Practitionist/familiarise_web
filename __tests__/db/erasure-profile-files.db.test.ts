@@ -135,7 +135,7 @@ describe("scrubProfileFilesTx", () => {
     const host = await seedHost();
     const cover = `covers/${host.consultantProfileId}/${randomUUID()}.jpg`;
     const intro = `intro/${host.consultantProfileId}/${randomUUID()}.mp4`;
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: {
         coverImagePath: publicObjectUrl(SUPABASE_URL, "profile-media", cover),
@@ -156,7 +156,7 @@ describe("scrubProfileFilesTx", () => {
         fileSize: 4096,
       },
     });
-    const verification = await prisma.consultantProfileVerification.create({
+    const verification = await prisma.expertProfileVerification.create({
       data: { consultantProfileId: host.consultantProfileId },
     });
     const linked = await verificationDocument({
@@ -181,7 +181,7 @@ describe("scrubProfileFilesTx", () => {
       [certificatePath, linked.storagePath, unlinked.storagePath].sort(),
     );
     expect(
-      await prisma.consultantProfile.findUniqueOrThrow({
+      await prisma.expertProfile.findUniqueOrThrow({
         where: { id: host.consultantProfileId },
         select: {
           coverImagePath: true,
@@ -257,7 +257,7 @@ describe("decidedDocumentWhere", () => {
   ) {
     const host = await seedHost();
     const now = Date.now();
-    const verification = await prisma.consultantProfileVerification.create({
+    const verification = await prisma.expertProfileVerification.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         status,

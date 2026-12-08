@@ -29,7 +29,7 @@ function fakeTx(cardLegsPaise: number[]) {
         legs: cardLegsPaise.map((amountPaise) => ({ amountPaise })),
       })),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "expert" })),
     },
     appointmentOccurrence: {

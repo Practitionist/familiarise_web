@@ -140,7 +140,7 @@ async function refuseMeetingCreation(
         select: {
           deletedAt: true,
           consultation: { select: { status: true } },
-          subscription: { select: { status: true } },
+          mentorship: { select: { status: true } },
           webinar: { select: { status: true } },
           class: { select: { status: true } },
           trial: { select: { status: true } },
@@ -167,7 +167,7 @@ async function refuseMeetingCreation(
     }
     const bookingStatus =
       appt.consultation?.status ??
-      appt.subscription?.status ??
+      appt.mentorship?.status ??
       appt.webinar?.status ??
       appt.class?.status ??
       appt.trial?.status ??
@@ -233,8 +233,8 @@ async function readAppointmentOrganizationId(
       consultation: {
         select: { consultationPlan: { select: { organizationId: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { organizationId: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { organizationId: true } } },
       },
       webinar: {
         select: { webinarPlan: { select: { organizationId: true } } },
@@ -243,7 +243,7 @@ async function readAppointmentOrganizationId(
         select: { classPlan: { select: { organizationId: true } } },
       },
       trial: {
-        select: { subscriptionPlan: { select: { organizationId: true } } },
+        select: { mentorshipPlan: { select: { organizationId: true } } },
       },
     },
   });

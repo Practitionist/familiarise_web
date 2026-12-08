@@ -130,15 +130,15 @@ function subscriptionMatch(
   days: DayRange[],
 ): Prisma.MentorshipWhereInput[] {
   return [
-    { subscriptionPlan: { title: matches(query) } },
+    { mentorshipPlan: { title: matches(query) } },
     {
       requestedBy: { userId },
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfile: { user: { name: matches(query) } },
       },
     },
     {
-      subscriptionPlan: { consultantProfile: { userId } },
+      mentorshipPlan: { consultantProfile: { userId } },
       requestedBy: {
         user: { OR: [{ name: matches(query) }, { email: matches(query) }] },
       },
@@ -359,7 +359,7 @@ export async function GET(request: NextRequest) {
     );
     const subscriptionScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
-      "subscriptionPlan",
+      "mentorshipPlan",
     );
     const webinarScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
@@ -418,7 +418,7 @@ export async function GET(request: NextRequest) {
           {
             OR: [
               { requestedBy: { userId } },
-              { subscriptionPlan: { consultantProfile: { userId } } },
+              { mentorshipPlan: { consultantProfile: { userId } } },
             ],
           },
           ...(subscriptionScopeWhere ? [subscriptionScopeWhere] : []),
@@ -427,7 +427,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         createdAt: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
@@ -585,8 +585,8 @@ export async function GET(request: NextRequest) {
           {
             kind: "subscription",
             id: subscription.id,
-            title: subscription.subscriptionPlan.title,
-            consultant: subscription.subscriptionPlan.consultantProfile.user,
+            title: subscription.mentorshipPlan.title,
+            consultant: subscription.mentorshipPlan.consultantProfile.user,
             consultee: subscription.requestedBy.user,
             organizationId: bookingOrgId(subscription),
             startsAt: subscription.appointment?.occurrences[0]?.startsAt,

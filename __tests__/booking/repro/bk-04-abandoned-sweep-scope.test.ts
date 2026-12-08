@@ -67,7 +67,7 @@ jest.mock("../../../lib/prisma", () => {
               id: "apt-w",
               deletedAt: null,
               consultation: null,
-              subscription: null,
+              mentorship: null,
               webinar: { id: "web-1" },
               class: null,
               occurrences: [],

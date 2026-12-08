@@ -228,7 +228,7 @@ const statusOf = {
         select: { status: true },
       })
     ).status,
-  subscription: async (id: string) =>
+  mentorship: async (id: string) =>
     (
       await prisma.mentorship.findUniqueOrThrow({
         where: { id },
@@ -259,7 +259,7 @@ beforeEach(() => {
 });
 
 const rejectedAs = (host: SeededHost) =>
-  prisma.consultantProfile.update({
+  prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "REJECTED" },
   });
@@ -370,7 +370,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     ]);
     // Paid bookings are honoured.
     expect(await statusOf.consultation(paid.consultationId!)).toBe("APPROVED");
-    expect(await statusOf.subscription(boughtPlan.subscriptionId!)).toBe(
+    expect(await statusOf.mentorship(boughtPlan.subscriptionId!)).toBe(
       "PENDING",
     );
     expect(await statusOf.payment(paid.payment!.id)).toBe("SUCCEEDED");
@@ -759,7 +759,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { verificationStatus: "REJECTED" },
     });
@@ -790,7 +790,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const host = await seedHost();
     await publishEveryHour(host);
     const unpaid = await seedRequest(host, await seedConsultee());
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { deletedAt: new Date() },
     });
@@ -862,7 +862,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
           isTentative: true,
         },
       );
-      await prisma.consultantProfile.update({
+      await prisma.expertProfile.update({
         where: { id: host.consultantProfileId },
         data: { verificationStatus: "REJECTED" },
       });

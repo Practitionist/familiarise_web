@@ -80,7 +80,7 @@ const txStub = {
     count: jest.fn().mockResolvedValue(0),
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches.
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
@@ -246,11 +246,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
       consultationId: null,
       subscriptionId: "sub-1",
       consultation: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         requestedById: CONSULTEE_PROFILE,
         requestedBy,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Monthly plan",
           consultantProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
@@ -265,7 +265,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     appointmentType: "CONSULTATION",
     consultationId: "cons-1",
     subscriptionId: null,
-    subscription: null,
+    mentorship: null,
     consultation: {
       id: "cons-1",
       requestedById: CONSULTEE_PROFILE,
@@ -382,12 +382,12 @@ function bookingRows(c: Case) {
       // #1766 — the plan entitlement; every fixture's plan is exactly the
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
-      subscription:
+      mentorship:
         c.kind === "subscription"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
-              subscriptionPlan: { totalSessions: 0 },
+              mentorshipPlan: { totalSessions: 0 },
             }
           : null,
     },
@@ -1159,7 +1159,7 @@ describe("the cancel owns the refund it drives", () => {
 
   it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
-    txStub.consultantEarnings.findMany.mockImplementationOnce(async () => {
+    txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
@@ -1202,7 +1202,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).not.toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).not.toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
@@ -1227,7 +1227,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ import type {
   Class as PrismaClass,
   ClassContent,
   ClassPlan,
-  ConsultantProfile,
+  ExpertProfile,
   Domain,
   SubDomain,
   Tag as PrismaTag,
@@ -45,7 +45,7 @@ import {
 export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
   pricePaise: number;
   consultantProfile:
-    | (ConsultantProfile & {
+    | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
             company: string;

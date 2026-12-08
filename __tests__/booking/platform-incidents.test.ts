@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
       updateManyAndReturn: jest.fn(),
     },
     bookingStatusHistory: { create: jest.fn() },
-    consultantEarnings: { updateMany: jest.fn() },
+    expertEarnings: { updateMany: jest.fn() },
     organizationEarnings: { updateMany: jest.fn() },
     incidentRemedy: {
       createMany: jest.fn(),
@@ -128,7 +128,7 @@ const db = prisma as unknown as {
     "findMany" | "updateMany" | "updateManyAndReturn",
     Fn
   >;
-  consultantEarnings: Record<"updateMany", Fn>;
+  expertEarnings: Record<"updateMany", Fn>;
   organizationEarnings: Record<"updateMany", Fn>;
   incidentRemedy: Record<
     "createMany" | "updateMany" | "findMany" | "groupBy" | "count",
@@ -252,7 +252,7 @@ function occ(
       classId: null,
       webinarId: null,
       trial: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       participants: [
         {
@@ -398,7 +398,7 @@ describe("the retroactive void", () => {
       { id: "occ-1", appointmentId: "appt-1" },
     ]);
     db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
-    db.consultantEarnings.updateMany.mockResolvedValue({ count: 1 });
+    db.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
     db.organizationEarnings.updateMany.mockResolvedValue({ count: 1 });
     // 12 sessions at 4 a week: the void leaves 3 of the first cycle's 4 delivered.
     const session = (completionStatus: string, i: number) => ({
@@ -410,7 +410,7 @@ describe("the retroactive void", () => {
     });
     db.appointment.findUnique.mockResolvedValue({
       payment: [{ id: "pay-1" }],
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
         sessionsPerWeek: 4,
@@ -418,7 +418,7 @@ describe("the retroactive void", () => {
         schedulingPeriodStartsAt: at(0),
         schedulingTimezone: "UTC",
         planEndsAt: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
@@ -430,10 +430,10 @@ describe("the retroactive void", () => {
     });
     const livePlan = occ({
       subscriptionId: "s",
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
-        subscriptionPlan: { totalSessions: 12 },
+        mentorshipPlan: { totalSessions: 12 },
       },
     });
 
@@ -451,7 +451,7 @@ describe("the retroactive void", () => {
         },
       ],
     };
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { ...unreleased, cycleOrdinal: { gt: -1 } },
       data: { holdUntil: null },
     });
@@ -527,10 +527,10 @@ describe("the retroactive void", () => {
     ]);
     return occ({
       subscriptionId: "s",
-      subscription: {
+      mentorship: {
         status: "COMPLETED",
         sessionsTotal: 4,
-        subscriptionPlan: { totalSessions: 4 },
+        mentorshipPlan: { totalSessions: 4 },
       },
     });
   }

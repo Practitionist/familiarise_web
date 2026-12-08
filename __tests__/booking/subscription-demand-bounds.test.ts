@@ -86,7 +86,7 @@ function plan(placedStarts: number[] = []) {
     sessionsPerWeek: 3,
     sessionMinutes: 60,
     sessionsRefunded: 0,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 12,
       sessionsPerWeek: 3,
       durationInMonths: 1,
@@ -113,7 +113,7 @@ function fakeDb(rows: unknown[], limit: number | null = null) {
   return {
     db: {
       mentorship: { findMany },
-      consultantProfile: { findUnique },
+      expertProfile: { findUnique },
     } as unknown as Tx,
     findMany,
   };

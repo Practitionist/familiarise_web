@@ -71,7 +71,7 @@ async function applyMsmeDeclaration(
     }),
   };
   if (Object.keys(msmeProfileUpdate).length === 0) return;
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: consultantProfileId },
     data: msmeProfileUpdate,
   });
@@ -84,7 +84,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: { taxInfo: true },
     });
@@ -157,7 +157,7 @@ export async function PUT(req: NextRequest) {
     // Encrypt PAN if provided
     const panFields = buildPanFields(validated.panNumber);
 
-    const taxInfo = await prisma.consultantTaxInfo.upsert({
+    const taxInfo = await prisma.expertTaxInfo.upsert({
       where: { consultantProfileId: consultantProfileId },
       create: {
         consultantProfileId: consultantProfileId,
@@ -197,7 +197,7 @@ export async function PUT(req: NextRequest) {
     // Echo the PERSISTED declaration, not the request body (CR #1234): a
     // taxEntityType-only PUT previously answered null for MSME fields that
     // were in fact set, and the agreement flag was never returned.
-    const profileAfter = await prisma.consultantProfile.findUnique({
+    const profileAfter = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: {
         msmeStatus: true,

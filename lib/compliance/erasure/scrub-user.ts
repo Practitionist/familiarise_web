@@ -185,13 +185,13 @@ export async function moneyInFlightForUser(
 ): Promise<MoneyInFlight> {
   const [consultantPayouts, unsettledEarnings, liveDisputes, soleOwned] =
     await Promise.all([
-      db.consultantPayout.count({
+      db.expertPayout.count({
         where: {
           consultantProfile: { userId },
           status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
         },
       }),
-      db.consultantEarnings.count({
+      db.expertEarnings.count({
         where: {
           consultantProfile: { userId },
           status: {
@@ -341,7 +341,7 @@ export async function hostedBookingsForUser(
   userId: string,
   now: Date = new Date(),
 ): Promise<HostedBookings | null> {
-  const profile = await db.consultantProfile.findFirst({
+  const profile = await db.expertProfile.findFirst({
     where: { userId },
     select: { id: true },
   });
@@ -663,11 +663,11 @@ async function cleanupUserRecordingsOnErasure(
                   },
                 },
                 {
-                  subscription: {
+                  mentorship: {
                     OR: [
                       { requestedBy: { userId } },
                       {
-                        subscriptionPlan: {
+                        mentorshipPlan: {
                           consultantProfile: { userId },
                         },
                       },
@@ -680,7 +680,7 @@ async function cleanupUserRecordingsOnErasure(
                       { learnerProfile: { userId } },
                       { consultantProfile: { userId } },
                       {
-                        subscriptionPlan: {
+                        mentorshipPlan: {
                           consultantProfile: { userId },
                         },
                       },
@@ -1014,7 +1014,7 @@ export async function readPublicFootprint(
   db: Db,
   userId: string,
 ): Promise<PublicFootprint> {
-  const profile = await db.consultantProfile?.findFirst?.({
+  const profile = await db.expertProfile?.findFirst?.({
     where: { userId },
     select: { id: true },
   });
@@ -1024,7 +1024,7 @@ export async function readPublicFootprint(
       select: { organization: { select: { slug: true } } },
     })) ?? [];
   const reviewCount =
-    (await db.consultantReview?.count?.({
+    (await db.expertReview?.count?.({
       where: {
         OR: [{ learnerProfile: { userId } }, { consultantProfile: { userId } }],
       },
@@ -1155,7 +1155,7 @@ export async function scrubUser(
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
-    await tx.consultantProfile.updateMany({
+    await tx.expertProfile.updateMany({
       where: { user: { id: userId } },
       data: { headline: null, videoIntroUrl: null, deletedAt: new Date() },
     });

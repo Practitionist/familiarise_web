@@ -139,7 +139,7 @@ export class SubscriptionService {
         trialDurationMinutes: plan.trialDurationMinutes ?? 30,
         // Edited in rupees like `price`; sent in paise.
         trialPricePaise: priceToPaise(plan.trialPrice),
-        subscriptionContents: plan.subscriptionContents ?? [],
+        mentorshipContents: plan.mentorshipContents ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).

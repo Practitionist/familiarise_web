@@ -10,7 +10,7 @@ export async function refuseForeignProfileReassignment(
   if (!requestedProfileId || requestedProfileId === currentProfileId) {
     return null;
   }
-  const target = await prisma.consultantProfile.findUnique({
+  const target = await prisma.expertProfile.findUnique({
     where: { id: requestedProfileId },
     select: { userId: true },
   });

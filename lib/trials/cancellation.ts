@@ -128,8 +128,8 @@ export async function softCancelTrialAppointmentInTx(
  */
 export async function stampTrialEarningsOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
@@ -151,9 +151,9 @@ export async function stampTrialEarningsOnCancel(
     lastOccurrenceEndsAt: null,
     holdHours: holdHoursFor("SUBSCRIPTION"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           ...whereScope,
           holdUntil: null,

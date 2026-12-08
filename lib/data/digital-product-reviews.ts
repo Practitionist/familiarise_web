@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import {
   productRating,
   reviewerDisplayName,
@@ -106,7 +107,8 @@ export const reviewCursorSchema = z
   .transform((cursor) => {
     const [ms, id] = cursor.split("~");
     return { ms: Number(ms), id };
-  });
+  })
+  .refine(({ id }) => isId(id));
 
 /** The product's average, count and newest reviews, in two reads issued together. */
 export async function readProductReviews(
@@ -164,7 +166,7 @@ export async function readProductReviewsAfter(
             WHERE c."id" = ${after.id} AND c."productId" = ${productId}),
           to_timestamp(${after.ms + 1}::double precision / 1000)
         ),
-        ${after.id}::text
+        ${after.id}
       )
     ORDER BY r."createdAt" DESC, r."id" DESC
     LIMIT ${PRODUCT_REVIEWS_SHOWN + 1}`;

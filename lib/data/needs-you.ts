@@ -126,7 +126,7 @@ export function trialRequestWhere(
   statuses: TrialStatus[],
 ): Prisma.TrialWhereInput {
   return {
-    subscriptionPlan: { ...scopeToPlanHostWhere(scope) },
+    mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
     consultantProfileId,
     // No `deletedAt`: every terminal trial outcome is a TrialStatus value, so
     // the status filter below is already the liveness test. See the Trial model.
@@ -255,7 +255,7 @@ export async function countOpenRequestsForCap(
           status: "PENDING",
           bookingSource: "REQUEST_SUBMITTED",
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { consultantProfileId },
           requestedAt: { gte: holdingSince("SUBSCRIPTION", now) },
           NOT: { appointment: BEING_MOVED },
         },
@@ -285,7 +285,7 @@ export function subscriptionRequestWhere(
 ): Prisma.MentorshipWhereInput {
   return {
     status,
-    subscriptionPlan: { consultantProfileId, ...scopeToPlanHostWhere(scope) },
+    mentorshipPlan: { consultantProfileId, ...scopeToPlanHostWhere(scope) },
   };
 }
 
@@ -317,7 +317,7 @@ export function payoutSetupNeeded(input: {
 export async function readPayoutSetupNeeded(
   consultantProfileId: string,
 ): Promise<boolean> {
-  const earningsCount = await prisma.consultantEarnings.count({
+  const earningsCount = await prisma.expertEarnings.count({
     where: { consultantProfileId },
   });
   if (earningsCount === 0) return false;

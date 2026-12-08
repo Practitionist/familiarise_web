@@ -158,7 +158,7 @@ describe("pricing levers invariants", () => {
     async (_name, row, spends) => {
       const updateMany = jest.fn(async () => ({ count: 1 }));
       const tx = {
-        consultantFeeWaiver: {
+        expertFeeWaiver: {
           findFirst: async () => ({ id: "w_1" }),
           updateMany,
         },

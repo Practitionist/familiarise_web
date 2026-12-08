@@ -31,10 +31,10 @@ export async function getConsultantProfileId(
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { consultantProfileId: true } },
         },
       });
-      return event?.subscriptionPlan?.consultantProfileId ?? null;
+      return event?.mentorshipPlan?.consultantProfileId ?? null;
     }
     case "webinar": {
       const event = await prisma.webinar.findUnique({

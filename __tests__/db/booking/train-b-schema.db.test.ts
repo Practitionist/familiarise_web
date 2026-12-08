@@ -222,7 +222,7 @@ describe("frozen purchase terms", () => {
     const policyId = await seedPolicy();
     const start = new Date(Date.now() + 2 * 86_400_000);
     // Checkout refuses a plan whose first week holds no free time, so the host publishes some.
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: {
         scheduleType: "CUSTOM",
@@ -250,7 +250,7 @@ describe("frozen purchase terms", () => {
       ),
     );
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: result.subscription.id },
+      where: { id: result.mentorship.id },
     });
     expect(sub.sessionsPerWeek).toBe(3);
     expect(sub.sessionMinutes).toBe(90);

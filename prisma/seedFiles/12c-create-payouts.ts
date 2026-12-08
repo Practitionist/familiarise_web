@@ -105,7 +105,7 @@ export async function createPayouts(): Promise<void> {
   console.log("Creating payouts...");
 
   // Get PAID earnings that are not yet linked to a payout
-  const paidEarnings = await prisma.consultantEarnings.findMany({
+  const paidEarnings = await prisma.expertEarnings.findMany({
     where: {
       status: "PAID",
       payoutId: null,
@@ -191,7 +191,7 @@ export async function createPayouts(): Promise<void> {
       // `payout:<id>` journal, so a fresh seed reconciles with zero
       // COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN findings (#1757).
       await prisma.$transaction(async (tx) => {
-        const row = await tx.consultantPayout.create({
+        const row = await tx.expertPayout.create({
           data: {
             consultantProfileId,
             provider,
@@ -210,7 +210,7 @@ export async function createPayouts(): Promise<void> {
             createdAt,
           },
         });
-        await tx.consultantEarnings.updateMany({
+        await tx.expertEarnings.updateMany({
           where: { id: { in: earningIds } },
           data: {
             payoutId: row.id,
@@ -251,7 +251,7 @@ export async function createPayouts(): Promise<void> {
   console.log(`  Total payouts created: ${payoutsCreated}`);
   console.log(`  Total earnings linked: ${earningsLinked}`);
 
-  const statusSummary = await prisma.consultantPayout.groupBy({
+  const statusSummary = await prisma.expertPayout.groupBy({
     by: ["status"],
     _count: true,
     _sum: {
@@ -267,7 +267,7 @@ export async function createPayouts(): Promise<void> {
     );
   }
 
-  const providerSummary = await prisma.consultantPayout.groupBy({
+  const providerSummary = await prisma.expertPayout.groupBy({
     by: ["provider"],
     _count: true,
   });

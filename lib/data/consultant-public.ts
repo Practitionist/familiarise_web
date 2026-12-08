@@ -56,7 +56,7 @@ export const consultantPublicScalars = {
   isIndependent: true,
   createdAt: true,
   updatedAt: true,
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
 /**
  * The `select` shape of the public scalar allowlist — for typing consumer payloads

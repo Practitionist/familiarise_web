@@ -131,7 +131,7 @@ export async function getCurrentFYCumulativePayments(
   const fy = financialYear || getIndianFinancialYear();
   const { start, end } = getFYDateRange(fy);
 
-  const result = await prisma.consultantPayout.aggregate({
+  const result = await prisma.expertPayout.aggregate({
     where: {
       consultantProfileId,
       status: "COMPLETED",
@@ -285,7 +285,7 @@ export async function recordTdsReversal(
     params.paymentAmountPaise,
   );
   const earning = params.earningsId
-    ? await tx.consultantEarnings.findUnique({
+    ? await tx.expertEarnings.findUnique({
         where: { id: params.earningsId },
         select: { grossAmount: true },
       })

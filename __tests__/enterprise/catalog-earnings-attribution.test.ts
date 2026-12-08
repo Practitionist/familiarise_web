@@ -65,7 +65,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => {
         })),
     },
     ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
-    consultantProfile: { update: jest.fn().mockResolvedValue({}) },
+    expertProfile: { update: jest.fn().mockResolvedValue({}) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
     },

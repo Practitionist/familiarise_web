@@ -83,7 +83,7 @@ interface AppointmentConsultation {
 interface AppointmentSubscription {
   id?: string;
   status?: string;
-  subscriptionPlan?: EventPlanInfo & {
+  mentorshipPlan?: EventPlanInfo & {
     sessionsPerWeek?: number;
     durationInMonths?: number;
     totalSessions?: number;
@@ -149,7 +149,7 @@ interface Appointment {
   appointmentType: string;
   occurrences?: AppointmentSlotRaw[];
   consultation?: AppointmentConsultation;
-  subscription?: AppointmentSubscription;
+  mentorship?: AppointmentSubscription;
   webinar?: AppointmentWebinar;
   class?: AppointmentClass;
 }
@@ -158,7 +158,7 @@ interface Appointment {
 function subscriptionMetaOf(
   subscription: AppointmentSubscription | undefined,
 ): SubscriptionMeta | null {
-  const plan = subscription?.subscriptionPlan;
+  const plan = subscription?.mentorshipPlan;
   if (
     !subscription?.schedulingPeriodStartsAt ||
     !subscription.schedulingTimezone ||
@@ -559,8 +559,8 @@ export function useCalendarData(
             )
               return false;
             if (
-              appt.subscription?.status &&
-              dead.includes(appt.subscription.status)
+              appt.mentorship?.status &&
+              dead.includes(appt.mentorship.status)
             )
               return false;
             if (appt.webinar?.status === "CANCELLED") return false;
@@ -613,7 +613,7 @@ export function useCalendarData(
           })),
         ),
       );
-      setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.subscription));
+      setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.mentorship));
       setEventSlotsFailed(false);
     } catch (fetchError) {
       // Superseded by a newer read or unmounted: not a failure.

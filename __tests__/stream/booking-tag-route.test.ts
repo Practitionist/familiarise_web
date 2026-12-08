@@ -101,7 +101,7 @@ const consultation = {
       consultantProfile: { userId: "expert-u" },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };

@@ -68,10 +68,10 @@ function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
  * schedulable total and the entitlement a reschedule window is cut from.
  */
 function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
-  const subscription = appointment.subscription;
-  const plan = subscription?.subscriptionPlan;
+  const subscription = appointment.mentorship;
+  const plan = subscription?.mentorshipPlan;
   if (!subscription || !plan) return {};
-  const sold = { ...subscription, subscriptionPlan: plan };
+  const sold = { ...subscription, mentorshipPlan: plan };
   return {
     sessionDurationInHours: soldSessionMinutes(sold) / 60,
     sessionsPerWeek: soldSessionsPerWeek(sold),
@@ -146,8 +146,8 @@ export function buildRescheduleSubject(
         };
       }
       case "SUBSCRIPTION": {
-        const plan = appointment.subscription?.subscriptionPlan;
-        const subscription = appointment.subscription;
+        const plan = appointment.mentorship?.mentorshipPlan;
+        const subscription = appointment.mentorship;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
           learnerProfileId: subscription?.requestedBy?.id,
@@ -208,7 +208,7 @@ export function buildRescheduleSubject(
         };
       }
       case "TRIAL": {
-        const plan = appointment.trial?.subscriptionPlan;
+        const plan = appointment.trial?.mentorshipPlan;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
           learnerProfileId: appointment.trial?.learnerProfile?.id,

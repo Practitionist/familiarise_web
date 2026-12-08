@@ -20,7 +20,7 @@ const base = (over: Record<string, unknown>) => ({
       consultantProfile: { user: { name: "Ana" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,

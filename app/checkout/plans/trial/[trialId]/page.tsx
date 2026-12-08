@@ -67,7 +67,7 @@ export default async function TrialCheckoutPage({
         pendingPaymentUrl: true,
         subscriptionPlanId: true,
         learnerProfile: { select: { userId: true } },
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             trialPricePaise: true,
@@ -143,10 +143,10 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPricePaise,
+    chargedPayment?.amountPaise ?? trial.mentorshipPlan.trialPricePaise,
   );
   const amountCurrency =
-    chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;
+    chargedPayment?.currency ?? trial.mentorshipPlan.priceCurrency;
   // #1775 P-1 — the button lands on our pay page for a Razorpay order id.
   const payHref = payLinkHref({
     paymentId: chargedPayment?.id,
@@ -170,11 +170,11 @@ export default async function TrialCheckoutPage({
         <CardContent className="space-y-5">
           <div>
             <p className="text-lg font-semibold text-foreground">
-              {trial.subscriptionPlan.title} — trial
+              {trial.mentorshipPlan.title} — trial
             </p>
             <p className="text-sm text-muted-foreground">
               with{" "}
-              {trial.subscriptionPlan.consultantProfile?.user?.name ??
+              {trial.mentorshipPlan.consultantProfile?.user?.name ??
                 "your expert"}
             </p>
           </div>
@@ -192,7 +192,7 @@ export default async function TrialCheckoutPage({
                 Duration
               </span>
               <span className="text-foreground">
-                {trial.subscriptionPlan.trialDurationMinutes} minutes
+                {trial.mentorshipPlan.trialDurationMinutes} minutes
               </span>
             </div>
             {startsAt && (

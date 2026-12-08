@@ -78,7 +78,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => null),
     },
     // A dual-role buyer's own profile and the event's sessions (self atoms).
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {

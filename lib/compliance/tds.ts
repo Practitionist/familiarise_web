@@ -68,7 +68,7 @@
  * ───────────────────────────────────────────────────────────────────────────
  */
 
-import type { ConsultantProfile } from "@prisma/client";
+import type { ExpertProfile } from "@prisma/client";
 import { reportSentryError } from "@/lib/observability/report";
 import dtaaRatesJson from "./dtaa-rates.json";
 
@@ -270,7 +270,7 @@ export type TdsConsultantInput = {
    * and wrongly triggers the higher no-PAN rate (5% vs 0.1% under 194-O).
    */
   panOnFile?: boolean;
-  residencyStatus: ConsultantProfile["residencyStatus"];
+  residencyStatus: ExpertProfile["residencyStatus"];
   tdsSection: string | null;
   /** #781 §C / #1367 — integer basis points (1000 = 10%). */
   tdsRateBps: number | null;

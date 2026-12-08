@@ -58,7 +58,7 @@ const mockPrisma = {
     findUnique: jest.fn().mockResolvedValue(null),
   },
   // Whether the consultee is an expert too.
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
 };
@@ -73,7 +73,7 @@ beforeEach(() => {
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
   mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
-  mockPrisma.consultantProfile.findUnique.mockReset().mockResolvedValue(null);
+  mockPrisma.expertProfile.findUnique.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -236,7 +236,7 @@ describe("checkSlotAvailability", () => {
           },
         ],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: { status: "SCHEDULED" },
         participants: [],
@@ -430,7 +430,7 @@ describe("checkSlotAvailability", () => {
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
           },
         ],
-        subscription: {
+        mentorship: {
           status: "APPROVED_PENDING_PAYMENT",
         },
         payment: [
@@ -457,7 +457,7 @@ describe("checkSlotAvailability", () => {
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
           },
         ],
-        subscription: { status: "APPROVED_PENDING_PAYMENT" },
+        mentorship: { status: "APPROVED_PENDING_PAYMENT" },
         participants: [],
         payment: [
           {
@@ -574,7 +574,7 @@ describe("RV-2: isOccupiedByLiveAppointment (shared by validate + allocator)", (
     expect(
       isOccupiedByLiveAppointment(
         {
-          subscription: {
+          mentorship: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
           payment: [
@@ -1128,7 +1128,7 @@ describe("validate: subscription slot count modulo", () => {
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 5,
         durationInHours: 1,
       },
@@ -1153,7 +1153,7 @@ describe("validate: subscription slot count modulo", () => {
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 5,
         durationInHours: 0.5,
       },
@@ -1208,12 +1208,12 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
   };
 
   it("a buyer who is an expert is busy on their own calendar too: hosted sessions and co-host seats", async () => {
-    mockPrisma.consultantProfile.findUnique.mockResolvedValue({
+    mockPrisma.expertProfile.findUnique.mockResolvedValue({
       id: "cp-buyer",
     });
     await validateFor("consultee-ae1");
 
-    expect(mockPrisma.consultantProfile.findUnique).toHaveBeenCalledWith({
+    expect(mockPrisma.expertProfile.findUnique).toHaveBeenCalledWith({
       where: { userId: "consultee-ae1" },
       select: { id: true },
     });

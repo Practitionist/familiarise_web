@@ -64,7 +64,7 @@ export async function readConsultantPayoutDetail(args: {
   consultantProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
   const { payoutId, consultantProfileId } = args;
-  const payout = await prisma.consultantPayout.findFirst({
+  const payout = await prisma.expertPayout.findFirst({
     where: { id: payoutId, consultantProfileId },
     select: {
       id: true,
@@ -99,12 +99,12 @@ export async function readConsultantPayoutDetail(args: {
                   consultation: {
                     select: { consultationPlan: planTitle },
                   },
-                  subscription: {
-                    select: { subscriptionPlan: planTitle },
+                  mentorship: {
+                    select: { mentorshipPlan: planTitle },
                   },
                   webinar: { select: { webinarPlan: planTitle } },
                   class: { select: { classPlan: planTitle } },
-                  trial: { select: { subscriptionPlan: planTitle } },
+                  trial: { select: { mentorshipPlan: planTitle } },
                 },
               },
             },
@@ -159,10 +159,10 @@ export async function readConsultantPayoutDetail(args: {
         paymentDate: e.payment.capturedAt ?? e.payment.createdAt,
         offering:
           a?.consultation?.consultationPlan?.title ??
-          a?.subscription?.subscriptionPlan?.title ??
+          a?.mentorship?.mentorshipPlan?.title ??
           a?.webinar?.webinarPlan?.title ??
           a?.class?.classPlan?.title ??
-          a?.trial?.subscriptionPlan?.title ??
+          a?.trial?.mentorshipPlan?.title ??
           e.payment.description ??
           "Payment",
         grossPaise: e.grossAmount,

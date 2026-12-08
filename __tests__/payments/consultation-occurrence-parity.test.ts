@@ -74,7 +74,7 @@ const webhookTx = {
     update: jest.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   // #1319 A9 / #1554 — the creators write the roster in the same tx and the
   // #827 recheck reads it back.
   appointmentParticipant: {
@@ -251,7 +251,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],

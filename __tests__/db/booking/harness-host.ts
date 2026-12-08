@@ -13,7 +13,7 @@ import {
 
 /** One custom row covering the next 30 days, so coverage checks pass for any future hour. */
 export async function publishEveryHour(host: SeededHost) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
@@ -31,7 +31,7 @@ export async function publishOnly(
   host: SeededHost,
   window: { startsAt: Date; endsAt: Date },
 ) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });

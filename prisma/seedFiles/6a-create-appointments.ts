@@ -464,9 +464,9 @@ const createSubscriptionAppointment = (
     ...(holdsCheckout(args)
       ? { payment: checkoutHold(args.consultee, plan, args.now) }
       : {}),
-    subscription: {
+    mentorship: {
       create: {
-        subscriptionPlan: { connect: { id: plan.id } },
+        mentorshipPlan: { connect: { id: plan.id } },
         requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
         ...requestLifecycle(args),
         schedulingPeriodStartsAt: period.start,
@@ -700,12 +700,12 @@ const capturedPayment = (
 async function createSessionGapCohort(args: {
   consultees: UserWithProfiles[];
   consultationPlans: PlanRead<ConsultationPlan>[];
-  subscriptionPlans: PlanRead<MentorshipPlan>[];
+  mentorshipPlans: PlanRead<MentorshipPlan>[];
   consultants: Record<string, { userId: string; timezone: string | null }>;
   now: Date;
 }): Promise<number> {
   const buyers = args.consultees.filter((c) => c.learnerProfile).slice(0, 4);
-  const subscriptionPlans = args.subscriptionPlans.slice(0, 3);
+  const subscriptionPlans = args.mentorshipPlans.slice(0, 3);
   const consultationPlan = args.consultationPlans[0];
   if (buyers.length < 4 || subscriptionPlans.length < 3 || !consultationPlan) {
     return 0;
@@ -725,9 +725,9 @@ async function createSessionGapCohort(args: {
           consultant?.userId,
         ),
         payment: capturedPayment(consultee, plan, args.now),
-        subscription: {
+        mentorship: {
           create: {
-            subscriptionPlan: { connect: { id: plan.id } },
+            mentorshipPlan: { connect: { id: plan.id } },
             requestedBy: { connect: { id: consultee.learnerProfile!.id } },
             status: AppointmentStatus.APPROVED,
             requestedAt: args.now,
@@ -1052,7 +1052,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   // validateNoConflicts query (which filters by user.some.id = consultantUserId)
   // cannot detect conflicts against seed-generated appointments.
   // The consultant's zone is what checkout stamps on a subscription.
-  const consultantProfiles = await prisma.consultantProfile.findMany({
+  const consultantProfiles = await prisma.expertProfile.findMany({
     select: { id: true, userId: true, user: { select: { timezone: true } } },
   });
   const consultants: Record<
@@ -1117,7 +1117,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   const cohort = await createSessionGapCohort({
     consultees,
     consultationPlans,
-    subscriptionPlans,
+    mentorshipPlans: subscriptionPlans,
     consultants,
     now: new Date(),
   });

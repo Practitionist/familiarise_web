@@ -93,11 +93,11 @@ export type SubscriptionPlanEvent = {
     trialPricePaise?: number;
     consultantProfileId: string;
     consultantProfile?: ConsultantProfileSummary | null;
-    subscriptions?: TSubscription[];
+    mentorships?: TSubscription[];
     sessionDurationInHours?: number;
     // trialEnabled/trialDurationMinutes/trialPrice come from
     // SubscriptionPlanSchema
-    subscriptionContents?: SubscriptionContentInput[];
+    mentorshipContents?: SubscriptionContentInput[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
     createdAt?: Date;

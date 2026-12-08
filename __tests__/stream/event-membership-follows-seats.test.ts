@@ -238,7 +238,7 @@ function arrange(kind: "WEBINAR" | "CLASS", seats: Row[]) {
         organizationId: null,
         occurrences: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: kind === "WEBINAR" ? event : null,
         class: kind === "CLASS" ? event : null,

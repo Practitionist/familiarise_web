@@ -14,7 +14,7 @@ import type { CollaboratorTier } from "@prisma/client";
 const mockSeatScopeDb = {
   appointment: { findUnique: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -67,7 +67,7 @@ function seedWebinar(organizationId: string | null = null) {
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
   });
-  mockSeatScopeDb.consultantProfile.findFirst.mockImplementation(
+  mockSeatScopeDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
@@ -92,7 +92,7 @@ function seedWebinar(organizationId: string | null = null) {
             id: "seat",
           })),
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: { webinarPlanId: "plan-1" },
           class: null,
         };

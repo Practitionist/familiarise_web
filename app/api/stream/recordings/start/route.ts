@@ -58,13 +58,13 @@ function normalizeTrialMeeting<
     occurrence?: {
       appointment?: {
         trial?: unknown;
-        subscription?: unknown;
+        mentorship?: unknown;
       } | null;
     } | null;
   },
 >(meeting: T): T {
   const appointment = meeting.occurrence?.appointment;
-  if (!appointment?.trial || appointment.subscription) {
+  if (!appointment?.trial || appointment.mentorship) {
     return meeting;
   }
   return {
@@ -73,7 +73,7 @@ function normalizeTrialMeeting<
       ...meeting.occurrence,
       appointment: {
         ...appointment,
-        subscription: appointment.trial,
+        mentorship: appointment.trial,
       },
     },
   };
@@ -149,9 +149,9 @@ export async function POST(req: NextRequest) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                         recordingEnabled: true,
@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                         recordingEnabled: true,
@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });

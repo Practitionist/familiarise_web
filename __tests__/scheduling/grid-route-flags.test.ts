@@ -13,7 +13,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
     mentorship: { findFirst: jest.fn() },
@@ -32,13 +32,13 @@ import { GET } from "../../app/api/scheduling/availability-with-allocation/[cons
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const NOW = new Date("2026-09-07T09:50:00.000Z");
 const HALF_HOUR = 30 * 60 * 1000;
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
 const mockedMembership = prisma.membership.findFirst as jest.Mock;
@@ -205,7 +205,7 @@ describe("orphan cells", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
+        mentorship: null,
         payment: [],
         occurrences: [
           {
@@ -265,7 +265,7 @@ describe("quota overlay", () => {
       schedulingPeriodStartsAt: new Date("2026-09-07T00:00:00.000Z"),
       schedulingTimezone: "UTC",
       requestedBy: { userId: "user-consultee" },
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 1,
         durationInMonths: 1,
         totalSessions: 4,
@@ -317,7 +317,7 @@ describe("quota overlay", () => {
         where: expect.objectContaining({
           id: "sub-1",
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: CONSULTANT_ID },
+          mentorshipPlan: { consultantProfileId: CONSULTANT_ID },
         }),
       }),
     );
@@ -546,7 +546,7 @@ describe("a co-host's published hours", () => {
                   status: "SCHEDULED",
                   bookingSource: "DIRECT_CHECKOUT",
                 },
-                subscription: null,
+                mentorship: null,
                 payment: [],
                 occurrences: [
                   {
@@ -604,7 +604,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
+        mentorship: null,
         payment: [],
         occurrences: [
           {
@@ -658,7 +658,7 @@ describe("an expert buyer's own calendar", () => {
               {
                 id: "appt-cohosted",
                 consultation: null,
-                subscription: null,
+                mentorship: null,
                 payment: [],
                 occurrences: [
                   {
@@ -711,7 +711,7 @@ describe("a trial on the host's detail grid", () => {
         id: "appt-trial",
         appointmentType: "TRIAL",
         consultation: null,
-        subscription: null,
+        mentorship: null,
         payment: [],
         trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [

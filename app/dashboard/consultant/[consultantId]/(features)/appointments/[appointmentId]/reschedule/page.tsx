@@ -111,9 +111,9 @@ export default async function ConsultantReschedulePage({
             consulteeName={consulteeName}
             trialDurationMinutes={
               bookedSessionMinutes(appointment.occurrences) ??
-              trial.subscriptionPlan.trialDurationMinutes
+              trial.mentorshipPlan.trialDurationMinutes
             }
-            title={trial.subscriptionPlan.title}
+            title={trial.mentorshipPlan.title}
             backHref={backHref}
           />
         )}
@@ -150,7 +150,7 @@ export default async function ConsultantReschedulePage({
           backHref={backHref}
           settled={await bookingSettled(prisma, {
             consultationId: detail.appointment.consultation?.id,
-            subscriptionId: detail.appointment.subscription?.id,
+            subscriptionId: detail.appointment.mentorship?.id,
           })}
         />
       )}

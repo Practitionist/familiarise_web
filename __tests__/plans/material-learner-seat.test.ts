@@ -92,7 +92,7 @@ describe("the learner seat rule", () => {
     };
     expect(arms).toEqual([
       { consultationPlan: owns },
-      { subscriptionPlan: owns },
+      { mentorshipPlan: owns },
       { webinarPlan: { OR: [owns, cohost] } },
       { classPlan: { OR: [owns, cohost] } },
     ]);

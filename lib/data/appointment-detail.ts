@@ -204,9 +204,9 @@ async function loadAppointmentDetail(appointmentId: string) {
           requestedBy: consultationPayerSelect,
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: { consultantProfile: hostProfileSelect },
           },
           requestedBy: consulteeProfileSelect,
@@ -237,7 +237,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           learnerProfile: consulteeProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
           consultantProfile: consultantProfileSelect,
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: { consultantProfile: hostProfileSelect },
           },
         },
@@ -324,13 +324,13 @@ async function loadAppointmentDetail(appointmentId: string) {
   const sides = {
     requester:
       appointment.consultation?.requestedBy.userId ??
-      appointment.subscription?.requestedBy.userId ??
+      appointment.mentorship?.requestedBy.userId ??
       appointment.trial?.learnerProfile.userId ??
       null,
     hosts: [
       appointment.consultation?.consultationPlan.consultantProfile.userId,
-      appointment.subscription?.subscriptionPlan.consultantProfile.userId,
-      appointment.trial?.subscriptionPlan.consultantProfile.userId,
+      appointment.mentorship?.mentorshipPlan.consultantProfile.userId,
+      appointment.trial?.mentorshipPlan.consultantProfile.userId,
       appointment.webinar?.webinarPlan.consultantProfile?.userId,
       appointment.class?.classPlan.consultantProfile?.userId,
     ],
@@ -349,13 +349,13 @@ async function loadAppointmentDetail(appointmentId: string) {
           new Date(),
         )
       : null;
-  const { subscription, webinar, trial } = appointment;
+  const { mentorship: subscription, webinar, trial } = appointment;
   const cls = appointment.class;
   // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
   const host =
-    trial?.subscriptionPlan.consultantProfile ??
+    trial?.mentorshipPlan.consultantProfile ??
     consultation?.consultationPlan.consultantProfile ??
-    subscription?.subscriptionPlan.consultantProfile ??
+    subscription?.mentorshipPlan.consultantProfile ??
     webinar?.webinarPlan.consultantProfile ??
     cls?.classPlan.consultantProfile ??
     null;
@@ -389,21 +389,21 @@ async function loadAppointmentDetail(appointmentId: string) {
           user: withoutEmail(consultation.requestedBy.user),
         },
       },
-      subscription: subscription && {
+      mentorship: subscription && {
         ...subscription,
-        subscriptionPlan: {
-          ...subscription.subscriptionPlan,
+        mentorshipPlan: {
+          ...subscription.mentorshipPlan,
           consultantProfile: withoutProfileFacts(
-            subscription.subscriptionPlan.consultantProfile,
+            subscription.mentorshipPlan.consultantProfile,
           ),
         },
       },
       trial: trial && {
         ...trial,
-        subscriptionPlan: {
-          ...trial.subscriptionPlan,
+        mentorshipPlan: {
+          ...trial.mentorshipPlan,
           consultantProfile: withoutProfileFacts(
-            trial.subscriptionPlan.consultantProfile,
+            trial.mentorshipPlan.consultantProfile,
           ),
         },
       },
@@ -627,16 +627,16 @@ function participantUserIds(detail: TAppointmentDetail) {
   const { appointment } = detail;
   const consulteeUserIds = [
     appointment.consultation?.requestedBy?.userId,
-    appointment.subscription?.requestedBy?.userId,
+    appointment.mentorship?.requestedBy?.userId,
     appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
   const consultantUserIds = [
     appointment.consultation?.consultationPlan?.consultantProfile?.userId,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.userId,
+    appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId,
     appointment.webinar?.webinarPlan?.consultantProfile?.userId,
     appointment.class?.classPlan?.consultantProfile?.userId,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.userId,
+    appointment.trial?.mentorshipPlan?.consultantProfile?.userId,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
       (c) => c.consultantProfile?.userId,
     ),

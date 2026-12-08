@@ -56,7 +56,7 @@ const plan = (recordingEnabled: boolean) => ({
 });
 
 const CONSULTATION = { consultation: { consultationPlan: plan(true) } };
-const SUBSCRIPTION = { subscription: { subscriptionPlan: plan(true) } };
+const SUBSCRIPTION = { mentorship: { mentorshipPlan: plan(true) } };
 const WEBINAR = { webinar: { webinarPlan: plan(true) } };
 const CLASS = { class: { classPlan: plan(true) } };
 

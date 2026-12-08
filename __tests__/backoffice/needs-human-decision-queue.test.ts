@@ -54,7 +54,7 @@ const SEATED = new Date("2026-01-01T00:00:00Z");
 
 const noPlans = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -374,7 +374,7 @@ it("counts a paid trial's expert's 'I was there' as the host's dispute in the op
         appointment: {
           ...noPlans,
           trial: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               consultantProfile: { userId: "u-trial-expert" },
             },
           },

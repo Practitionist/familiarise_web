@@ -121,10 +121,10 @@ const txStub = {
   dispute: disputeApi,
   // This world parks no capture.
   parkedCapture: { findUnique: async () => null },
-  consultantEarnings: holdStore.db.consultantEarnings,
+  expertEarnings: holdStore.db.expertEarnings,
   organizationEarnings: holdStore.db.organizationEarnings,
   earningsHold: holdStore.db.earningsHold,
-  consultantPayout: noPayouts,
+  expertPayout: noPayouts,
   organizationPayout: noPayouts,
 };
 

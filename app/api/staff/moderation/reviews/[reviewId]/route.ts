@@ -21,13 +21,13 @@ export const DELETE = withOpsAction(
     mode: "tx",
     run: async (tx, { body, actor, params }) => {
       const reviewId = params.reviewId ?? "";
-      const review = await tx.consultantReview.findUnique({
+      const review = await tx.expertReview.findUnique({
         where: { id: reviewId },
         select: { consultantProfileId: true, deletedAt: true, removedBy: true },
       });
       if (!review) throw new OpsRefusal("NOT_FOUND", "Review not found", 404);
 
-      const removed = await tx.consultantReview.updateMany({
+      const removed = await tx.expertReview.updateMany({
         where: {
           id: reviewId,
           OR: [{ deletedAt: null }, { removedBy: "AUTHOR" }],

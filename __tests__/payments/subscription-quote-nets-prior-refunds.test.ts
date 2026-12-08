@@ -91,9 +91,9 @@ describe("subscription quote nets per-session refunds already paid", () => {
               disputes: [],
             },
           ],
-          subscription: {
+          mentorship: {
             sessionsTotal: 10,
-            subscriptionPlan: { totalSessions: 10 },
+            mentorshipPlan: { totalSessions: 10 },
             requestedBy: { userId: "user-buyer" },
           },
           consultation: null,

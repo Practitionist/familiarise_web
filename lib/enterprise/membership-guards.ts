@@ -235,7 +235,7 @@ export async function countMemberHistory(
     | "payment"
     | "programAssignment"
     | "appointmentOccurrence"
-    | "consultantEarnings"
+    | "expertEarnings"
   >,
   m: GuardedMembership,
 ): Promise<number> {
@@ -255,7 +255,7 @@ export async function countMemberHistory(
         })
       : 0,
     m.consultantProfileId
-      ? tx.consultantEarnings.count({
+      ? tx.expertEarnings.count({
           where: {
             consultantProfileId: m.consultantProfileId,
             payment: { appointment: { organizationId: orgId } },
@@ -293,7 +293,7 @@ export function assertNotTombstone(m: Pick<GuardedMembership, "status">): void {
  */
 export async function assertRoleChangeAllowed(
   tx: Parameters<typeof countMemberHistory>[0] &
-    Pick<Tx, "membership" | "consultantProfile">,
+    Pick<Tx, "membership" | "expertProfile">,
   input: RoleChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor, org } = input;
@@ -334,7 +334,7 @@ export async function assertRoleChangeAllowed(
         400,
       );
     }
-    const profile = await tx.consultantProfile.findUnique({
+    const profile = await tx.expertProfile.findUnique({
       where: { userId: m.userId },
       select: { id: true },
     });
@@ -421,7 +421,7 @@ export async function countRemovalObligations(
     | "appointmentOccurrence"
     | "programAssignment"
     | "overageEvent"
-    | "consultantEarnings"
+    | "expertEarnings"
     | "refund"
     | "dispute"
   >,
@@ -482,7 +482,7 @@ export async function countRemovalObligations(
       },
     }),
     m.consultantProfileId
-      ? tx.consultantEarnings.count({
+      ? tx.expertEarnings.count({
           where: {
             consultantProfileId: m.consultantProfileId,
             status: {

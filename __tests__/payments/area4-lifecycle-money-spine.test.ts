@@ -105,7 +105,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             isTentative: false,
           },
         ],
-        subscription: null,
+        mentorship: null,
         consultation: { requestedBy: { userId: "consultee-1" } },
         trial: null,
       });
@@ -158,7 +158,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             isTentative: false,
           },
         ],
-        subscription: null,
+        mentorship: null,
         consultation: { requestedBy: { userId: "consultee-1" } },
         trial: null,
       });
@@ -204,7 +204,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           updateMany: jest.fn().mockResolvedValue({ count: 0 }),
           updateManyAndReturn: jest.fn().mockResolvedValue([]),
         },
-        consultantEarnings: {
+        expertEarnings: {
           updateMany: jest
             .fn()
             .mockResolvedValueOnce({ count: 1 })
@@ -237,7 +237,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
         appointmentId: "apt-trial-1",
       });
       expect(stamped).toBe(1);
-      expect(tx.consultantEarnings.updateMany).toHaveBeenCalledWith(
+      expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             holdUntil: null,
@@ -268,7 +268,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
     it("stamps holdUntil on remaining unstamped consultant tranches and organization earnings and is idempotent on repeat calls", async () => {
       const now = new Date("2026-06-10T10:00:00.000Z");
       const tx = {
-        consultantEarnings: {
+        expertEarnings: {
           updateMany: jest
             .fn()
             .mockResolvedValueOnce({ count: 2 })
@@ -296,7 +296,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       });
 
       expect(count).toBe(2);
-      expect(tx.consultantEarnings.updateMany).toHaveBeenCalledWith(
+      expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             paymentId: "pay-sub-1",

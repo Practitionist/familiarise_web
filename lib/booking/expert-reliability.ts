@@ -269,7 +269,7 @@ export async function readExpertStrikeReview(
   const top = [...byExpert.entries()]
     .sort((a, b) => b[1].strikes - a[1].strikes)
     .slice(0, limit);
-  const profiles = await prisma.consultantProfile.findMany({
+  const profiles = await prisma.expertProfile.findMany({
     where: { id: { in: top.map(([id]) => id) } },
     select: { id: true, user: { select: { name: true } } },
   });

@@ -212,9 +212,9 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   consultantProfile: {
@@ -254,7 +254,7 @@ function queryUpcomingOccurrences(
           trial: {
             select: {
               status: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   consultantProfile: {
@@ -374,15 +374,15 @@ function prepareSlotReminder(
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
-  } else if (apt.subscription) {
+  } else if (apt.mentorship) {
     appointmentType = "subscription";
-    planTitle = apt.subscription.subscriptionPlan?.title ?? "Subscription";
+    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Subscription";
     consultantName =
-      apt.subscription.subscriptionPlan?.consultantProfile?.user?.name ??
+      apt.mentorship.mentorshipPlan?.consultantProfile?.user?.name ??
       "Consultant";
-    consulteeName = apt.subscription.requestedBy?.user?.name ?? "Consultee";
-    const cId = apt.subscription.subscriptionPlan?.consultantProfile?.userId;
-    const eId = apt.subscription.requestedBy?.userId;
+    consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";
+    const cId = apt.mentorship.mentorshipPlan?.consultantProfile?.userId;
+    const eId = apt.mentorship.requestedBy?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
@@ -416,11 +416,11 @@ function prepareSlotReminder(
   } else if (apt.trial) {
     if (apt.trial.status !== "SCHEDULED") return null;
     appointmentType = "trial";
-    planTitle = apt.trial.subscriptionPlan?.title ?? "Trial";
+    planTitle = apt.trial.mentorshipPlan?.title ?? "Trial";
     consultantName =
-      apt.trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Consultant";
+      apt.trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Consultant";
     consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
-    const cId = apt.trial.subscriptionPlan?.consultantProfile?.userId;
+    const cId = apt.trial.mentorshipPlan?.consultantProfile?.userId;
     const eId = apt.trial.learnerProfile?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
@@ -435,7 +435,7 @@ function prepareSlotReminder(
     startsAt: slot.startsAt,
     appointmentId: apt.id,
     organizationId: apt.organizationId,
-    isMultiSession: Boolean(apt.class || apt.subscription),
+    isMultiSession: Boolean(apt.class || apt.mentorship),
     appointmentType,
     planTitle,
     consultantName,

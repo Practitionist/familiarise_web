@@ -101,7 +101,7 @@ const mockDb = {
       appointmentType: "WEBINAR",
       organizationId: "org-sponsor",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: { id: "web-1", webinarPlan: { organizationId: null } },
       class: null,
     })),
@@ -110,7 +110,7 @@ const mockDb = {
         id: "appt-1",
         participants: [{ userId: "u-host" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           webinarPlan: { consultantProfileId: null, collaborators: [] },
         },
@@ -125,7 +125,7 @@ const mockDb = {
       { userId: "u-peer" },
     ]),
   },
-  consultantProfile: { findMany: jest.fn(async () => []) },
+  expertProfile: { findMany: jest.fn(async () => []) },
   supportCaseEvidenceRequest: {
     findFirst: jest.fn(async () => (mockState.overdue ? { id: "ev-1" } : null)),
   },

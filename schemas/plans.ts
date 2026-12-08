@@ -410,7 +410,7 @@ export const SubscriptionPlanSchema = z.object({
   // The session roadmap the editor's roadmap slot authors. Absent here, the
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
-  subscriptionContents: z
+  mentorshipContents: z
     .array(SubscriptionContentSchema)
     .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
@@ -572,7 +572,7 @@ export const ClassPlanBodySchema = ClassPlanSchema.omit({
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  subscriptionPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(SubscriptionPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });

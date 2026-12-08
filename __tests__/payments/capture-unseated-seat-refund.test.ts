@@ -90,7 +90,7 @@ const txStub = {
     findFirst: buyerConflictFindFirst,
     update: jest.fn(),
   },
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,
@@ -293,7 +293,7 @@ function liveWebinarAppointment() {
   return {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     class: null,
     webinar: { id: WEBINAR },
   };
@@ -545,7 +545,7 @@ describe("a capture whose seat is not there any more", () => {
     appointmentFindUnique.mockResolvedValue({
       id: APPOINTMENT,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: { id: "class-1" },
     });
@@ -571,7 +571,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
   const classAppointment = {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: { id: "class-1" },
   };
@@ -757,7 +757,7 @@ describe("a capture the gateway took while the seat's hold was live", () => {
   const classAppointment = {
     id: APPOINTMENT,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: { id: "class-1" },
   };
@@ -932,7 +932,7 @@ describe("a failed attempt on a lapsed hold that loses its compare-and-set", () 
           id: APPOINTMENT,
           appointmentType: "WEBINAR",
           consultation: null,
-          subscription: null,
+          mentorship: null,
         },
       }),
     );

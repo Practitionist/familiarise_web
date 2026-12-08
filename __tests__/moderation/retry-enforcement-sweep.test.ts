@@ -44,7 +44,7 @@ jest.mock("../../lib/prisma", () => ({
     user: {
       findUnique: jest.fn(async () => ({ banned: true, banExpires: null })),
     },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     // #1593 — the sweep also drains the erasure revocation outbox.
     streamRevocationOutbox: {
       findMany: jest.fn(async () => []),
@@ -229,7 +229,7 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("records a failed standing read for one ending and goes on to the next row", async () => {
-    (prisma.consultantProfile.findUnique as jest.Mock).mockRejectedValueOnce(
+    (prisma.expertProfile.findUnique as jest.Mock).mockRejectedValueOnce(
       new Error("pool timeout"),
     );
     findMany.mockResolvedValueOnce([

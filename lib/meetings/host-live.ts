@@ -60,10 +60,10 @@ export async function stageHostLiveBell(
               select: { userId: true, organizationId: true },
             },
             consultation: { select: { consultationPlan: NAMED_PLAN } },
-            subscription: { select: { subscriptionPlan: NAMED_PLAN } },
+            mentorship: { select: { mentorshipPlan: NAMED_PLAN } },
             webinar: { select: { webinarPlan: NAMED_PLAN } },
             class: { select: { classPlan: NAMED_PLAN } },
-            trial: { select: { subscriptionPlan: NAMED_PLAN } },
+            trial: { select: { mentorshipPlan: NAMED_PLAN } },
           },
         },
       },
@@ -72,10 +72,10 @@ export async function stageHostLiveBell(
     if (!appointment) return [];
     const plan =
       appointment.consultation?.consultationPlan ??
-      appointment.subscription?.subscriptionPlan ??
+      appointment.mentorship?.mentorshipPlan ??
       appointment.webinar?.webinarPlan ??
       appointment.class?.classPlan ??
-      appointment.trial?.subscriptionPlan ??
+      appointment.trial?.mentorshipPlan ??
       null;
     const workflowId = NOVU_WORKFLOWS.SESSION_HOST_LIVE;
     const { allowedRecipients } = await resolveRecipientBellPolicy(

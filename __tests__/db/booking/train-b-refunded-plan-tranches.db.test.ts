@@ -88,7 +88,7 @@ async function seedRefundedPlan() {
   }
   const payment = await seedCardPayment(buyer.userId, appointment.id, PRICE);
   for (const cycleOrdinal of [0, 1, 2]) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -113,7 +113,7 @@ it("completion stamps every tranche once the sessions the buyer kept are deliver
     where: { id: plan.subscriptionId },
   });
   expect(sub.status).toBe("COMPLETED");
-  const tranches = await prisma.consultantEarnings.findMany({
+  const tranches = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
     select: { cycleOrdinal: true, holdUntil: true },

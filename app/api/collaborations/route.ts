@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
     const orgView = await orgHostedView(request, session.user.id);
     if (orgView) return orgView;
 
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const consultantProfile = await prisma.expertProfile.findFirst({
       where: { userId: session.user.id },
     });
 

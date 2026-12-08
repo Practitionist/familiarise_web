@@ -240,7 +240,7 @@ async function authorizeOneToOneEvent(
           where: { id: eventId },
           select: {
             requestedById: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: { consultantProfileId: true, organizationId: true },
             },
           },
@@ -248,7 +248,7 @@ async function authorizeOneToOneEvent(
   if (!row) return false;
 
   const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
     (Boolean(consultantProfileId) &&
       consultantProfileId === plan.consultantProfileId) ||
@@ -605,9 +605,9 @@ async function findEventPlanOwner(
     case "subscription": {
       const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
-        select: { subscriptionPlan: planSelect },
+        select: { mentorshipPlan: planSelect },
       });
-      return row?.subscriptionPlan ?? null;
+      return row?.mentorshipPlan ?? null;
     }
     case "webinar": {
       const row = await prisma.webinar.findUnique({

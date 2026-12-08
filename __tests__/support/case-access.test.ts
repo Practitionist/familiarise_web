@@ -4,7 +4,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     membership: { findUnique: jest.fn(), findMany: jest.fn() },
     appointment: { findMany: jest.fn() },
-    consultantProfile: { findMany: jest.fn() },
+    expertProfile: { findMany: jest.fn() },
   },
 }));
 import {
@@ -23,12 +23,12 @@ const prismaMock = jest.requireMock<{
   default: {
     membership: { findUnique: jest.Mock; findMany: jest.Mock };
     appointment: { findMany: jest.Mock };
-    consultantProfile: { findMany: jest.Mock };
+    expertProfile: { findMany: jest.Mock };
   };
 }>("../../lib/prisma").default;
 const membership = prismaMock.membership;
 const appointment = prismaMock.appointment;
-const consultantProfile = prismaMock.consultantProfile;
+const consultantProfile = prismaMock.expertProfile;
 const personal = {
   ownershipScope: "PERSONAL" as const,
   organizationId: "org",
@@ -233,7 +233,7 @@ it("resolves presenters from the booking's accepted collaborators only", async (
       id: "appt-presenter",
       participants: [],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         webinarPlan: {
           consultantProfileId: "host-profile",

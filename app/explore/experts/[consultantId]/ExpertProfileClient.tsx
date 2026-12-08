@@ -175,7 +175,7 @@ export function ExpertProfileClient({
 
       // Resolve by id so plans with duplicate durations still route to the
       // exact one the user selected in the tab.
-      const activePlan = consultantDetails.subscriptionPlans.find(
+      const activePlan = consultantDetails.mentorshipPlans.find(
         (plan) => plan.id === option.id,
       );
 
@@ -227,7 +227,7 @@ export function ExpertProfileClient({
           about: true,
           sessions:
             consultantDetails.consultationPlans.length > 0 ||
-            consultantDetails.subscriptionPlans.length > 0,
+            consultantDetails.mentorshipPlans.length > 0,
           programs:
             consultantDetails.classPlans.length > 0 ||
             consultantDetails.webinarPlans.length > 0,

@@ -27,6 +27,7 @@ import {
 import { isPrivileged } from "@/lib/auth-helpers";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { apiError } from "@/lib/errors/api-error";
+import { malformedIdResponse } from "@/lib/api/parse";
 import { Refusal } from "@/lib/errors/refusal";
 import {
   availabilityGridEtag,
@@ -202,6 +203,8 @@ export async function GET(
 ) {
   try {
     const { consultantId } = await params;
+    const malformed = malformedIdResponse(consultantId);
+    if (malformed) return malformed;
     const { searchParams } = new URL(req.url);
 
     // Support both old and new parameter names for backward compatibility
@@ -265,7 +268,7 @@ export async function GET(
     const isOwningConsultant =
       !!session?.user?.id &&
       (session.user.consultantProfileId === consultantId ||
-        (await prisma.consultantProfile.count({
+        (await prisma.expertProfile.count({
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
 
@@ -441,7 +444,7 @@ export async function GET(
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: consultantId },
+          mentorshipPlan: { consultantProfileId: consultantId },
         },
         select: {
           id: true,
@@ -453,7 +456,7 @@ export async function GET(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               sessionsPerWeek: true,
               durationInMonths: true,
@@ -666,7 +669,7 @@ export async function GET(
     // #1691 Item 2 — When the ETag marker probe already returned the primary
     // consultant's `scheduleType`, only fetch the active availability window
     // relation (`WEEKLY` or `CUSTOM`) instead of loading both tables.
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       include: {
         availabilityWindowsWeekly: marker?.scheduleType
@@ -685,7 +688,7 @@ export async function GET(
       marker?.scheduleType &&
       consultant.scheduleType !== marker.scheduleType
     ) {
-      const refetched = await prisma.consultantProfile.findUnique({
+      const refetched = await prisma.expertProfile.findUnique({
         where: { id: consultantId },
         include: {
           availabilityWindowsWeekly: consultant.scheduleType === "WEEKLY",
@@ -797,7 +800,7 @@ export async function GET(
     // APPROVED_PENDING_PAYMENT and the grid blanks out genuinely free time.
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
-      subscription: { select: { status: true, bookingSource: true } },
+      mentorship: { select: { status: true, bookingSource: true } },
       payment: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
@@ -823,7 +826,7 @@ export async function GET(
     // A consultee who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
     const learnerProfile = consulteeUserId
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })
@@ -887,11 +890,11 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 status: true,
                 bookingSource: true,
-                subscriptionPlan: { select: { title: true } },
+                mentorshipPlan: { select: { title: true } },
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },

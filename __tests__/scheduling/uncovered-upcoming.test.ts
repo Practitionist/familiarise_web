@@ -38,7 +38,7 @@ function dbWith(storedCustom: { startsAt: Date; endsAt: Date }[]) {
         session("already-out", "07T10:00"),
       ]),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({
         scheduleType: "CUSTOM",
         availabilityWindowsWeekly: [],
@@ -54,7 +54,7 @@ function dbWith(storedCustom: { startsAt: Date; endsAt: Date }[]) {
             consultationPlan: { title: "Career chat" },
             requestedBy: { user: { name: "Priya Nair" } },
           },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
           trial: null,

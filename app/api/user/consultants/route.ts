@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Build where clause using an explicit conditions array
-    const conditions: Prisma.ConsultantProfileWhereInput[] = [];
+    const conditions: Prisma.ExpertProfileWhereInput[] = [];
 
     // Public listing: verified only, unconditionally. An `includeUnverified`
     // switch used to skip this with no auth and no caller; staff have their own routes.
@@ -156,7 +156,7 @@ export async function GET(request: NextRequest) {
       conditions.push({
         OR: [
           { consultationPlans: planInRange },
-          { subscriptionPlans: planInRange },
+          { mentorshipPlans: planInRange },
         ],
       });
     }
@@ -220,11 +220,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const where: Prisma.ConsultantProfileWhereInput =
+    const where: Prisma.ExpertProfileWhereInput =
       conditions.length > 0 ? { AND: conditions } : {};
 
     const [consultants, total] = await Promise.all([
-      prisma.consultantProfile.findMany({
+      prisma.expertProfile.findMany({
         relationLoadStrategy: "join",
         where,
         orderBy: orderByForSort(sort),
@@ -232,7 +232,7 @@ export async function GET(request: NextRequest) {
         take: limit,
         include: consultantCardInclude,
       }),
-      prisma.consultantProfile.count({ where }),
+      prisma.expertProfile.count({ where }),
     ]);
 
     // toConsultantCard is an explicit allowlist — NEVER spread the row: it carries

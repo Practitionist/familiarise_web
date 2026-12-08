@@ -50,7 +50,7 @@ async function seedExpert(): Promise<SeededHost & { domainId: string }> {
     where: { id: host.userId },
     data: { timezone: "Asia/Kolkata" },
   });
-  const { domainId } = await prisma.consultantProfile.findUniqueOrThrow({
+  const { domainId } = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: host.consultantProfileId },
     select: { domainId: true },
   });
@@ -249,7 +249,7 @@ it("a Profile save after an Availability change leaves the hours alone", async (
 
   expect(profileSave.status).toBe(200);
   expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 600-720"]);
-  const { headline } = await prisma.consultantProfile.findUniqueOrThrow({
+  const { headline } = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: host.consultantProfileId },
     select: { headline: true },
   });

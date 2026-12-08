@@ -244,7 +244,7 @@ describe("a priced 1:1 request that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      await prisma.consultantProfile.update({
+      await prisma.expertProfile.update({
         where: { id: host.consultantProfileId },
         data: { acceptingRequests: true, bookingMode: "REQUEST" },
       });

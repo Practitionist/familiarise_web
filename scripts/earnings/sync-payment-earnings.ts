@@ -388,9 +388,9 @@ async function syncPaymentEarningsUnlocked(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   select: { consultantProfileId: true },
                 },
               },
@@ -444,7 +444,7 @@ async function syncPaymentEarningsUnlocked(
 
     // Batch check existing earnings (instead of N individual queries)
     const paymentIds = payments.map((p) => p.id);
-    const existingEarnings = await prisma.consultantEarnings.findMany({
+    const existingEarnings = await prisma.expertEarnings.findMany({
       where: { paymentId: { in: paymentIds } },
       select: { paymentId: true },
     });
@@ -469,7 +469,7 @@ async function syncPaymentEarningsUnlocked(
       const appointment = payment.appointment;
       const consultantProfileId =
         appointment?.consultation?.consultationPlan?.consultantProfileId ||
-        appointment?.subscription?.subscriptionPlan?.consultantProfileId ||
+        appointment?.mentorship?.mentorshipPlan?.consultantProfileId ||
         appointment?.webinar?.webinarPlan?.consultantProfileId ||
         appointment?.class?.classPlan?.consultantProfileId;
 

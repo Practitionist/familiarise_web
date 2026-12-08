@@ -43,7 +43,7 @@ jest.mock("@/lib/data/public-cache", () => ({
 }));
 jest.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(async () => ({
         videoIntroPath: mockRow.videoIntroPath,
         videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,

@@ -681,7 +681,7 @@ const consultation = (status: string) => ({
     status,
     consultationPlan: { consultantProfileId: "cp-1", recordingEnabled: false },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -689,7 +689,7 @@ const consultation = (status: string) => ({
 
 const trial = (status: string) => ({
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: { consultantProfileId: "cp-1", status },
@@ -697,7 +697,7 @@ const trial = (status: string) => ({
 
 const webinar = (status: string) => ({
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: {
     status,
     webinarPlan: {
@@ -907,9 +907,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
       {
         ...consultation("APPROVED"),
         consultation: null,
-        subscription: {
+        mentorship: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             consultantProfileId: "cp-1",
             recordingEnabled: false,
           },

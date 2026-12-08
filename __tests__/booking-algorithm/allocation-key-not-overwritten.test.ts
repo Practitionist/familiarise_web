@@ -56,7 +56,7 @@ function wrapperWorld(stampedKey: string | null) {
     },
   );
   const tx = {
-    consultantProfile: { findFirst: async () => ({ id: "cp-1" }) },
+    expertProfile: { findFirst: async () => ({ id: "cp-1" }) },
     appointment: { updateMany, update },
     appointmentOccurrence: {
       aggregate: async () => ({ _max: { ordinal: 4 } }),

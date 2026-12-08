@@ -21,7 +21,7 @@ export async function GET(
     const { id: consultantId } = await params;
 
     // Verify the consultant exists
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { id: true, userId: true, scheduleType: true },
     });

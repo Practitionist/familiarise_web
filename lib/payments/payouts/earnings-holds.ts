@@ -22,7 +22,7 @@ export type EarningsSide = "consultant" | "org";
 
 export type EarningsHoldDb = Pick<
   Tx,
-  "consultantEarnings" | "organizationEarnings" | "earningsHold"
+  "expertEarnings" | "organizationEarnings" | "earningsHold"
 >;
 
 /** Statuses a hold may freeze; a HELD row only gains another hold. */
@@ -89,13 +89,13 @@ function railOf(db: EarningsHoldDb, side: EarningsSide): Rail {
   if (side === "consultant") {
     return {
       read: (ids) =>
-        db.consultantEarnings.findMany({
+        db.expertEarnings.findMany({
           where: { id: { in: ids } },
           select: HELD_ROW_SELECT,
         }),
       cas: async (where, data) =>
         (
-          await db.consultantEarnings.updateMany({
+          await db.expertEarnings.updateMany({
             where: statusWhere(where),
             data,
           })

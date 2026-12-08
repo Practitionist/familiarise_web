@@ -62,7 +62,7 @@ const mockAppointment = {
     },
   ],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   class: null,
   webinar: {

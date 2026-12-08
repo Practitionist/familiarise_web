@@ -123,9 +123,7 @@ function makeTx() {
                 consultation: p.consultationId
                   ? { id: p.consultationId }
                   : null,
-                subscription: p.subscriptionId
-                  ? { id: p.subscriptionId }
-                  : null,
+                mentorship: p.subscriptionId ? { id: p.subscriptionId } : null,
                 webinar: p.webinarId ? { id: p.webinarId } : null,
                 class: p.classId ? { id: p.classId } : null,
               }

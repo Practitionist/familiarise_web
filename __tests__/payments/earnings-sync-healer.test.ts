@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: (...a: unknown[]) => mockConsultantEarningsFindMany(...a),
     },
     systemEvent: {
@@ -99,7 +99,7 @@ function healablePayment(id: string, ageDays: number) {
       consultation: {
         consultationPlan: { consultantProfileId: CONSULTANT_PROFILE },
       },
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
     },

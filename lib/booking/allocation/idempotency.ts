@@ -350,7 +350,7 @@ export async function replayPartialCounts(
           select: {
             sessionsTotal: true,
             sessionsRefunded: true,
-            subscriptionPlan: { select: { totalSessions: true } },
+            mentorshipPlan: { select: { totalSessions: true } },
           },
         })
       : null;

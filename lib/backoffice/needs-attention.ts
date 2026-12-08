@@ -598,7 +598,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const consultant = await windowOf(
         (order, take) =>
-          prisma.consultantPayout.findMany({
+          prisma.expertPayout.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -610,7 +610,7 @@ const SOURCES: readonly AttentionSource[] = [
               failureReason: true,
             },
           }),
-        () => prisma.consultantPayout.count({ where }),
+        () => prisma.expertPayout.count({ where }),
       );
       const org = await windowOf(
         (order, take) =>

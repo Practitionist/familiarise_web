@@ -112,7 +112,7 @@ export async function POST(
         consultationId: true,
         subscriptionId: true,
         consultation: { select: { status: true } },
-        subscription: { select: { status: true } },
+        mentorship: { select: { status: true } },
       },
     });
 
@@ -142,7 +142,7 @@ export async function POST(
     // A sponsor org schedules only what the expert already approved; the
     // narrowed CAS from-set below holds the same line at write time.
     const requestStatus =
-      appointment.consultation?.status ?? appointment.subscription?.status;
+      appointment.consultation?.status ?? appointment.mentorship?.status;
     if (requestStatus !== AppointmentStatus.APPROVED) {
       return NextResponse.json(
         {

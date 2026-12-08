@@ -88,7 +88,7 @@ function fakeDb(
         id: "appt-1",
         participants: [{ userId: "consultant-1" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: options.webinarCollaborators
           ? {
               webinarPlan: {
@@ -106,7 +106,7 @@ function fakeDb(
   });
   return {
     appointment: { findMany: appointmentFindMany },
-    consultantProfile: {
+    expertProfile: {
       findMany: jest.fn(async () => options.profiles ?? []),
     },
   };

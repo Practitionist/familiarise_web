@@ -100,7 +100,7 @@ export async function findSelfHoldAppointmentIds(
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
     case "SUBSCRIPTION":
-      planScope = { subscription: { subscriptionPlanId: params.planId } };
+      planScope = { mentorship: { subscriptionPlanId: params.planId } };
       break;
     default:
       planScope = null;

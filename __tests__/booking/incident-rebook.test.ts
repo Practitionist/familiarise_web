@@ -56,7 +56,7 @@ jest.mock("../../lib/prisma", () => {
       })),
     },
     refund: { findUnique: jest.fn(async () => null) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async ({ where }: { where: { userId?: string } }) =>
         where.userId
           ? state.buyerProfileId && { id: state.buyerProfileId }
@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => {
     consultation: {
       findUnique: jest.fn(async () => ({ status: state.parentStatus })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 1 })),
       create: jest.fn(),
       createMany: jest.fn(),
@@ -136,7 +136,7 @@ import { incidentRemedyText } from "../../lib/email/senders/incident";
 
 const db = prisma as unknown as {
   appointmentOccurrence: { create: jest.Mock };
-  consultantEarnings: {
+  expertEarnings: {
     create: jest.Mock;
     createMany: jest.Mock;
     updateMany: jest.Mock;
@@ -193,7 +193,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 consultantProfileId: "cp-1",
                 learnerProfile: person("learner", "Ravi"),
                 consultantProfile: person("expert-user", "Asha"),
-                subscriptionPlan: { title: "Trial" },
+                mentorshipPlan: { title: "Trial" },
               }
             : null,
       },
@@ -343,8 +343,8 @@ describe("a committed rebook", () => {
     });
     expect(state.occ.seatsSettledAt).toBeInstanceOf(Date);
     expect(recomputeEarningsHold).toHaveBeenCalledWith(prisma, "appt-1");
-    expect(db.consultantEarnings.create).not.toHaveBeenCalled();
-    expect(db.consultantEarnings.createMany).not.toHaveBeenCalled();
+    expect(db.expertEarnings.create).not.toHaveBeenCalled();
+    expect(db.expertEarnings.createMany).not.toHaveBeenCalled();
     expect(transitionConsultationRequest).not.toHaveBeenCalled();
   });
 
@@ -391,7 +391,7 @@ describe("a committed rebook", () => {
         data: { completedAt: null },
       }),
     );
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: {
         paymentId: "pay-1",
         status: "PENDING",

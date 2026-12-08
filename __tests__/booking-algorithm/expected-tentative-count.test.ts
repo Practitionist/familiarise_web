@@ -14,7 +14,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
@@ -72,7 +72,7 @@ const mockPrisma = prisma as unknown as {
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
 const richSubscription = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     consultantProfileId: "cp-1",
     consultantProfile: {
       user: { id: "consultant-user-1" },

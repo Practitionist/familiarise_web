@@ -108,15 +108,13 @@ export const WEEKLY_COVERAGE_SELECT = {
 export async function loadPublishedCoverage(
   db: Pick<
     Tx,
-    | "consultantProfile"
-    | "availabilityWindowWeekly"
-    | "availabilityWindowCustom"
+    "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
   >,
   consultantProfileId: string,
   start: Date,
   end: Date,
 ): Promise<PublishedCoverage> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: { scheduleType: true, deletedAt: true },
   });

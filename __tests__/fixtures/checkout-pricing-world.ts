@@ -25,7 +25,7 @@ export const pricingTx = {
   platformFeeSchedule: reads("findFirst"),
   referralProgramConfig: reads("findUnique"),
   expertCustomerRelationship: reads("findUnique"),
-  consultantFeeWaiver: reads("findFirst"),
+  expertFeeWaiver: reads("findFirst"),
   membership: reads("findFirst"),
 };
 
@@ -48,7 +48,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     pricingTx.referralProgramConfig.findUnique,
     pricingTx.referral.findFirst,
     pricingTx.expertCustomerRelationship.findUnique,
-    pricingTx.consultantFeeWaiver.findFirst,
+    pricingTx.expertFeeWaiver.findFirst,
     pricingTx.membership.findFirst,
   ];
   for (const read of unset) read.mockResolvedValue(null);

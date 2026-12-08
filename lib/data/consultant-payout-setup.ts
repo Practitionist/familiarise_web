@@ -62,7 +62,7 @@ async function readRequirementInputs(
   consultantProfileId: string,
   known: { earningsCount?: number } = {},
 ) {
-  const taxInfo = await prisma.consultantTaxInfo.findUnique({
+  const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { consultantProfileId },
     select: TAX_INFO_SELECT,
   });
@@ -76,7 +76,7 @@ async function readRequirementInputs(
   });
   const earningsCount =
     known.earningsCount ??
-    (await prisma.consultantEarnings.count({ where: { consultantProfileId } }));
+    (await prisma.expertEarnings.count({ where: { consultantProfileId } }));
   return { taxInfo, defaultAccount, earningsCount };
 }
 
@@ -95,7 +95,7 @@ export async function readPayoutRequirements(
 
 export async function readConsultantPayoutSetup(consultantProfileId: string) {
   const inputs = await readRequirementInputs(consultantProfileId);
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       msmeStatus: true,
@@ -107,7 +107,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       },
     },
   });
-  const readyAgg = await prisma.consultantEarnings.aggregate({
+  const readyAgg = await prisma.expertEarnings.aggregate({
     where: {
       consultantProfileId,
       status: EarningStatus.READY,

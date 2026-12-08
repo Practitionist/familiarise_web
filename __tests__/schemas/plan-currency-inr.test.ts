@@ -19,7 +19,7 @@ import {
 
 const plans = {
   consultation: ConsultationPlanSchema,
-  subscription: SubscriptionPlanSchema,
+  mentorship: SubscriptionPlanSchema,
   webinar: WebinarPlanSchema,
   class: ClassPlanSchema,
 };

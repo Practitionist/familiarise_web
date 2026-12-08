@@ -104,7 +104,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           NOT: {
             OR: [
               { consultation: { status: "PENDING" } },
-              { subscription: { status: "PENDING" } },
+              { mentorship: { status: "PENDING" } },
               // A capture parked for auto-refund (a double-booking loser) never confirms its slots.
               {
                 payment: {
@@ -221,7 +221,7 @@ function readDoubleBookingPage(
             NOT: {
               OR: [
                 { consultation: { status: "PENDING" } },
-                { subscription: { status: "PENDING" } },
+                { mentorship: { status: "PENDING" } },
               ],
             },
           },
@@ -248,9 +248,9 @@ function readDoubleBookingPage(
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
                   consultantProfile: {
                     include: {
@@ -385,7 +385,7 @@ async function detectDoubleBookings(): Promise<{
       // FIX #625: Resolve consultant from all 5 appointment types
       const {
         consultation,
-        subscription,
+        mentorship: subscription,
         webinar,
         class: classEvent,
         trial,
@@ -393,7 +393,7 @@ async function detectDoubleBookings(): Promise<{
 
       const consultantProfile =
         consultation?.consultationPlan.consultantProfile ||
-        subscription?.subscriptionPlan.consultantProfile ||
+        subscription?.mentorshipPlan.consultantProfile ||
         webinar?.webinarPlan.consultantProfile ||
         classEvent?.classPlan.consultantProfile ||
         trial?.consultantProfile;

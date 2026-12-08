@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => ({
     webinar: { findMany: jest.fn() },
     class: { findMany: jest.fn() },
     collaborator: { findMany: jest.fn() },
-    consultantProfile: { findUnique: jest.fn() },
+    expertProfile: { findUnique: jest.fn() },
     membership: { findMany: jest.fn() },
     appointmentOccurrence: { groupBy: jest.fn() },
     appointmentWaitlist: { groupBy: jest.fn(async () => []) },
@@ -60,7 +60,7 @@ const db = prisma as unknown as {
   webinar: { findMany: jest.Mock };
   class: { findMany: jest.Mock };
   collaborator: { findMany: jest.Mock };
-  consultantProfile: { findUnique: jest.Mock };
+  expertProfile: { findUnique: jest.Mock };
   membership: { findMany: jest.Mock };
   appointmentOccurrence: { groupBy: jest.Mock };
   appointmentWaitlist: { groupBy: jest.Mock };
@@ -184,7 +184,7 @@ beforeEach(() => {
   db.webinar.findMany.mockResolvedValue([]);
   db.collaborator.findMany.mockResolvedValue([]);
   db.membership.findMany.mockResolvedValue([]);
-  db.consultantProfile.findUnique.mockResolvedValue({
+  db.expertProfile.findUnique.mockResolvedValue({
     userId: "user-consultant",
   });
 
@@ -446,7 +446,7 @@ describe("planner GET projects consultantProfile", () => {
         user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
       },
     });
-    db.consultantProfile.findUnique.mockResolvedValue({ userId: "u-1" });
+    db.expertProfile.findUnique.mockResolvedValue({ userId: "u-1" });
     db.membership.findMany.mockResolvedValue([]);
     db.collaborator.findMany.mockResolvedValue([]);
     db.webinar.findMany.mockResolvedValue([]);
@@ -482,7 +482,7 @@ describe("planner GET projects consultantProfile", () => {
     const calls = [
       ...db.webinar.findMany.mock.calls,
       ...db.class.findMany.mock.calls,
-      ...db.consultantProfile.findUnique.mock.calls,
+      ...db.expertProfile.findUnique.mock.calls,
     ];
     const values = consultantProfileValues(calls);
     expect(values.length).toBeGreaterThan(0);

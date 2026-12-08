@@ -22,7 +22,7 @@ const trialDetail = {
     trial: {
       id: "trial-row-1",
       status: "SCHEDULED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Mentorship",
         trialPricePaise: 0,
         trialDurationMinutes: 30,
