@@ -292,22 +292,26 @@ async function pruneAuditLogsUnlocked(
   });
   // The newest maintenance transition holds the revision the next transition must exceed;
   // without it the two-year slice waits for the next run.
-  const newestTransition = await prisma.opsActionLog
-    .findFirst({
-      where: {
-        targetKind: "MaintenanceWindow",
-        action: MAINTENANCE_TRANSITION_ACTION,
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true },
-    })
-    .catch((error: unknown) => {
-      result.success = false;
-      result.errors.push(
-        `maintenance transition lookup: ${formatPruneError(error)}`,
-      );
-      return undefined;
-    });
+  const lookupLate = outOfTime();
+  result.hasMore ||= lookupLate;
+  const newestTransition = lookupLate
+    ? undefined
+    : await prisma.opsActionLog
+        .findFirst({
+          where: {
+            targetKind: "MaintenanceWindow",
+            action: MAINTENANCE_TRANSITION_ACTION,
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        })
+        .catch((error: unknown) => {
+          result.success = false;
+          result.errors.push(
+            `maintenance transition lookup: ${formatPruneError(error)}`,
+          );
+          return undefined;
+        });
   if (newestTransition !== undefined)
     result.opsActionsDeleted2y = await opsActions({
       surface: { in: OTHER_OPS_SURFACES },
