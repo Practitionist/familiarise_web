@@ -111,7 +111,7 @@ describe("readEventListQuery", () => {
       learnerProfileId: "ce-1",
     });
     const expert = await read(
-      "consultantProfileId=cp-2",
+      "expertProfileId=cp-2",
       { expertProfileId: "cp-1" },
       { noun: "classes" },
     );
@@ -146,12 +146,12 @@ describe("readEventListQuery", () => {
   });
 
   it("lets ADMIN and STAFF read any profile or none", async () => {
-    const out = await read("consultantProfileId=cp-9", { role: "ADMIN" });
+    const out = await read("expertProfileId=cp-9", { role: "ADMIN" });
     expect(out).toMatchObject({ ok: true, expertProfileId: "cp-9" });
   });
 
   it("answers 400 INVALID_DATE for an unparsable range", async () => {
-    const out = await read("consultantProfileId=cp-1&startDate=nope", {
+    const out = await read("expertProfileId=cp-1&startDate=nope", {
       expertProfileId: "cp-1",
     });
 
@@ -163,7 +163,7 @@ describe("readEventListQuery", () => {
 
   it("refuses dates on the unscheduled list only where the route asks it", async () => {
     const query =
-      "consultantProfileId=cp-1&unscheduled=1&startDate=2026-11-01T00:00:00.000Z&endDate=2026-11-30T00:00:00.000Z";
+      "expertProfileId=cp-1&unscheduled=1&startDate=2026-11-01T00:00:00.000Z&endDate=2026-11-30T00:00:00.000Z";
     const user = { expertProfileId: "cp-1" };
     const refused = await read(query, user, { refuse: true });
     const ignored = await read(query, user, { refuse: false, noun: "classes" });
@@ -181,7 +181,7 @@ describe("readEventListQuery", () => {
   });
 
   it("hands back the resolved org scope with the filters", async () => {
-    const out = await read("consultantProfileId=cp-1&orgScope=all", {
+    const out = await read("expertProfileId=cp-1&orgScope=all", {
       expertProfileId: "cp-1",
     });
     expect(out).toMatchObject({ ok: true, scope: { kind: "all" } });
