@@ -63,7 +63,7 @@ export interface PlanMaterialsConfig {
   planType: PlanType;
   planIdField: string;
   planModel:
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan";
+    "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan";
 }
 
 /**
@@ -169,8 +169,8 @@ async function verifyMaterialManageAccess(
           select: PLAN_SELECT,
         });
         break;
-      case "subscriptionPlan":
-        plan = await prisma.subscriptionPlan.findFirst({
+      case "mentorshipPlan":
+        plan = await prisma.mentorshipPlan.findFirst({
           where: { id: planId },
           select: PLAN_SELECT,
         });
@@ -370,7 +370,7 @@ async function lockPlanRowForUpdate(
 ): Promise<void> {
   if (planModel === "consultationPlan") {
     await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE id = ${planId} FOR UPDATE`;
-  } else if (planModel === "subscriptionPlan") {
+  } else if (planModel === "mentorshipPlan") {
     await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE id = ${planId} FOR UPDATE`;
   } else if (planModel === "webinarPlan") {
     await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${planId} FOR UPDATE`;
@@ -405,7 +405,7 @@ const PLAN_MODEL: Record<
   },
   subscription: {
     planIdField: "subscriptionPlanId",
-    planModel: "subscriptionPlan",
+    planModel: "mentorshipPlan",
   },
   webinar: { planIdField: "webinarPlanId", planModel: "webinarPlan" },
   class: { planIdField: "classPlanId", planModel: "classPlan" },

@@ -872,7 +872,7 @@ async function requestReschedule(
                 // #1583 A-P0-03 — a locking touch, not a count: the UPDATE
                 // holds the parent row lock until commit, so a lockless sweep
                 // cannot terminalise it between this check and the commit.
-                const live = await tx.subscription.updateMany({
+                const live = await tx.mentorship.updateMany({
                   where: {
                     id: appointment.subscription.id,
                     status: appointment.subscription.status,

@@ -191,7 +191,7 @@ export async function settleParentAfterReschedule(
   // (#448). The CAS keeps the concurrent-answer race modelled.
   const subscriptionId = request.appointment?.subscriptionId;
   if (subscriptionId) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: { status: true },
     });
@@ -357,7 +357,7 @@ export async function parkParentForUnrestoredEnding(
         select: { status: true },
       })
     : request.appointment?.subscriptionId
-      ? await tx.subscription.findUnique({
+      ? await tx.mentorship.findUnique({
           where: { id: request.appointment.subscriptionId },
           select: { status: true },
         })

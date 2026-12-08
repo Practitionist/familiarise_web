@@ -28,7 +28,7 @@ export async function getConsultantProfileId(
       return event?.consultationPlan?.consultantProfileId ?? null;
     }
     case "subscription": {
-      const event = await prisma.subscription.findUnique({
+      const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
           subscriptionPlan: { select: { consultantProfileId: true } },
@@ -78,7 +78,7 @@ export async function getConsulteeUserId(
       return event?.requestedBy?.user?.id ?? null;
     }
     case "subscription": {
-      const event = await prisma.subscription.findUnique({
+      const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
           requestedBy: { select: { user: { select: { id: true } } } },

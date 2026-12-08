@@ -100,7 +100,7 @@ async function seedRunningPlan() {
   const host = await seedHost();
   const learner = await seedConsultee();
   const plan = await seedPaidSubscription(host, learner, futureAt(-7, 9));
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: plan.subscriptionId },
     data: { status: "APPROVED" },
   });
@@ -219,7 +219,7 @@ const statusesOf = async (appointmentId: string) =>
 
 const planEndOf = async (subscriptionId: string) =>
   (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       select: { planEndsAt: true },
     })
@@ -399,7 +399,7 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
   const plan = await seedRunningPlan();
   await postBookingJournal(plan.appointmentId);
   // A whole-plan reschedule is open, so the plan waits in PENDING.
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: plan.subscriptionId },
     data: { status: "PENDING" },
   });

@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
     membership: { findMany: jest.fn() },
   },
@@ -69,10 +69,8 @@ const read = (args: Partial<Parameters<typeof readRequestsInbox>[0]> = {}) =>
 describe("readRequestsInbox (A-1)", () => {
   it("a paid, unplaced plan is due at capture + 48 h, not the request hold (#1775 C-5)", async () => {
     const one = serve([paidUnallocatedSubscription]);
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
-      one.findMany,
-    );
-    (prisma.subscription.count as jest.Mock).mockImplementation(one.count);
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(one.findMany);
+    (prisma.mentorship.count as jest.Mock).mockImplementation(one.count);
     const { rows } = await read({ type: "subscription" });
     const row = rows.find((r) => r.id === "s-paid");
     // The fixture payment was created 2 h before NOW and has no capturedAt.
@@ -234,7 +232,7 @@ describe("countRequestsToAnswer", () => {
   it("sums the REQUESTED arms only; a trial never waits on the expert", async () => {
     const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
     m.consultation.count.mockResolvedValue(2);
-    m.subscription.count.mockResolvedValue(3);
+    m.mentorship.count.mockResolvedValue(3);
     m.trial.count.mockResolvedValue(4);
     await expect(
       countRequestsToAnswer({ consultantProfileId: CP }),

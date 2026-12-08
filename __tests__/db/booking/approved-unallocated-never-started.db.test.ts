@@ -76,7 +76,7 @@ async function age(subscriptionId: string) {
 
 async function statusOf(subscriptionId: string) {
   return (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       select: { status: true },
     })

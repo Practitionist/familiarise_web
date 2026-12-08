@@ -7,7 +7,7 @@ import {
 const CONFIG: PlanMaterialsConfig = {
   planType: "subscription",
   planIdField: "subscriptionPlanId",
-  planModel: "subscriptionPlan",
+  planModel: "mentorshipPlan",
 };
 
 type RouteContext = { params: Promise<{ subscriptionPlanId: string }> };

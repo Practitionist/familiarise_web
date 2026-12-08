@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
   const { page, limit, status, sortOrder } = listQuery.query;
 
   try {
-    const whereClause: Prisma.SubscriptionWhereInput = {};
+    const whereClause: Prisma.MentorshipWhereInput = {};
 
     // Authorization: filter by ownership for non-privileged users.
     // #org-appts — profile ids are carried independently of the singular
@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
     // so a dual-profile user sees both sides; a single-identity user matches one
     // arm. Nested under AND so it composes with the orgScope filter below.
     if (!isPrivileged(session.user.role)) {
-      const ownershipArms: Prisma.SubscriptionWhereInput[] = [];
+      const ownershipArms: Prisma.MentorshipWhereInput[] = [];
       if (consultantProfileId) {
         if (consultantProfileId !== session.user.consultantProfileId) {
           return forbiddenResponse("Access denied");
@@ -176,7 +176,7 @@ export async function GET(request: NextRequest) {
     // superset verified across RequestSchedulingTab, the Mini tab,
     // and useEvents consumers.
     const [subscriptions, total] = await Promise.all([
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: whereClause,
         select: {
           id: true,
@@ -214,7 +214,7 @@ export async function GET(request: NextRequest) {
         skip: (page - 1) * limit,
         take: limit,
       }),
-      prisma.subscription.count({ where: whereClause }),
+      prisma.mentorship.count({ where: whereClause }),
     ]);
 
     return NextResponse.json({
@@ -276,7 +276,7 @@ export async function PATCH(request: NextRequest) {
     const { id, status } = result.data;
 
     // First fetch the subscription to validate it exists and get all necessary data
-    const existingSubscription = await prisma.subscription.findUnique({
+    const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
       include: {
         subscriptionPlan: {
@@ -395,7 +395,7 @@ export async function PATCH(request: NextRequest) {
             })
           : null;
 
-      const subscription = await prisma.subscription.findUniqueOrThrow({
+      const subscription = await prisma.mentorship.findUniqueOrThrow({
         where: { id },
         include: {
           subscriptionPlan: {

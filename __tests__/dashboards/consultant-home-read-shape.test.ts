@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     consultation: { count: jest.fn() },
-    subscription: { count: jest.fn() },
+    mentorship: { count: jest.fn() },
     trial: { count: jest.fn() },
     consultantEarnings: { count: jest.fn(), groupBy: jest.fn() },
     rescheduleRequest: { findMany: jest.fn() },
@@ -76,7 +76,7 @@ describe("consultant Home read shape", () => {
     slotFindMany.mockResolvedValue([]);
     apptFindMany.mockResolvedValue([]);
     m.appointmentOccurrence.count.mockResolvedValue(0);
-    for (const model of ["consultation", "subscription", "trial"]) {
+    for (const model of ["consultation", "mentorship", "trial"]) {
       m[model].count.mockResolvedValue(0);
     }
     m.consultantEarnings.count.mockResolvedValue(0);

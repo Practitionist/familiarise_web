@@ -35,7 +35,7 @@ async function scheduledPaidTrial() {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Paid trial plan",
       pricePaise: BigInt(400_000),

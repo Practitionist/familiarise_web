@@ -178,7 +178,7 @@ function makeTx() {
         },
       ),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(
         async ({ where }: { where: { id: string } }) =>
           state.subscriptions.get(where.id) ?? null,

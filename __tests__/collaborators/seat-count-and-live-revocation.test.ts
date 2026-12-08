@@ -44,7 +44,7 @@ jest.mock("../../lib/prisma", () => {
     webinarPlan: { findUnique: jest.fn(), findMany: jest.fn() },
     classPlan: { findUnique: jest.fn(), findMany: jest.fn() },
     consultationPlan: { findMany: jest.fn() },
-    subscriptionPlan: { findMany: jest.fn() },
+    mentorshipPlan: { findMany: jest.fn() },
     consultantProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     collaborator: {
       findMany: jest.fn(),
@@ -54,7 +54,7 @@ jest.mock("../../lib/prisma", () => {
     webinar: { findMany: jest.fn() },
     class: { findMany: jest.fn() },
     consultation: { groupBy: jest.fn() },
-    subscription: { groupBy: jest.fn() },
+    mentorship: { groupBy: jest.fn() },
     appointmentParticipant: {
       findMany: jest.fn(),
       updateMany: jest.fn(),
@@ -80,7 +80,7 @@ describe("learner seat counts and live-room revocation", () => {
   describe("learner seat count exclusion (role: CONSULTEE vs COLLABORATOR)", () => {
     it("filters appointment participant counts strictly to role CONSULTEE", async () => {
       (prisma.consultationPlan.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.subscriptionPlan.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.mentorshipPlan.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.webinarPlan.findMany as jest.Mock)
         .mockResolvedValueOnce([
           {

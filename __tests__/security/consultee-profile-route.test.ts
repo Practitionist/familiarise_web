@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => {
         delete: jest.fn(),
       },
       consultation: count(),
-      subscription: count(),
+      mentorship: count(),
       trial: count(),
       rescheduleRequest: count(),
       appointmentParticipant: count(),

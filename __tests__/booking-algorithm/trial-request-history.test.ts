@@ -70,7 +70,7 @@ jest.mock("../../lib/prisma", () => {
       ),
       create: jest.fn(),
     },
-    subscriptionPlan: { findUnique: jest.fn() },
+    mentorshipPlan: { findUnique: jest.fn() },
     consultantProfile: { findUnique: jest.fn(async () => null) },
     learnerProfile: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn() },
@@ -159,7 +159,7 @@ beforeEach(() => {
       consulteeProfileId: CONSULTEE,
     },
   });
-  (prisma.subscriptionPlan.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue({
     id: PLAN,
     title: "Career Clarity",
     consultantProfileId: CONSULTANT,

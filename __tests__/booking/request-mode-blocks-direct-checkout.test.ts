@@ -54,7 +54,7 @@ function stage(bookingMode: "REQUEST" | "INSTANT", price?: number, extra = {}) {
   resetDouble({
     "user.findUnique": () => buyerRow(),
     "consultationPlan.findUnique": () => plan,
-    "subscriptionPlan.findUnique": () => plan,
+    "mentorshipPlan.findUnique": () => plan,
     "webinar.findUnique": () => ({ ...event, webinarPlan: plan }),
     "class.findUnique": () => ({ ...event, classPlan: plan }),
     ...extra,

@@ -42,7 +42,7 @@ async function seedRefundedPlan() {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Intensive",
       pricePaise: BigInt(PRICE),
@@ -52,7 +52,7 @@ async function seedRefundedPlan() {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
       requestedById: buyer.consulteeProfileId,
@@ -109,7 +109,7 @@ it("completion stamps every tranche once the sessions the buyer kept are deliver
 
   await autoCompleteAppointments();
 
-  const sub = await prisma.subscription.findUniqueOrThrow({
+  const sub = await prisma.mentorship.findUniqueOrThrow({
     where: { id: plan.subscriptionId },
   });
   expect(sub.status).toBe("COMPLETED");

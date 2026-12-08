@@ -84,7 +84,7 @@ function makeTxStub() {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -115,7 +115,7 @@ jest.mock("../../lib/prisma", () => ({
         consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: async () => ({
         subscriptionPlan: { consultantProfileId: "cp-1", organizationId: null },
       }),
