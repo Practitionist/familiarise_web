@@ -6,6 +6,15 @@ import { seedHost } from "./harness";
 
 /** Bans a learner, as an admin; the ban reads the profile ids off the user row, so they are set first. */
 export async function banLearner(userId: string) {
+  await linkProfiles(userId);
+  const admin = await seedHost();
+  return cancelFutureEngagementsForUser(userId, {
+    initiatedByUserId: admin.userId,
+  });
+}
+
+/** Writes the user's profile ids onto the user row, where sign-up writes them. */
+async function linkProfiles(userId: string) {
   const [consultant, consultee] = await Promise.all([
     prisma.expertProfile.findFirst({
       where: { userId },
@@ -22,10 +31,6 @@ export async function banLearner(userId: string) {
       consultantProfileId: consultant?.id ?? null,
       learnerProfileId: consultee?.id ?? null,
     },
-  });
-  const admin = await seedHost();
-  return cancelFutureEngagementsForUser(userId, {
-    initiatedByUserId: admin.userId,
   });
 }
 
