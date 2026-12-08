@@ -289,7 +289,7 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           surface: "organizations.manage",
         },
         {
-          // #1527 Q5 — erasure requests, data breaches, failed emails.
+          // The badge counts open erasure requests and breaches with a step left.
           name: "Compliance",
           icon: FileWarning,
           path: "compliance",

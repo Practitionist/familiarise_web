@@ -23,13 +23,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 }));
 
 const mockPaymentFindMany = jest.fn();
+const mockPaymentCount = jest.fn();
 const mockRefundFindMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
       findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
-      count: async () => 41,
+      count: (...a: unknown[]) => mockPaymentCount(...a),
     },
     refund: {
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
@@ -71,6 +72,7 @@ const paymentRow = {
   amountPaise: 150_000,
   currency: "INR",
   paymentIntent: "order_1",
+  gatewayPaymentId: "pay_1",
   paymentGateway: "RAZORPAY",
   paymentStatus: "SUCCEEDED",
   isMockPayment: false,
@@ -113,6 +115,7 @@ const call = (route: (r: NextRequest) => Promise<Response>, path: string) =>
 
 beforeEach(() => {
   mockPaymentFindMany.mockReset().mockResolvedValue([paymentRow]);
+  mockPaymentCount.mockReset().mockResolvedValue(41);
   mockRefundFindMany.mockReset().mockResolvedValue([refundRow]);
 });
 
@@ -122,6 +125,10 @@ describe("payments list", () => {
     expect(keysDeep(body).filter((k) => PII.includes(k))).toEqual([]);
     const page = paymentListPageSchema.parse(body);
     expect(page.payments[0].buyer?.name).toBe("Priya Anderson");
+    expect(page.payments[0]).toMatchObject({
+      paymentIntent: "order_1",
+      gatewayPaymentId: "pay_1",
+    });
     expect(page.payments[0].booking).toEqual({
       id: "appt-1",
       type: "CLASS",
@@ -131,6 +138,24 @@ describe("payments list", () => {
     expect(Object.keys(select).filter((k) => PII.includes(k))).toEqual([]);
     expect(mockPaymentFindMany.mock.calls[0][0].relationLoadStrategy).toBe(
       "join",
+    );
+  });
+
+  it("finds a payment by the payment id as well as the order id", async () => {
+    await call(paymentsGet, "/api/admin/payments?search=pay_1");
+    // A complete id is matched exactly, on the unique column.
+    expect(mockPaymentFindMany.mock.calls[0][0].where).toEqual({
+      gatewayPaymentId: "pay_1",
+    });
+    expect(mockPaymentCount).toHaveBeenLastCalledWith({
+      where: { gatewayPaymentId: "pay_1" },
+    });
+  });
+
+  it("caps the count of a fragment search, the one search that scans", async () => {
+    await call(paymentsGet, "/api/admin/payments?search=Abc1");
+    expect(mockPaymentCount).toHaveBeenLastCalledWith(
+      expect.objectContaining({ take: 500 }),
     );
   });
 
