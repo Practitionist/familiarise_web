@@ -73,7 +73,7 @@ export function withLapsedMoveRestored<
     ...("consultation" in appointment
       ? { consultation: restoredParent(appointment.consultation, move) }
       : {}),
-    ...("subscription" in appointment
+    ...("mentorship" in appointment
       ? { mentorship: restoredParent(appointment.mentorship, move) }
       : {}),
   };

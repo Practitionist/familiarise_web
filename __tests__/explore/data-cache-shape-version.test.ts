@@ -52,7 +52,7 @@ import {
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const OLD_SHAPE = [{ id: "stale", mentorshipPlans: [{ price: 50000 }] }];
+const OLD_SHAPE = [{ id: "stale", subscriptionPlans: [{ price: 50000 }] }];
 
 const cases: {
   name: string;
@@ -108,6 +108,18 @@ describe("Data Cache keys after the plan price rename", () => {
     "$name never serves an entry written under the old key",
     async ({ oldKey, args, read, reader }) => {
       mockStore.set(cacheKey([oldKey], args), OLD_SHAPE);
+
+      const result = await read();
+
+      expect(result).not.toBe(OLD_SHAPE);
+      expect(reader()).toHaveBeenCalled();
+    },
+  );
+
+  it.each(cases.filter((c) => c.reader() === db.consultantProfile.findMany))(
+    "$name never serves an entry written before the plan relation became mentorshipPlans",
+    async ({ oldKey, args, read, reader }) => {
+      mockStore.set(cacheKey([oldKey, "v2"], args), OLD_SHAPE);
 
       const result = await read();
 

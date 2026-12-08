@@ -33,7 +33,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
  * on-demand purges at the write sites, not from a short interval.
  */
 
-// The "v2" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
+// The "v3" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
     const consultants = await prisma.consultantProfile.findMany({
@@ -103,7 +103,7 @@ export const getHomeExperts = unstable_cache(
       }),
     );
   },
-  ["home-experts", "v2"],
+  ["home-experts", "v3"],
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 
