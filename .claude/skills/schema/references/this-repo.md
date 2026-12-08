@@ -117,20 +117,18 @@ run 5.5 hours late; a `Date` the application writes, including a
 `@default(now())` that Prisma fills in, is stored 5.5 hours early; and
 `SELECT now()` reads 5.5 hours late. The application reads its own writes back
 unchanged, so nothing looks wrong until a value meets the database's own clock
-or a row another session wrote. Plain `timestamp(3)` columns survive the round
-trip but compare wrongly with `now()`, a `timestamptz`, because Postgres
-converts between the two in the session zone: a plain timestamp an hour ahead
-reads as already past. Join loading
+or a row another session wrote. Every time column is a `timestamptz(3)` or a
+`date`, so every instant column is exposed this way. Join loading
 (`relationLoadStrategy: "join"`) reads nested rows from JSON that keeps the
 offset, so on a non-UTC session it disagrees with query loading for the same
 column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
 private connection to the disposable database.
 
-Raw SQL that names a calendar day must not depend on the column's type. The
-shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
-column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
-Go through the epoch instead, as `istDayOf` in `lib/db/sql-instants.ts`
-does, so the reader survives the `timestamptz` cutover unchanged.
+Raw SQL that names a calendar day goes through the epoch, as `istDayOf` in
+`lib/db/sql-instants.ts` does, so it gives the same day for any expression type
+and on any session zone. The shape
+`(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is 11 hours early on a
+`timestamptz`.
 
 Three pieces set and check it.
 
@@ -197,10 +195,17 @@ traffic reaches it.
 
 ## Calendar days and instants
 
-Every `DateTime` is an instant or a calendar day, and code must read it the same
-way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
-`timestamptz(3)` or `date`. The decision record is
-`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md`.
+Every `DateTime` is an instant, `@db.Timestamptz(3)`, or one of nine calendar
+days, `@db.Date`. `__tests__/schema/datetime-columns.test.ts` fails on any other
+native type and on a `@db.Date` outside the nine, so a new field picks one on
+purpose. An instant holds milliseconds, as a `Date` does, so a cursor carries
+the exact key and a plain `(timestamp, id)` comparison pages without a gap; a
+value Postgres stamps itself (`now()`) is rounded to the millisecond. The
+decision records are
+`docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md` (the
+types and the in-place conversion recipe) and
+`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md` (the
+readers and writers).
 
 - **Instants in raw SQL are compared as epoch seconds.** Use `epochOf(col)` and
   `epochParam(now)` from `lib/db/sql-instants.ts`. Never write
@@ -212,8 +217,9 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
 - **A calendar day is UTC midnight of that day.** The nine calendar fields are
   `User.dateOfBirth`, `WorkExperience.startDate`/`endDate`,
   `Certification.issueDate`/`expiryDate`, `PurchaseOrder.poDate`/`validUntil`,
-  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`; they
-  become `@db.Date` at the cutover. API bodies parse them with
+  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`.
+  Prisma writes a `Date` to them as its UTC date and reads them back as UTC
+  midnight. API bodies parse them with
   `CalendarDaySchema` (`schemas/calendar-day.ts`); "today in India" is
   `istCalendarDay(now)` (`lib/compliance/ist-period.ts`); screens read them with
   `utils/calendar-day.ts`, which formats in UTC; seeds write them with
@@ -235,10 +241,10 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
 - **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
   `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
   server.
-- **Prove both types in the database tier** by converting the column inside a
-  rolled-back transaction (`toTimestamptz` and `toDate` in
-  `__tests__/db/rollback-harness.ts`), then reading on a non-UTC session with
-  `SET LOCAL TIME ZONE` after the fixtures are written.
+- **Prove a raw-SQL reader on a non-UTC session in the database tier**: write
+  the fixtures on the UTC session inside `inRolledBackTransaction`
+  (`__tests__/db/rollback-harness.ts`), then `SET LOCAL TIME ZONE` and read
+  (`__tests__/db/cron/pending-ages-session-zone.db.test.ts`).
 
 ## Row ids
 
