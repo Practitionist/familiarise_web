@@ -406,7 +406,7 @@ erDiagram
         int    priceAtBookingPaise
         int    platformBpsAtBooking
         int    orgBpsAtBooking
-        int    consultantBpsAtBooking
+        int    expertBpsAtBooking
         date   reversedAt
     }
     Payment {
@@ -430,12 +430,12 @@ erDiagram
         bigint        grossAmountPaise
         bigint        platformFeePaise
         bigint        orgSharePaise
-        bigint        consultantSharePaise
+        bigint        expertSharePaise
         bigint        refundedAmountPaise
         string        rateCardIdApplied    "snapshot"
         int           platformBpsApplied   "snapshot"
         int           orgBpsApplied        "snapshot"
-        int           consultantBpsApplied "snapshot"
+        int           expertBpsApplied "snapshot"
         EarningStatus status
         string        orgPayoutId          FK "nullable"
     }
@@ -645,7 +645,7 @@ flowchart TD
         TopUp["WalletTopUp\nproviderOrderId"]
         Invoice["OrganizationInvoice\nGST · IRN · lineItems[] · dunning"]
         InvCounter["OrgInvoiceCounter"]
-        RateCard["RateCard\nplatformBps · orgBps · consultantBps"]
+        RateCard["RateCard\nplatformBps · orgBps · expertBps"]
         Pay["Payment\norganizationId (buyer) · hostOrganizationId (supply)"]
     end
     subgraph PROGRAMS["Programs & Entitlements"]

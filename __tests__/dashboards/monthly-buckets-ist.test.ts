@@ -39,7 +39,7 @@ it("buckets consultant earnings by IST month from 00:00 IST on the first month's
   findMany.mockResolvedValue([
     {
       createdAt: new Date("2026-11-30T19:00:00.000Z"),
-      consultantSharePaise: 500,
+      expertSharePaise: 500,
     },
   ]);
 

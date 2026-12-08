@@ -16,25 +16,25 @@ const tranches = [
   {
     id: "t0",
     status: "READY",
-    consultantSharePaise: 30_000,
+    expertSharePaise: 30_000,
     refundedShareAmount: 0,
   },
   {
     id: "t1",
     status: "READY",
-    consultantSharePaise: 30_000,
+    expertSharePaise: 30_000,
     refundedShareAmount: 0,
   },
   {
     id: "t2",
     status: "READY",
-    consultantSharePaise: 30_000,
+    expertSharePaise: 30_000,
     refundedShareAmount: 10_000,
   },
   {
     id: "t3",
     status: "PENDING",
-    consultantSharePaise: 30_000,
+    expertSharePaise: 30_000,
     refundedShareAmount: 0,
   },
 ];
@@ -70,8 +70,8 @@ jest.mock("../../lib/prisma", () => {
                   {
                     expertProfileId: CONSULTANT,
                     _sum: {
-                      consultantSharePaise: rows.reduce(
-                        (s, r) => s + r.consultantSharePaise,
+                      expertSharePaise: rows.reduce(
+                        (s, r) => s + r.expertSharePaise,
                         0,
                       ),
                     },

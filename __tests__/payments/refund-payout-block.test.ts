@@ -36,7 +36,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
         _sum: {
-          consultantSharePaise: 500000,
+          expertSharePaise: 500000,
           grossAmount: null,
           refundedShareAmount: null,
         },
@@ -145,7 +145,7 @@ beforeEach(() => {
   mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
   mocks.expertEarnings.aggregate.mockResolvedValue({
     _sum: {
-      consultantSharePaise: 500000,
+      expertSharePaise: 500000,
       grossAmount: null,
       refundedShareAmount: null,
     },
@@ -267,7 +267,7 @@ describe("consultant rail — payout.amount vs what its earnings still owe", () 
     ]);
     // Batched at 500000; a post-batch cascade lowered the owed amount by 1000.
     mocks.expertEarnings.aggregate.mockResolvedValue({
-      _sum: { consultantSharePaise: 500000, refundedShareAmount: 1000 },
+      _sum: { expertSharePaise: 500000, refundedShareAmount: 1000 },
     });
 
     const results = await processApprovedPayouts();

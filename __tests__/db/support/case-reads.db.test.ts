@@ -210,7 +210,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       paymentId,
       grossAmount: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(20_000),
-      consultantSharePaise: BigInt(80_000),
+      expertSharePaise: BigInt(80_000),
       status: "HELD",
       holds: { create: { reason: "SUPPORT_CASE", sourceRef: supportCase.id } },
     },

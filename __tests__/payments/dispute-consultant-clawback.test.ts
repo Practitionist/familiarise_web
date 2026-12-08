@@ -160,7 +160,7 @@ interface ConsultantEarningRow {
   id: string;
   paymentId: string;
   status: EarningStatus;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
   expertProfileId: string;
   payoutId: string | null;
@@ -347,7 +347,7 @@ function seedEarning(
   store.expertEarnings.push({
     paymentId: "pay_db_1",
     status: "PAID",
-    consultantSharePaise: 6_000,
+    expertSharePaise: 6_000,
     refundedShareAmount: 0,
     expertProfileId: "cp_1",
     payoutId: "cpay_1",
@@ -429,7 +429,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
 
   test("a lost verdict records what the bank took, capped at the disputed amount, in the status write", async () => {
     seedPayment(10_000);
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(5_000);
 
     await handleDisputeUpdated("disp_1", "lost", null, null, 9_000);
@@ -442,7 +442,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
 
   test("posts exactly one clawback, prorated to the dispute, with the earnings reversal's own integer", async () => {
     seedPayment(10_000);
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(5_000); // 50 % of the payment
 
     await loseWithFigure();
@@ -477,7 +477,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     // Gross payout 10_000, TDS withheld 1_000, so the consultant received 9_000.
     seedEarning({
       id: "ce_paid",
-      consultantSharePaise: 6_000,
+      expertSharePaise: 6_000,
       payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 1_000 },
     });
     seedOpenDispute(5_000); // 50 % of the payment
@@ -502,7 +502,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     seedPayment(10_000);
     seedEarning({
       id: "ce_paid",
-      consultantSharePaise: 6_000,
+      expertSharePaise: 6_000,
       payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 0 },
     });
     seedOpenDispute(5_000);
@@ -514,7 +514,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
 
   test("a second delivery of the same LOST webhook posts nothing", async () => {
     seedPayment(10_000);
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
     await loseWithFigure();
@@ -531,19 +531,19 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     seedPayment(10_000);
     seedEarning({
       id: "ce_a",
-      consultantSharePaise: 3_000,
+      expertSharePaise: 3_000,
       payoutId: "cpay_1",
       payout: { status: "COMPLETED" },
     });
     seedEarning({
       id: "ce_b",
-      consultantSharePaise: 2_000,
+      expertSharePaise: 2_000,
       payoutId: "cpay_1",
       payout: { status: "COMPLETED" },
     });
     seedEarning({
       id: "ce_c",
-      consultantSharePaise: 1_000,
+      expertSharePaise: 1_000,
       payoutId: "cpay_2",
       payout: { status: "COMPLETED" },
     });
@@ -573,7 +573,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
 describe("LOST dispute — cases with no cash out stay untouched", () => {
   test("a HELD earning reverses without ever calling the engine", async () => {
     seedPayment(10_000);
-    seedEarning({ id: "ce_held", status: "HELD", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_held", status: "HELD", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
     await loseWithFigure();
@@ -590,7 +590,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
     seedEarning({
       id: "ce_orphan",
       payoutId: null,
-      consultantSharePaise: 6_000,
+      expertSharePaise: 6_000,
     });
     seedOpenDispute(10_000);
 
@@ -615,7 +615,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
       // "submitted, cash not confirmed out" state — the submitted-but-unsettled
       // window where clawing back would demand money that may never have moved.
       payout: { status: "PROCESSING" },
-      consultantSharePaise: 6_000,
+      expertSharePaise: 6_000,
     });
     seedOpenDispute(10_000);
 
@@ -633,7 +633,7 @@ describe("LOST dispute on an org-funded payment", () => {
     store.orgRailLegs = 1;
     // Prior refunds cover the dispute, so applyOrgChargeback no-ops here.
     tx.refund.aggregate = async () => ({ _sum: { amountPaise: 10_000 } });
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
     await loseWithFigure();
@@ -645,7 +645,7 @@ describe("LOST dispute on an org-funded payment", () => {
   test("a card-paid booking tagged to an org claws back from the expert, as for B2C", async () => {
     seedPayment(10_000);
     store.payments.get("pay_db_1")!.organizationId = "org_1";
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 
     await loseWithFigure();
@@ -657,10 +657,10 @@ describe("LOST dispute on an org-funded payment", () => {
 describe("the ops page survives the clawback", () => {
   test("one page per dispute, carrying the journal keys to reconcile against", async () => {
     seedPayment(10_000);
-    seedEarning({ id: "ce_paid", consultantSharePaise: 6_000 });
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedEarning({
       id: "ce_b",
-      consultantSharePaise: 2_000,
+      expertSharePaise: 2_000,
       payoutId: "cpay_2",
     });
     seedOpenDispute(10_000);

@@ -53,7 +53,7 @@ export function seedEarnings(
     id: "ce_1",
     status,
     holdUntil: PAST,
-    consultantSharePaise: 80_000,
+    expertSharePaise: 80_000,
     expertProfile: { user: { name: "C", email: "c@x" } },
     payment,
   });

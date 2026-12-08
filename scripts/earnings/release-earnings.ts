@@ -333,7 +333,7 @@ async function releaseEarningsFromHoldUnlocked(
 
     for (const earning of earningsToRelease) {
       console.log(
-        `✅ Released consultant earning ${earning.id}: ₹${(earning.consultantSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
+        `✅ Released consultant earning ${earning.id}: ₹${(earning.expertSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
       );
     }
 
@@ -403,7 +403,7 @@ async function releaseEarningsFromHoldUnlocked(
     console.log(`\n📈 Release Summary:`);
     console.log(`   ✅ Released: ${result.releasedCount} consultant earnings`);
     console.log(
-      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.consultantSharePaise, 0) / 100).toFixed(2)}`,
+      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.expertSharePaise, 0) / 100).toFixed(2)}`,
     );
     console.log(
       `   ✅ Released: ${result.organizationEarningsReleased} organization earnings`,

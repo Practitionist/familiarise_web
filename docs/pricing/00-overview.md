@@ -71,7 +71,7 @@ The public `become-an-expert` page renders both rates from the active schedule t
 
 ### Host-organisation rate cards
 
-When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `consultantBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
+When an expert sells under a hosting organisation, the split is set by the organisation's `RateCard` (`platformBps`, `orgBps`, `expertBps`, summing to 10,000) rather than by the marketplace fee. The effective card is resolved by `resolveEffectiveRateCard()` in `lib/api/organizations/rate-card.ts`, and settlement is in `lib/payments/payouts/earnings-service.ts`. The detail is in [rate cards and overage](../finance/50-b2b/03-rate-cards-and-overage.md).
 
 ### Price bounds
 

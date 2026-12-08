@@ -1460,7 +1460,7 @@ The rate-card resolver tries plan/contract scope where that resolution is enable
 The split uses integer paise calculations:
 
     platformFee = floor(gross × platformBps / 10000)
-    consultantShare = floor(gross × consultantBps / 10000)
+    consultantShare = floor(gross × expertBps / 10000)
     orgShare = gross - platformFee - consultantShare
 
 RateCard bps sum to 10,000. Giving the residual paise to the org makes the three output shares sum exactly to gross after independent floor operations. SQL enforces the bps sum and prevents an invalid card from reaching settlement.

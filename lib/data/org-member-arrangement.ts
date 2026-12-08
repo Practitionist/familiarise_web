@@ -111,7 +111,7 @@ export async function getMyArrangementData(params: {
   const rateCard = {
     platformBps: resolved.platformBps,
     orgBps: resolved.orgBps,
-    consultantBps: resolved.consultantBps,
+    expertBps: resolved.expertBps,
     effectiveFrom: appliedCard?.effectiveFrom ?? null,
     source: rateCardSource(resolved.rateCardId, rateCardOverrideId),
   };
@@ -151,7 +151,7 @@ export async function getMyArrangementData(params: {
           planId: true,
           platformBps: true,
           orgBps: true,
-          consultantBps: true,
+          expertBps: true,
           effectiveFrom: true,
           ownerContract: { select: { effectiveFrom: true } },
         },
@@ -162,7 +162,7 @@ export async function getMyArrangementData(params: {
       id: card.id,
       platformBps: card.platformBps,
       orgBps: card.orgBps,
-      consultantBps: card.consultantBps,
+      expertBps: card.expertBps,
     };
     if (card.ownerContract) {
       return {

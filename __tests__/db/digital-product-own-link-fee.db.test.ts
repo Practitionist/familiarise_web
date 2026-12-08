@@ -102,7 +102,7 @@ async function capture(
   });
   const earning = await prisma.expertEarnings.findFirstOrThrow({
     where: { paymentId: payment.id },
-    select: { platformFeePaise: true, consultantSharePaise: true },
+    select: { platformFeePaise: true, expertSharePaise: true },
   });
   return { payment, earning };
 }
@@ -151,7 +151,7 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(first.earning).toMatchObject({
       platformFeePaise: 10_000,
-      consultantSharePaise: 90_000,
+      expertSharePaise: 90_000,
     });
     await expect(
       relationshipOf(host.expertProfileId, buyerId),
@@ -232,7 +232,7 @@ describe("an expert's product sale and its fee source", () => {
     });
     expect(sale.earning).toMatchObject({
       platformFeePaise: 0,
-      consultantSharePaise: PRICE,
+      expertSharePaise: PRICE,
     });
     await expect(
       prisma.expertFeeWaiver.findUniqueOrThrow({

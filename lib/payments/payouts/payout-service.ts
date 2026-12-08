@@ -244,11 +244,11 @@ export async function checkPayoutEligibility(
 ): Promise<ConsultantPayoutEligibility> {
   const readyEarningsAgg = await prisma.expertEarnings.aggregate({
     where: { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
-    _sum: { consultantSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedShareAmount: true },
   });
 
   const readyAmount =
-    sumPaise(readyEarningsAgg._sum.consultantSharePaise) -
+    sumPaise(readyEarningsAgg._sum.expertSharePaise) -
     sumPaise(readyEarningsAgg._sum.refundedShareAmount);
 
   const defaultAccount = await prisma.payoutAccount.findFirst({
@@ -398,9 +398,9 @@ async function runPayoutBatch(
           : {}),
       },
       orderBy: { expertProfileId: "asc" },
-      _sum: { consultantSharePaise: true },
+      _sum: { expertSharePaise: true },
       having: {
-        consultantSharePaise: {
+        expertSharePaise: {
           _sum: { gte: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT },
         },
       },
@@ -576,7 +576,7 @@ async function mintConsultantPayout(
           },
           select: {
             id: true,
-            consultantSharePaise: true,
+            expertSharePaise: true,
             refundedShareAmount: true,
           },
         });
@@ -585,7 +585,7 @@ async function mintConsultantPayout(
 
         const amount = readyEarnings.reduce(
           (sum, e) =>
-            sum + Math.max(e.consultantSharePaise - e.refundedShareAmount, 0),
+            sum + Math.max(e.expertSharePaise - e.refundedShareAmount, 0),
           0,
         );
 
@@ -2288,10 +2288,10 @@ function consultantMoneyChecks(
     shortfall: async () => {
       const owedAgg = await db.expertEarnings.aggregate({
         where: { payoutId },
-        _sum: { consultantSharePaise: true, refundedShareAmount: true },
+        _sum: { expertSharePaise: true, refundedShareAmount: true },
       });
       const owedPaise =
-        sumPaise(owedAgg._sum.consultantSharePaise) -
+        sumPaise(owedAgg._sum.expertSharePaise) -
         sumPaise(owedAgg._sum.refundedShareAmount);
       return owedPaise < amount ? { owedPaise, expectedPaise: amount } : null;
     },
@@ -2726,13 +2726,13 @@ async function loadCompletionEarningsForShortfall(
   payoutId: string,
   fallbackEarnings: unknown,
 ): Promise<
-  Array<{ consultantSharePaise: number; refundedShareAmount?: number | null }>
+  Array<{ expertSharePaise: number; refundedShareAmount?: number | null }>
 > {
   if (typeof tx.expertEarnings.findMany === "function") {
     return await tx.expertEarnings.findMany({
       where: { payoutId },
       select: {
-        consultantSharePaise: true,
+        expertSharePaise: true,
         refundedShareAmount: true,
       },
     });
@@ -2740,11 +2740,11 @@ async function loadCompletionEarningsForShortfall(
   if (
     Array.isArray(fallbackEarnings) &&
     fallbackEarnings.length > 0 &&
-    typeof (fallbackEarnings[0] as { consultantSharePaise?: unknown })
-      ?.consultantSharePaise === "number"
+    typeof (fallbackEarnings[0] as { expertSharePaise?: unknown })
+      ?.expertSharePaise === "number"
   ) {
     return fallbackEarnings as Array<{
-      consultantSharePaise: number;
+      expertSharePaise: number;
       refundedShareAmount?: number | null;
     }>;
   }
@@ -2851,8 +2851,7 @@ async function completeConsultantPayoutInTx(
   if (loaderAvailable) {
     const owedPaise = completionEarnings.reduce(
       (sum, e) =>
-        sum +
-        Math.max(0, e.consultantSharePaise - (e.refundedShareAmount ?? 0)),
+        sum + Math.max(0, e.expertSharePaise - (e.refundedShareAmount ?? 0)),
       0,
     );
     if (owedPaise < matched.amount) {
@@ -3038,7 +3037,7 @@ async function completeLocallyFailedPayoutInTx(
     include: { earnings: true },
   });
   const reattachedPaise = row.earnings.reduce(
-    (s, e) => s + Math.max(0, e.consultantSharePaise - e.refundedShareAmount),
+    (s, e) => s + Math.max(0, e.expertSharePaise - e.refundedShareAmount),
     0,
   );
   await completeConsultantPayoutInTx(tx, row);

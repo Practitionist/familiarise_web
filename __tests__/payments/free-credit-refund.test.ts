@@ -192,7 +192,7 @@ function freeCreditSettlement() {
       {
         id: "ce-1",
         expertProfileId: "cp-1",
-        consultantSharePaise: 80_000,
+        expertSharePaise: 80_000,
         refundedShareAmount: 0,
         status: "PENDING",
         payoutId: null,
@@ -515,7 +515,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
         {
           id: "ce-1",
           expertProfileId: "cp-1",
-          consultantSharePaise: 90_000,
+          expertSharePaise: 90_000,
           refundedShareAmount: 0,
           status: "PENDING",
           payoutId: null,
@@ -570,7 +570,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
         {
           id: "ce-paid",
           expertProfileId: "cp-1",
-          consultantSharePaise: 80_000,
+          expertSharePaise: 80_000,
           refundedShareAmount: 0,
           status: "PAID",
           payoutId: "payout-9",

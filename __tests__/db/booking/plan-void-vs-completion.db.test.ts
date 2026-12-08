@@ -90,7 +90,7 @@ async function seedPlan(shape: {
         paymentId: payment.id,
         grossAmount: BigInt(100_000),
         platformFeePaise: BigInt(20_000),
-        consultantSharePaise: BigInt(80_000),
+        expertSharePaise: BigInt(80_000),
         cycleOrdinal: k,
         status: "PENDING",
         holdUntil: k <= shape.stampedThrough ? STAMPED : null,

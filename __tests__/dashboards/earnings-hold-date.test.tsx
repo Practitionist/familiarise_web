@@ -51,7 +51,7 @@ const response = {
       payoutId: null,
       grossAmount: 1200,
       platformFeePaise: 200,
-      consultantSharePaise: 1000,
+      expertSharePaise: 1000,
       refundedShareAmount: 0,
       role: "OWNER",
       shareBps: 10000,

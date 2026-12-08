@@ -2034,9 +2034,9 @@ model BookingUtilization {
   // NOT the current RateCard — so a retroactively-changed rate card
   // doesn't rewrite history. A booking made yesterday at 85/10/5 still
   // settles at 85/10/5 even if the card was bumped to 80/15/5 today.
-  platformBpsAtBooking   Int?
-  orgBpsAtBooking        Int?
-  consultantBpsAtBooking Int?
+  platformBpsAtBooking Int?
+  orgBpsAtBooking      Int?
+  expertBpsAtBooking   Int? @map("consultantBpsAtBooking")
 
   // Reversal marker — set on refund. The row is never deleted; reversal
   // is expressed as an opposing UsageLedgerEntry plus this timestamp.
@@ -2168,9 +2168,9 @@ model RateCard {
   maxGrossPaise BigInt?
 
   // Basis points (sum = 10000). Integer math; no float drift.
-  platformBps   Int
-  orgBps        Int
-  consultantBps Int
+  platformBps Int
+  orgBps      Int
+  expertBps   Int @map("consultantBps")
 
   // Time-scoping: rate changes are modeled as a NEW RateCard row with
   // `effectiveFrom = now()` and a closing UPDATE on the previous card's
@@ -2248,22 +2248,22 @@ model OrganizationEarnings {
   role            EarningRole    @default(OWNER)
   cycleOrdinal    Int?
 
-  grossAmountPaise     BigInt
-  platformFeePaise     BigInt
-  orgSharePaise        BigInt
-  consultantSharePaise BigInt
-  refundedAmountPaise  BigInt   @default(0)
-  currency             Currency @default(INR)
+  grossAmountPaise    BigInt
+  platformFeePaise    BigInt
+  orgSharePaise       BigInt
+  expertSharePaise    BigInt   @map("consultantSharePaise")
+  refundedAmountPaise BigInt   @default(0)
+  currency            Currency @default(INR)
 
   // Rate-card snapshot applied at earnings creation. We persist both the
   // rate-card id and the exact bps used, so that a later bump to the card
   // (or a card deletion) cannot rewrite the split that was actually
   // applied. Payout reconciliation reads these fields, never the live
   // RateCard table.
-  rateCardIdApplied    String?
-  platformBpsApplied   Int?
-  orgBpsApplied        Int?
-  consultantBpsApplied Int?
+  rateCardIdApplied  String?
+  platformBpsApplied Int?
+  orgBpsApplied      Int?
+  expertBpsApplied   Int?    @map("consultantBpsApplied")
 
   status        EarningStatus
   holdUntil     DateTime?      @db.Timestamptz(3)
@@ -5197,23 +5197,23 @@ enum AppointmentsType {
 /// partial unique index is staged for the reset in prisma/sql/check-constraints.sql
 /// (doctrine section 6).
 model CancellationPolicy {
-  id                     String                   @id @default(uuid())
-  organization           Organization?            @relation("CancellationPolicyByOrg", fields: [organizationId], references: [id], onDelete: Cascade)
-  organizationId         String?
-  version                Int                      @default(1)
-  status                 CancellationPolicyStatus @default(ACTIVE)
+  id                 String                   @id @default(uuid())
+  organization       Organization?            @relation("CancellationPolicyByOrg", fields: [organizationId], references: [id], onDelete: Cascade)
+  organizationId     String?
+  version            Int                      @default(1)
+  status             CancellationPolicyStatus @default(ACTIVE)
   /// Basis points (repo integer convention: RateCard.platformBps, TdsRate.rateBps);
   /// the API speaks percent.
-  consultantInitiatedBps Int                      @default(10000)
+  expertInitiatedBps Int                      @default(10000) @map("consultantInitiatedBps")
   /// The org's prose policy at publication time, for the support trail; never read by
   /// the maths.
-  policyText             String?                  @db.Text
-  tiers                  CancellationPolicyTier[]
-  appointments           Appointment[]
-  publishedBy            User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
-  publishedByUserId      String?
-  createdAt              DateTime                 @default(now()) @db.Timestamptz(3)
-  archivedAt             DateTime?                @db.Timestamptz(3)
+  policyText         String?                  @db.Text
+  tiers              CancellationPolicyTier[]
+  appointments       Appointment[]
+  publishedBy        User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  publishedByUserId  String?
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  archivedAt         DateTime?                @db.Timestamptz(3)
 
   @@unique([organizationId, version])
   @@index([organizationId, status])
@@ -5226,7 +5226,7 @@ model CancellationPolicyTier {
   policy      CancellationPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
   policyId    String
   hoursBefore Int
-  /// 0-10000. Basis points for the same reason consultantInitiatedBps is.
+  /// 0-10000. Basis points for the same reason expertInitiatedBps is.
   refundBps   Int
 
   @@unique([policyId, hoursBefore])
@@ -6882,10 +6882,10 @@ model ExpertEarnings {
   payoutId        String?
 
   // Revenue breakdown (paise)
-  grossAmount          BigInt // Total sale price (paise)
-  platformFeePaise     BigInt // Platform cut (20%)
-  consultantSharePaise BigInt // Consultant cut (80%)
-  refundedShareAmount  BigInt @default(0) // Cumulative refunded amount in paise
+  grossAmount         BigInt // Total sale price (paise)
+  platformFeePaise    BigInt // Platform cut (20%)
+  expertSharePaise    BigInt @map("consultantSharePaise") // Consultant cut (80%)
+  refundedShareAmount BigInt @default(0) // Cumulative refunded amount in paise
 
   // Collaborator support
   role     EarningRole @default(OWNER)

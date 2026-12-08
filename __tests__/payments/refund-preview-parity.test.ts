@@ -292,7 +292,7 @@ function policyRow(policy: PolicyFixture) {
     id: "policy-1",
     organizationId: policy.organizationId ?? null,
     version: 1,
-    consultantInitiatedBps: Math.round(
+    expertInitiatedBps: Math.round(
       (policy.consultantInitiatedPct ?? 100) * 100,
     ),
     tiers: [...policy.tiers]

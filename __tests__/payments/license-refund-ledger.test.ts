@@ -71,7 +71,7 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
       {
         id: "earn-1",
         expertProfileId: CONSULTANT,
-        consultantSharePaise: CONSULTANT_SHARE,
+        expertSharePaise: CONSULTANT_SHARE,
         refundedShareAmount: 0,
         status: "PENDING",
         payoutId: null,
@@ -221,7 +221,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           id: "earn-1",
           expertProfileId: CONSULTANT,
-          consultantSharePaise: CONSULTANT_SHARE,
+          expertSharePaise: CONSULTANT_SHARE,
           refundedShareAmount: 0,
           status: "PAID",
           payoutId: "cpo-1",
