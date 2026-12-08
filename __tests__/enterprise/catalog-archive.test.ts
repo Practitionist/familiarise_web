@@ -104,8 +104,11 @@ describe("archived plans leave public discovery", () => {
       "app/api/plans/subscriptions/route.ts",
     ]) {
       const src = read(rel);
-      expect(src).toContain("oneOnOnePlanListWhere(");
+      expect(src).toContain("readOneOnOnePlanList(");
       expect(src).not.toContain("eventPlanDiscoverableWhere(");
     }
+    const list = read("lib/api/plans/one-on-one-plan-request.ts");
+    expect(list).toContain("oneOnOnePlanListWhere(");
+    expect(list).not.toContain("eventPlanDiscoverableWhere(");
   });
 });

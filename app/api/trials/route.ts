@@ -28,11 +28,8 @@ import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import {
-  resolveOrgScope,
-  scopeToPlanHostWhere,
-  scopeToWhereOrgId,
-} from "@/lib/api/scope/parse";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
@@ -146,31 +143,11 @@ export async function GET(request: NextRequest) {
     // #674 org-scope filter. Trial.organizationId is populated by
     // the backfill — keeps Acme-context views from leaking Zeta trial
     // bookings into the consultant's "Trials" tab.
-    const callerMemberships = await prisma.membership.findMany({
-      where: { userId: session.user.id, status: "ACTIVE" },
-      select: {
-        organizationId: true,
-        status: true,
-        role: true,
-        organization: { select: { status: true } },
-      },
+    const scopeResolution = await resolveCallerScope({
+      rawOrgScope: searchParams.get("orgScope"),
+      user: session.user,
     });
-    const scopeResolution = resolveOrgScope({
-      raw: searchParams.get("orgScope"),
-      memberships: callerMemberships,
-      userRole: session.user.role,
-      userId: session.user.id,
-      // Non-admin callers are already locked to their own
-      // consultant/learnerProfileId (lines 50-73), so `?orgScope=all`
-      // means "all of MY trials" — safe for any role.
-      allowAllForOwner: true,
-    });
-    if (!scopeResolution.ok) {
-      return NextResponse.json(
-        { error: scopeResolution.message, code: scopeResolution.code },
-        { status: scopeResolution.status },
-      );
-    }
+    if (!scopeResolution.ok) return scopeResolution.response;
 
     // The delivering side splits on the subscription plan's host org, like
     // every request; the learner side on the trial's own org tag.

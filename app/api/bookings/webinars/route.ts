@@ -1,19 +1,17 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+
 import { NextRequest, NextResponse } from "next/server";
-import { listDateFilterSchema } from "@/schemas/list-date-filter";
 import { Prisma } from "@prisma/client";
 import { transformNestedPlanTopics } from "@/lib/topics";
+import { requireApiAuth } from "@/lib/auth-helpers";
+import { scopeToPlanHostWhere } from "@/lib/api/scope/parse";
 import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
-import { resolveOrgScope, scopeToPlanHostWhere } from "@/lib/api/scope/parse";
+  HOST_WITH_CONTACT,
+  learnerLiveSeat,
+  occurrenceBetween,
+  readEventListQuery,
+} from "@/lib/api/bookings/event-list-query";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 
 /** The unscheduled side list is a to-do list, not a history. */
@@ -27,123 +25,31 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    let learnerProfileId = searchParams.get("learnerProfileId");
-    let consultantProfileId = searchParams.get("consultantProfileId");
-
-    // IDOR protection: non-privileged users can only request their own profile's data
-    if (!isPrivileged(session.user.role)) {
-      if (
-        learnerProfileId &&
-        session.user.learnerProfileId !== learnerProfileId
-      ) {
-        return forbiddenResponse(
-          "You can only view your own enrolled webinars",
-        );
-      }
-      if (
-        consultantProfileId &&
-        session.user.consultantProfileId !== consultantProfileId
-      ) {
-        return forbiddenResponse("You can only view your own webinars");
-      }
-      // No-filter fallthrough guard: auto-fill from session so the unfiltered else
-      // branch is never reached by non-privileged users with no params supplied.
-      if (!learnerProfileId && !consultantProfileId) {
-        if (session.user.learnerProfileId) {
-          learnerProfileId = session.user.learnerProfileId;
-        } else if (session.user.consultantProfileId) {
-          consultantProfileId = session.user.consultantProfileId;
-        } else {
-          // User has no profile (e.g. incomplete onboarding) — must not reach unfiltered query
-          return forbiddenResponse(
-            "You are not authorized to view webinars without a profile",
-          );
-        }
-      }
-    }
-    const startDateStr = searchParams.get("startDate");
-    const endDateStr = searchParams.get("endDate");
-    // The Appointments tab's side list: live runs that still have no sessions.
-    const unscheduled = searchParams.get("unscheduled") === "1";
-    // #1592 A-P1-04 — an unparsable date used to reach Prisma as Invalid Date
-    // and 500; the ISO schema also refuses a real-looking 2026-02-30.
-    const dateRange = listDateFilterSchema.safeParse({
+    const query = await readEventListQuery({
+      searchParams,
+      user: session.user,
+      noun: "webinars",
+      refuseDatesOnUnscheduled: true,
+    });
+    if (!query.ok) return query.response;
+    const {
+      learnerProfileId,
+      consultantProfileId,
       startDateStr,
       endDateStr,
-    });
-    if (!dateRange.success) {
-      return NextResponse.json(
-        {
-          error:
-            dateRange.error.issues[0]?.message ??
-            "startDate and endDate must be valid ISO 8601 date-times",
-          code: "INVALID_DATE",
-        },
-        { status: 400 },
-      );
-    }
+      unscheduled,
+      scope,
+    } = query;
 
-    // The unscheduled list holds runs with no sessions, which no date range can match.
-    if (unscheduled && (startDateStr || endDateStr)) {
-      return NextResponse.json(
-        {
-          error:
-            "Unscheduled webinars have no dates, so they can't be filtered by a date range. Clear the dates and try again.",
-          code: "INVALID_QUERY",
-        },
-        { status: 400 },
-      );
-    }
-
-    // Org-scope filter — Webinar rows don't carry organizationId directly;
-    // attribution lives on the parent WebinarPlan (per
-    // `docs/enterprise/30-programs-and-lifecycle/05-public-pages-and-discovery.md`
-    // — plans with `organizationId` set are the org's catalog). So we
-    // filter via the `webinarPlan.organizationId` relation.
-    const callerMemberships = await prisma.membership.findMany({
-      where: { userId: session.user.id, status: "ACTIVE" },
-      select: {
-        organizationId: true,
-        status: true,
-        role: true,
-        organization: { select: { status: true } },
-      },
-    });
-    const scopeResolution = resolveOrgScope({
-      raw: searchParams.get("orgScope"),
-      memberships: callerMemberships,
-      userRole: session.user.role,
-      userId: session.user.id,
-      // Self-scoped: non-admin callers are already locked to their own
-      // consultant/learnerProfileId above, so `?orgScope=all` means
-      // "all of MY webinars" — safe for any role.
-      allowAllForOwner: true,
-    });
-    if (!scopeResolution.ok) {
-      return NextResponse.json(
-        { error: scopeResolution.message, code: scopeResolution.code },
-        { status: scopeResolution.status },
-      );
-    }
+    // Rows carry no organizationId of their own: the org is the plan's, so the scope filters through the plan relation.
     const webinarPlanOrgWhere: Prisma.WebinarPlanWhereInput | undefined =
-      scopeToPlanHostWhere(scopeResolution.scope);
+      scopeToPlanHostWhere(scope);
 
     let webinars;
 
     const dateFilter =
       startDateStr && endDateStr
-        ? {
-            appointment: {
-              occurrences: {
-                some: {
-                  startsAt: {
-                    gte: new Date(startDateStr),
-                    lte: new Date(endDateStr),
-                  },
-                },
-              },
-            },
-          }
+        ? { appointment: occurrenceBetween(startDateStr, endDateStr) }
         : {};
 
     if (learnerProfileId) {
@@ -152,36 +58,14 @@ export async function GET(request: NextRequest) {
           ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
           OR: [
             // Get webinars where consultee is registered through appointments
-            {
-              appointment: {
-                participants: {
-                  some: {
-                    ...liveParticipant(),
-                    ...NOT_COLLABORATOR_ROW,
-                    user: { learnerProfile: { id: learnerProfileId } },
-                  },
-                },
-              },
-            },
+            { appointment: learnerLiveSeat(learnerProfileId) },
           ],
           ...dateFilter,
         },
         include: {
           webinarPlan: {
             include: {
-              expertProfile: {
-                select: {
-                  ...consultantPublicScalars,
-                  user: {
-                    select: {
-                      id: true,
-                      name: true,
-                      email: true,
-                      image: true,
-                    },
-                  },
-                },
-              },
+              expertProfile: HOST_WITH_CONTACT,
               topics: true,
             },
           },
@@ -211,16 +95,7 @@ export async function GET(request: NextRequest) {
       };
 
       if (startDateStr && endDateStr) {
-        whereClause.appointment = {
-          occurrences: {
-            some: {
-              startsAt: {
-                gte: new Date(startDateStr),
-                lte: new Date(endDateStr),
-              },
-            },
-          },
-        };
+        whereClause.appointment = occurrenceBetween(startDateStr, endDateStr);
       }
 
       webinars = await prisma.webinar.findMany({
