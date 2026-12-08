@@ -48,7 +48,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 ### Architecture
 
 - [distributed-systems-explained.md](./architecture/distributed-systems-explained.md) - Redis distributed locking and caching implementation
-- [2026-12-08-role-split-platform-role-persona-seat.md](./decisions/2026-12-08-role-split-platform-role-persona-seat.md) - The role split design (proposed): `PlatformRole` keeps platform authority, expert and learner personas come from profiles, `OrgRole` is a ladder with a seat; live counts, the check-by-check mapping, the cutover migration, the test plan and ten owner decisions
+- [2026-12-08-role-split-platform-role-persona.md](./decisions/2026-12-08-role-split-platform-role-persona.md) - The role split (accepted, not built): `PlatformRole` keeps platform authority (`USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), expert and learner personas come from profiles, `OrgRole` is a ladder with a `persona` on the membership; live counts, the check-by-check mapping, the cutover migration, the implementation order, the test plan and the ten decisions
 
 ---
 
