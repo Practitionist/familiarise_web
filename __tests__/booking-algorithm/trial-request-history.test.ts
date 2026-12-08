@@ -38,7 +38,7 @@ jest.mock("../../utils/appointmentlock", () =>
 type TrialRow = {
   id: string;
   status: TrialStatus;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   consultantProfileId: string;
   appointmentId: string | null;
   requestedAt: Date;
@@ -53,7 +53,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(
         async (args: {
           where: {
-            consulteeProfileId: string;
+            learnerProfileId: string;
             consultantProfileId: string;
             status: { in: TrialStatus[] };
           };
@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => {
         }) => {
           const hit = stored.find(
             (row) =>
-              row.consulteeProfileId === args.where.consulteeProfileId &&
+              row.learnerProfileId === args.where.learnerProfileId &&
               row.consultantProfileId === args.where.consultantProfileId &&
               args.where.status.in.includes(row.status),
           );
@@ -130,7 +130,7 @@ function storedTrial(status: TrialStatus): TrialRow {
   return {
     id: `trial-${status.toLowerCase()}`,
     status,
-    consulteeProfileId: CONSULTEE,
+    learnerProfileId: CONSULTEE,
     consultantProfileId: CONSULTANT,
     appointmentId: `apt-${status.toLowerCase()}`,
     requestedAt: new Date("2026-11-01T10:00:00.000Z"),
@@ -141,7 +141,7 @@ function request() {
   return new Request("http://localhost/api/trials", {
     method: "POST",
     body: JSON.stringify({
-      consulteeProfileId: CONSULTEE,
+      learnerProfileId: CONSULTEE,
       consultantProfileId: CONSULTANT,
       subscriptionPlanId: PLAN,
       slot: pickedSlot,
@@ -156,7 +156,7 @@ beforeEach(() => {
     user: {
       id: "user-1",
       role: "CONSULTEE",
-      consulteeProfileId: CONSULTEE,
+      learnerProfileId: CONSULTEE,
     },
   });
   (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue({

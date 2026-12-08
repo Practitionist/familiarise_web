@@ -47,7 +47,7 @@ async function seedPaid(
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -241,7 +241,7 @@ describe("a voided session whose verdict is not yet confirmed", () => {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId: host.consultantProfileId,
       name: "Host",
     };
@@ -297,7 +297,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
     sessionUser.current = {
       id: buyer.userId,
       role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };
@@ -380,7 +380,7 @@ describe("discount use on an unpaid end", () => {
     sessionUser.current = {
       id: buyer.userId,
       role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };

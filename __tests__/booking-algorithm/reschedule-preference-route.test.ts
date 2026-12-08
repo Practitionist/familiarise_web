@@ -69,7 +69,7 @@ function consulteeSession() {
       name: "John Doe",
       role: "CONSULTEE",
       consultantProfileId: null,
-      consulteeProfileId: "ce-001",
+      learnerProfileId: "ce-001",
     },
   };
 }

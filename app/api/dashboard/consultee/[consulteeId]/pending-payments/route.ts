@@ -39,7 +39,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own pending payments");
     }
@@ -231,7 +231,7 @@ export async function GET(
       prisma.trial.findMany({
         relationLoadStrategy: "join",
         where: {
-          consulteeProfileId: consulteeId,
+          learnerProfileId: consulteeId,
           status: TrialStatus.AWAITING_PAYMENT,
         },
         select: {

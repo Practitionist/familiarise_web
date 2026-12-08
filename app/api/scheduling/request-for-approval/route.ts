@@ -634,7 +634,7 @@ export async function POST(req: NextRequest) {
                 session.user.id,
                 consultationPlan.consultantProfile.user.id,
               ],
-              consulteeProfileId: learnerProfile.id,
+              learnerProfileId: learnerProfile.id,
               organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });

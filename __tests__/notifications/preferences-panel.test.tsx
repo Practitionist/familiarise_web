@@ -18,7 +18,7 @@ type SessionUser = {
   id: string;
   role?: string;
   consultantProfileId?: string;
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   organizationMemberships?: { organizationName: string }[];
 };
 
@@ -133,7 +133,7 @@ it.each([
 );
 
 it("has no marketing switch and points marketing to the consent section", async () => {
-  mockUser = { id: "u1", role: "CONSULTEE", consulteeProfileId: "ce1" };
+  mockUser = { id: "u1", role: "CONSULTEE", learnerProfileId: "ce1" };
   renderPanel();
   await screen.findByRole("switch", { name: "Optional notifications" });
   expect(screen.queryByRole("switch", { name: /marketing/i })).toBeNull();

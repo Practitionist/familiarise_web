@@ -27,14 +27,14 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    let consulteeProfileId = searchParams.get("consulteeProfileId");
+    let learnerProfileId = searchParams.get("learnerProfileId");
     let consultantProfileId = searchParams.get("consultantProfileId");
 
     // IDOR protection: non-privileged users can only request their own profile's data
     if (!isPrivileged(session.user.role)) {
       if (
-        consulteeProfileId &&
-        session.user.consulteeProfileId !== consulteeProfileId
+        learnerProfileId &&
+        session.user.learnerProfileId !== learnerProfileId
       ) {
         return forbiddenResponse("You can only view your own enrolled classes");
       }
@@ -46,9 +46,9 @@ export async function GET(request: NextRequest) {
       }
       // No-filter fallthrough guard: auto-fill from session so the unfiltered else
       // branch is never reached by non-privileged users with no params supplied.
-      if (!consulteeProfileId && !consultantProfileId) {
-        if (session.user.consulteeProfileId) {
-          consulteeProfileId = session.user.consulteeProfileId;
+      if (!learnerProfileId && !consultantProfileId) {
+        if (session.user.learnerProfileId) {
+          learnerProfileId = session.user.learnerProfileId;
         } else if (session.user.consultantProfileId) {
           consultantProfileId = session.user.consultantProfileId;
         } else {
@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       userRole: session.user.role,
       userId: session.user.id,
       // Self-scoped: non-admin callers are already locked to their own
-      // consultant/consulteeProfileId above, so `?orgScope=all` means
+      // consultant/learnerProfileId above, so `?orgScope=all` means
       // "all of MY classes" — safe for any role.
       allowAllForOwner: true,
     });
@@ -127,7 +127,7 @@ export async function GET(request: NextRequest) {
           }
         : {};
 
-    if (consulteeProfileId) {
+    if (learnerProfileId) {
       classes = await prisma.class.findMany({
         where: {
           ...(classPlanOrgWhere && { classPlan: classPlanOrgWhere }),
@@ -139,7 +139,7 @@ export async function GET(request: NextRequest) {
                   some: {
                     ...liveParticipant(),
                     ...NOT_COLLABORATOR_ROW,
-                    user: { learnerProfile: { id: consulteeProfileId } },
+                    user: { learnerProfile: { id: learnerProfileId } },
                   },
                 },
               },
@@ -176,7 +176,7 @@ export async function GET(request: NextRequest) {
               // A group appointment carries every attendee's Payment; return only this consultee's.
               payment: {
                 where: {
-                  user: { learnerProfile: { id: consulteeProfileId } },
+                  user: { learnerProfile: { id: learnerProfileId } },
                 },
               },
             },

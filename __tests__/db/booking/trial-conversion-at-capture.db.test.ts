@@ -49,7 +49,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   });
   const trial = await prisma.trial.create({
     data: {
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
       subscriptionPlanId: plan.id,
       status: "COMPLETED",
