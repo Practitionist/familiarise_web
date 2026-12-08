@@ -49,6 +49,17 @@ objects live in checked-in SQL and are applied and asserted by scripts.
 | `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
 | `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
 
+Every function in the sidecars ends `SET search_path = public, pg_temp`, helpers
+as well as trigger functions. A function without it resolves bare names through
+the caller's path, where the session's temporary schema comes first, so any
+connection could shadow `"Payment"` with a temporary table; `pg_temp` last is the
+PostgreSQL manual's pattern. `__tests__/db/sidecar-search-path.db.test.ts` fails the
+DB tier on an unpinned function, and a test that exercises a sidecar function
+writes real rows in a rolled-back transaction, never temporary stand-ins. A
+`DROP ... IF EXISTS` stays only while the same file recreates the object or the
+live database may still hold it. Record:
+`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
+
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
 
@@ -113,6 +124,12 @@ reads as already past. Join loading
 offset, so on a non-UTC session it disagrees with query loading for the same
 column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
 private connection to the disposable database.
+
+Raw SQL that names a calendar day must not depend on the column's type. The
+shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
+column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
+Go through the epoch instead, as `istDayOf` in `lib/backoffice/job-run-metrics.ts`
+does, so the reader survives the `timestamptz` cutover unchanged.
 
 Three pieces set and check it.
 
