@@ -19,205 +19,151 @@ export interface PlannedMigration {
   takes: string[];
 }
 
+/**
+ * Parse a `takes` block: one `kind: name name …` line per key kind, read as `kind:name` keys.
+ * A continuation line without a `kind:` prefix carries on the kind above it.
+ */
+function keys(block: string): string[] {
+  let kind = "";
+  return block.split("\n").flatMap((line) => {
+    const m = /^\s*(\w+):(.*)$/.exec(line);
+    if (m) kind = m[1];
+    const names = (m ? m[2] : line).trim();
+    return names ? names.split(/\s+/).map((n) => `${kind}:${n}`) : [];
+  });
+}
+
 /** Apply order: the generated baseline, then everything the sidecars hold. */
 export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
   {
     folder: "0_baseline",
     purpose:
       "Tables, enums, keys and schema-declared indexes, from migrate diff --from-empty.",
-    takes: [
-      "file:reconciliation-cursors.sql",
-      "file:support-auto-close-progress.sql",
-    ],
+    takes: keys(`
+    file: reconciliation-cursors.sql support-auto-close-progress.sql
+    `),
   },
   {
     folder: "0_baseline_01_data_api_lockdown",
     purpose:
       "The Data API roles get no grant on public, and the export ledger is RLS-locked.",
-    takes: ["grants:public", "file:org-data-export-artifacts.sql"],
+    takes: keys(`
+    grants: public
+    file: org-data-export-artifacts.sql
+    `),
   },
   {
     folder: "0_baseline_02_extensions",
     purpose:
       "btree_gist, in the extensions schema, for the overlap exclusions.",
-    takes: ["extension:btree_gist"],
+    takes: keys(`
+    extension: btree_gist
+    `),
   },
   {
     folder: "0_baseline_03_uuidv7",
     purpose: "uuidv7() for raw-SQL inserts that mint row ids.",
-    takes: ["file:uuidv7.sql"],
+    takes: keys(`
+    file: uuidv7.sql
+    `),
   },
   {
     folder: "0_baseline_04_booking_guards",
     purpose:
       "Plans, appointments, occurrences, seats, collaborators and their overlap backstops.",
-    takes: [
-      "relation:Appointment",
-      "relation:AppointmentDocument",
-      "relation:AppointmentFeedback",
-      "relation:AppointmentOccurrence",
-      "relation:AppointmentWaitlist",
-      "relation:BookingStatusHistory",
-      "relation:CancellationPolicy",
-      "relation:Class",
-      "relation:ClassPlan",
-      "relation:Collaborator",
-      "relation:ConsultantProfile",
-      "relation:Consultation",
-      "relation:ConsultationPlan",
-      "relation:Meeting",
-      "relation:PlanEndChoice",
-      "relation:PlanMaterial",
-      "relation:Recording",
-      "relation:RegularTime",
-      "relation:Subscription",
-      "relation:SubscriptionPlan",
-      "relation:Trial",
-      "relation:Webinar",
-      "relation:WebinarPlan",
-      "function:assert_booking_status_history_immutable",
-      "function:assert_collaborator_plan_caps",
-      "function:assert_collaborator_transition",
-    ],
+    takes: keys(`
+    relation: Appointment AppointmentDocument AppointmentFeedback
+      AppointmentOccurrence AppointmentWaitlist BookingStatusHistory
+      CancellationPolicy Class ClassPlan Collaborator ConsultantProfile Consultation
+      ConsultationPlan Meeting PlanEndChoice PlanMaterial Recording RegularTime
+      Subscription SubscriptionPlan Trial Webinar WebinarPlan
+    function: assert_booking_status_history_immutable assert_collaborator_plan_caps
+      assert_collaborator_transition
+    `),
   },
   {
     folder: "0_baseline_05_payment_guards",
     purpose:
       "Payments, legs, refunds, parked captures, pricing and discounts, and their sum backstops.",
-    takes: [
-      "relation:ConsultantFeeWaiver",
-      "relation:DiscountCode",
-      "relation:Dispute",
-      "relation:ParkedCapture",
-      "relation:ParkedCaptureRefund",
-      "relation:Payment",
-      "relation:PaymentLeg",
-      "relation:PlatformFeeSchedule",
-      "relation:RateCard",
-      "relation:ReferralCredit",
-      "relation:ReferralCreditUsage",
-      "relation:ReferralProgramConfig",
-      "relation:Refund",
-      "relation:WalletTopUp",
-      "function:assert_parked_capture_identity_fixed",
-      "function:assert_parked_capture_refund_fixed",
-      "function:assert_parked_capture_refunded_sum",
-      "function:assert_payment_legs_ok",
-      "function:assert_payment_legs_on_leg_write",
-      "function:assert_payment_legs_on_payment_update",
-      "function:assert_payment_refunds_on_write",
-      "function:assert_payment_refunds_within_amount",
-    ],
+    takes: keys(`
+    relation: ConsultantFeeWaiver DiscountCode Dispute ParkedCapture
+      ParkedCaptureRefund Payment PaymentLeg PlatformFeeSchedule RateCard
+      ReferralCredit ReferralCreditUsage ReferralProgramConfig Refund WalletTopUp
+    function: assert_parked_capture_identity_fixed
+      assert_parked_capture_refund_fixed assert_parked_capture_refunded_sum
+      assert_payment_legs_ok assert_payment_legs_on_leg_write
+      assert_payment_legs_on_payment_update assert_payment_refunds_on_write
+      assert_payment_refunds_within_amount
+    `),
   },
   {
     folder: "0_baseline_06_ledger_guards",
     purpose:
       "The double-entry ledger: balanced transactions and append-only entries.",
-    takes: [
-      "relation:LedgerAccount",
-      "relation:LedgerEntry",
-      "relation:LedgerTransaction",
-      "function:assert_ledger_entry_immutable",
-      "function:assert_ledger_transaction_immutable",
-      "function:assert_ledger_txn_balanced",
-    ],
+    takes: keys(`
+    relation: LedgerAccount LedgerEntry LedgerTransaction
+    function: assert_ledger_entry_immutable assert_ledger_transaction_immutable
+      assert_ledger_txn_balanced
+    `),
   },
   {
     folder: "0_baseline_07_earnings_tax_guards",
     purpose: "Earnings, holds, payouts, TDS, invoices and credit notes.",
-    takes: [
-      "relation:ConsultantEarnings",
-      "relation:ConsultantPayout",
-      "relation:ConsumerCreditNote",
-      "relation:ConsumerInvoice",
-      "relation:CreditNote",
-      "relation:EarningsHold",
-      "relation:InvoiceLineItem",
-      "relation:OrganizationEarnings",
-      "relation:OrganizationInvoice",
-      "relation:OrganizationPayout",
-      "relation:TDSRecord",
-      "relation:TdsAdjustment",
-      "relation:TdsRate",
-    ],
+    takes: keys(`
+    relation: ConsultantEarnings ConsultantPayout ConsumerCreditNote ConsumerInvoice
+      CreditNote EarningsHold InvoiceLineItem OrganizationEarnings
+      OrganizationInvoice OrganizationPayout TDSRecord TdsAdjustment TdsRate
+    `),
   },
   {
     folder: "0_baseline_08_organisation_guards",
     purpose:
       "Organisations: billing accounts, contracts, seats, credit pools, usage, invitations and SSO.",
-    takes: [
-      "relation:BillingAccount",
-      "relation:Contract",
-      "relation:CreditPoolConfig",
-      "relation:LicensedSeatConfig",
-      "relation:OverageEvent",
-      "relation:ProgramAssignment",
-      "relation:PurchaseOrder",
-      "relation:UsageLedgerEntry",
-      "relation:invitations",
-      "relation:org_domain_claims",
-      "relation:organizations",
-      "relation:ssoProvider",
-      "function:assert_usage_ledger_entry_immutable",
-    ],
+    takes: keys(`
+    relation: BillingAccount Contract CreditPoolConfig LicensedSeatConfig
+      OverageEvent ProgramAssignment PurchaseOrder UsageLedgerEntry invitations
+      org_domain_claims organizations ssoProvider
+    function: assert_usage_ledger_entry_immutable
+    `),
   },
   {
     folder: "0_baseline_09_digital_product_guards",
     purpose: "Digital products, assets, prices, purchases and reviews.",
-    takes: [
-      "relation:DigitalProduct",
-      "relation:DigitalProductAsset",
-      "relation:DigitalProductPriceChange",
-      "relation:DigitalProductPurchase",
-      "relation:DigitalProductReview",
-      "relation:DigitalProductReviewRevision",
-      "function:assert_digital_product_review_purchase_matches",
-    ],
+    takes: keys(`
+    relation: DigitalProduct DigitalProductAsset DigitalProductPriceChange
+      DigitalProductPurchase DigitalProductReview DigitalProductReviewRevision
+    function: assert_digital_product_review_purchase_matches
+    `),
   },
   {
     folder: "0_baseline_10_support_trust_guards",
     purpose:
       "Support cases, decisions and chat access, moderation, reviews, erasure and incidents.",
-    takes: [
-      "relation:ConsultantReview",
-      "relation:ConsultantReviewRevision",
-      "relation:ErasureRequest",
-      "relation:ModerationAction",
-      "relation:ModerationReport",
-      "relation:PlatformIncident",
-      "relation:SupportCase",
-      "relation:SupportCaseAttachment",
-      "relation:SupportCaseChatAccess",
-      "relation:SupportCaseDecision",
-      "relation:SupportCaseSubject",
-      "relation:SupportFinancialRecommendation",
-      "function:assert_review_revision_immutable",
-      "function:assert_support_chat_access_append_only",
-      "function:assert_support_decision_immutable",
-    ],
+    takes: keys(`
+    relation: ConsultantReview ConsultantReviewRevision ErasureRequest
+      ModerationAction ModerationReport PlatformIncident SupportCase
+      SupportCaseAttachment SupportCaseChatAccess SupportCaseDecision
+      SupportCaseSubject SupportFinancialRecommendation
+    function: assert_review_revision_immutable
+      assert_support_chat_access_append_only assert_support_decision_immutable
+    `),
   },
   {
     folder: "0_baseline_11_platform_guards",
     purpose:
       "Jobs, outbox, failed email, webhooks, admin runs, uploads, onboarding and video config.",
-    takes: [
-      "relation:AdminRunRequest",
-      "relation:FailedEmail",
-      "relation:FailedEmailBatch",
-      "relation:MultipartUpload",
-      "relation:NotificationOutbox",
-      "relation:PlatformVideoConfig",
-      "relation:StreamRevocationRetry",
-      "relation:SystemJobExecution",
-      "relation:WebhookEvent",
-      "relation:onboarding_drafts",
-      "relation:ops_action_proposals",
-    ],
+    takes: keys(`
+    relation: AdminRunRequest FailedEmail FailedEmailBatch MultipartUpload
+      NotificationOutbox PlatformVideoConfig StreamRevocationRetry
+      SystemJobExecution WebhookEvent onboarding_drafts ops_action_proposals
+    `),
   },
   {
     folder: "0_baseline_12_analytics_views",
     purpose: "The read-only demand view, off the Data API.",
-    takes: ["relation:demand"],
+    takes: keys(`
+    relation: demand
+    `),
   },
 ];
 
