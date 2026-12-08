@@ -417,12 +417,9 @@ function RecordBreachStep({
         if (step === "board-report" && !dpbReference) {
           throw new Error("Enter the Board's acknowledgement reference.");
         }
+        const boardDetail = dpbReference ? { dpbReference } : {};
         const detail =
-          step === "people"
-            ? { channel, note: reason }
-            : dpbReference
-              ? { dpbReference }
-              : {};
+          step === "people" ? { channel, note: reason } : boardDetail;
         await postJson(
           `/api/admin/data-breaches/${breach.id}`,
           { step, notifiedAt: notifiedAt.toISOString(), reason, ...detail },
