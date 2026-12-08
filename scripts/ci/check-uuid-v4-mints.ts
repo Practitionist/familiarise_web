@@ -7,6 +7,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
+import { gitBin } from "./git-bin";
+
 const SELF = "scripts/ci/check-uuid-v4-mints.ts";
 
 export const V4_MINT =
@@ -235,7 +237,7 @@ export function findV4Violations(
 }
 
 export function scanRepo(): Map<string, string> {
-  const listed = execFileSync("git", ["ls-files", "-z"], {
+  const listed = execFileSync(gitBin(), ["ls-files", "-z"], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
