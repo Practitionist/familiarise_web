@@ -33,13 +33,13 @@ Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 - **`DROP NOT NULL` is allowed.** It relaxes a rule, and it is the expand step of every column removal.
 - **A same-file replacement is allowed.** A file that drops a constraint, index, trigger, view, function or policy and creates the same name again is replacing it. This is the idempotent shape of every guard migration, for example `DROP CONSTRAINT IF EXISTS "c", ADD CONSTRAINT "c" CHECK (…)`.
 - **Function bodies are not classified.** A body runs only when it is called. A `DO` block's body runs at once, so it is read.
-- **Literals are blanked before matching.** A comment such as `'we DROP this later'` is not DDL.
+- **Literals and comments are blanked before matching, inside a `DO` body too.** A comment such as `'we DROP this later'` is not DDL, and neither is the `RAISE EXCEPTION '… drop the invalid index concurrently …'` in `prisma/sql/support-auto-close-progress.sql`'s index-validity check, which the first version of the gate refused. `E''` escapes and nested dollar strings are blanked too, and quoted identifiers are kept, because they name real objects.
 
 **Reviewed exceptions.** `scripts/ci/migration-ddl-exceptions.json` lists the exceptions as objects with three fields: `migration` (the folder), `statement` (the statement as written; whitespace is collapsed before comparing) and `reason` (at least 20 characters). Its schema is a zod parse in the script. An exception that matches no destructive statement fails the check, so the list cannot go stale. A provable widening, such as `varchar(40)` to `text`, belongs here.
 
 **What the gate cannot see.** It cannot see a tightened `CHECK` predicate or a tightened guard function body, because both are a re-creation under the same name. Review reads those.
 
-**Proof.** `__tests__/db/migration-gates.test.ts` was written first and run against the salvaged gate: the unsuffixed `DROP COLUMN` and all 15 other new cases failed, and the 10 salvaged cases passed. The same test is green on the finished gate.
+**Proof.** `__tests__/db/migration-gates.test.ts` was written first and run against the salvaged gate: the unsuffixed `DROP COLUMN` and all 15 other new cases failed, and the 10 salvaged cases passed. The same test is green on the finished gate. The `DO`-body literal cases (the verbatim index check, a `RAISE` naming rename, truncate and execute, comments, an `E''` string and a nested dollar string) failed 4 of 4 before the fix; the pin that a real `DROP COLUMN` beside such a literal is still refused passed before and after.
 
 ### 2. Ordering: migrate first, then build, and the build refuses to run ahead
 
@@ -108,7 +108,11 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
   - keep `check-db-sidecars.ts`, which already fails when the session, database or role zone is not UTC.
 - **The UTC step stays owner-run on the new project.** The step is `ALTER DATABASE … SET timezone TO 'UTC'`, followed by three read-only checks: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Its place in the order is in `runbook-cutover.md`.
 
-### 6. The refund cap
+### 6. Every sidecar statement has a planned migration
+
+`scripts/db/cutover-migration-plan.ts` assigns each `prisma/sql` statement to one of twelve migrations after `0_baseline`, folds the schema-declared rollout files into the baseline, and keeps `database-settings.sql` as the owner's step. A unit test fails an unplaced statement or a new file, so a sidecar added before the cutover arrives with its place; the DB tier runs each rendered file on Postgres 17 and rolls it back. Nothing is written to `prisma/migrations`. The table and hand edits: `docs/prisma/03-sidecars-to-migrations-plan.md`.
+
+### 7. The refund cap
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.
 
@@ -119,7 +123,7 @@ These items belong to later cutover pull requests:
 - `0_baseline`, generated last, after renames C and D;
 - the `REVOKE` of the Data API grants;
 - `btree_gist` in the `extensions` schema;
-- the domain guard migrations;
+- the domain guard migrations as files (their placement and renderer are rule 6);
 - the deletion of `db push`, the `db:*` push scripts and `prisma/sql`;
 - the history-replaying `scripts/db/sidecar-objects.ts`, which lands with that deletion, when its callers switch;
 - the rewrite of root `AGENTS.md` section 2.3 and `prisma/AGENTS.md`;

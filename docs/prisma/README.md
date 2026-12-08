@@ -9,13 +9,14 @@ depends on whether you are reasoning generally or working in this repository.
 
 The numeric prefixes are reading order, following the convention used elsewhere
 under `docs/`. They run from orientation through general reference to the
-launch plan.
+launch plan and its sidecar inventory.
 
 | Document                                    | What it is                                                                                                                                                                                                                                      | Read it when                                                                                                               |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `00-schema-map.md`                          | Twenty-four domain diagrams of the Prisma schema, plus the enum reference table.                                                                                                                                                                | Orienting in an unfamiliar part of the schema, or tracing how two models relate.                                           |
 | `01-migrations-guide.md`                    | The general-purpose reference for Prisma Migrate — every command, safe and dangerous operations, expand and contract, drift, rollback, troubleshooting. Written against a fictional schema so it stays portable.                                | You need to know what a Prisma command does, or how a class of change is handled in general.                               |
 | `02-schema-freeze-and-migration-cutover.md` | The pre-launch plan: freeze the schema shape, baseline the live database, fold the SQL sidecars into migrations, split dev from prod, the CI drift gate, post-launch expand and contract, and the table of freeze candidates the owner decides. | You are planning or running the cutover, deciding whether a column survives the freeze, or asking why `db push` is banned. |
+| `03-sidecars-to-migrations-plan.md`         | Where each `prisma/sql` statement lands in the twelve migrations after `0_baseline`, the rules they meet, the cutover-day render command and hand edits, and what is still unproven.                                                            | You are adding or changing a sidecar before the cutover, or generating the history on cutover day.                         |
 
 ## The one thing to know first
 

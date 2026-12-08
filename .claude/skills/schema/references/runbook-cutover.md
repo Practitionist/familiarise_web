@@ -54,11 +54,16 @@ operational order.
    this rehearsal on every Prisma bump.
 7. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    idempotent migrations.** Baseline with `migrate diff --from-empty --to-schema`
-   (`prisma-mechanics.md`), after renames C and D. Add one migration per sidecar
-   object group after it (`sidecars-as-migrations.md`). Each file is
+   (`prisma-mechanics.md`), after renames C and D. Then render the twelve
+   domain migrations that follow it with
+   `node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations`
+   and make the six hand edits in
+   `docs/prisma/03-sidecars-to-migrations-plan.md`, section 6. Each file is
    `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, and every trigger function
    pins `search_path`; `check-migrations.ts` fails the pull request otherwise.
    The refund-cap trigger carries its tightened body from the first migration.
+   The planner's unit test has kept every sidecar statement placed since the
+   tooling pull request, so the render needs no inventory work on the day.
 8. **Create the production project in Mumbai, empty. [O]** Production is the
    new project, built from the history; today's shared project becomes
    development and previews (`docs/deployment/db-split-plan.md`). Nothing is

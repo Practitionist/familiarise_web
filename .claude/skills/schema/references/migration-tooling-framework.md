@@ -142,7 +142,10 @@ Three readings keep the gate usable:
   (the idempotent shape of a constraint or trigger migration). Only real DDL
   counts as the re-creation, never a comment or a string.
 - Function bodies are not classified, because they run only when called; a
-  `DO` block runs at once, so its body is.
+  `DO` block runs at once, so its body is. Only its executable words count:
+  string literals (including `E''` escapes and nested dollar strings) and
+  comments are blanked first, so `RAISE EXCEPTION '… drop the invalid index …'`
+  is not a `DROP`, while a real `ALTER TABLE … DROP COLUMN` beside it still is.
 
 **Reviewed exceptions.** A JSON list of `{ migration, statement, reason }`,
 validated by a schema, lets a provably safe destructive statement through (a
@@ -277,7 +280,58 @@ sequenceDiagram
 4. Create the environments (or choose the dispatch-only alternative) and their
    secrets: the database URL, the build hook, and the identifier variable.
 5. Write the first migration as the baseline of the existing schema, wrapped
-   like every other file.
+   like every other file. If the database also carries hand-applied SQL the
+   schema file cannot express (CHECKs, triggers, views, grants), convert it as
+   section 8 describes.
 6. Re-run a rehearsal on a throwaway database on every migration-tool upgrade:
    deploy from empty, a pending-only status, a failed migration and its
    recovery, an unreachable database.
+
+## 8. Converting hand-applied SQL into the first migrations
+
+A schema managed by `db push` usually has a folder of SQL applied by hand beside
+it. Every statement in that folder must land in exactly one migration, or a
+database built from the history comes up without it. Do the inventory early and
+keep it true in CI, so cutover day is a render rather than an audit.
+
+1. **Place by statement, not by file or by chunk.** Split each file the way the
+   gate does: on a `;` outside quotes and dollar-quoted bodies. A chunk boundary
+   in the old applier can hide two statements that belong to different domains.
+2. **Name each statement's owner.** Use the table for an `ALTER TABLE`, an index
+   or trigger `ON` a table, and an `UPDATE`; the view's own name; the function's
+   name; the extension's name; the schema for a schema-wide grant. A `DROP` of an
+   index belongs to the table its re-create builds, so the drop and the create
+   land in the same migration and the gate reads them as a replacement.
+3. **Group owners into a few domain migrations** after the baseline: grants
+   first, then extensions, then functions other SQL calls, then one migration
+   per domain, then views. Name them so they sort after the baseline and before
+   any timestamp (`0_baseline_01_…`): in byte order `2027…` sorts before
+   `2_…`.
+4. **Fold additive rollout files into the baseline** when the schema file
+   already declares their objects, and keep statements that need owner rights or
+   must precede traffic (a database time zone) as owner steps, not migrations.
+5. **Render and gate the result in CI.** Wrap each rendered file, drop comments
+   outside function bodies, and run the history gate over it with no exceptions.
+   On the CI database, run each file inside a transaction and roll it back, to
+   prove the SQL executes.
+6. **Fail CI on anything unplaced.** A new file, or a statement whose owner no
+   migration claims, fails the test that checks the plan, so a sidecar added
+   before the cutover arrives with its place in the history. A planned file that
+   an open pull request will add is listed as arriving, and that entry fails once
+   the file exists, so the list cannot go stale.
+
+## Deprecated & Superseded Approaches
+
+- **One migration concatenating every hand-applied file.** One failure blocks
+  every guard, and hundreds of unrelated statements land in a single review.
+  Replaced by the domain migrations in section 8.
+- **One object per migration for the converted set.** It is the right rule for
+  changes after the cutover, but for objects that already exist and are
+  reviewed it only adds deploy round trips.
+- **Placing by the old applier's chunks.** A chunk can hold two statements from
+  different domains, which splits a drop from its re-create. Section 8 places
+  by statement.
+- **Classifying a `DO` body as raw text.** Words inside a `RAISE` message or a
+  comment were read as DDL, so an index-validity check that told the operator to
+  "drop the invalid index" failed the gate. The gate now blanks literals and
+  comments first (section 2).

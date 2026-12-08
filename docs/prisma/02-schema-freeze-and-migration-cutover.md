@@ -124,26 +124,34 @@ git add prisma/migrations && git ls-files --error-unmatch prisma/migrations/migr
 
 This needs no database connection. Run against `dev` at the time of writing, it produces about 6,400 lines: 170 `CREATE TABLE` statements and 150 `CREATE TYPE` statements, and nothing else of interest. It contains no `CHECK`, no exclusion constraint, no trigger and no `CONCURRENTLY`, which is exactly the blind spot described in section 2.2. Review the file by eye for any `DROP`; a baseline from empty should have none. The `0_` prefix sorts before every timestamped migration that follows.
 
-### Step 5. Fold the sidecars into a hand-written migration
+### Step 5. Fold the sidecars into the guard migrations
 
-Create the second migration from the three sidecar files, in the order `scripts/db/apply-sidecars.ts` applies them (`prisma/sql/check-constraints.sql`, `prisma/sql/ledger-triggers.sql`, `prisma/sql/payment-legs-triggers.sql`):
+The sidecars become twelve migrations straight after `0_baseline`, named
+`0_baseline_01_data_api_lockdown` through `0_baseline_12_analytics_views` and
+grouped by domain. `scripts/db/cutover-migration-plan.ts` decides which
+migration owns each statement in `prisma/sql/`, and renders the files:
 
 ```sh
-mkdir -p prisma/migrations/20261101000000_money_invariants
-cat prisma/sql/check-constraints.sql prisma/sql/ledger-triggers.sql \
-    prisma/sql/payment-legs-triggers.sql \
-  > prisma/migrations/20261101000000_money_invariants/migration.sql
+node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations
 ```
 
-The `-- SPLIT` markers are SQL comments and are harmless in a migration file. Before committing, make three edits by hand:
+Each rendered file is `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, keeps
+the idempotent `DROP … IF EXISTS` then `CREATE` pairs, and has no comments outside
+function bodies, so no ticket reference reaches the history. Every function
+already ends `SET search_path = public, pg_temp`
+(`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`), and the DDL
+gate accepts every rendered file with no exception; a unit test re-checks that
+on every CI run. The per-migration table, the placement rules, the six hand edits
+(among them wrapping the baseline, `btree_gist` in `extensions`, and
+`uuidv7()`) and what is still unproven are in
+`03-sidecars-to-migrations-plan.md`.
 
-1. **Delete commented-out and staged blocks** (the sections of `prisma/sql/check-constraints.sql` that are comments pending a reset), and remove ticket references from comments, per AGENTS.md section 1.5.
-2. **Leave the `DROP ... IF EXISTS` then `CREATE` pairs as they are.** They make the file idempotent, which is what lets a fresh database and a retried deploy both work. They are also the reason this migration is never replayed on the live database (step 7).
-3. **Keep `CREATE EXTENSION IF NOT EXISTS btree_gist`** at the top of the exclusion-constraint section. The shadow database and the CI container must have the `contrib` extensions, which the official `postgres:17` image does.
-
-Two rules of the planned migration DDL gate (the cutover tooling, not yet on `dev`) already hold in the sidecars, so the folded file will pass it unedited. Every function ends `SET search_path = public, pg_temp`, so its bare table names resolve in `public` and a session's temporary table cannot stand in for one. No `DROP ... IF EXISTS` names an object that no longer exists; each drop is followed by the `CREATE` of the same name. `__tests__/db/sidecar-search-path.db.test.ts` fails the DB tier when a function loses the pin. Record: `docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
-
-Files that only add things the Prisma schema can already express are not sidecars and are not folded in. For example, the pending `prisma/sql/reconciliation-cursors.sql` (#2309) adds nullable `lastReconciledAt` columns and ordinary indexes that are declared in `prisma/schema.prisma`; those objects are already inside `0_baseline`, so that file is deleted at cutover rather than migrated.
+Files that only add things the Prisma schema can already express are not
+sidecars. `prisma/sql/reconciliation-cursors.sql` and
+`prisma/sql/support-auto-close-progress.sql` add nullable columns and ordinary
+indexes declared in `prisma/schema.prisma`, so `0_baseline` already holds them
+and the files are deleted at cutover. `prisma/sql/database-settings.sql` stays
+the owner's statement in step 8.
 
 ### Step 6. Prove the history reproduces the live database
 
@@ -303,6 +311,7 @@ If the owner accepts every DROP row, the freeze removes 31 columns, three enum t
 - `scripts/db/preflight-push.ts`, `scripts/db/apply-sidecars.ts`, `scripts/db/sidecar-objects.ts`, `scripts/db/sql-chunks.ts`: the push guard, the replay, the object parser and the splitter.
 - `scripts/ci/check-db-sidecars.ts`, `scripts/ci/check-db-live-drift.ts`: the assertion and the live drift check; `.github/workflows/ci.yaml` (`db-guards`) and `.github/workflows/db-live-drift.yml`.
 - `scripts/ci/check-migrations.ts`, `scripts/ci/migration-ddl-exceptions.json`, `scripts/ci/migrate-gate.ts`, `.github/workflows/db-migrate.yml` and the build command in `netlify.toml`: the migration tooling, inert until `prisma/migrations/migration_lock.toml` exists (`docs/decisions/2026-12-08-migration-cutover-tooling.md`).
+- `scripts/db/cutover-migration-plan.ts`: which planned migration owns each `prisma/sql` statement, and the renderer for step 5 (`03-sidecars-to-migrations-plan.md`).
 - `prisma/seed.ts`: the `SEED_TARGET_CONFIRM` host guard.
 - `lib/prisma.ts`: the runtime connection (`DATABASE_URL`).
 
@@ -314,5 +323,6 @@ Related issues: the clean-slate schema overhaul (#2077), the preview schema gate
 - **A "pre-MVP reset" followed by a "cutover" runbook.** Earlier docs split this into a pre-MVP reset runbook and a cutover runbook; both were retired. The reset is replaced by baselining the live database, which keeps real users and payments. References to those two files in older text are stale.
 - **The `db:migrate` script (`prisma migrate dev --name init`).** It would generate a migration against the shared database. Delete it at the cutover; use `--create-only` against the dev project only.
 - **A rehearsal database for schema-ahead branches (`REHEARSAL_DATABASE_URL`).** Removed earlier; the dev project from section 5 replaces it as the single non-production database.
+- **One `money_invariants` migration concatenating three sidecar files.** The earlier step 5 copied `check-constraints.sql`, `ledger-triggers.sql` and `payment-legs-triggers.sql` into one file. It is replaced by the twelve domain migrations in `03-sidecars-to-migrations-plan.md`, which also carry the view, the Data API lockdown and `btree_gist`.
 - **Staged-for-the-reset SQL blocks in `prisma/sql/check-constraints.sql`.** Commented statements waiting for a clean schema are not folded into the migration (step 5). Either apply them as ordinary reviewed migrations after launch, validating existing rows first, or delete them.
 - **Operator-applied additive SQL files beside the sidecars** (the pattern of `prisma/sql/reconciliation-cursors.sql`, #2309). After the cutover an additive change is a migration; do not create a new file under `prisma/sql`.
