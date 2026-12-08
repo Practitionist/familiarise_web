@@ -16,10 +16,6 @@
  * which requires the Web API Request/Response globals.
  */
 
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -108,38 +104,6 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-// Mock auth-server (better-auth)
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  renewAppointmentLock: jest.fn(async () => undefined),
-  withEventCheckoutLock: jest.fn(
-    async (
-      _key: unknown,
-      fn: (renew: () => Promise<void>) => Promise<unknown>,
-    ) => fn(async () => undefined),
-  ),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
-}));
-
-// Mock novu notifications
-jest.mock("../../lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
-}));
-
 // #776 §C — whole-event (class/webinar) cancel refunds are exercised in their
 // own suite; here the cancel route just needs a benign summary back.
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
@@ -163,6 +127,11 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 
 // ─── Imports ────────────────────────────────────────────────────────────────
 
+import "../fixtures/appointment-route-edges";
+
+jest.mock("../../lib/novu", () => ({
+  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
+}));
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";

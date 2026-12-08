@@ -13,9 +13,6 @@
  * - Response shape correctness: success, rescheduleType, slotsAffected, message
  */
 
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -28,32 +25,13 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  renewAppointmentLock: jest.fn(async () => undefined),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
-}));
+// ─── Imports ────────────────────────────────────────────────────────────────
+
+import "../fixtures/appointment-route-edges";
 
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
 }));
-
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
