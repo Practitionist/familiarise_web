@@ -55,7 +55,7 @@ describe("the cycle window end", () => {
 describe("SubscriptionValidationService at the cycle boundary", () => {
   function serviceFor() {
     const prisma = {
-      subscription: {
+      mentorship: {
         findUnique: async () => ({
           id: "sub-1",
           schedulingPeriodStartsAt: START,

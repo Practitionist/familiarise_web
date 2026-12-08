@@ -92,7 +92,7 @@ jest.mock("../../lib/prisma", () => {
     },
     webinar: { findMany: jest.fn(), updateMany: jest.fn() },
     class: { findMany: jest.fn(), updateMany: jest.fn() },
-    subscription: { findMany: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findMany: jest.fn(), updateMany: jest.fn() },
     trial: { findMany: jest.fn() },
     // #1583 A-P0-05 — the no-show release now runs through
     // transitionOccurrenceCompletion (pre-read + updateManyAndReturn).
@@ -206,7 +206,7 @@ beforeEach(() => {
     "consultation",
     "webinar",
     "class",
-    "subscription",
+    "mentorship",
     "trial",
     "appointmentOccurrence",
   ]) {
@@ -311,7 +311,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
       isTentative: false,
       deletedAt: null,
     }));
-    db.subscription.findMany.mockResolvedValue([
+    db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub-1",
         status: "APPROVED",
@@ -337,7 +337,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     const result = await autoCompleteAppointments();
 
     expect(result.subscriptionsCompleted).toBe(0);
-    expect(db.subscription.updateMany).not.toHaveBeenCalled();
+    expect(db.mentorship.updateMany).not.toHaveBeenCalled();
   });
 
   it("pauses the handoff clock while maintenance holds the detector (#1746 B)", () => {

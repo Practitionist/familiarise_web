@@ -189,7 +189,7 @@ jest.mock("../../lib/prisma", () => {
       count: async () => state.undecided,
       updateMany: (...a: unknown[]) => occurrenceUpdateMany(...a),
     },
-    subscription: {
+    mentorship: {
       // The stored-end arm asks for planEndsAt <= now, the derived arm for null;
       // the completed-plan voids arm (no COMPLETED plan here) finds nothing.
       findMany: async ({

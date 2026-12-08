@@ -122,7 +122,7 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(async () => 0),
     },
     consultation: { count },
-    subscription: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
   };
   return {
     __esModule: true,
@@ -133,7 +133,7 @@ jest.mock("../../lib/prisma", () => {
         findFirst: (...a: unknown[]) =>
           membershipFindFirst(...(a as [{ where: { role?: string } }])),
       },
-      subscriptionPlan: {
+      mentorshipPlan: {
         findUnique: jest.fn(async () => ({
           id: "plan-1",
           title: "Mentorship",

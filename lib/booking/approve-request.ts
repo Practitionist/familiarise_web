@@ -42,7 +42,7 @@ export const UNPAID_CONSULTATION = {
     payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
-export const SETTLED_SUBSCRIPTION: Prisma.SubscriptionWhereInput = {
+export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
@@ -55,7 +55,7 @@ export const SETTLED_SUBSCRIPTION: Prisma.SubscriptionWhereInput = {
   ],
 };
 // #1554 — a subscription may have no wrapper yet; then nothing is paid.
-export const UNPAID_SUBSCRIPTION: { OR: Prisma.SubscriptionWhereInput[] } = {
+export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },
     {

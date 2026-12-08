@@ -833,7 +833,7 @@ export async function DELETE(
       await tx.consultationPlan.deleteMany({
         where: { consultantProfileId: id },
       });
-      await tx.subscriptionPlan.deleteMany({
+      await tx.mentorshipPlan.deleteMany({
         where: { consultantProfileId: id },
       });
       await tx.webinarPlan.deleteMany({ where: { consultantProfileId: id } });

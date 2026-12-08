@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () => {
         })),
       },
       consultation: count(15),
-      subscription: count(0),
+      mentorship: count(0),
       webinar: count(0),
       class: count(2),
       trial: count(0),

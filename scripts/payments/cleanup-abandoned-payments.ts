@@ -180,7 +180,7 @@ type LapsedLinkPlan = {
  *   (already moved, or in another status), with nothing written.
  */
 async function expireLapsedPayLink(
-  tx: Pick<Tx, "consultation" | "subscription" | "bookingStatusHistory">,
+  tx: Pick<Tx, "consultation" | "mentorship" | "bookingStatusHistory">,
   kind: "consultation" | "subscription",
   id: string,
 ): Promise<boolean> {
@@ -1094,7 +1094,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
           consultationPlan: LAPSED_LINK_PLAN_SELECT,
         },
       }),
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         take: perKind,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         where: lapsedWhere,
@@ -1157,7 +1157,7 @@ function lapsedApprovalRequestWhere(now: Date) {
         },
       },
     },
-  } satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 }
 
 /**
@@ -1268,7 +1268,7 @@ function subscriptionReminderRequestWhere(
   return {
     ...reminderRequestWhere(paymentWhere),
     deletedAt: null,
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const REMINDER_PARTY_SELECT = {
@@ -1321,7 +1321,7 @@ async function findReminderCandidates(
         appointment: { select: { payment: paymentSelect } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       take: limit,
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       where: subscriptionReminderRequestWhere(paymentWhere),
@@ -1539,7 +1539,7 @@ export async function hasAbandonedPaymentWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  const subscription = await db.mentorship.findFirst({
     where: {
       OR: [
         lapsedApprovalRequestWhere(now),

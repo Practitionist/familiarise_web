@@ -59,7 +59,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (args: Row) => mockInbox.findMany(args as never),
       count: (args: Row) => mockInbox.count(args as never),
     },
-    subscription: {
+    mentorship: {
       findMany: () => Promise.resolve([]),
       count: () => Promise.resolve(0),
     },

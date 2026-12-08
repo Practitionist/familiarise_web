@@ -60,7 +60,7 @@ beforeEach(() => jest.clearAllMocks());
 
 /** A ₹0 subscription plan of the host's. */
 const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
-  prisma.subscriptionPlan.create({
+  prisma.mentorshipPlan.create({
     data: {
       title,
       pricePaise: BigInt(0),
@@ -147,7 +147,7 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
     select: { subscriptionId: true },
   });
   expect(appointment.subscriptionId).not.toBeNull();
-  const subscription = await prisma.subscription.findUniqueOrThrow({
+  const subscription = await prisma.mentorship.findUniqueOrThrow({
     where: { id: appointment.subscriptionId! },
   });
   expect(subscription.subscriptionPlanId).toBe(plan.id);

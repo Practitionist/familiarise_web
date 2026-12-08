@@ -524,7 +524,7 @@ async function applyVerdictToPlan(
     if (paused) await markPlan(tx, plan, PLAN_FREEZE_MARK.ended, args.now);
     if (endsAt.getTime() <= args.now.getTime()) return;
     // Closing a whole-plan proposal moves the plan off PENDING, so the write asks only that it is still live.
-    await tx.subscription.updateMany({
+    await tx.mentorship.updateMany({
       where: {
         id: sub.id,
         status: { in: LIVE_SUBSCRIPTION_STATUSES },
@@ -540,7 +540,7 @@ async function applyVerdictToPlan(
   }
   const frozenMs = Math.max(0, args.now.getTime() - paused.getTime());
   const newEnd = new Date(endsAt.getTime() + frozenMs);
-  const moved = await tx.subscription.updateMany({
+  const moved = await tx.mentorship.updateMany({
     where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
     data: { planEndsAt: newEnd },
   });

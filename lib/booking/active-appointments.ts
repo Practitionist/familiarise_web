@@ -28,7 +28,7 @@ export interface ActiveAppointmentsResult {
 type ActiveAppointmentsDb = Pick<
   Tx,
   | "consultation"
-  | "subscription"
+  | "mentorship"
   | "webinar"
   | "class"
   | "trial"
@@ -116,12 +116,12 @@ export async function checkActiveAppointments(
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.ConsultationWhereInput,
     }),
-    db.subscription.count({
+    db.mentorship.count({
       where: {
         subscriptionPlan: { consultantProfileId: consultantId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
-      } satisfies Prisma.SubscriptionWhereInput,
+      } satisfies Prisma.MentorshipWhereInput,
     }),
     db.webinar.count({
       where: {

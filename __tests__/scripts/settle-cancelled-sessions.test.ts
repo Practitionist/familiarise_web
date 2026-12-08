@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => ({
         state.cancelActor ? { actorUserId: state.cancelActor } : null,
     },
     // No plan has ended in these scenarios; plan-end settlement has its own suite.
-    subscription: { findMany: async () => [] },
+    mentorship: { findMany: async () => [] },
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     systemEvent: {

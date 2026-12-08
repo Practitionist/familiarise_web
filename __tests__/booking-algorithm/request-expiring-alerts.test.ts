@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
       updateMany: jest.fn(),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(async () => []),
       findFirst: jest.fn(async () => null),
       updateMany: jest.fn(),

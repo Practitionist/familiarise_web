@@ -16,7 +16,7 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    subscription: { findMany: jest.fn() },
+    mentorship: { findMany: jest.fn() },
     payment: { findMany: jest.fn(), count: jest.fn() },
   },
 }));
@@ -28,7 +28,7 @@ import { GET } from "@/app/api/admin/subscriptions/route";
 const NOW = new Date("2026-10-29T12:00:00.000Z");
 const DAY = 24 * 3_600_000;
 const m = prisma as unknown as {
-  subscription: { findMany: jest.Mock };
+  mentorship: { findMany: jest.Mock };
   payment: { findMany: jest.Mock; count: jest.Mock };
 };
 
@@ -44,7 +44,7 @@ const legacy = (id: string, daysAgo: number) => ({
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
-  m.subscription.findMany.mockResolvedValue([
+  m.mentorship.findMany.mockResolvedValue([
     legacy("sub-ended", 40),
     legacy("sub-soon", 28),
     legacy("sub-fresh", 3),
@@ -95,7 +95,7 @@ describe("GET /api/admin/subscriptions — rows without a stored plan end", () =
 
   it("reads only uncancelled rows without a stored end", async () => {
     await call("expired");
-    expect(m.subscription.findMany.mock.calls[0][0].where).toEqual({
+    expect(m.mentorship.findMany.mock.calls[0][0].where).toEqual({
       planEndsAt: null,
       status: { not: "CANCELLED" },
     });
@@ -106,7 +106,7 @@ describe("GET /api/admin/subscriptions — rows without a stored plan end", () =
       Array.from({ length: 500 }, (_, i) =>
         legacy(`sub-${String(from + i).padStart(5, "0")}`, 3),
       );
-    m.subscription.findMany.mockImplementation(
+    m.mentorship.findMany.mockImplementation(
       async (args: { where: { id?: { gt: string } } }) => {
         const after = args.where.id?.gt;
         return page(after ? Number(after.slice(4)) + 1 : 0);
@@ -115,7 +115,7 @@ describe("GET /api/admin/subscriptions — rows without a stored plan end", () =
 
     expect((await call("active")).status).toBe(200);
 
-    const reads = m.subscription.findMany.mock.calls.map(([args]) => args);
+    const reads = m.mentorship.findMany.mock.calls.map(([args]) => args);
     expect(reads).toHaveLength(10);
     expect(reads.every((r) => r.take === 500)).toBe(true);
     expect(reads[0].where.id).toBeUndefined();

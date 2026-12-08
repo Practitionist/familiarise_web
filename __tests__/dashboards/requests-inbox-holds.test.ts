@@ -10,7 +10,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
     membership: { findMany: jest.fn() },
   },
@@ -109,7 +109,7 @@ beforeEach(() => {
   m.consultation.findMany.mockImplementation(consultations.findMany);
   m.consultation.count.mockImplementation(consultations.count);
   const empty = serve([]);
-  for (const model of ["subscription", "trial"]) {
+  for (const model of ["mentorship", "trial"]) {
     m[model].findMany.mockImplementation(empty.findMany);
     m[model].count.mockImplementation(empty.count);
   }

@@ -30,7 +30,7 @@ async function planPayeeUserIds(
     kind === "CONSULTATION"
       ? await tx.consultationPlan.findUnique({ where, select: owner })
       : kind === "SUBSCRIPTION"
-        ? await tx.subscriptionPlan.findUnique({ where, select: owner })
+        ? await tx.mentorshipPlan.findUnique({ where, select: owner })
         : kind === "WEBINAR"
           ? await tx.webinarPlan.findUnique({
               where,
