@@ -495,9 +495,8 @@ it("writes no completion marker after a lease loss between calls, so the next ru
   });
   jest
     .mocked(prisma.meeting.findMany)
-    .mockImplementation(
-      async () => calls.filter((call) => !ended.has(call.id)) as never,
-    );
+    .mockImplementation((async () =>
+      calls.filter((call) => !ended.has(call.id))) as never);
   jest.mocked(endActiveStreamVideoCalls).mockImplementation(async (batch) => {
     for (const call of batch) ended.add(call.id);
     if (ended.size === 1) mockLease.controller.abort();
