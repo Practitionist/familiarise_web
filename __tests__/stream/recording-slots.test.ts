@@ -55,7 +55,7 @@ const NOW = new Date("2026-10-12T12:00:00Z");
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
 const LEARNER = {
   consultantProfileId: null,
-  consulteeProfileId: "cp-l",
+  learnerProfileId: "cp-l",
 };
 
 function classBooking(id: string, planId = "plan-1"): BookingRow {
@@ -177,7 +177,7 @@ describe("the slot rule", () => {
   });
 
   it("revokes a 1:1 learner after a full refund but keeps the host and a partial refund", () => {
-    const host = { consultantProfileId: "host", consulteeProfileId: null };
+    const host = { consultantProfileId: "host", learnerProfileId: null };
     const booking = oneToOneBooking();
     expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
     expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
@@ -185,7 +185,7 @@ describe("the slot rule", () => {
   });
 
   it("revokes a group learner after a full refund whatever the seat, but keeps the host", () => {
-    const host = { consultantProfileId: "host", consulteeProfileId: null };
+    const host = { consultantProfileId: "host", learnerProfileId: null };
     const booking = classBooking("b2");
     expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
     expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
@@ -530,7 +530,7 @@ describe("co-host playback scope", () => {
     expect(
       recordingViewerOf(
         booking,
-        { consultantProfileId: "cohost", consulteeProfileId: null },
+        { consultantProfileId: "cohost", learnerProfileId: null },
         false,
       )?.role,
     ).toBe("host");

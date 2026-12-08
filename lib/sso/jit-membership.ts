@@ -6,7 +6,7 @@
  * role and is marked accepted in the same transaction.
  */
 
-import { Prisma, type MemberRole } from "@prisma/client";
+import { Prisma, type OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   applyMembershipRoleEffects,
@@ -38,11 +38,11 @@ export type SsoJitSkipReason =
 class JitRoleNotSupported extends Error {}
 
 export type SsoJitOutcome =
-  | { kind: "joined"; organizationId: string; role: MemberRole }
+  | { kind: "joined"; organizationId: string; role: OrgRole }
   | { kind: "already_member"; organizationId: string }
   | { kind: "skipped"; reason: SsoJitSkipReason };
 
-const DEFAULT_JIT_ROLE: MemberRole = "LEARNER";
+const DEFAULT_JIT_ROLE: OrgRole = "LEARNER";
 
 export async function provisionSsoMembership(
   input: SsoJitInput,
@@ -108,7 +108,7 @@ export async function provisionSsoMembership(
   try {
     const role = await withSerializableRetry(() =>
       prisma.$transaction(
-        async (tx): Promise<MemberRole | "SEAT_CAP_REACHED"> => {
+        async (tx): Promise<OrgRole | "SEAT_CAP_REACHED"> => {
           if (orgStatus === "PENDING_VERIFICATION") {
             const activeMembers = await tx.membership.count({
               where: { organizationId, status: "ACTIVE" },
@@ -156,7 +156,7 @@ export async function provisionSsoMembership(
               organizationId,
               role: joinRole,
               status: "ACTIVE",
-              consulteeProfileId: roleEffects.consulteeProfileId,
+              learnerProfileId: roleEffects.learnerProfileId,
               consultantProfileId: roleEffects.consultantProfileId,
               payoutRecipient: roleEffects.payoutRecipient,
             },

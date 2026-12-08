@@ -9,7 +9,7 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 const mockRequireOrgAccess = jest.fn();
 const mockProgramFindFirst = jest.fn();
@@ -49,7 +49,7 @@ import {
 import { dataConsentHref } from "@/lib/dashboard/account-href";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const ROLES: MemberRole[] = [
+const ROLES: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
@@ -66,7 +66,7 @@ describe("org-details money redaction (P0-1)", () => {
     payoutAccount: { bankName: "HDFC", accountNumberLast4: "1234" },
   };
 
-  it.each<[MemberRole, boolean, boolean]>([
+  it.each<[OrgRole, boolean, boolean]>([
     ["OWNER", true, true],
     ["BILLING_ADMIN", true, true],
     ["SUPPORT", false, false],
@@ -93,7 +93,7 @@ describe("program roster is programs.read; everyone else sees own (P0-2)", () =>
     ]);
   });
 
-  it.each<MemberRole>(["EXPERT", "LEARNER", "SUPPORT"])(
+  it.each<OrgRole>(["EXPERT", "LEARNER", "SUPPORT"])(
     "%s gets only their own rows, without spend",
     async (role) => {
       mockRequireOrgAccess.mockResolvedValue({
@@ -129,7 +129,7 @@ describe("audit category split (P0-6)", () => {
   });
 
   it("only a billing manager reads a draft invoice's generation row", () => {
-    const hidesDraft = (role: MemberRole) =>
+    const hidesDraft = (role: OrgRole) =>
       JSON.stringify(auditRowScope(role)).includes('"DRAFT"');
     expect(hidesDraft("MAINTAINER")).toBe(true);
     expect(hidesDraft("BILLING_ADMIN")).toBe(false);
@@ -303,7 +303,7 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
       params,
     );
     expect(del.status).toBe(403);
-    expect(dataConsentHref({ consulteeProfileId: "c1" })).toBe(
+    expect(dataConsentHref({ learnerProfileId: "c1" })).toBe(
       "/dashboard/consultee/c1/settings/account#data-consent",
     );
   });

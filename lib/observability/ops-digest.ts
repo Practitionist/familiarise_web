@@ -106,7 +106,7 @@ async function jobsSection(
   const items: DigestItem[] = report.jobs
     .filter((job) => job.overdue)
     .map((job) => {
-      const last = job.lastCompletedAt ? new Date(job.lastCompletedAt) : null;
+      const last = job.lastActivityAt ? new Date(job.lastActivityAt) : null;
       const overdueFor = last
         ? now.getTime() - last.getTime() - job.maxAgeMinutes * MINUTE_MS
         : null;

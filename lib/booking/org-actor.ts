@@ -1,5 +1,5 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import type { MemberRole, PaymentStatus } from "@prisma/client";
+import type { OrgRole, PaymentStatus } from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -56,7 +56,7 @@ export interface OrgActor {
  * pages) need the rule without a second round trip.
  */
 export function canActForOrg(
-  role: MemberRole | null | undefined,
+  role: OrgRole | null | undefined,
   action: OrgActorAction,
 ): boolean {
   return !!role && hasOrgPermission(role, ACTION_GRANT[action]);

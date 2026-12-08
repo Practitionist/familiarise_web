@@ -16,7 +16,7 @@ the org-create transaction; operator profiles come from `createOperator()`.
 | Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `consultantProfileId`   | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                          |
-| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `consulteeProfileId`    | `/form/onboarding` (CONSULTEE), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
+| `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `learnerProfileId`      | `/form/onboarding` (CONSULTEE), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
 | `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createOperator()` (operators arrive already onboarded).                                                                                                    |
 | `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createOperator()`.                                                                                                                                         |
 | `OrgWorkspaceProfile` | One row per user who operates an org. Mirrors `StaffProfile` / `AdminProfile` structure. Backs `/dashboard/org-workspace/:id/home`. | `orgWorkspaceProfileId` | `POST /api/organizations` (inside the create transaction).                                                                                                  |
@@ -37,7 +37,7 @@ userId)` upserts one on first consumer action. It is invoked from:
   idempotent — it upserts regardless of whether one already exists.
 
 This means a fresh signup who never takes a consumer action will have
-`consulteeProfileId = null` until one of the above triggers fires. UI
+`learnerProfileId = null` until one of the above triggers fires. UI
 code should treat the FK as optional and use
 `resolvePersonalDashboardHref` (`lib/labels/personal-dashboard.ts`) to
 decide the "Personal Dashboard" target.
@@ -510,7 +510,7 @@ The flat intersection type used by `OnboardingWizard.tsx` for cumulative form st
 ```typescript
 type OnboardingFormData = Omit<consultantFormFields, "role"> & // all consultant fields
   Partial<Omit<consulteeFormFields, "role">> & // optional consultee fields
-  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: UserRole };
+  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: PlatformRole };
 ```
 
 This is an intersection, not a union — it has ALL possible fields. The discriminated union is only used for validation.
@@ -779,7 +779,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 id             String    @id @default(cuid())
 name           String
 email          String    @unique
-role           UserRole? @default(CONSULTEE)
+role           PlatformRole? @default(CONSULTEE)
 onboardingCompleted  Boolean?  @default(false)
 timezone       String?
 dateOfBirth    DateTime?
@@ -788,7 +788,7 @@ city, country  String?
 linkedinUrl    String?
 bio            String?   @db.VarChar(160)
 consultantProfileId  String?  @unique
-consulteeProfileId   String?  @unique
+learnerProfileId   String?  @unique
 staffProfileId       String?  @unique
 adminProfileId       String?  @unique
 orgWorkspaceProfileId    String?  @unique    // one row per user who operates an org
@@ -996,7 +996,7 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 
 | Enum                           | Values                                                                            |
 | ------------------------------ | --------------------------------------------------------------------------------- |
-| `UserRole`                     | `CONSULTANT`, `CONSULTEE`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                      |
+| `PlatformRole`                 | `CONSULTANT`, `CONSULTEE`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                      |
 | `ScheduleType`                 | `WEEKLY`, `CUSTOM`                                                                |
 | `DayOfWeek`                    | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
 | `Gender`                       | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |

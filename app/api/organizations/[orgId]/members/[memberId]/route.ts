@@ -58,7 +58,7 @@ import {
   MEMBER_STATUS_LABEL,
 } from "@/lib/labels/org-labels";
 
-// Mirror the full Prisma MemberRole enum. The earlier hand-rolled list
+// Mirror the full Prisma OrgRole enum. The earlier hand-rolled list
 // omitted BILLING_ADMIN — invitable but un-PATCH-able
 // here, so OWNERs couldn't promote a MAINTAINER to BILLING_ADMIN via
 // the dashboard ("Invalid body" 400). Caught during the 2026-06 role
@@ -183,7 +183,7 @@ function memberUpdateData(
       departmentLabel: patch.departmentLabel,
     }),
     ...(roleEffects && {
-      consulteeProfileId: roleEffects.consulteeProfileId,
+      learnerProfileId: roleEffects.learnerProfileId,
       consultantProfileId: roleEffects.consultantProfileId,
       payoutRecipient: roleEffects.payoutRecipient,
     }),

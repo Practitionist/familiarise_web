@@ -19,6 +19,10 @@ it.each([
   "scripts/db/session-time-zone.ts",
   "scripts/db/apply-sidecars.ts",
   "lib/prisma.ts",
+  "lib/prisma-extensions.ts",
+  "lib/prisma-sso-secret-extension.ts",
+  "lib/db/pool-size.ts",
+  "lib/db/serializable-retry.ts",
   "prisma/sql/database-settings.sql",
   "scripts/ci/check-db-sidecars.ts",
   "__tests__/db/session-time-zone.db.test.ts",
@@ -26,7 +30,7 @@ it.each([
   expect(dbPathPattern().test(file)).toBe(true);
 });
 
-it.each(["lib/prisma-extensions.ts", "lib/payments/core/razorpay.ts"])(
+it.each(["lib/prisma-helpers.ts", "lib/payments/core/razorpay.ts"])(
   "skips them for %s",
   (file) => {
     expect(dbPathPattern().test(file)).toBe(false);

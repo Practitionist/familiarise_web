@@ -47,11 +47,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: (
-    _name: string,
-    _options: unknown,
-    run: () => Promise<unknown>,
-  ) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/observability/standing-finding", () => ({
   reportStandingFinding: jest.fn(async () => false),

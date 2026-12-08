@@ -64,7 +64,7 @@ const USER = {
   name: "Asha Rao",
   role: "CONSULTANT",
   consultantProfileId: "c1",
-  consulteeProfileId: "l1",
+  learnerProfileId: "l1",
 };
 
 const href = (name: string) =>

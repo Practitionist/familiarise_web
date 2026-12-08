@@ -4,12 +4,12 @@
  * difference, Host › Collaborations (operators' view of the merged route), is
  * asserted on its own.
  */
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { flattenNav } from "@/lib/dashboard/nav/types";
 
-const ROLES: MemberRole[] = [
+const ROLES: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",

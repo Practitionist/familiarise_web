@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { UserRole, ConsultantVerificationStatus } from "@prisma/client";
+import { PlatformRole, ConsultantVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
         consultantProfile: { select: { id: true, verificationStatus: true } },
       },
     });
-    if (user?.role !== UserRole.CONSULTANT) {
+    if (user?.role !== PlatformRole.CONSULTANT) {
       return NextResponse.json(
         { error: "Only consultants can resubmit verification" },
         { status: 403 },

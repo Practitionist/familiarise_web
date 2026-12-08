@@ -244,6 +244,8 @@ export async function runEmailRetryTick(params: {
   resend?: RelaySender;
   now?: () => number;
   maxBatch?: number;
+  /** The run's lease; once it aborts no further send starts. */
+  signal?: AbortSignal;
 }): Promise<EmailRetryRunResult> {
   const runBody = async (span?: Sentry.Span): Promise<EmailRetryRunResult> => {
     const { prisma } = params;
@@ -281,6 +283,7 @@ export async function runEmailRetryTick(params: {
     const recheckFailures: RecheckFailures = { count: 0 };
 
     for (const [index, row] of dueRows.entries()) {
+      if (params.signal?.aborted) break;
       result.scanned += 1;
 
       // A recorded receipt means Resend accepted it; settle instead of sending again.
@@ -337,6 +340,7 @@ export async function runEmailRetryTick(params: {
       }
 
       if (index > 0) await sleep(SEND_GAP_MS);
+      if (params.signal?.aborted) break;
 
       let refusal: string | null;
       try {
@@ -360,6 +364,8 @@ export async function runEmailRetryTick(params: {
         continue;
       }
 
+      // The rechecks above await the database; a takeover found there starts no send.
+      if (params.signal?.aborted) break;
       let sendError: string | undefined;
       let resendId: string | null = null;
       try {
@@ -459,6 +465,7 @@ export async function runEmailRetryTick(params: {
       result,
       alerts,
       recheckFailures,
+      signal: params.signal,
     });
     if (recheckFailures.count > 0) {
       result.errors.push(
@@ -540,6 +547,7 @@ async function drainBatches(ctx: {
   result: EmailRetryRunResult;
   alerts: Map<string, DeadLetterAlert>;
   recheckFailures: RecheckFailures;
+  signal?: AbortSignal;
 }): Promise<void> {
   const { prisma, sender, now, result, alerts, recheckFailures } = ctx;
   const nowDate = new Date(now());
@@ -550,6 +558,7 @@ async function drainBatches(ctx: {
   });
 
   for (const [index, row] of dueBatches.entries()) {
+    if (ctx.signal?.aborted) break;
     result.batchesScanned += 1;
 
     if (row.sentAt) {
@@ -603,6 +612,7 @@ async function drainBatches(ctx: {
     }
 
     if (index > 0) await sleep(SEND_GAP_MS);
+    if (ctx.signal?.aborted) break;
 
     let refusal: string | null = null;
     try {
@@ -650,6 +660,8 @@ async function drainBatches(ctx: {
       continue;
     }
 
+    // The rechecks above await the database; a takeover found there starts no send.
+    if (ctx.signal?.aborted) break;
     let sendError: string | undefined;
     try {
       const response = await sender.batch.send(messages, {
@@ -735,7 +747,10 @@ export async function retryFailedEmails(opts?: {
   /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;
 }): Promise<EmailRetryRunResult> {
-  return withCronLock("drain-email-outbox", { failMode: "closed" }, () =>
-    runEmailRetryTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "drain-email-outbox",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runEmailRetryTick({ prisma, maxBatch: opts?.limit, signal }),
   );
 }

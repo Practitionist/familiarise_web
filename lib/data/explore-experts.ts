@@ -102,7 +102,7 @@ export const consultantListInclude = {
 //
 // Arch 4-Modified shape: a consultant belongs to an org via `Membership`
 // (relation name "ConsultantMembership"). "Consultant" in the org context
-// is `MemberRole.EXPERT`, and a hosting org is `Organization.canHost=true`.
+// is `OrgRole.EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
 // filter at compile time (no `as const` string-literal narrowing needed).

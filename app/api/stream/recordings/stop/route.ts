@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not UserRole (#org-appts): anyone who OWNS a consultantProfile
+    // Capability, not PlatformRole (#org-appts): anyone who OWNS a consultantProfile
     // (incl. an org EXPERT whose marketplace identity is CONSULTEE) may control
     // their own recordings — the per-appointment ownership check below is the
     // real authz. ADMIN/STAFF are handled by that check too.

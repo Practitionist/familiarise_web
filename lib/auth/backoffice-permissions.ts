@@ -1,8 +1,8 @@
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
 /**
  * Back-office permission matrix — the single source of truth for which
- * UserRole can access which internal surface. The sidebar (visibility), the
+ * PlatformRole can access which internal surface. The sidebar (visibility), the
  * page guards, and the API routes all consume THIS map, so a surface can no
  * longer drift into "tab shown, page redirects, API 403s" states. Same
  * contract as `lib/auth/org-permissions.ts`; see that file for the reasoning
@@ -104,8 +104,8 @@ export type BackofficeSurface =
   // The newsletter mass send, split from triaging the list.
   | "newsletter.send";
 
-const roles = (...list: UserRole[]): ReadonlySet<UserRole> =>
-  new Set<UserRole>(list);
+const roles = (...list: PlatformRole[]): ReadonlySet<PlatformRole> =>
+  new Set<PlatformRole>(list);
 
 // Named tiers so the matrix reads as policy, not repetition.
 const OPERATORS = roles("ADMIN", "STAFF");
@@ -113,7 +113,7 @@ const ADMIN_ONLY = roles("ADMIN");
 
 export const BACKOFFICE_PERMISSIONS: Record<
   BackofficeSurface,
-  ReadonlySet<UserRole>
+  ReadonlySet<PlatformRole>
 > = {
   // Support: staff's core job; only the engineering escalation is admin-only.
   "tickets.manage": OPERATORS,
@@ -213,7 +213,7 @@ export const BACKOFFICE_PERMISSIONS: Record<
  * is refused rather than forced into a valid enum member.
  */
 export function hasBackofficePermission(
-  role: UserRole | null,
+  role: PlatformRole | null,
   surface: BackofficeSurface,
 ): boolean {
   return role !== null && BACKOFFICE_PERMISSIONS[surface].has(role);

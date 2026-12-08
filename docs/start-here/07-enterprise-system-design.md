@@ -380,18 +380,18 @@ The models and exact relations in this diagram are defined in [`prisma/schema.pr
 
 | Name                           | Meaning                                                                                                                                                        | Stored on                                                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `UserRole`                     | Platform account/dashboard facet such as `CONSULTANT`, `CONSULTEE`, `ORG_WORKSPACE`, `STAFF`, or `ADMIN`.                                                      | `User.role`                                              |
-| `MemberRole`                   | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
+| `PlatformRole`                 | Platform account/dashboard facet such as `CONSULTANT`, `CONSULTEE`, `ORG_WORKSPACE`, `STAFF`, or `ADMIN`.                                                      | `User.role`                                              |
+| `OrgRole`                      | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
 | `canSponsor` / `canHost`       | Commercial capabilities of the organization. Sponsoring funds members' sessions; hosting owns expert supply and org earnings.                                  | `Organization`                                           |
 | `OrgKind` / `OrgDirectoryType` | Market taxonomy. `OrgKind` is host classification; `OrgDirectoryType` is visitor-facing directory classification. Neither grants authority or enables funding. | `Organization.kind` / `OrgBrandingProfile.directoryType` |
 
 A person's platform role does not determine their org role. One account may have both personal profiles, be an EXPERT in one organization, a
-LEARNER in another, and an OWNER in a third. `UserRole` helps choose a personal landing and backoffice reach; `Membership` plus permission keys
+LEARNER in another, and an OWNER in a third. `PlatformRole` helps choose a personal landing and backoffice reach; `Membership` plus permission keys
 determines org access.
 
 The `Membership` unique key `(userId, organizationId)` allows one role in one organization. The same user can still have a different role in
 another. Because LEARNER and EXPERT are disjoint within one membership, changing between them requires removal and a fresh invitation. That keeps
-`consulteeProfileId` and `consultantProfileId` consistent with the role and avoids self-dealing against an org's funded program.
+`learnerProfileId` and `consultantProfileId` consistent with the role and avoids self-dealing against an org's funded program.
 
 `OrgWorkspaceProfile` is not a membership or a row per org. It is one optional profile per user (`userId @unique`) holding default landing
 organization, locale and currency display (notification channels are the operator's personal switches). Its ID keys the cross-org portfolio route. `OrgBrandingProfile` is an optional
@@ -548,7 +548,7 @@ its consumers. Avoid adding a second role matrix in a separate service.
 
 Authorization combines two independent checks:
 
-1. **Membership permission:** Does this MemberRole have the named action key?
+1. **Membership permission:** Does this OrgRole have the named action key?
 2. **Organization shape/scope:** Is this capability, status and organization ID valid for the requested operation?
 
 For example, OWNER may hold `catalog.manage`, yet a sponsor-only org has no host catalog to manage. `canSponsor`, `canHost`, `requiresPO`, and
@@ -630,7 +630,7 @@ The insert is Serializable. If the org is still pending verification, it counts 
 request having joined; other provisioning failures reject the callback so the user is not left with a successful SSO login that promised org
 access but failed to create it.
 
-`OrganizationSSOSettings.defaultRoleForAutoJoin` exists in the schema as a MemberRole but the Zod boundary narrows writes to LEARNER. The field
+`OrganizationSSOSettings.defaultRoleForAutoJoin` exists in the schema as a OrgRole but the Zod boundary narrows writes to LEARNER. The field
 remains useful for expressing tenant policy while preserving the least-privilege floor.
 
 Enforced-domain sessions have a 24-hour absolute lifetime. Manual member suspension/removal for a verified-domain org revokes the user's
@@ -1638,7 +1638,7 @@ flowchart TD
   P --> L["/dashboard/consultee · /dashboard/consultant"]
   W --> X["/dashboard/org-workspace/:workspaceId"]
   M --> O["/dashboard/organization/:orgId"]
-  ADMIN["UserRole ADMIN / STAFF"] --> B["/dashboard/admin or /dashboard/staff"]
+  ADMIN["PlatformRole ADMIN / STAFF"] --> B["/dashboard/admin or /dashboard/staff"]
   O --> API["/api/organizations/:orgId/**"]
   X --> XAPI["/api/org-workspace/:workspaceId/**"]
   B --> AAPI["/api/admin/**"]
@@ -1791,7 +1791,7 @@ who receives sponsored sessions sees those in the org's My Program and org appoi
 context.
 
 The context switcher lists the facets the user has: personal expert, personal learner, cross-org workspace, and active org memberships.
-`resolvePersonalDashboardHref` chooses the preferred fallback. `UserRole` helps pick a default, but does not remove other profile facets. A deep
+`resolvePersonalDashboardHref` chooses the preferred fallback. `PlatformRole` helps pick a default, but does not remove other profile facets. A deep
 link to an organization still checks active or suspended membership before rendering.
 
 #### 6.4.1. Worked personas
@@ -2904,7 +2904,7 @@ Each would be new evidence for a new design. None should be implemented from a s
 - **Mine / Everyone:** appointment scopes for member-owned rows versus permission-gated organization operations rows.
 - **Org workspace:** cross-org portfolio keyed by `OrgWorkspaceProfile.id`.
 - **Per-org dashboard:** tenant view keyed by `organizationId` and an active or allowed suspended membership.
-- **Structural gate:** organization state/capability requirement composed with a MemberRole permission grant.
+- **Structural gate:** organization state/capability requirement composed with a OrgRole permission grant.
 - **Safe projection:** public or role-specific select that excludes secret or unauthorized fields even when the caller can query the owning
   organization.
 

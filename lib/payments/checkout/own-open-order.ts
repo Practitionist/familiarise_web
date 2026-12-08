@@ -44,7 +44,7 @@ export async function ownOpenOrderHoldsForCheckout(
         period = await resolveSubscriptionCheckoutPeriod(tx, {
           schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
           renewsSubscriptionId: input.renewsSubscriptionId,
-          consulteeProfileId: consultee.id,
+          learnerProfileId: consultee.id,
           plan,
           schedulingTimezone: resolveSchedulingTimezone(
             plan.consultantProfile?.user?.timezone,

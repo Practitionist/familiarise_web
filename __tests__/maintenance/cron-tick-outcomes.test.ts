@@ -103,8 +103,8 @@ describe("ticker execution outcomes", () => {
     const response = await ticker.default(new Request("https://tick.test"));
     expect(response.status).toBe(200);
     const expectedTargets = dueTargets(new Date());
-    // Targets, the slot claim, the background outcome read and the check-in.
-    expect(fetchImpl).toHaveBeenCalledTimes(expectedTargets.length + 3);
+    // Targets, the slot claim, the background outcome read, the finish report and the check-in.
+    expect(fetchImpl).toHaveBeenCalledTimes(expectedTargets.length + 4);
     expect(error).toHaveBeenCalledWith(
       JSON.stringify({ event: "cron-checkin-rejected", status: 403 }),
     );
@@ -124,10 +124,159 @@ describe("ticker execution outcomes", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("serves the intended slot when delivered up to a minute early or four minutes late", async () => {
+    const claimedSlots: string[] = [];
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") {
+          claimedSlots.push(url.searchParams.get("slot") ?? "");
+          return new Response(JSON.stringify({ claim: "duplicate" }));
+        }
+        return new Response("{}");
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    for (const at of [
+      "2026-10-22T06:04:20Z",
+      "2026-10-22T06:05:02Z",
+      "2026-10-22T06:08:50Z",
+    ]) {
+      jest.setSystemTime(new Date(at));
+      const body = await (
+        await ticker.default(new Request("https://tick.test"))
+      ).json();
+      expect(body.tickId).toBe(
+        ticker.tickIdForSlot(new Date("2026-10-22T06:05:00Z")),
+      );
+    }
+    expect(claimedSlots).toEqual(
+      Array.from({ length: 3 }, () => "2026-10-22T06:05:00.000Z"),
+    );
+  });
+
+  it("sends its host and deploy with the claim, so the slot row says who claimed it", async () => {
+    const claims: URL[] = [];
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") claims.push(url);
+        return new Response(JSON.stringify({ claim: "duplicate" }));
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    await ticker.default(new Request("https://tick.test"), {
+      deploy: { context: "production", id: "deploy-42" },
+    });
+    expect(claims[0].searchParams.get("host")).toBe("netlify");
+    expect(claims[0].searchParams.get("release")).toBe("deploy-42");
+  });
+
+  it("reports its dispatch counts after fan-out and carries the sampled gauges, or marks them unknown", async () => {
+    const ages = {
+      refundsOwed: 60,
+      payoutsStuck: 0,
+      dunningNotices: 0,
+      disputesDue: 0,
+      webhookEvents: 0,
+      emailRetries: 0,
+      notificationRetries: 0,
+      parkedCaptures: 0,
+    };
+    const reports: unknown[] = [];
+    const ticker = (finish: () => Response) =>
+      load(
+        jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url = new URL(String(input));
+          if (url.pathname === "/api/health/jobs/tick") {
+            if (init?.method === "PATCH") {
+              reports.push(JSON.parse(String(init.body)));
+              return finish();
+            }
+            return new Response(JSON.stringify({ claim: "owned", idle: [] }));
+          }
+          return new Response("{}", {
+            status: url.pathname.includes("-background") ? 202 : 200,
+          });
+        }),
+      );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    const sampled = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: ages,
+              sampledAt: "2026-10-22T06:00:03.000Z",
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(reports[0]).toMatchObject({
+      claim: "owned",
+      admitted: dueTargets(new Date()).length,
+      skippedIdle: [],
+      deferred: 0,
+    });
+    expect(sampled.oldestPendingAgeS).toEqual(ages);
+    expect(sampled.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
+
+    const unknown = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: null,
+              sampledAt: null,
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(unknown.oldestPendingAgeS).toBeUndefined();
+  });
+
+  it("sends its finish report before waiting on the background history, so a slow history read cannot lose the idle evidence", async () => {
+    const calls: string[] = [];
+    let answerHistory: () => void = () => {};
+    const ticker = load(
+      jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/api/health/jobs/tick") {
+          calls.push(init?.method ?? "POST");
+          return init?.method === "PATCH"
+            ? new Response(
+                JSON.stringify({
+                  recorded: true,
+                  pendingAges: null,
+                  sampledAt: null,
+                }),
+              )
+            : new Response(JSON.stringify({ claim: "owned", idle: [] }));
+        }
+        if (url.pathname === "/api/health/jobs/streaks") {
+          calls.push("history");
+          await new Promise<void>((resolve) => (answerHistory = resolve));
+          return new Response("{}");
+        }
+        return new Response("{}", {
+          status: url.pathname.includes("-background") ? 202 : 200,
+        });
+      }),
+    );
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    const tick = ticker.default(new Request("https://tick.test"));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual(["POST", "PATCH", "history"]);
+    answerHistory();
+    await tick;
+  });
+
   it("stands down on an already-claimed slot and retries a connection failure once", async () => {
     const duplicate = jest.fn(async (input: string | URL | Request) =>
       String(input).includes("/api/health/jobs/tick")
-        ? new Response(JSON.stringify({ claimed: false }))
+        ? new Response(JSON.stringify({ claim: "duplicate" }))
         : new Response("{}"),
     );
     const skipped = await load(duplicate).default(
@@ -183,13 +332,15 @@ describe("ticker execution outcomes", () => {
       await ticker(
         () =>
           new Response(
-            JSON.stringify({ claimed: true, idle: [idleName, "not-due"] }),
+            JSON.stringify({ claim: "owned", idle: [idleName, "not-due"] }),
           ),
       ).default(new Request("https://tick.test"))
     ).json();
     expect(skipping.skippedIdle).toEqual([idleName]);
     expect(dispatched).not.toContain(idleName);
     expect(dispatched).toHaveLength(due.length - 1);
+
+    expect(skipping.claim).toBe("owned");
 
     dispatched.length = 0;
     const failOpen = await (
@@ -198,6 +349,7 @@ describe("ticker execution outcomes", () => {
       }).default(new Request("https://tick.test"))
     ).json();
     expect(failOpen.skippedIdle).toEqual([]);
+    expect(failOpen.claim).toBe("uncertain");
     expect(dispatched).toHaveLength(due.length);
   });
 
@@ -345,6 +497,7 @@ describe("ticker execution outcomes", () => {
       const payload = JSON.parse(String(summary?.[1]?.body));
       expect(payload.level).toBe("error");
       expect(payload.error).toMatch(/CRON_SECRET is not set/);
+      expect(payload.pendingAgesUnknown).toBe(true);
       expect(payload.fleetSwitch).toBe("unreadable");
     });
   });

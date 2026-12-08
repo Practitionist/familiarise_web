@@ -41,8 +41,7 @@ export async function GET(
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
                   consultantProfileId:
@@ -54,7 +53,7 @@ export async function GET(
       select: {
         appointmentId: true,
         paymentId: true,
-        consulteeProfileId: true,
+        learnerProfileId: true,
       },
     });
     if (!trial) {
@@ -77,7 +76,7 @@ export async function GET(
       paymentId: trial.paymentId,
       // DELETE's own rule: only the consultee's cancel is consultee-initiated.
       isConsultantInitiated:
-        session.user.consulteeProfileId !== trial.consulteeProfileId,
+        session.user.learnerProfileId !== trial.learnerProfileId,
     });
 
     // A `free_` ₹0 payment covers a free trial and a credit-funded one; only credit still held tells them apart.

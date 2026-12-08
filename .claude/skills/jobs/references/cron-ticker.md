@@ -69,12 +69,32 @@ admitted slices resume the report. It answers 200 with summary status RUNNING wh
 remains and 207 once a completed audit has discrepancies; it is listed in
 `PARTIAL_FAILURE_TARGETS`, so that 207 counts as failed.
 
-No GitHub Actions workflow schedules a registry job: every registered job, including the former daily, weekly and hourly housekeeping batch, runs on the ticker (about 80 targets, kept under 12 per tick by the schedule; `capToTick` drops only `reconcile-ledgers` above 12). The three fleet workflows `cron-daily.yml`, `cron-intra-day.yml` and `cron-weekly.yml` and their `tsx` wrappers are deleted; run a job by hand through the admin Run door or `POST /api/cleanup/<slug>` with the `CRON_SECRET` bearer. The weekly `consent-retention-sweeper` is count-only from the ticker, which never sends the delete flag. When a job is already running, `withCronLock` returns `409`, which the ticker records as `lockHeld` rather than `failed`. A 503 carrying an explicit `DEGRADED`/`OFFLINE` phase is a planned maintenance hold; an unreadable-state 503 remains `failed`.
+No GitHub Actions workflow schedules a registry job: every registered job, including the former daily, weekly and hourly housekeeping batch, runs on the ticker (about 80 targets, kept under 12 per tick by the schedule; above 12 `capToTick` defers `reconcile-ledgers` first, then the catalog's tail, by name). The three fleet workflows `cron-daily.yml`, `cron-intra-day.yml` and `cron-weekly.yml` and their `tsx` wrappers are deleted; run a job by hand through the admin Run door or `POST /api/cleanup/<slug>` with the `CRON_SECRET` bearer. The weekly `consent-retention-sweeper` is count-only from the ticker, which never sends the delete flag. When a job is already running, `withCronLock` returns `409`, which the ticker records as `lockHeld` rather than `failed`. A 503 carrying an explicit `DEGRADED`/`OFFLINE` phase is a planned maintenance hold; an unreadable-state 503 remains `failed`.
 
 A per-job lease does not serialize different jobs touching the same payment or
 payout. Conditional state transitions, transactionally staged obligations and
-vendor idempotency keys protect those boundaries. A lease renewal failure or
-client timeout does not cancel a worker or roll back committed effects. Test
+vendor idempotency keys protect those boundaries. A client timeout does not
+cancel a worker or roll back committed effects.
+
+A lost lease stops the work (owner decision, 2026-12-07,
+`docs/decisions/2026-12-07-lease-abort-and-tick-evidence.md`). `withCronLock`
+hands the core a `CronLease`; its `signal` aborts when a renewal finds the row no
+longer `RUNNING`. A core reads it as part of its deadline
+(`untilAborted(startDeadline(startedAt), signal)` in `lib/cron/run-deadline.ts`)
+or checks `signal.aborted` between rows and before each gateway or vendor call,
+then stops; the row in flight finishes. The lock writes no finish (so no
+checkpoint) of its own, adds `aborted: "lease-lost"` to the swept row's `result`
+(keeping the taker's `FAILED` and `takenOverBy`), and throws
+`CronLeaseLostError`; a finish CAS that matches zero rows, whether the core
+returned or threw, goes through the same transition. `cleanupRoute` answers 207
+`partial_failure`. A new money or recovery core takes the lease in its lock
+callback (`({ signal }) => core(opts, signal)`) and checks it before each vendor
+call (the payout rails check it at the send boundary, leaving a staged, unsent
+row for the stuck-payout job, and pass it to the RazorpayX transport, whose
+refusal on a retry hands the `retryCount` increment back by CAS); the coverage guard in
+`__tests__/maintenance/with-cron-lock.test.ts` fails for a `FINANCIAL_JOB_NAMES`
+lock that does not, and a test mock of `withCronLock` is `runWithLease` from
+`__tests__/fixtures/lock-mocks.ts`. Test
 concurrent jobs, sequential replays, interrupted staging and ambiguous gateway
 responses independently.
 
@@ -82,10 +102,10 @@ responses independently.
 
 Every `CLEANUP_JOB_BUILDERS` entry has a required `idle: IdleProbe` (`lib/cron/cleanup-registry.ts`): either `{ hasWork(db, now, outOfTime) }`, which lazily imports an exported `has...Work` function from the job's own core module, or `{ alwaysRun: "<one-line reason>" }`.
 
-- **Flow.** `cron-tick.mts` computes `scheduledTargets(tickDate)` and calls `claimTickSlot(...)`, which POSTs `/api/health/jobs/tick?tickId=...&slot=...&due=<comma list>`. The route runs `probeTick(due, db, now, deadline)` (`lib/cron/idle-probe.ts`): the idle probes, then, only while the 2-second budget lasts and no probe failed, the eight oldest-pending-age gauges (`readPendingAges` in `lib/cron/pending-ages.ts`): seven in one statement, then `parkedCaptures`, the seconds since the oldest parked, unreturned capture (0 when none), through the Stuck work queue's own `where`. It writes the claim row with `result.idle` (target names) and `result.idleCount` in the same insert, and answers `{claimed: true, idle, pendingAges?}`. A duplicate dispatch gets `{claimed: false}`. The ticker then dispatches `capToTick(scheduled minus idle)`, and its log line, body and Better Stack summary carry `skippedIdle` and the gauges as `oldestPendingAgeS`. Never add a ticker target for a gauge; add it to `readPendingAges`.
+- **Flow.** `cron-tick.mts` takes its slot from `slotOf(deliveryTime)` (`lib/cron/schedule.ts`: from one minute early to four minutes late a delivery serves its scheduled boundary), computes `scheduledTargets(slot)` and calls `claimTickSlot(...)`, which POSTs `/api/health/jobs/tick?tickId=<tick id>&slot=<slot ISO time>&attempt=<invocation UUID>&host=netlify&release=<deploy id>&due=<comma list>`. The route inserts the claim row first (`durationMs` 0; `result`: `tickId`, `slot`, `attempt` (one UUID per ticker invocation), `host`, `tickerRelease`, `appRelease` from `BUILD_SHA`, `receiptSkewMs`, empty `idle`), so a duplicate dispatch is answered `{claim: "duplicate"}` without probing. The owner runs `probeTick(due, db, now, deadline)` (`lib/cron/idle-probe.ts`) and answers `{claim: "owned", idle}`; the list is not evidence until the finish report confirms it. No answer is `uncertain`: every target runs and the summary says `claim: "uncertain"`. The ticker dispatches `capToTick(scheduled minus idle).admitted`; the rest past twelve are `deferred` by name (ledger first, then the catalog's tail). After fan-out it PATCHes `/api/health/jobs/tick?tickId=<tick id>&attempt=<invocation UUID>` with its finish report (admitted, the skipped target names, deferred, ok, accepted, held, failed, duration), which becomes `result.dispatch` with `finishedAt` and `result.idle` (the only idle evidence `readIdleCompletions` reads, and only from a row whose `dispatch` was recorded, so neither a lost claim reply nor an older row that stored its skips with the claim advances freshness) on the claim row, by compare-and-set on the same `attempt` and `durationMs` 0, and gets back the eight oldest-pending-age gauges from `samplePendingAges` (`lib/cron/pending-ages.ts`, its own 2-second, 750 ms-per-statement transaction) with `sampledAt`. Its console line and response body carry `slot`, `skewMs`, `claim`, the `skippedIdle` names, `deferred`, and the gauges as `oldestPendingAgeS` with `pendingAgesSampledAt`; when the finish report or the sample fails, both simply omit those two fields. Only the Better Stack summary (`emitTickSummary`) says so explicitly, with `pendingAgesUnknown: true`, and it carries `skippedIdleCount`, `okCount` and `acceptedCount` as counts, not their lists. Never add a ticker target for a gauge; add it to `readPendingAges`.
 - **Why it exists.** Every dispatched target is a billable Netlify function invocation, and the legacy Pro bill steps up by $25 past 125,000 a site; see `docs/decisions/2026-11-01-ticker-skip-idle-targets.md` (Billing rationale).
 - **Probe budget.** Probes run in one transaction with `SET LOCAL statement_timeout` of 750 ms (`IDLE_PROBE_STATEMENT_TIMEOUT_MS`), which holds through the transaction pooler. No statement starts after the 2 s budget (`IDLE_PROBE_BUDGET_MS`): a probe checks `outOfTime()` before every statement and answers "has work" once it is true, and the drift test counts those checks. Probing therefore ends by 2.75 s.
-- **Claim timeout.** `TICK_CLAIM_TIMEOUT_MS` is 5 s: up to 2.75 s of probes plus the commit and claim insert leaves about 2 s for a cold start.
+- **Claim timeout.** `TICK_CLAIM_TIMEOUT_MS` is 5 s: the claim insert and up to 2.75 s of probes leave about 2 s for a cold start. The gauges are no longer read inside it.
 - **Fail open.** A probe that throws or whose statement Postgres cancels (the aborted transaction stops probing, so later targets are dispatched too), a probe cut short by the budget, an always-run job, a target the budget never reached, a probe module that cannot load (the route claims with `idle: []`), and an unreachable, non-2xx or unreadable claim reply all dispatch the target. Probe failures are one `idle-probe-failed` log line per tick, never Sentry.
 - **Shared predicate.** A probe reuses the `...Where` builders the job's own claim query uses. `__tests__/maintenance/idle-probe-drift.test.ts` fails when a target has neither a probe nor a reason, a probe's `where` is more than a combination of builders, a builder the probe reads is not also read by the claim query, or the probe is not in the module the entry's `build` imports.
 - **Run history.** A skipped target writes no `SystemJobExecution` row. `readIdleCompletions` (`lib/cron/idle-skips.ts`) reads the claim rows' `idle` arrays; `app/api/health/jobs/route.ts`, `app/api/health/jobs/streaks/route.ts`, `lib/backoffice/job-run-metrics.ts` (the "Idle skips" column) and `app/api/health/route.ts` treat a skip as a healthy finished run. Never add a reader of job freshness that ignores them.
@@ -117,7 +137,12 @@ obligations, not the ticker's always-200 response or `/api/health` alone.
 `/api/health/jobs` is that probe: one requirement per ticker target (every target
 writes a run row; `jobNameFor` never returns `null`), `maxAge = gap + min(gap, 6 h) + 30 min` over the target's longest gap
 between due slots, `paging` unless the target is in the housekeeping set
-`WATCHED_TARGETS`, 503 when a paging job lapses. An external Better Stack monitor
+`WATCHED_TARGETS`, 503 when a paging job lapses. Each job row publishes
+`lastActivityAt` (the verdict's input: completed, partial or idle),
+`lastCompletedAt` (completed runs only), `lastPartialAt`, `lastIdleAt` and
+`lastConfigSkipAt`, and the response carries `backlog` (the eight gauges sampled
+uncached, `sampledAt`, `overLimit`, or `status: "unknown"`), which never changes
+the status: backlog pages through the gauge alerts. An external Better Stack monitor
 polls it (owner step, runbook in `docs/maintenance/00-betterstack-setup.md`), and
 Sentry's free uptime monitor is the second watcher. The probe also answers 503 from the
 daily `ops-digest` row (`RELEASE_LAG_OVERDUE`, and `STANDING_CONFIG_SKIP` once Razorpay
@@ -211,7 +236,12 @@ completion-SLO list (replaced by budgets derived from the schedule) are supersed
 `cron-heartbeat.yml` as a runtime watchdog: it ran on Actions and stopped with the jobs it
 watched. A target whose healthy run left no run row (`jobNameFor` returning `null`) is gone too. Recovery
 is not guaranteed by a parallel Actions workflow or by making every HTTP result 200. Keep the required Netlify standby; platform moves change adapters, not
-transaction or replay guarantees.
+transaction or replay guarantees. A lease renewer that only logged a lost lease
+while the core kept starting rows, a claim that probed before inserting its row
+and read the gauges inside admission, a slot taken from the rounded delivery
+second, and a cap that silently dropped only the ledger report are superseded by
+the lease signal, the claim-first route with its finish report, `slotOf()` and
+the named deferral.
 
 ## Sources
 

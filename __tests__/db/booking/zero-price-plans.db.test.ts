@@ -30,8 +30,7 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/observability/report", () => {
   const actual = jest.requireActual("../../../lib/observability/report");
@@ -128,7 +127,7 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -234,7 +233,7 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   );
   const trial = await prisma.trial.create({
     data: {
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
       subscriptionPlanId: plan.id,
       status: "COMPLETED",

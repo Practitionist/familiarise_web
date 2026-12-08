@@ -11,11 +11,20 @@ const USE_MOCK_REDIS = process.env.NODE_ENV === "test";
 
 type RedisClient = Redis | MockRedis;
 
+// The maintenance phase mirror's attempt is aborted after 1 s, so a stalled Upstash
+// never holds a job or a publish and no request stays in flight behind its caller.
+const MAINTENANCE_REDIS_TIMEOUT_MS = 1_000;
+
 /**
- * The shared client, and one that sends each command once, for a write whose reply is the
- * value it replaced (`SET ... GET`). It needs `retries: 0`: the SDK's `retry: false` still resends once.
+ * The shared client; one that sends each command once, for a write whose reply is the value
+ * it replaced (`SET ... GET`); and the maintenance mirror's single, time-bound attempt.
+ * Single attempt needs `retries: 0`: the SDK's `retry: false` still resends once.
  */
-function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
+function createClients(): {
+  shared: RedisClient;
+  singleAttempt: RedisClient;
+  maintenance: RedisClient;
+} {
   if (USE_MOCK_REDIS) {
     console.log(
       JSON.stringify({
@@ -25,7 +34,7 @@ function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
       }),
     );
     const mock = getMockRedis();
-    return { shared: mock, singleAttempt: mock };
+    return { shared: mock, singleAttempt: mock, maintenance: mock };
   }
 
   const url = process.env.UPSTASH_REDIS_REST_URL;
@@ -38,10 +47,20 @@ function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
   return {
     shared: new Redis({ url, token }),
     singleAttempt: new Redis({ url, token, retry: { retries: 0 } }),
+    maintenance: new Redis({
+      url,
+      token,
+      retry: { retries: 0 },
+      signal: () => AbortSignal.timeout(MAINTENANCE_REDIS_TIMEOUT_MS),
+    }),
   };
 }
 
-const { shared: redis, singleAttempt: redisSingleAttempt } = createClients();
+const {
+  shared: redis,
+  singleAttempt: redisSingleAttempt,
+  maintenance: maintenanceRedis,
+} = createClients();
 
 // ============================================================================
 // Circuit Breaker Pattern
@@ -397,5 +416,5 @@ export function resetRedisForTesting(): void {
   }
 }
 
-export { redisSingleAttempt };
+export { maintenanceRedis, redisSingleAttempt };
 export default redis;

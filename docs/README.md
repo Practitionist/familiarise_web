@@ -332,6 +332,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [00-system-design.md](./observability/00-system-design.md) - The whole subsystem: signal sources and sinks, the three questions and their layers, quota rules, ticker failure escalation, and the planned operations console
 - [01-ownership-sentry-betterstack.md](./observability/01-ownership-sentry-betterstack.md) - Which tool answers which question (Better Stack, Sentry, Postgres, the console), the planned per-item history and backlog alerts, and every option considered
 - [02-research-per-item-history-and-vendors.md](./observability/02-research-per-item-history-and-vendors.md) - The vendor comparison, the warehouse triggers and the log-table inventory behind the ownership decisions
+- [03-go-live-alerting-runbook.md](./observability/03-go-live-alerting-runbook.md) - The order in which to unpause the job fleet, its heartbeats, monitors and alerts at launch, `SENTRY_STATS_TOKEN`, and the 7 December rules for config skips and unknown gauges
 - [three-layers.md](./observability/three-layers.md) - Sentry for failures, Better Stack for jobs that did not run, and the entity trace and job run metrics for what happened to one payment, with a worked missing-refund trace
 - [sentry/01-setup-and-configuration.md](./observability/sentry/01-setup-and-configuration.md) - The project, the two DSN variables and who reads each, the SDK files and knobs, the source-map token history
 - [sentry/02-conventions.md](./observability/sentry/02-conventions.md) - `expected:true` for modelled outcomes, findings as messages, the tags that carry meaning, SystemEvent versus Sentry, what an issue status means
@@ -350,6 +351,9 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [infrastructure/02-runtime-strategy-review.md](./infrastructure/02-runtime-strategy-review.md) - Unbiased review of job and runtime strategy (a dissenting analysis, not the plan)
 - [infrastructure/07-job-runtime-system-designs.md](./infrastructure/07-job-runtime-system-designs.md) - Mermaid system designs for each candidate runtime
 - [infrastructure/08-jobs-runtime-and-cold-start-review.md](./infrastructure/08-jobs-runtime-and-cold-start-review.md) - The 2026-11-13 review of the job runtime, the app and database layout and cold starts (research, not a decision)
+- [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
+- [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
+- [2026-12-08-no-message-broker.md](./decisions/2026-12-08-no-message-broker.md) - No Kafka, RabbitMQ, BullMQ, SQS or QStash: the outbox tables and the single ticker do the broker's job, with the triggers that would reopen it
 - [2026-10-31-job-runtime-experiments.md](./decisions/2026-10-31-job-runtime-experiments.md) - Evidence and the launch runtime decision (ticker plus Background Functions, then a choice between Vercel `bom1` and a Mumbai VM)
 - [2026-11-01-dunning-atomic-notices.md](./decisions/2026-11-01-dunning-atomic-notices.md) - Every dunning stage stages its overdue bell and email inside the winning claim transaction; a roster failure rolls the claim back and counts as a failed run item (a render failure no longer does, see the notification preference record, decision 15)
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
@@ -377,6 +381,7 @@ How scheduled jobs run, what they record, how a failure is traced, and how the p
 - [jobs/experiments/2026-10-31-job-runtime/README.md](./jobs/experiments/2026-10-31-job-runtime/README.md) - Index of the raw experiment reports, the method, the honesty labels, the dashboards to browse and the cleanup log
 - [maintenance/README.md](./maintenance/README.md) - The index of the maintenance-window runbooks and the DEGRADED and OFFLINE policy
 - [maintenance/09-secret-rotation-runbook.md](./maintenance/09-secret-rotation-runbook.md) - Secret inventory, the pre-launch rotation plan and ordered rotation procedures for the database password, API keys, `CRON_SECRET` and the seeded operators
+- [2026-12-08-maintenance-phase-convergence.md](./decisions/2026-12-08-maintenance-phase-convergence.md) - Every instance enforces a published maintenance phase within one 15-second period: the cache layers measured, the worked timelines, the Postgres-decides job reader that rewrites a stale Redis mirror, and the options not chosen
 
 ---
 

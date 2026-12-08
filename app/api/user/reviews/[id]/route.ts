@@ -72,7 +72,7 @@ export async function PUT(
     const review = await prisma.consultantReview.findUnique({
       where: { id: id },
       select: {
-        consulteeProfileId: true,
+        learnerProfileId: true,
         consultantProfileId: true,
         deletedAt: true,
       },
@@ -82,7 +82,7 @@ export async function PUT(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.consulteeProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
       return forbiddenResponse("You can only update your own reviews");
     }
 
@@ -204,7 +204,7 @@ export async function DELETE(
     const review = await prisma.consultantReview.findUnique({
       where: { id: id },
       select: {
-        consulteeProfileId: true,
+        learnerProfileId: true,
         consultantProfileId: true,
         deletedAt: true,
         removedBy: true,
@@ -215,7 +215,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    if (!checkOwnership(session, review.consulteeProfileId, "consultee")) {
+    if (!checkOwnership(session, review.learnerProfileId, "consultee")) {
       return forbiddenResponse("You can only delete your own reviews");
     }
 

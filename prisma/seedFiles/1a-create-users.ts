@@ -13,7 +13,7 @@ import {
   OfferingFormat,
   StaffProfile,
   User,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
@@ -514,7 +514,7 @@ function createStaffProfileData() {
 function createAdminProfileData(_adminIndex: number): {
   notes: string | null;
 } {
-  // AdminLevel enum was dropped — all admins are full ADMIN via UserRole.ADMIN.
+  // AdminLevel enum was dropped — all admins are full ADMIN via PlatformRole.ADMIN.
   // STAFF vs ADMIN differentiation lives on User.role, not AdminProfile.
   return {
     notes: faker.datatype.boolean({ probability: 0.3 })
@@ -570,7 +570,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   for (let i = 0; i < NUM_USERS; i++) {
     // Determine user role based on index. Overrunning the per-role budget
     // throws rather than falling through to a privileged role.
-    let userRole: UserRole;
+    let userRole: PlatformRole;
     if (consultantIndex < NUM_CONSULTANTS) {
       userRole = "CONSULTANT";
       consultantIndex++;
@@ -709,7 +709,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         where: { id: user.id },
         data: {
           consultantProfileId: user.consultantProfile?.id ?? null,
-          consulteeProfileId: user.learnerProfile?.id ?? null,
+          learnerProfileId: user.learnerProfile?.id ?? null,
           staffProfileId: user.staffProfile?.id ?? null,
           adminProfileId: user.adminProfile?.id ?? null,
         },
@@ -717,7 +717,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       // Keep the in-memory object consistent with the row — downstream seed
       // files receive this `user` and would otherwise read stale nulls.
       user.consultantProfileId = user.consultantProfile?.id ?? null;
-      user.consulteeProfileId = user.learnerProfile?.id ?? null;
+      user.learnerProfileId = user.learnerProfile?.id ?? null;
       user.staffProfileId = user.staffProfile?.id ?? null;
       user.adminProfileId = user.adminProfile?.id ?? null;
 

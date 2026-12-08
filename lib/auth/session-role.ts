@@ -1,7 +1,7 @@
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 
-const userRoleSchema = z.nativeEnum(UserRole);
+const userRoleSchema = z.nativeEnum(PlatformRole);
 
 /**
  * The signed-in user's role as the Prisma enum.
@@ -11,7 +11,9 @@ const userRoleSchema = z.nativeEnum(UserRole);
  * permission check downstream treats null as "not permitted". A cast would
  * instead let an unrecognised role through as a valid enum member.
  */
-export function sessionRole(role: string | null | undefined): UserRole | null {
+export function sessionRole(
+  role: string | null | undefined,
+): PlatformRole | null {
   const parsed = userRoleSchema.safeParse(role);
   return parsed.success ? parsed.data : null;
 }

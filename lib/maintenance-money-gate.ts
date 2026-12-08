@@ -9,12 +9,16 @@ export type MoneyEffectRefusal =
 
 /**
  * Why a write whose refund or other money effect runs after its commit must
- * wait, read before that commit; null once the phase reads OFF (Redis, then the Postgres window).
+ * wait, read before that commit; null once the Postgres window reads OFF and the Redis mirror is current.
  */
 export async function moneyEffectRefusal(
   caller: string,
 ): Promise<MoneyEffectRefusal | null> {
-  const phase = await readMaintenancePhase(caller, { bypassCache: true });
+  // A money write needs the mirror current as well, so it waits out a Redis outage or a failed publish.
+  const phase = await readMaintenancePhase(caller, {
+    bypassCache: true,
+    requireCurrentMirror: true,
+  });
   if (phase === null)
     return {
       code: "MAINTENANCE_STATE_UNREADABLE",

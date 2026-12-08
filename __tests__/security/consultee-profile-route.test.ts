@@ -8,7 +8,7 @@
  * nothing live or paid behind it), and an edit that omits a list leaves the
  * stored list alone.
  */
-const caller = { id: "u-buyer", role: "USER", consulteeProfileId: "cee-1" };
+const caller = { id: "u-buyer", role: "USER", learnerProfileId: "cee-1" };
 jest.mock("../../lib/prisma", () => {
   const count = () => ({ count: jest.fn(async () => 0) });
   return {
@@ -58,7 +58,7 @@ beforeEach(() => {
   Object.assign(caller, {
     id: "u-buyer",
     role: "USER",
-    consulteeProfileId: "cee-1",
+    learnerProfileId: "cee-1",
   });
   db.learnerProfile.findUnique.mockResolvedValue({
     id: "cee-1",
@@ -96,7 +96,7 @@ it("an edit that omits skillsToDevelop leaves the stored list untouched", async 
 
 describe("who reads and edits a learner profile", () => {
   const asOperator = (role: "ADMIN" | "STAFF") =>
-    Object.assign(caller, { id: "u-ops", role, consulteeProfileId: null });
+    Object.assign(caller, { id: "u-ops", role, learnerProfileId: null });
   const readArgs = () =>
     db.learnerProfile.findUnique.mock.calls[0]?.[0] as Record<string, unknown>;
 
@@ -125,7 +125,7 @@ describe("who reads and edits a learner profile", () => {
   });
 
   it("another learner is refused", async () => {
-    Object.assign(caller, { id: "u-other", consulteeProfileId: "cee-2" });
+    Object.assign(caller, { id: "u-other", learnerProfileId: "cee-2" });
     expect((await GET(call("GET"), params)).status).toBe(403);
   });
 

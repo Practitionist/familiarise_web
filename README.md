@@ -150,7 +150,7 @@ Every deploy context shares one database, so a deploy preview is new code pointe
 
 ### Database and Supabase
 
-- **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. Set `PG_POOL_MAX=1` on Netlify, because each function invocation holds one connection.
+- **`DATABASE_URL` and `DIRECT_URL`** (secret): both come from the Supabase dashboard's connection settings. `DATABASE_URL` is the pooled Supavisor string the app uses at runtime; `DIRECT_URL` is the direct connection used for schema work. The pool size needs no setting on Netlify (it is always 1, because each function instance serves one request) or on Vercel, Cloud Run and Fly (5 by default); any other production host must set `PG_POOL_MAX`.
 - **`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`:** the project URL is public. The service-role key is a server-only secret that bypasses row security, so it must never get a `NEXT_PUBLIC_` prefix.
 - **Production, preview and local** all point at the same Supabase project today, so a local `.env` reads and writes the shared data. See the [environment split](docs/start-here/10-environment-split.md).
 

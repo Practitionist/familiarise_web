@@ -15,6 +15,7 @@ import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import { yearsBefore } from "@/lib/cron/retention-cutoff";
+import { MAINTENANCE_TRANSITION_ACTION } from "@/lib/maintenance-keys";
 import {
   NULLED_PAYER_SIGNALS,
   NULLED_REFERRAL_SIGNALS,
@@ -289,10 +290,34 @@ async function pruneAuditLogsUnlocked(
     surface: { notIn: OTHER_OPS_SURFACES },
     createdAt: { lt: cutoff8y },
   });
-  result.opsActionsDeleted2y = await opsActions({
-    surface: { in: OTHER_OPS_SURFACES },
-    createdAt: { lt: cutoff2y },
-  });
+  // The newest maintenance transition holds the revision the next transition must exceed;
+  // without it the two-year slice waits for the next run.
+  const lookupLate = outOfTime();
+  result.hasMore ||= lookupLate;
+  const newestTransition = lookupLate
+    ? undefined
+    : await prisma.opsActionLog
+        .findFirst({
+          where: {
+            targetKind: "MaintenanceWindow",
+            action: MAINTENANCE_TRANSITION_ACTION,
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        })
+        .catch((error: unknown) => {
+          result.success = false;
+          result.errors.push(
+            `maintenance transition lookup: ${formatPruneError(error)}`,
+          );
+          return undefined;
+        });
+  if (newestTransition !== undefined)
+    result.opsActionsDeleted2y = await opsActions({
+      surface: { in: OTHER_OPS_SURFACES },
+      createdAt: { lt: cutoff2y },
+      ...(newestTransition ? { id: { not: newestTransition.id } } : {}),
+    });
   // Only second-approver money doors open proposals, so every proposal keeps the money window.
   result.opsProposalsDeleted = await page(
     "ops action proposal",

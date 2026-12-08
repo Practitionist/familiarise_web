@@ -388,7 +388,7 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
-      consulteeProfileId: {
+      learnerProfileId: {
         type: "string",
         required: false,
         input: false,
@@ -674,7 +674,7 @@ export const auth = betterAuth({
     // Moderation: provides User.banned/banReason/banExpires, blocks sign-in
     // for banned users and auto-unbans once banExpires passes. Ban writes go
     // through lib/moderation via Prisma, not auth.api.banUser.
-    // defaultRole must be a valid UserRole enum value — the plugin's
+    // defaultRole must be a valid PlatformRole enum value — the plugin's
     // user.create.before hook otherwise writes "user" and breaks signup.
     admin({
       defaultRole: "CONSULTEE",
@@ -701,7 +701,7 @@ export const auth = betterAuth({
         address?: string | null;
         timezone?: string | null;
         consultantProfileId?: string | null;
-        consulteeProfileId?: string | null;
+        learnerProfileId?: string | null;
         staffProfileId?: string | null;
         adminProfileId?: string | null;
         orgWorkspaceProfileId?: string | null;
@@ -784,7 +784,7 @@ export const auth = betterAuth({
           address: user.address ?? undefined,
           timezone: user.timezone ?? undefined,
           consultantProfileId: user.consultantProfileId ?? undefined,
-          consulteeProfileId: user.consulteeProfileId ?? undefined,
+          learnerProfileId: user.learnerProfileId ?? undefined,
           staffProfileId: user.staffProfileId ?? undefined,
           adminProfileId: user.adminProfileId ?? undefined,
           orgWorkspaceProfileId: user.orgWorkspaceProfileId ?? undefined,

@@ -24,7 +24,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
   const dual = await seedDualRole();
   await prisma.user.update({
     where: { id: dual.userId },
-    data: { consulteeProfileId: dual.consulteeProfileId },
+    data: { learnerProfileId: dual.learnerProfileId },
   });
   const other = await seedHost();
   const startsAt = futureAt(3, 11);
@@ -50,7 +50,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
-      href: `/dashboard/consultee/${dual.consulteeProfileId}/appointments/${booked.appointmentId}`,
+      href: `/dashboard/consultee/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
     }),
   ]);
 });

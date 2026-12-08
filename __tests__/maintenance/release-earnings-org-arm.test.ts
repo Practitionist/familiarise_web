@@ -19,7 +19,7 @@
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   withCronLock: jest.fn(
-    async (_key: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
 }));
 

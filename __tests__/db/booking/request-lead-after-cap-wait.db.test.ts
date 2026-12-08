@@ -61,7 +61,7 @@ afterEach(() => {
 type Parties = {
   consultantProfileId: string;
   plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
-  learner: { userId: string; consulteeProfileId: string };
+  learner: { userId: string; learnerProfileId: string };
   organizationId: string | null;
 };
 
@@ -137,7 +137,7 @@ const HOLDS: [string, Hold][] = [
     "a learner profile delete that rolls back",
     rowHold(
       'DELETE FROM "ConsulteeProfile" WHERE "id" = $1',
-      (parties) => parties.learner.consulteeProfileId,
+      (parties) => parties.learner.learnerProfileId,
       "ROLLBACK",
     ),
   ],
@@ -349,7 +349,7 @@ describe("a paid trial that waits", () => {
       sessionUser.current = {
         id: buyer.userId,
         role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: null,
         name: "Buyer",
       };
@@ -375,7 +375,7 @@ describe("a paid trial that waits", () => {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                consulteeProfileId: buyer.consulteeProfileId,
+                learnerProfileId: buyer.learnerProfileId,
                 consultantProfileId: host.consultantProfileId,
                 subscriptionPlanId: plan.id,
                 slot: {

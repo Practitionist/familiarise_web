@@ -62,7 +62,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", consulteeProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);

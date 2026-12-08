@@ -63,7 +63,7 @@ export const asLearner = (userId: string) => ({
   id: userId,
   role: "CONSULTEE",
   consultantProfileId: null,
-  consulteeProfileId: null,
+  learnerProfileId: null,
   name: "Learner",
 });
 
@@ -71,7 +71,7 @@ export const asHost = (host: SeededHost) => ({
   id: host.userId,
   role: "CONSULTANT",
   consultantProfileId: host.consultantProfileId,
-  consulteeProfileId: null,
+  learnerProfileId: null,
   name: "Host",
 });
 

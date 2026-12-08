@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", consulteeProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "CONSULTEE", learnerProfileId: "cp-b" },
     },
   }),
 }));
@@ -163,7 +163,7 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cp-b",
+        learnerProfileId: "cp-b",
         consultantProfileId: "cp-e",
         subscriptionPlanId: "plan-1",
         slot: slot(),

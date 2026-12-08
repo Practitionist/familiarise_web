@@ -423,10 +423,10 @@ function CheckoutSuccessContent() {
         : "UNKNOWN",
     );
 
-  const consulteeProfileId = session?.user?.consulteeProfileId;
+  const learnerProfileId = session?.user?.learnerProfileId;
   const paymentDetailHref =
-    consulteeProfileId && paymentDetails.paymentId
-      ? `/dashboard/consultee/${consulteeProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
+    learnerProfileId && paymentDetails.paymentId
+      ? `/dashboard/consultee/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
       : null;
   const supportHref =
     (session?.user && supportRequestsHref(session.user)) ?? "/support";
