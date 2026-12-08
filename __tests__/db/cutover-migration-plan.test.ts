@@ -44,12 +44,17 @@ it("fails a new sidecar file, or a statement on a table no migration takes", () 
   ).toEqual(["0_baseline_05_payment_guards"]);
 });
 
-it("fails an arriving file once it exists, until the plan stops listing it as arriving", () => {
+it("renders uuidv7() as its own pinned migration ahead of the guards", () => {
   expect(
-    planProblems(
-      sqlDirWith({ "uuidv7.sql": "CREATE FUNCTION public.uuidv7() …" }),
-    ),
-  ).toEqual(["uuidv7.sql has arrived; remove it from ARRIVING_FILES"]);
+    placeStatements()
+      .filter((p) => p.file === "uuidv7.sql")
+      .map((p) => [p.owner, p.folders]),
+  ).toEqual([["function:uuidv7", ["0_baseline_03_uuidv7"]]]);
+  const sql = renderMigrations().find(
+    (m) => m.folder === "0_baseline_03_uuidv7",
+  )?.sql;
+  expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.uuidv7\(\)/);
+  expect(sql).toMatch(/SET search_path = public, pg_temp/);
 });
 
 it("renders migrations the DDL gate accepts: wrapped, pinned, expand-only", () => {

@@ -55,14 +55,17 @@ operational order.
 7. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
    idempotent migrations.** Baseline with `migrate diff --from-empty --to-schema`
    (`prisma-mechanics.md`), after renames C and D. Then render the twelve
-   domain migrations that follow it with
+   `0_baseline_NN_*` domain migrations that follow it (decided 2026-12-08;
+   one object per migration and one combined file were rejected) with
    `node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations`
-   and make the six hand edits in
+   and make the five hand edits in
    `docs/prisma/03-sidecars-to-migrations-plan.md`, section 6. Each file is
    `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, and every trigger function
    pins `search_path`; `check-migrations.ts` fails the pull request otherwise.
    The refund-cap trigger carries its tightened body from the first migration.
-   The planner's unit test has kept every sidecar statement placed since the
+   `btree_gist` moves to the `extensions` schema only after rehearsal 9 on a
+   throwaway Supabase project confirms both exclusion constraints still
+   resolve (decided 2026-12-08; keeping it in `public` was rejected). The planner's unit test has kept every sidecar statement placed since the
    tooling pull request, so the render needs no inventory work on the day.
 8. **Create the production project in Mumbai, empty. [O]** Production is the
    new project, built from the history; today's shared project becomes
@@ -73,7 +76,9 @@ operational order.
    checks: the database setting (`pg_db_role_setting` for the database), the
    connecting role's own setting (`ALTER ROLE … SET timezone`, which must be
    absent or UTC), and `SHOW timezone` on a fresh session through the pooler.
-   Record the three readings.
+   Record the three readings. This stays an owner statement, not a migration
+   (decided 2026-12-08): it needs database-owner rights and must hold before
+   traffic. A migration with a gate exception was rejected.
 10. **Create the two environments, then deploy the history. [O]** In the
     repository settings, create `database-production` (deployment branch
     `prod`) and `database-dev` (deployment branch `dev`), each with the owner as

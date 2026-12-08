@@ -112,6 +112,14 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
 
 `scripts/db/cutover-migration-plan.ts` assigns each `prisma/sql` statement to one of twelve migrations after `0_baseline`, folds the schema-declared rollout files into the baseline, and keeps `database-settings.sql` as the owner's step. A unit test fails an unplaced statement or a new file, so a sidecar added before the cutover arrives with its place; the DB tier runs each rendered file on Postgres 17 and rolls it back. Nothing is written to `prisma/migrations`. The table and hand edits: `docs/prisma/03-sidecars-to-migrations-plan.md`.
 
+The owner decided three points of the plan on 2026-12-08:
+
+- **`database-settings.sql` stays the owner's cutover-day statement**, not a migration. It needs database-owner rights and must hold before traffic. Rejected: a migration carrying a reviewed gate exception for its dynamic SQL.
+- **The sidecars become twelve `0_baseline_NN_*` domain migrations.** Each name sorts after `0_baseline` and before any timestamped folder. Rejected: one object per migration (about 200 folders, each a deploy round trip, for objects already reviewed), and one combined file, where one failure blocks every guard.
+- **`btree_gist` moves to the `extensions` schema after rehearsal 9** confirms, on a throwaway Supabase project, that both exclusion constraints still resolve their default operator class. Rejected: leaving it in `public`, which Supabase's security advisor flags.
+
+`prisma/sql/uuidv7.sql` is placed by the same rule as every other function: it is owned as `function:uuidv7`, so the renderer writes `0_baseline_03_uuidv7`, with its pinned `search_path`, ahead of the guards.
+
 ### 7. The refund cap
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.

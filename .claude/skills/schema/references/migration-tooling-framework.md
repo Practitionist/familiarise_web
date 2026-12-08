@@ -321,9 +321,7 @@ keep it true in CI, so cutover day is a render rather than an audit.
    prove the SQL executes.
 6. **Fail CI on anything unplaced.** A new file, or a statement whose owner no
    migration claims, fails the test that checks the plan, so a sidecar added
-   before the cutover arrives with its place in the history. A planned file that
-   an open pull request will add is listed as arriving, and that entry fails once
-   the file exists, so the list cannot go stale.
+   before the cutover arrives with its place in the history.
 
 ## Deprecated & Superseded Approaches
 

@@ -64,7 +64,7 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
     folder: "0_baseline_03_uuidv7",
     purpose: "uuidv7() for raw-SQL inserts that mint row ids.",
     takes: keys(`
-    file: uuidv7.sql
+    function: uuidv7
     `),
   },
   {
@@ -172,9 +172,6 @@ export const NOT_MIGRATED: Record<string, string> = {
   "database-settings.sql":
     "The owner sets the database time zone to UTC before traffic (runbook-cutover.md step 9).",
 };
-
-/** Planned files that an open pull request adds; each entry fails once the file exists. */
-export const ARRIVING_FILES = ["uuidv7.sql"];
 
 const REL = String.raw`(?:"?public"?\.)?"?(\w+)"?`;
 const OWNER_RULES: [RegExp, string][] = [
@@ -295,14 +292,11 @@ export function planProblems(dir: string = SQL_DIR): string[] {
   for (const m of CUTOVER_MIGRATIONS)
     for (const key of m.takes) {
       const file = key.startsWith("file:") ? key.slice(5) : null;
-      if (file && !present.has(file) && !ARRIVING_FILES.includes(file))
+      if (file && !present.has(file))
         problems.push(`${m.folder} takes ${file}, which is not in prisma/sql`);
       if (!file && !used.has(key))
         problems.push(`${m.folder} takes ${key}, which no statement owns`);
     }
-  for (const file of ARRIVING_FILES)
-    if (present.has(file))
-      problems.push(`${file} has arrived; remove it from ARRIVING_FILES`);
   for (const file of Object.keys(NOT_MIGRATED))
     if (!present.has(file))
       problems.push(

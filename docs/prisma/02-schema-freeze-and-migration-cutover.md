@@ -141,9 +141,9 @@ function bodies, so no ticket reference reaches the history. Every function
 already ends `SET search_path = public, pg_temp`
 (`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`), and the DDL
 gate accepts every rendered file with no exception; a unit test re-checks that
-on every CI run. The per-migration table, the placement rules, the six hand edits
-(among them wrapping the baseline, `btree_gist` in `extensions`, and
-`uuidv7()`) and what is still unproven are in
+on every CI run. The per-migration table, the placement rules, the five hand edits
+(among them wrapping the baseline and `btree_gist` in `extensions`), the owner's
+2026-12-08 decisions and what is still unproven are in
 `03-sidecars-to-migrations-plan.md`.
 
 `prisma/sql/uuidv7.sql` becomes `0_baseline_03_uuidv7`, ahead of every guard migration and of any statement that could insert a row. Postgres 17 ships no `uuidv7()`, and three raw SQL inserts mint their row ids with it: the review insert (`lib/digital-products/reviews.ts`), the parked-capture insert (`lib/payments/webhooks/unapplied-capture.ts`) and the session-end stamp (`lib/auth/session-access-log.ts`). They call it uncast, so the `text` to `uuid` retype needs no edit to them. Every other id the application mints comes from `newId()` (`lib/ids/new-id.ts`), and the baseline's schema gives every primary key `@default(uuid(7)) @db.Uuid`, including `DigitalProductAsset.lineageId`, which still defaults to `gen_random_uuid()` until then. After a move to Postgres 18, drop the function: the built-in `pg_catalog.uuidv7()` serves the same calls. Record: `docs/decisions/2026-12-08-uuidv7-row-ids.md`, section "For the cutover baseline".
