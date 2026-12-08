@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(),
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn(),
@@ -176,8 +176,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 0,
     });
   });

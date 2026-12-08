@@ -97,7 +97,7 @@ const NO_CAPTURED_WRAPPER = {
     { appointment: null },
     { appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } } },
   ],
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 interface AbandonTarget {
   appointmentId: string;

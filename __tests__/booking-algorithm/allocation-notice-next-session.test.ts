@@ -34,7 +34,7 @@ type OccurrenceWhere = {
 };
 
 const tx = {
-  subscription: {
+  mentorship: {
     findUnique: async (args: {
       select: {
         appointment: { select: { occurrences: { where: OccurrenceWhere } } };

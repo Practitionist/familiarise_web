@@ -9,6 +9,8 @@
  */
 
 import { ScheduleType, DayOfWeek } from "@prisma/client";
+import type { PrismaLike } from "@/lib/prisma";
+import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 import { weeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 
 // ─── Time Helpers ───────────────────────────────────────────────────────────
@@ -52,8 +54,8 @@ export interface MockTimeSlot {
   isBooked: boolean;
   isPartiallyBooked?: boolean;
   isConflicting?: boolean;
-  originalSlot?: any;
-  appointmentDetails?: any[];
+  originalSlot?: CalendarInterval["originalSlot"];
+  appointmentDetails?: CalendarInterval["appointmentDetails"];
 }
 
 export function makeTimeSlot(
@@ -124,7 +126,7 @@ export function makeWeekOfAvailability(
 
 // ─── Subscription / Plan Mocks ──────────────────────────────────────────────
 
-export function makeSubscriptionPlan(overrides: Record<string, any> = {}) {
+export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
   return {
     id: "plan-1",
     title: "Test Plan",
@@ -144,7 +146,7 @@ export const SOLD_TERMS_DEFAULTS = {
   sessionsRefunded: 0,
 };
 
-export function makeSubscription(overrides: Record<string, any> = {}) {
+export function makeSubscription(overrides: Record<string, unknown> = {}) {
   return {
     id: "sub-1",
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00.000Z"), // Monday
@@ -189,11 +191,11 @@ export function makeAppointmentWithSlots(
 // ─── Prisma Mock Factory ────────────────────────────────────────────────────
 
 export function makeMockPrisma(
-  subscriptionData: any = null,
-  appointmentData: any[] = [],
+  subscriptionData: unknown = null,
+  appointmentData: unknown[] = [],
 ) {
   return {
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue(subscriptionData),
     },
     appointment: {
@@ -203,8 +205,8 @@ export function makeMockPrisma(
     // #1554 — the validator counts occurrence rows, so flatten the wrappers.
     appointmentOccurrence: {
       findMany: jest.fn().mockResolvedValue(
-        appointmentData.flatMap(
-          (appointment: { id: string; occurrences?: object[] }) =>
+        (appointmentData as { id: string; occurrences?: object[] }[]).flatMap(
+          (appointment) =>
             (appointment.occurrences ?? []).map((occurrence) => ({
               ...occurrence,
               appointmentId: appointment.id,
@@ -212,16 +214,16 @@ export function makeMockPrisma(
         ),
       ),
     },
-  } as any;
+  } as unknown as PrismaLike;
 }
 
 // ─── Consultant Mock Data ───────────────────────────────────────────────────
 
-export function makeConsultantData(overrides: Record<string, any> = {}): {
+export function makeConsultantData(overrides: Record<string, unknown> = {}): {
   userId: string;
   scheduleType: string;
-  availabilityWindowsWeekly: any[];
-  availabilityWindowsCustom: any[];
+  availabilityWindowsWeekly: unknown[];
+  availabilityWindowsCustom: unknown[];
   timezone?: string;
 } {
   return {

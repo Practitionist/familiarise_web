@@ -41,7 +41,7 @@ async function seedPlan(shape: {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Twelve weeks",
       pricePaise: BigInt(PRICE),
@@ -51,7 +51,7 @@ async function seedPlan(shape: {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
       requestedById: buyer.consulteeProfileId,
@@ -176,7 +176,7 @@ async function expectPlanEnded(plan: {
   appointmentId: string;
   paymentId: string;
 }) {
-  const sub = await prisma.subscription.findUniqueOrThrow({
+  const sub = await prisma.mentorship.findUniqueOrThrow({
     where: { id: plan.subscriptionId },
     select: { status: true, cancellationReason: true },
   });
@@ -277,7 +277,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
     expect(summary.engagementsCancelled).toBe(0);
     expect(await refundedPaise(plan.paymentId)).toBe(0);
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: plan.subscriptionId },
       select: { status: true },
     });

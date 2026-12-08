@@ -15,7 +15,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
     membership: { findMany: jest.fn() },
   },
@@ -133,8 +133,8 @@ describe("Requests inbox rows for a booking being moved", () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     const s = serve([paidUnallocatedSubscription]);
-    m.subscription.findMany.mockImplementation(s.findMany);
-    m.subscription.count.mockImplementation(s.count);
+    m.mentorship.findMany.mockImplementation(s.findMany);
+    m.mentorship.count.mockImplementation(s.count);
     const { rows } = await readRequestsInbox({
       consultantProfileId: CP,
       type: "subscription",

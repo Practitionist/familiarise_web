@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -181,7 +181,7 @@ describe("lapseApprovedRequest (B-1)", () => {
   });
 
   it("a won CAS carries the money predicate in the WHERE, then tombstones the open order and releases the holds", async () => {
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     const out = await lapseApprovedRequest(prisma, {
       kind: "subscription",
       id: "s-1",
@@ -189,13 +189,13 @@ describe("lapseApprovedRequest (B-1)", () => {
       actorUserId: "u-consultant",
     });
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    const where = db.subscription.updateMany.mock.calls[0][0].where;
+    const where = db.mentorship.updateMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
     expect(JSON.stringify(where)).toContain('"paymentStatus":"SUCCEEDED"');
     // A deliberate withdrawal is CANCELLED on the REQUEST row. The Payment
     // tombstone below is still EXPIRED — an order a party let go of, whatever
     // the request is now called.
-    expect(db.subscription.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
       "CANCELLED",
     );
     expect(db.payment.findMany).toHaveBeenCalledWith(

@@ -6,7 +6,7 @@ import {
 const CONFIG: PlanMaterialsConfig = {
   planType: "subscription",
   planIdField: "subscriptionPlanId",
-  planModel: "subscriptionPlan",
+  planModel: "mentorshipPlan",
 };
 
 export async function POST(

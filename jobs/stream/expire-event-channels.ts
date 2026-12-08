@@ -352,7 +352,7 @@ async function loadDmPairs(): Promise<{
         },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: { status: dmEligibleStatusFilter() },
       take: MAX_DM_PAIRS_PER_RUN,
       orderBy: { requestedAt: "desc" },
@@ -887,7 +887,7 @@ async function writeDmLedger(
           data: { chatFrozenAt: stamp },
         }),
       subscriptionIds.length > 0 &&
-        prisma.subscription.updateMany({
+        prisma.mentorship.updateMany({
           where: { id: { in: subscriptionIds } },
           data: { chatFrozenAt: stamp },
         }),

@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => {
       },
       webinar: emptyTable(),
       consultation: emptyTable(),
-      subscription: emptyTable(),
+      mentorship: emptyTable(),
       trial: emptyTable(),
       appointmentOccurrence: emptyTable(),
       $transaction: (fn: (tx: unknown) => unknown, opts?: unknown) =>

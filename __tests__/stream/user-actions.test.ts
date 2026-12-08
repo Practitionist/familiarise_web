@@ -351,7 +351,7 @@ describe("User Actions", () => {
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
       // Mock batched relationship queries (findMany + .then())
       mockPrisma.consultation.findMany.mockResolvedValue([]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
 
       const { searchUsersWithRelationships } =
@@ -418,7 +418,7 @@ describe("User Actions", () => {
           },
         },
       ]);
-      mockPrisma.subscription.findMany.mockResolvedValue([]);
+      mockPrisma.mentorship.findMany.mockResolvedValue([]);
       mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
 
       const { searchUsersWithRelationships } =

@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => mockConsultations(...a) },
-    subscription: { findMany: (...a: unknown[]) => mockSubscriptions(...a) },
+    mentorship: { findMany: (...a: unknown[]) => mockSubscriptions(...a) },
     webinar: { findMany: (...a: unknown[]) => mockWebinars(...a) },
     class: { findMany: (...a: unknown[]) => mockClasses(...a) },
   },
