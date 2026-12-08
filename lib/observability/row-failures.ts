@@ -150,6 +150,69 @@ export async function hasDueRowFailureReport(
   return row !== null;
 }
 
+/** A `SystemEvent` the claim read: a sent finding or a pending report. */
+type KnownFinding = {
+  id: string;
+  category: string;
+  correlationId: string | null;
+  createdAt: Date;
+  context: unknown;
+};
+
+/**
+ * Splits the run's findings and the job's pending reports into repeats (sent,
+ * or claimed within the lease), lapsed reports to take over, and new findings
+ * to insert as pending.
+ */
+function partitionClaim(
+  job: string,
+  run: Map<string, Finding>,
+  known: KnownFinding[],
+  claimedAt: Date,
+) {
+  const leaseCutoff = claimedAt.getTime() - ROW_FAILURE_CLAIM_LEASE_MS;
+  const sent = new Set(
+    known.filter((r) => r.category === SENT).map((r) => r.correlationId),
+  );
+  const pending = new Map(
+    known.flatMap((r) =>
+      r.category === PENDING && r.correlationId
+        ? [[r.correlationId, r] as const]
+        : [],
+    ),
+  );
+  const claimed = new Map<string, Finding>();
+  /** Lapsed pending rows to take over, by row id. */
+  const reclaim = new Map<string, [string, Finding]>();
+  const inserted: SystemEventTxRow[] = [];
+  let repeatFailures = 0;
+  for (const [cid, finding] of run) {
+    const row = pending.get(cid);
+    if (sent.has(cid) || (row && row.createdAt.getTime() >= leaseCutoff)) {
+      repeatFailures += 1;
+    } else if (row) {
+      reclaim.set(row.id, [cid, finding]);
+    } else {
+      claimed.set(cid, finding);
+      inserted.push({
+        category: PENDING,
+        severity: "WARN",
+        message: `${job}: a row failure is waiting to be paged`,
+        context: { ids: [`${finding.rowId}|${finding.kind}`], ...finding },
+        correlationId: cid,
+        createdAt: claimedAt,
+      });
+    }
+  }
+  // Earlier findings Sentry never accepted, whose rows may not fail again.
+  for (const [cid, row] of pending) {
+    if (run.has(cid) || row.createdAt.getTime() >= leaseCutoff) continue;
+    const parsed = findingContext.safeParse(row.context);
+    if (parsed.success) reclaim.set(row.id, [cid, parsed.data]);
+  }
+  return { claimed, reclaim, inserted, repeatFailures };
+}
+
 /**
  * Claims, under one advisory lock per job, every finding of this run not
  * already sent or in flight, plus every earlier claim whose lease ran out.
@@ -187,46 +250,12 @@ function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
         context: true,
       },
     });
-    const sent = new Set(
-      known.filter((r) => r.category === SENT).map((r) => r.correlationId),
+    const { claimed, reclaim, inserted, repeatFailures } = partitionClaim(
+      job,
+      run,
+      known,
+      claimedAt,
     );
-    const pending = new Map(
-      known.flatMap((r) =>
-        r.category === PENDING && r.correlationId
-          ? [[r.correlationId, r] as const]
-          : [],
-      ),
-    );
-
-    const claimed = new Map<string, Finding>();
-    /** Lapsed pending rows to take over, by row id. */
-    const reclaim = new Map<string, [string, Finding]>();
-    const inserted: SystemEventTxRow[] = [];
-    let repeatFailures = 0;
-    for (const [cid, finding] of run) {
-      const row = pending.get(cid);
-      if (sent.has(cid) || (row && row.createdAt >= leaseCutoff)) {
-        repeatFailures += 1;
-      } else if (row) {
-        reclaim.set(row.id, [cid, finding]);
-      } else {
-        claimed.set(cid, finding);
-        inserted.push({
-          category: PENDING,
-          severity: "WARN",
-          message: `${job}: a row failure is waiting to be paged`,
-          context: { ids: [`${finding.rowId}|${finding.kind}`], ...finding },
-          correlationId: cid,
-          createdAt: claimedAt,
-        });
-      }
-    }
-    // Earlier findings Sentry never accepted, whose rows may not fail again.
-    for (const [cid, row] of pending) {
-      if (run.has(cid) || row.createdAt >= leaseCutoff) continue;
-      const parsed = findingContext.safeParse(row.context);
-      if (parsed.success) reclaim.set(row.id, [cid, parsed.data]);
-    }
 
     if (reclaim.size > 0) {
       // Only the rows this compare-and-set moved are ours: a sender may have settled one since the read.
