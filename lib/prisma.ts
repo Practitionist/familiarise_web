@@ -1,12 +1,13 @@
 import * as Sentry from "@sentry/core";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { z } from "zod";
+import { attachDatabasePool } from "@vercel/functions/db-connections";
+import { Pool } from "pg";
 
+import { detectPoolHost, resolvePoolSize } from "./db/pool-size";
 import { utcPoolConfig } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
 import { ssoSecretDecryptExtension } from "./prisma-sso-secret-extension";
-import { onNetlify } from "./runtime-host";
 
 // A saturated Supavisor (txn pooler :6543) made pg hang 5–9.6s on connect
 // (EAUTHTIMEOUT), surfacing to users as "the edge function timed out". The two
@@ -49,45 +50,40 @@ const PG_CONNECT_TIMEOUT_MS = pgTimeoutMs(
 // a client-side query_timeout.
 const PG_QUERY_TIMEOUT_MS = pgTimeoutMs("PG_QUERY_TIMEOUT_MS", 6000);
 
-// The 1-connection pool is a deploy invariant on Netlify; a missing value would
-// silently fall back to pg's default of 10 per instance. The build phase is exempt.
-const PG_POOL_MAX = z.coerce
-  .number()
-  .int()
-  .min(1)
-  .safeParse(process.env.PG_POOL_MAX);
-if (onNetlify() && !IS_NEXT_BUILD && !PG_POOL_MAX.success) {
-  throw new Error(
-    `PG_POOL_MAX must be a positive integer on Netlify (got "${process.env.PG_POOL_MAX ?? ""}"). Set PG_POOL_MAX=1 in the site's environment variables.`,
-  );
-}
+// The pool size follows the host (lib/db/pool-size.ts): exactly 1 on Netlify, 5 by
+// default on Vercel and containers, required elsewhere in production. A bad value throws here.
+const POOL_HOST = detectPoolHost();
+const POOL_SIZE = resolvePoolSize(POOL_HOST, process.env.PG_POOL_MAX, {
+  production: process.env.NODE_ENV === "production",
+  build: IS_NEXT_BUILD,
+});
 
 // The adapter rewrites every timestamptz offset to +00:00 (normalize_timestamptz), so it is
 // right only on a UTC session; prisma/sql/database-settings.sql covers the pooler, which drops this.
-const poolConfig = utcPoolConfig({
-  // Use pooled connection (DATABASE_URL) for runtime queries to avoid connection exhaustion
-  // DIRECT_URL is only for migrations (handled by prisma.config.ts)
-  connectionString: process.env.DATABASE_URL,
-  connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS,
-  query_timeout: PG_QUERY_TIMEOUT_MS,
-  // ~1s below query_timeout so the server cancels first on the direct session-mode
-  // path (clean error, connection stays poolable); ignored on the txn pooler. Scales
-  // down for sub-2s budgets so statement_timeout stays strictly below it (#917 review).
-  statement_timeout:
-    PG_QUERY_TIMEOUT_MS > 1000
-      ? PG_QUERY_TIMEOUT_MS - 1000
-      : Math.max(1, Math.floor(PG_QUERY_TIMEOUT_MS * 0.8)),
-  // pg.Pool defaults to 10 clients PER function instance; at Netlify's 125
-  // concurrent invocations that can dwarf Supavisor's client cap. Set
-  // PG_POOL_MAX=1 (or 2) in serverless deploy env; unset = pg default for
-  // long-lived local dev/jobs.
-  ...(PG_POOL_MAX.success ? { max: PG_POOL_MAX.data } : {}),
-  // pg's 10 s default closed the connection between most requests on a quiet
-  // instance, and each reopen costs 5-6 round trips to the Mumbai pooler (~270 ms).
-  idleTimeoutMillis: 60_000,
-});
+// One DATABASE_URL on the 6543 transaction pooler for every host; DIRECT_URL is CLI-only
+// (prisma.config.ts). The adapter sends unnamed statements, which the pooler accepts.
+const pool = new Pool(
+  utcPoolConfig({
+    connectionString: process.env.DATABASE_URL,
+    connectionTimeoutMillis: PG_CONNECT_TIMEOUT_MS,
+    query_timeout: PG_QUERY_TIMEOUT_MS,
+    // ~1s below query_timeout so the server cancels first on the direct session-mode
+    // path (clean error, connection stays poolable); ignored on the txn pooler. Scales
+    // down for sub-2s budgets so statement_timeout stays strictly below it.
+    statement_timeout:
+      PG_QUERY_TIMEOUT_MS > 1000
+        ? PG_QUERY_TIMEOUT_MS - 1000
+        : Math.max(1, Math.floor(PG_QUERY_TIMEOUT_MS * 0.8)),
+    max: POOL_SIZE.max,
+    // 60 s off Vercel: each reopen costs 5-6 round trips to the Mumbai pooler (~270 ms).
+    // 5 s on Vercel, where attachDatabasePool keeps the instance alive until idle clients close.
+    idleTimeoutMillis: POOL_SIZE.idleTimeoutMillis,
+  }),
+);
+if (POOL_HOST === "vercel") attachDatabasePool(pool);
 
-const adapter = new PrismaPg(poolConfig);
+// $disconnect still ends the pool, as it did when the adapter built the pool itself.
+const adapter = new PrismaPg(pool, { disposeExternalPool: true });
 
 // Slow-query threshold (ms). A query exceeding this is logged via the
 // query-event hook below so hot-path regressions surface in any environment.
@@ -145,7 +141,7 @@ function makeClient() {
   // is where someone reading a 30s invocation is actually looking.
   console.warn(
     `[Prisma:INIT] connect=${PG_CONNECT_TIMEOUT_MS}ms query=${PG_QUERY_TIMEOUT_MS}ms ` +
-      `poolMax=${process.env.PG_POOL_MAX ?? "default"} slowQuery=${SLOW_QUERY_MS}ms ` +
+      `poolHost=${POOL_HOST} poolMax=${POOL_SIZE.max} slowQuery=${SLOW_QUERY_MS}ms ` +
       `buildPhase=${IS_NEXT_BUILD}`,
   );
 
