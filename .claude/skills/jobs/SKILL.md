@@ -17,6 +17,8 @@ This is the index for operational and deployment plumbing that is not specific t
 | `references/job-runtime-options.md`    | Measured job-runtime numbers, the per-runtime footguns (DBOS pool, pg-boss first-minute cron, Upstash Workflow re-runs, QStash 504 retries, Inngest manual sync) and how to rerun each probe.                                                                        | Someone proposes Inngest, QStash, Trigger.dev, pg-boss, DBOS or Vercel `bom1` for jobs.                  |
 | `docs/jobs/03-*`                       | Job machinery catalog: how jobs run, record and report, the gaps, the dashboard spec.                                                                                                                                                                                | Debugging a job that did not run, or building on `SystemJobExecution`.                                   |
 
+Outbox statuses: the proposed single `OutboxStatus` (not implemented yet; the tables still use `EmailDeliveryStatus`, `DeliveryStatus` and `RetryStatus`) is specified in `docs/decisions/2026-12-08-outbox-status-unification.md`; read it before changing an outbox status, a drainer's claim or settle, or a status partial index.
+
 ## Non-negotiables
 
 Use one registered implementation per job and keep the required Netlify standby.
