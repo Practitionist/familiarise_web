@@ -199,20 +199,20 @@ const TERMINAL_BOOKING_STATUSES = new Set([
 const directPlanSelect = {
   select: {
     organizationId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
   },
 } as const;
 
 const eventPlanSelect = {
   select: {
     organizationId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
-      select: { tier: true, consultantProfile: { select: { userId: true } } },
+      select: { tier: true, expertProfile: { select: { userId: true } } },
     },
   },
 } as const;
@@ -225,7 +225,7 @@ function loadSeatContext(appointmentId: string) {
     select: {
       deletedAt: true,
       organizationId: true,
-      occurrences: { select: { consultantProfileId: true } },
+      occurrences: { select: { expertProfileId: true } },
       webinar: {
         select: { id: true, status: true, webinarPlan: eventPlanSelect },
       },
@@ -239,7 +239,7 @@ function loadSeatContext(appointmentId: string) {
       trial: {
         select: {
           status: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
           mentorshipPlan: { select: { organizationId: true } },
         },
       },
@@ -270,15 +270,15 @@ function planStaffUserIds(
   const eventPlan = ctx.webinar?.webinarPlan ?? ctx.class?.classPlan;
   const ids = eventPlan
     ? [
-        eventPlan.consultantProfile?.userId,
+        eventPlan.expertProfile?.userId,
         ...eventPlan.collaborators
           .filter((c) => !opts.presentersOnly || c.tier === "PRESENTER")
-          .map((c) => c.consultantProfile.userId),
+          .map((c) => c.expertProfile.userId),
       ]
     : [
-        ctx.consultation?.consultationPlan.consultantProfile.userId ??
-          ctx.mentorship?.mentorshipPlan.consultantProfile.userId ??
-          ctx.trial?.consultantProfile.userId,
+        ctx.consultation?.consultationPlan.expertProfile.userId ??
+          ctx.mentorship?.mentorshipPlan.expertProfile.userId ??
+          ctx.trial?.expertProfile.userId,
       ];
   return Array.from(new Set(ids.filter((id): id is string => Boolean(id))));
 }
@@ -292,13 +292,13 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   const hostProfileIds = Array.from(
     new Set(
       ctx.occurrences
-        .map((o) => o.consultantProfileId)
+        .map((o) => o.expertProfileId)
         .filter((id): id is string => Boolean(id)),
     ),
   );
   if (hostProfileIds.length > 0) {
     const hosts = await prisma.user.findMany({
-      where: { consultantProfileId: { in: hostProfileIds } },
+      where: { expertProfileId: { in: hostProfileIds } },
       select: { id: true },
     });
     for (const host of hosts) staff.add(host.id);
@@ -1246,7 +1246,7 @@ async function isAcceptedCollaborator(
     where: {
       ...planWhere(ref),
       status: "ACCEPTED",
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
     },
     select: { id: true },
   });

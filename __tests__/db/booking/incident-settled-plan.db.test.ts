@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
+import { declareOver } from "./harness-incident";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
 
 jest.mock("../../../lib/novu", () => {
@@ -22,7 +23,6 @@ jest.mock("../../../lib/novu", () => {
   );
 });
 
-import { enumerateIncident } from "../../../lib/booking/platform-incidents";
 import { incidentRefundKey } from "../../../lib/booking/incident-keys";
 import { refundIncidentSeat } from "../../../lib/payments/operations/incident-refunds";
 
@@ -46,33 +46,6 @@ function pastWindow(daysAgo: number) {
     Math.floor(Math.random() * 1000),
   );
   return { startsAt, endsAt: new Date(startsAt.getTime() + 3 * 60_000) };
-}
-
-async function declareOver(
-  window: { startsAt: Date; endsAt: Date },
-  userId: string,
-) {
-  const incident = await prisma.platformIncident.create({
-    data: {
-      startsAt: new Date(window.startsAt.getTime() + 60_000),
-      endsAt: new Date(window.startsAt.getTime() + 2 * 60_000),
-      reason: `db tier ${randomUUID()}`,
-      declaredByUserId: userId,
-    },
-  });
-  const failures: unknown[] = [];
-  const complete = await enumerateIncident(
-    incident,
-    { limit: 10, pastDeadline: () => false, now: new Date() },
-    {
-      voided: 0,
-      remediesCreated: 0,
-      failed: (_id, error) => failures.push(error),
-    },
-  );
-  expect(failures).toEqual([]);
-  expect(complete).toBe(true);
-  return incident.id;
 }
 
 /** A 1:1 plan of four sessions whose one session in `window` was delivered. */
@@ -130,7 +103,7 @@ describe("an incident after the plan was settled", () => {
       window,
     );
 
-    const incidentId = await declareOver(window, host.userId);
+    const incidentId = await declareOver(window.startsAt, host.userId);
 
     const occ = await prisma.appointmentOccurrence.findUniqueOrThrow({
       where: { id: booking.occurrenceId },
@@ -169,10 +142,10 @@ describe("an incident after the plan was settled", () => {
       window,
     );
 
-    await declareOver(window, host.userId);
+    await declareOver(window.startsAt, host.userId);
 
     expect((await remediesOf(booking.occurrenceId)).map((r) => r.kind)).toEqual(
-      ["SUBSCRIPTION_EXTEND"],
+      ["MENTORSHIP_EXTEND"],
     );
     expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
   });
@@ -185,7 +158,7 @@ describe("an incident after the plan was settled", () => {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
         pricePaise: BigInt(10_000),
         totalSessions: 10,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const cls = await prisma.class.create({
@@ -200,7 +173,7 @@ describe("an incident after the plan was settled", () => {
         ordinal: 1,
         ...window,
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
       },
     });
@@ -256,7 +229,7 @@ describe("an incident after the plan was settled", () => {
       new Date(window.startsAt.getTime() - DAY_MS),
     );
 
-    const incidentId = await declareOver(window, host.userId);
+    const incidentId = await declareOver(window.startsAt, host.userId);
 
     expect(await remediesOf(occurrence.id)).toEqual([
       {

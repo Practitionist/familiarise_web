@@ -164,7 +164,7 @@ describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)",
       status: "APPROVED_PENDING_PAYMENT",
       pendingPaymentUrl: "https://rzp.io/l/live",
       requestNotes: null,
-      consultationPlan: { id: "plan-1", consultantProfile: { user: {} } },
+      consultationPlan: { id: "plan-1", expertProfile: { user: {} } },
       requestedBy: { user: { id: "u-buyer", name: "Buyer", email: "b@t" } },
       appointment: { id: "a-1", organizationId: null, occurrences: [] },
     });

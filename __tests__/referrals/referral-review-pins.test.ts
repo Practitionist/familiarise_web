@@ -95,7 +95,7 @@ it("gives a waived order no welcome discount and no credit room", async () => {
   db.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantUserId: "expert",
     viaToken: null,
     orgFunded: false,
@@ -117,7 +117,7 @@ it("pauses new referees at 90% of budget but keeps an in-flight referee's welcom
   ).toBe(false);
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantUserId: "expert",
     viaToken: null,
     orgFunded: false,
@@ -162,8 +162,8 @@ describe("a refunded referee order", () => {
     referredUserId: "buyer",
     qualifiedAt: NOW,
     referralCodeId: "code-1",
-    referralCode: { userId: "referrer", user: { consultantProfile: null } },
-    referredUser: { consultantProfile: null },
+    referralCode: { userId: "referrer", user: { expertProfile: null } },
+    referredUser: { expertProfile: null },
     qualifyingPayment: {
       id: "pay-1",
       userId: "buyer",

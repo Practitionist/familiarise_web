@@ -77,7 +77,7 @@ describe("the plans an expert hosts with collaborators", () => {
   const stored = (standing: string) => [
     {
       id: "wp-personal",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       organizationId: null,
       organization: null,
       archivedAt: null,
@@ -85,11 +85,11 @@ describe("the plans an expert hosts with collaborators", () => {
     },
     {
       id: "wp-org",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       organizationId: "org-1",
       organization: {
         memberships: [
-          { consultantProfileId: "cp-1", status: standing, role: "EXPERT" },
+          { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
         ],
       },
       archivedAt: null,
@@ -116,10 +116,9 @@ describe("collaborations consultant projection (behavioural)", () => {
     expect(teamRead).toHaveLength(1);
     expect(hostedReads).toHaveLength(4);
     for (const args of [...teamRead, ...hostedReads]) {
-      const collaboratorProfiles = valuesAtKey(
-        args,
-        "consultantProfile",
-      ).filter((profile) => hasKey(profile, "userId"));
+      const collaboratorProfiles = valuesAtKey(args, "expertProfile").filter(
+        (profile) => hasKey(profile, "userId"),
+      );
       expect(collaboratorProfiles).toEqual([COLLABORATOR_PROFILE]);
     }
   });
@@ -163,11 +162,9 @@ describe("collaborations consultant projection (source)", () => {
     "app/api/collaborations/route.ts",
   ])("%s holds no whole-profile read of a collaborator", (rel) => {
     const src = readSource(rel);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-    expect(src).not.toMatch(
-      /consultantProfile: \{\s*select: \{[^}]*user: true/,
-    );
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+    expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
   });
 
   it("the collaborator profile select carries no sensitive profile column", () => {

@@ -304,7 +304,7 @@ function IntroVideoUploader({
 }
 
 export interface ProfileMediaValues {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string;
   avatar: string | null;
   displayImage: string | null;
@@ -330,7 +330,7 @@ export function ProfileMediaSection({
   const displaySubject = { target: "DISPLAY_IMAGE" } as const;
   const coverSubject = {
     target: "CONSULTANT_COVER",
-    consultantProfileId: values.consultantProfileId,
+    expertProfileId: values.expertProfileId,
   } as const;
   return (
     <div>

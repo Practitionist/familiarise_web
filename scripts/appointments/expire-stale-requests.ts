@@ -670,7 +670,7 @@ async function expirePendingConsultations(
         consultationPlan: {
           select: {
             title: true,
-            consultantProfile: { select: { user: { select: { name: true } } } },
+            expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
       },
@@ -767,8 +767,7 @@ async function expirePendingConsultations(
             consulteeUserId: stale.requestedBy.user.id,
             consulteeName: stale.requestedBy.user.name ?? "Consultee",
             consultantName:
-              stale.consultationPlan?.consultantProfile?.user?.name ??
-              "Consultant",
+              stale.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
             planTitle: stale.consultationPlan?.title ?? "Consultation",
             appointmentType: "CONSULTATION",
             startsAt: stale.appointment.occurrences?.[0]?.startsAt ?? null,
@@ -850,7 +849,7 @@ async function expirePendingSubscriptions(
         },
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { email: true, name: true } } },
             },
           },
@@ -874,7 +873,7 @@ async function expirePendingSubscriptions(
         `   Requested by: ${subscription.requestedBy.user.name || "Unknown"}`,
       );
       console.log(
-        `   Consultant: ${subscription.mentorshipPlan.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${subscription.mentorshipPlan.expertProfile.user.name || "Unknown"}`,
       );
       console.log(`   Requested at: ${subscription.requestedAt.toISOString()}`);
     }
@@ -975,7 +974,7 @@ const STALE_RELEASE_PARTIES_SELECT = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -1007,7 +1006,7 @@ async function releaseStaleRescheduledSlots(
         appointmentId: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
       orderBy: { updatedAt: "asc" },
       take: limits.maxSlotReleases,
@@ -1044,9 +1043,9 @@ async function releaseStaleRescheduledSlots(
           const freedIds = new Set(freed.map((r) => r.id));
           const byHost = new Map<string, typeof rows>();
           for (const row of rows) {
-            if (!row.consultantProfileId || !freedIds.has(row.id)) continue;
-            byHost.set(row.consultantProfileId, [
-              ...(byHost.get(row.consultantProfileId) ?? []),
+            if (!row.expertProfileId || !freedIds.has(row.id)) continue;
+            byHost.set(row.expertProfileId, [
+              ...(byHost.get(row.expertProfileId) ?? []),
               row,
             ]);
           }
@@ -1059,7 +1058,7 @@ async function releaseStaleRescheduledSlots(
           });
           const sub = wrapper?.mentorship;
           if (!sub) return { moved, bells: [], emails: [] };
-          const expert = sub.mentorshipPlan.consultantProfile.user;
+          const expert = sub.mentorshipPlan.expertProfile.user;
           const consultee = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
@@ -1162,7 +1161,7 @@ const EXPIRY_NOTICE_SELECT = {
 const EXPIRY_NOTICE_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -1176,7 +1175,7 @@ type ExpiryNoticeRow = {
 };
 type ExpiryNoticePlan = {
   title: string;
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 } | null;
 
 function expiryNoticeFor(
@@ -1192,11 +1191,11 @@ function expiryNoticeFor(
     organizationId: row.appointment.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,
   };
@@ -1374,7 +1373,7 @@ async function stageUnallocatedRefundBell(
     requestedBy: { user: { id: string; name: string | null } } | null;
     mentorshipPlan: {
       title: true extends boolean ? string : string;
-      consultantProfile: { user: { id: string } };
+      expertProfile: { user: { id: string } };
     };
     appointment: { organizationId: string | null } | null;
   },
@@ -1387,7 +1386,7 @@ async function stageUnallocatedRefundBell(
   );
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_UNALLOCATED_REFUNDED,
-    recipients: [consulteeId, row.mentorshipPlan.consultantProfile.user.id],
+    recipients: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
     payload: {
       planTitle: row.mentorshipPlan.title,
       consulteeName: row.requestedBy?.user.name ?? "The buyer",
@@ -1399,7 +1398,7 @@ async function stageUnallocatedRefundBell(
     bell,
     emailArgs: {
       appointmentId: row.id,
-      userIds: [consulteeId, row.mentorshipPlan.consultantProfile.user.id],
+      userIds: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
       cancelledBy: "Familiarise",
       reason:
         "Subscription was not scheduled within 48 hours of payment and is being refunded in full.",
@@ -1543,7 +1542,7 @@ const UNALLOCATED_SELECT = {
   mentorshipPlan: {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { id: true, name: true } } },
       },
     },
@@ -1694,7 +1693,7 @@ export async function expireUnallocatedPaidSubscriptionForOne(
                 mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
-                    entity: "SUBSCRIPTION",
+                    entity: "MENTORSHIP",
                     entityId: subscriptionId,
                     reason: "UNALLOCATED_48H",
                     toStatus: AppointmentStatus.EXPIRED,
@@ -1902,7 +1901,7 @@ async function nudgeUnscheduledSubscriptions(
         mentorshipPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { id: true, user: { select: { id: true } } },
             },
           },
@@ -1933,7 +1932,7 @@ async function nudgeUnscheduledSubscriptions(
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());
       if (!stage || !sub.appointment) return [];
-      const consultantUserId = sub.mentorshipPlan.consultantProfile.user.id;
+      const consultantUserId = sub.mentorshipPlan.expertProfile.user.id;
       const dedupeKey = subscriptionNudgeDedupeKey(sub.id, stage);
       const refundAt = new Date(
         capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
@@ -2005,7 +2004,7 @@ async function nudgeUnscheduledSubscriptions(
       try {
         const consulteeName = sub.requestedBy.user.name ?? "A consultee";
         const planTitle = sub.mentorshipPlan.title;
-        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.consultantProfile.id}/appointments/${appointment.id}/timings`;
+        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
           // On a transaction, so a write failure throws here instead of reporting per plan.
           const bell = await stageBellQuietly((tx) =>
@@ -2015,7 +2014,7 @@ async function nudgeUnscheduledSubscriptions(
                 ...notificationScope(appointment.organizationId),
                 consulteeName,
                 planTitle,
-                appointmentType: "SUBSCRIPTION",
+                appointmentType: "MENTORSHIP",
                 dashboardUrl: timingsUrl,
                 nudgeHours: stage,
                 refundAt: refundAt.toISOString(),
@@ -2118,7 +2117,7 @@ async function alertExpiringRequests(
         consultationPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { id: true, user: { select: { id: true } } },
             },
           },
@@ -2133,7 +2132,7 @@ async function alertExpiringRequests(
         c.requestedAt.getTime() +
           PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
       );
-      const consultantUserId = c.consultationPlan.consultantProfile.user.id;
+      const consultantUserId = c.consultationPlan.expertProfile.user.id;
       const dedupeKey = requestExpiringDedupeKey(c.id);
       return [
         {

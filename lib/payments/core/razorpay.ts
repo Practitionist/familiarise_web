@@ -393,6 +393,7 @@ export async function createRazorpayOrder(
         amount,
         currency: settlementCurrency,
         notes: sanitizedNotes,
+        // Random v4, not newId(): the receipt keeps 8 random hex digits, and a v7 starts with the clock.
         receipt: `receipt_${Date.now()}_${globalThis.crypto.randomUUID().slice(0, 8)}`,
         ...(resolvedCustomerId ? { customer_id: resolvedCustomerId } : {}),
         ...(holdExpiresAt

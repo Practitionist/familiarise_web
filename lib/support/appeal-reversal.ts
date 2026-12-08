@@ -10,7 +10,7 @@ import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 
 /** A restored review names its consultant so the caller can purge public review caches. */
 type ReversalResult =
-  { ok: false; error: string } | { ok: true; consultantProfileId?: string };
+  { ok: false; error: string } | { ok: true; expertProfileId?: string };
 
 function reviewRestoration(actionType: ModerationActionType): {
   where: Prisma.ExpertReviewWhereInput;
@@ -94,10 +94,10 @@ async function restoreReview(
       sideEffects: { reversedActionId: action.id },
     },
   });
-  await recomputeConsultantRating(tx, review.consultantProfileId);
+  await recomputeConsultantRating(tx, review.expertProfileId);
   return {
     ok: true as const,
-    consultantProfileId: review.consultantProfileId,
+    expertProfileId: review.expertProfileId,
   };
 }
 

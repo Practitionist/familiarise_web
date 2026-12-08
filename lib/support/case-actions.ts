@@ -367,14 +367,14 @@ async function readCaseHolds(tx: Tx, caseId: string): Promise<HoldSummary[]> {
   const rows = await tx.earningsHold.findMany({
     where: { reason: "SUPPORT_CASE", sourceRef: caseId, releasedAt: null },
     select: {
-      consultantEarnings: { select: { paymentId: true } },
+      expertEarnings: { select: { paymentId: true } },
       organizationEarnings: { select: { paymentId: true } },
     },
   });
   const heldByPayment = new Map<string, number>();
   for (const row of rows) {
     const paymentId =
-      row.consultantEarnings?.paymentId ?? row.organizationEarnings?.paymentId;
+      row.expertEarnings?.paymentId ?? row.organizationEarnings?.paymentId;
     if (paymentId)
       heldByPayment.set(paymentId, (heldByPayment.get(paymentId) ?? 0) + 1);
   }
@@ -1030,7 +1030,7 @@ async function reverseModerationIfOverturned(
   );
   if (!reversal.ok)
     throw new CaseActionError("COMPENSATING_ACTION_REQUIRED", reversal.error);
-  return reversal.consultantProfileId;
+  return reversal.expertProfileId;
 }
 
 async function recordCaseDecisionTx(

@@ -216,6 +216,7 @@ export async function POST(
     }
   }
 
+  // Random v4, not newId(): an idempotency key.
   const walletEntryOrderId =
     clientIdempotencyKey ?? `we_${randomUUID().replace(/-/g, "")}`;
 
@@ -325,6 +326,7 @@ export async function POST(
     reusedPendingPlaceholder &&
     typeof prisma.walletTopUp?.updateMany === "function"
   ) {
+    // Random v4, not newId(): a claim nonce.
     claimNotes = `client_key=${clientIdempotencyKey};razorpay_order=claiming;claiming_at=${Date.now()};claim_id=${globalThis.crypto.randomUUID()}`;
     const claimed = await prisma.walletTopUp.updateMany({
       where: {

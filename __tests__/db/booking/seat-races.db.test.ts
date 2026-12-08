@@ -248,7 +248,7 @@ describe("whole-event cancel × seat checkout", () => {
     sessionUser.current = {
       id: webinar.host.userId,
       role: "CONSULTANT",
-      consultantProfileId: webinar.host.consultantProfileId,
+      expertProfileId: webinar.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",
     };

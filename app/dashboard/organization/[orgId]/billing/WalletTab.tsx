@@ -141,6 +141,7 @@ function useTopUpAttemptKey() {
   return useMemo(() => {
     const keyFor = (amountPaise: number) => {
       if (last.current?.amountPaise !== amountPaise) {
+        // Random v4, not newId(): an idempotency key.
         last.current = { amountPaise, key: globalThis.crypto.randomUUID() };
       }
       return last.current.key;

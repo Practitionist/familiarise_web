@@ -82,7 +82,7 @@ describe("the one status on every surface", () => {
 
   it("the placement promise holds only until its deadline", () => {
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "PENDING",
       paid: true,
       planWait: "CYCLE_1" as const,
@@ -158,7 +158,7 @@ describe("the one status on every surface", () => {
 
   it("a plan is not Completed while it runs, even when its placed sessions are held", () => {
     const held = { live: 2, allTentative: false, done: true };
-    const plan = { kind: "SUBSCRIPTION", status: "APPROVED", sessions: held };
+    const plan = { kind: "MENTORSHIP", status: "APPROVED", sessions: held };
     expect(bookingStatus(plan, "LEARNER").label).toBe("Confirmed");
     expect(bookingStatus({ ...plan, planEnded: true }, "LEARNER").label).toBe(
       "Completed",
@@ -185,7 +185,7 @@ describe("a session parked for ops holds its booking's status", () => {
 
   it("a stored COMPLETED booking with a parked session waits on a decision for every viewer", () => {
     const facts = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "COMPLETED",
       parkedSessions: 1,
     };
@@ -241,7 +241,7 @@ describe("a session parked for ops holds its booking's status", () => {
       ).label,
     ).toBe(WAITING);
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "APPROVED",
       parkedSessions: 1,
     };
@@ -272,7 +272,7 @@ describe("a session parked for ops holds its booking's status", () => {
   it("a live booking keeps its word and names its parked sessions under it", () => {
     const live = { live: 8, allTentative: false, done: false };
     const plan = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "APPROVED",
       sessions: live,
       parkedSessions: 2,
@@ -341,7 +341,7 @@ describe("a session parked for ops holds its booking's status", () => {
       ],
     });
     const row = {
-      kind: "SUBSCRIPTION" as const,
+      kind: "MENTORSHIP" as const,
       status: "APPROVED",
       occurrences,
       parkedSessions: 1,
@@ -379,7 +379,7 @@ describe("a session parked for ops holds its booking's status", () => {
 
   it("a booking waiting on several sessions counts them", () => {
     const facts = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       status: "COMPLETED",
       parkedSessions: 5,
     };

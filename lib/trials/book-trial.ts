@@ -74,7 +74,7 @@ export const TRIAL_CREATED_INCLUDE = {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  consultantProfile: {
+  expertProfile: {
     select: {
       ...consultantPublicScalars,
       user: { select: { id: true, name: true, email: true, image: true } },
@@ -85,7 +85,7 @@ export const TRIAL_CREATED_INCLUDE = {
 
 export interface BookTrialArgs {
   learnerProfileId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   mentorshipPlanId: string;
   notes?: string | null;
   organizationId: string | null;
@@ -124,14 +124,14 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const held = await tx.trial.findFirst({
     where: blockingTrialWhere({
       learnerProfileId: args.learnerProfileId,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
     }),
     select: { id: true },
   });
   if (held) throw new TrialPairHeldError();
 
   const refusal = await trialWindowRefusal(tx, {
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     consultantUserId: args.consultantUserId,
     consulteeUserId: args.consulteeUserId,
     startsAt: args.startsAt,
@@ -153,7 +153,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
           endsAt: args.endsAt,
           isTentative: args.paid,
           completionStatus: OccurrenceCompletionStatus.SCHEDULED,
-          consultantProfileId: args.consultantProfileId,
+          expertProfileId: args.expertProfileId,
         },
       },
     },
@@ -177,7 +177,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const created = await tx.trial.create({
     data: {
       learnerProfileId: args.learnerProfileId,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       mentorshipPlanId: args.mentorshipPlanId,
       agreedPricePaise: args.agreedPricePaise,
       notes: args.notes ?? null,
@@ -205,7 +205,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 interface TrialPick {
   /** The learner: their own time is taken with the host's. */
   consulteeUserId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   buyerConsultantProfileId: string | null | undefined;
   startsAt: Date;
   endsAt: Date;
@@ -213,11 +213,11 @@ interface TrialPick {
 
 /** The window on the host's calendar and, for a buyer who is an expert too, on their own. */
 function trialPickEntries(pick: TrialPick): SlotBatchEntry[] {
-  return [pick.consultantProfileId, pick.buyerConsultantProfileId]
+  return [pick.expertProfileId, pick.buyerConsultantProfileId]
     .filter((id): id is string => !!id)
     .filter((id, i, all) => all.indexOf(id) === i)
     .map((consultantProfileId) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt: pick.startsAt,
       endsAt: pick.endsAt,
     }));

@@ -142,8 +142,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValueOnce({
       status: "PENDING",
-      consultantProfileId: "cp-1",
-      consultantProfile: { userId: "u-1" },
+      expertProfileId: "cp-1",
+      expertProfile: { userId: "u-1" },
       _count: { documents: 1 },
     })
     .mockResolvedValue({ id: "row-1", status: "APPROVED", documents: [] });
@@ -170,7 +170,7 @@ beforeEach(() => {
   mockDb.moderationAction.create.mockResolvedValue({ id: "act-1" });
   mockDb.user.updateMany.mockResolvedValue({ count: 1 });
   mockDb.expertReview.findUnique.mockResolvedValue({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
   });

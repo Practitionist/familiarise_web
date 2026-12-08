@@ -297,7 +297,7 @@ to call a route that does not apply.
 
 ### Worked permutations of `PlatformRole`, organisation capability and `OrgRole`
 
-Every user has one global `User.role` (`PlatformRole`), independent global profile links (`consultantProfileId`, `learnerProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
+Every user has one global `User.role` (`PlatformRole`), independent global profile links (`expertProfileId`, `learnerProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
 
 ```mermaid
 flowchart LR

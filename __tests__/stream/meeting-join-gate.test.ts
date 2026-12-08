@@ -544,7 +544,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
         webinar: {
           webinarPlan: {
             title: "Scaling Architecture Webinar",
-            consultantProfile: { userId: "owner_1" },
+            expertProfile: { userId: "owner_1" },
           },
         },
       },
@@ -585,7 +585,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
         webinar: {
           webinarPlan: {
             title: "Scaling Architecture Webinar",
-            consultantProfile: { userId: "owner_1" },
+            expertProfile: { userId: "owner_1" },
           },
         },
       },
@@ -672,14 +672,14 @@ function seedAccess(
   db.appointmentOccurrence.findMany.mockResolvedValue([]);
   db.appointmentOccurrence.findFirst.mockResolvedValue(null);
   db.collaborator.findFirst.mockResolvedValue(null);
-  db.user.findUnique.mockResolvedValue({ consultantProfileId: null });
+  db.user.findUnique.mockResolvedValue({ expertProfileId: null });
   db.consentArtifact.findFirst.mockResolvedValue({ id: "consent-1" });
 }
 
 const consultation = (status: string) => ({
   consultation: {
     status,
-    consultationPlan: { consultantProfileId: "cp-1", recordingEnabled: false },
+    consultationPlan: { expertProfileId: "cp-1", recordingEnabled: false },
   },
   mentorship: null,
   webinar: null,
@@ -692,7 +692,7 @@ const trial = (status: string) => ({
   mentorship: null,
   webinar: null,
   class: null,
-  trial: { consultantProfileId: "cp-1", status },
+  trial: { expertProfileId: "cp-1", status },
 });
 
 const webinar = (status: string) => ({
@@ -702,7 +702,7 @@ const webinar = (status: string) => ({
     status,
     webinarPlan: {
       id: "wp-1",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       recordingEnabled: false,
     },
   },
@@ -797,7 +797,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("refuses someone whose only row is their own from a collaboration that has ended", async () => {
     seedAccess(webinar("SCHEDULED"));
-    db.user.findUnique.mockResolvedValue({ consultantProfileId: "cp-ex" });
+    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-ex" });
     // The old row is still CONFIRMED; Postgres returns it unless the gate leaves staff rows out.
     db.appointmentParticipant.findFirst.mockImplementation(
       async (args: { where: { role?: { not?: string } } }) =>
@@ -817,7 +817,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
     "marks an accepted %s as speaking crew: %s",
     async (role, speakingCrew) => {
       seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-      db.user.findUnique.mockResolvedValue({ consultantProfileId: "cp-crew" });
+      db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-crew" });
       db.collaborator.findFirst.mockResolvedValue({ id: "collab-1", role });
 
       const access = await resolveMeetingAccess("slot-abc", "user_1");
@@ -847,7 +847,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
   // a participant and cannot end the call for everyone.
   it("admits an accepted co-presenter as a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ consultantProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "CO_HOST",
@@ -862,7 +862,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("admits an accepted crew collaborator as a participant, not a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ consultantProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "MODERATOR",
@@ -910,7 +910,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
         mentorship: {
           status: "SCHEDULED",
           mentorshipPlan: {
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             recordingEnabled: false,
           },
         },

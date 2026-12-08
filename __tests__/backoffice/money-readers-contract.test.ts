@@ -123,15 +123,15 @@ jest.mock("../../lib/prisma", () => ({
     },
     expertEarnings: {
       count: async () => 1,
-      findMany: mockSpy("consultantEarnings", () => [
+      findMany: mockSpy("expertEarnings", () => [
         {
           id: "e1",
           paymentId: "pay-1",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           consultantSharePaise: 120_000,
           status: "HELD",
           holdUntil: mockAt,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "user-2",
             user: { name: "Aarav Anderson", email: "aarav@example.test" },
@@ -182,7 +182,7 @@ jest.mock("../../lib/prisma", () => ({
     tDSRecord: {
       groupBy: async (args: { where: { reportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
-          consultantProfileId: id,
+          expertProfileId: id,
           organizationId: null,
           _sum: { tdsDeducted: tds },
           _max: { cumulativeAmountCredited: tds * 100 },
@@ -195,7 +195,7 @@ jest.mock("../../lib/prisma", () => ({
       },
     },
     expertProfile: {
-      findMany: mockSpy("consultantProfile", () => [
+      findMany: mockSpy("expertProfile", () => [
         {
           id: "cp-c",
           userId: "user-c",
@@ -327,7 +327,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
     buyer: { name: "Priya Anderson" },
     booking: { title: "Career coaching" },
   });
-  expect(mockCalls.consultantEarnings[0]).toMatchObject({
+  expect(mockCalls.expertEarnings[0]).toMatchObject({
     take: 100,
     skip: 0,
     relationLoadStrategy: "join",
@@ -338,8 +338,8 @@ it("earnings name the buyer and booking and clamp the page", async () => {
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
-      "consultantProfile",
-      "consultantProfileId",
+      "expertProfile",
+      "expertProfileId",
       "consultantSharePaise",
       "holdUntil",
       "id",
@@ -399,7 +399,7 @@ describe("TDS consultants view", () => {
       body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
     ).toEqual(["consultant:cp-c"]);
     // Names are read for the page only.
-    expect(mockCalls.consultantProfile[0]).toMatchObject({
+    expect(mockCalls.expertProfile[0]).toMatchObject({
       where: { id: { in: ["cp-c"] } },
     });
   });

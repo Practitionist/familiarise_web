@@ -84,10 +84,10 @@ describe("the learner seat rule", () => {
 
   it("leaves the owner and an accepted co-host on the host arm", () => {
     const arms = hostMaterialWhere("owner").OR as Record<string, unknown>[];
-    const owns = { consultantProfile: { userId: "owner" } };
+    const owns = { expertProfile: { userId: "owner" } };
     const cohost = {
       collaborators: {
-        some: { status: "ACCEPTED", consultantProfile: { userId: "owner" } },
+        some: { status: "ACCEPTED", expertProfile: { userId: "owner" } },
       },
     };
     expect(arms).toEqual([

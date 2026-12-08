@@ -32,7 +32,7 @@ function webinarStarting(startsInMs: number): Tx {
           pricePaise: 50_000,
           maxParticipants: 50,
           refundWindowHours: 24,
-          consultantProfile: { userId: "host-1" },
+          expertProfile: { userId: "host-1" },
         },
         appointment: {
           id: "appt-web",

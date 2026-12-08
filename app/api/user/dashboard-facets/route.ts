@@ -31,9 +31,9 @@ export async function GET() {
       canBecomeExpert: canAddConsultantIdentity({
         role: user.role,
         onboardingCompleted: user.onboardingCompleted,
-        consultantProfileId: user.consultantProfileId,
+        expertProfileId: user.expertProfileId,
       }),
-      consultantProfileId: user.consultantProfileId,
+      expertProfileId: user.expertProfileId,
       learnerProfileId: user.learnerProfileId,
       orgWorkspaceProfileId: user.orgWorkspaceProfileId,
       staffProfileId: user.staffProfileId,

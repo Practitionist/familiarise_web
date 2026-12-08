@@ -53,19 +53,19 @@ async function buildReceipt(
       select: {
         slug: true,
         title: true,
-        consultantProfile: { select: { user: { select: { name: true } } } },
+        expertProfile: { select: { user: { select: { name: true } } } },
         organization: { select: { name: true } },
       },
     }),
     prisma.user.findUnique({
       where: { id: input.buyerId },
-      select: { learnerProfileId: true, consultantProfileId: true },
+      select: { learnerProfileId: true, expertProfileId: true },
     }),
   ]);
   if (!product) return null;
   // The seller is the expert, or the organisation that owns the product.
   const creatorName =
-    product.consultantProfile?.user.name ?? product.organization?.name ?? null;
+    product.expertProfile?.user.name ?? product.organization?.name ?? null;
   if (creatorName === null) return null;
   return await prepareDigitalProductPurchaseEmail({
     purchaseId: input.purchaseId,

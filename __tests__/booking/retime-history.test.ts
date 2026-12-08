@@ -82,7 +82,7 @@ type Row = {
   endsAt: Date;
   completionStatus: string;
   isTentative: boolean;
-  consultantProfileId: string;
+  expertProfileId: string;
 };
 type RowWhere = {
   id?: string;
@@ -98,7 +98,7 @@ const session = (id: string, hoursAhead: number): Row => ({
   endsAt: new Date(onGrid(hoursAhead).getTime() + HOUR),
   completionStatus: "SCHEDULED",
   isTentative: false,
-  consultantProfileId: "profile-1",
+  expertProfileId: "profile-1",
 });
 
 /** The session rows of one event, moved the way the writes ask. */
@@ -181,8 +181,8 @@ it("writes one history row for a re-timed webinar, with who moved it", async () 
       webinarPlan: {
         id: "plan-1",
         title: "Intro to Spanish",
-        consultantProfileId: "profile-1",
-        consultantProfile: { user: { id: "host", name: "Hannah" } },
+        expertProfileId: "profile-1",
+        expertProfile: { user: { id: "host", name: "Hannah" } },
       },
     },
     occurrences: [{ ...live }],
@@ -229,8 +229,8 @@ it("writes one history row per session a class series move re-timed", async () =
         classPlan: {
           id: "plan-1",
           title: "Spanish B1",
-          consultantProfileId: "profile-1",
-          consultantProfile: { user: { id: "host", name: "Hannah" } },
+          expertProfileId: "profile-1",
+          expertProfile: { user: { id: "host", name: "Hannah" } },
         },
       },
     } as unknown as HostedClass,

@@ -5,7 +5,6 @@
  * Under its row lock a product with nothing deliverable is refused with 409, and
  * one no longer published, free or (ORG_ONLY) open to the claimer is refused too.
  */
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -30,6 +29,7 @@ import {
   lockDigitalProductPurchase,
 } from "@/utils/appointmentlock";
 import { reportSentryError } from "@/lib/observability/report";
+import { newId } from "@/lib/ids/new-id";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
@@ -68,7 +68,7 @@ export async function POST(_request: Request, { params }: RouteParams) {
       );
     }
 
-    const purchaseId = randomUUID();
+    const purchaseId = newId();
     const receipt = await prepareDigitalProductReceipt({
       purchaseId,
       buyerId,

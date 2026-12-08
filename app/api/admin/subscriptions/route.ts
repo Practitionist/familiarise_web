@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
 
     const where: Prisma.PaymentWhereInput = {
       appointment: {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         mentorship: subscriptionFilter,
       },
     };
@@ -177,7 +177,7 @@ export async function GET(req: NextRequest) {
     const baseWhere = {
       paymentStatus: "SUCCEEDED" as const,
       appointment: {
-        appointmentType: "SUBSCRIPTION" as const,
+        appointmentType: "MENTORSHIP" as const,
       },
     };
 
@@ -186,7 +186,7 @@ export async function GET(req: NextRequest) {
         where: {
           ...baseWhere,
           appointment: {
-            appointmentType: "SUBSCRIPTION",
+            appointmentType: "MENTORSHIP",
             mentorship: filterFor(bucket),
           },
         },
@@ -216,7 +216,7 @@ export async function GET(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                   },
@@ -242,7 +242,7 @@ export async function GET(req: NextRequest) {
     const formattedSubscriptions = subscriptions.map((s) => {
       const subscription = s.appointment?.mentorship;
       const plan = subscription?.mentorshipPlan;
-      const consultantUser = plan?.consultantProfile?.user;
+      const consultantUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
         (o) => o.completionStatus === "COMPLETED",

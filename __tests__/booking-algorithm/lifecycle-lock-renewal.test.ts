@@ -103,7 +103,7 @@ const db = prisma as unknown as {
 const CONSULTATION_ROW = {
   id: "consult-1",
   status: "APPROVED_PENDING_PAYMENT",
-  consultationPlan: { consultantProfileId: "cp-1" },
+  consultationPlan: { expertProfileId: "cp-1" },
   requestedBy: { user: { id: "buyer-1", name: "Buyer" } },
   appointment: {
     id: "appt-1",
@@ -164,7 +164,7 @@ describe("withdrawApproval re-grants it too", () => {
       id: "consult-1",
       actor: {
         userId: "consultant-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         privileged: false,
       },
       lock: async (_id, fn) => fn({ key: "appointment-lock:appt-1" }),

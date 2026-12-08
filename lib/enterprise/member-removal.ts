@@ -107,7 +107,7 @@ async function endOrgCollaborations(
   const rows = await tx.collaborator.findMany({
     where: {
       status: { in: ["PENDING", "ACCEPTED"] },
-      consultantProfile: { userId },
+      expertProfile: { userId },
       OR: [
         { webinarPlan: { organizationId: orgId } },
         { classPlan: { organizationId: orgId } },
@@ -182,8 +182,8 @@ async function removeInTx(
   const endedSessions = isSelfLeave
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
-  if (current.role === "EXPERT" && current.consultantProfileId) {
-    await recomputeConsultantIsIndependent(tx, current.consultantProfileId);
+  if (current.role === "EXPERT" && current.expertProfileId) {
+    await recomputeConsultantIsIndependent(tx, current.expertProfileId);
   }
 
   const endedCollaborations = await endOrgCollaborations(

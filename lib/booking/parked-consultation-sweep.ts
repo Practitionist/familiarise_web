@@ -173,8 +173,8 @@ const PARKED_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -249,7 +249,7 @@ async function cancelOneParked(
     RescheduleInitiatorRole.CONSULTANT;
   const consulteeUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
-    row.consultationPlan?.consultantProfile?.user?.id ?? null;
+    row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -281,12 +281,9 @@ async function cancelOneParked(
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
           const markers = await stampParkedRefunds(tx, row.id, appointmentId);
           // The expert moved the session and never placed it again: their miss.
-          if (
-            consultantInitiated &&
-            row.consultationPlan?.consultantProfileId
-          ) {
+          if (consultantInitiated && row.consultationPlan?.expertProfileId) {
             await recordExpertStrike(tx, {
-              consultantProfileId: row.consultationPlan.consultantProfileId,
+              expertProfileId: row.consultationPlan.expertProfileId,
               cause: "EXPERT_CANCEL",
               appointmentId,
               occurrenceIds: released.map((o) => o.id),
@@ -300,8 +297,7 @@ async function cancelOneParked(
               organizationId: row.appointment?.organizationId ?? null,
               consulteeName: row.requestedBy?.user?.name ?? "Consultee",
               consultantName:
-                row.consultationPlan?.consultantProfile?.user?.name ??
-                "Consultant",
+                row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
               planTitle: row.consultationPlan?.title ?? "Consultation",
               appointmentType: "CONSULTATION",
               startsAt: released[0]?.startsAt ?? null,

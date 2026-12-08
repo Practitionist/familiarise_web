@@ -1015,9 +1015,9 @@ export function OnboardingWizard({
         router.replace(`/organizations/invite/${pendingToken}`);
         return;
       }
-      if (finalData.role === "CONSULTANT" && result.user.consultantProfileId) {
+      if (finalData.role === "CONSULTANT" && result.user.expertProfileId) {
         router.replace(
-          `/dashboard/consultant/${String(result.user.consultantProfileId)}`,
+          `/dashboard/consultant/${String(result.user.expertProfileId)}`,
         );
       } else if (finalData.role === "LEARNER" && result.user.learnerProfileId) {
         router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);

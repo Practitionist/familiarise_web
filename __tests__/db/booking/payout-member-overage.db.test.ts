@@ -303,7 +303,7 @@ describe("the consultant rail", () => {
     const buyer = await seedConsultee();
     await prisma.payoutAccount.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         provider: "RAZORPAY",
         accountType: "BANK_ACCOUNT",
         razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -315,7 +315,7 @@ describe("the consultant rail", () => {
     const overage = await seedParentWithFailedOverage(buyer.userId);
     const earning = await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: overage.parentId,
         grossAmount: BigInt(PRICE),
         platformFeePaise: BigInt(PRICE - SHARE),
@@ -325,10 +325,10 @@ describe("the consultant rail", () => {
       },
       select: { id: true },
     });
-    const run = await createPayoutBatch([host.consultantProfileId]);
+    const run = await createPayoutBatch([host.expertProfileId]);
     expect(run).toMatchObject({ minted: 1, failed: 0 });
     const payout = await prisma.expertPayout.findFirstOrThrow({
-      where: { consultantProfileId: host.consultantProfileId },
+      where: { expertProfileId: host.expertProfileId },
       select: { id: true, amount: true },
     });
     expect(payout.amount).toBe(SHARE);

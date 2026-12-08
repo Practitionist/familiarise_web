@@ -51,7 +51,7 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
   appointmentId: "apt-1",
   learnerProfile: { user: { name: "B" } },
-  consultantProfile: { user: { id: "u-expert", name: "E" } },
+  expertProfile: { user: { id: "u-expert", name: "E" } },
 }));
 class MockTrialDailyLimitError extends Error {
   constructor(readonly retryAt: Date) {
@@ -87,14 +87,14 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => ({
         id: "plan-1",
         title: "Mentorship",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         trialEnabled: true,
         trialDurationMinutes: 30,
         trialPricePaise: plan.trialPricePaise,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,
-        consultantProfile: {
+        expertProfile: {
           acceptingRequests: plan.acceptingRequests,
           verificationStatus: "VERIFIED",
           deletedAt: null,
@@ -164,7 +164,7 @@ const post = (body: Record<string, unknown> = {}) =>
       method: "POST",
       body: JSON.stringify({
         learnerProfileId: "cp-b",
-        consultantProfileId: "cp-e",
+        expertProfileId: "cp-e",
         mentorshipPlanId: "plan-1",
         slot: slot(),
         ...body,

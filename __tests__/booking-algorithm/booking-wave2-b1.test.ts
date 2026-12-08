@@ -156,8 +156,8 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
           webinarPlan: {
             collaborators: [
               {
-                consultantProfileId: "cohost-cp-1",
-                consultantProfile: {
+                expertProfileId: "cohost-cp-1",
+                expertProfile: {
                   user: {
                     id: "cohost-u-1",
                     name: "Dr. CoHost",
@@ -382,7 +382,7 @@ describe("#1692 — Reschedule schema guard", () => {
 describe("#1743 — Subscription renewal schema and error classification", () => {
   it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       paymentGateway: "RAZORPAY",
       renewsSubscriptionId: "prior-sub-123",

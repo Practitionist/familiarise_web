@@ -157,7 +157,7 @@ function seedClass(appointment: StoredAppointment | null) {
       classPlan: {
         id: "plan-1",
         title: "Systems design, eight weeks",
-        consultantProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: CONSULTANT_PROFILE_ID,
         topics: [{ name: "architecture" }],
         classContents: [],
       },
@@ -177,7 +177,7 @@ beforeEach(() => {
       user: {
         id: "user-consultant",
         role: "USER",
-        consultantProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: CONSULTANT_PROFILE_ID,
       },
     },
   });
@@ -236,7 +236,7 @@ beforeEach(() => {
   db.class.findMany.mockImplementation(
     async (args: {
       include?: ClassIncludeSpec;
-      where?: { classPlan?: { consultantProfileId?: string } };
+      where?: { classPlan?: { expertProfileId?: string } };
     }) => {
       // No include means the participant-count query, which uses `select`.
       if (!args.include) {
@@ -252,9 +252,7 @@ beforeEach(() => {
         }));
       }
       // Only the owned-plans query matches; the collaborated one returns none.
-      if (
-        args.where?.classPlan?.consultantProfileId !== CONSULTANT_PROFILE_ID
-      ) {
+      if (args.where?.classPlan?.expertProfileId !== CONSULTANT_PROFILE_ID) {
         return [];
       }
       const spec = args.include.appointment;
@@ -438,12 +436,12 @@ afterEach(() => {
 });
 
 // The plan owner's profile reaches collaborators through this payload, so it is ids only.
-describe("planner GET projects consultantProfile", () => {
+describe("planner GET projects expertProfile", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedAuth.mockResolvedValue({
       session: {
-        user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
+        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
       },
     });
     db.expertProfile.findUnique.mockResolvedValue({ userId: "u-1" });
@@ -464,18 +462,18 @@ describe("planner GET projects consultantProfile", () => {
     expect(webinarCalls).toHaveLength(2);
     expect(classCalls).toHaveLength(2);
     for (const [args] of webinarCalls) {
-      expect(args.include.webinarPlan.include.consultantProfile).toEqual(
+      expect(args.include.webinarPlan.include.expertProfile).toEqual(
         PROFILE_OWNER_SELECT,
       );
     }
     for (const [args] of classCalls) {
-      expect(args.include.classPlan.include.consultantProfile).toEqual(
+      expect(args.include.classPlan.include.expertProfile).toEqual(
         PROFILE_OWNER_SELECT,
       );
     }
   });
 
-  it("never passes a bare or included consultantProfile to Prisma", async () => {
+  it("never passes a bare or included expertProfile to Prisma", async () => {
     await GET(new Request("http://localhost/api/x"), {
       params: Promise.resolve({ consultantId: "cp-1" }),
     });
@@ -496,7 +494,7 @@ describe("planner GET projects consultantProfile", () => {
         webinarPlanId: "wp-1",
         webinarPlan: {
           id: "wp-1",
-          consultantProfile: { id: "cp-1", userId: "u-1" },
+          expertProfile: { id: "cp-1", userId: "u-1" },
           topics: [],
         },
         appointment: null,
@@ -512,7 +510,7 @@ describe("planner GET projects consultantProfile", () => {
       "participantCounts",
       "webinars",
     ]);
-    expect(body.data.webinars[0].webinarPlan.consultantProfile).toEqual({
+    expect(body.data.webinars[0].webinarPlan.expertProfile).toEqual({
       id: "cp-1",
       userId: "u-1",
     });
@@ -525,7 +523,7 @@ describe("planner GET projects consultantProfile", () => {
         webinarPlanId: "wp-personal",
         webinarPlan: {
           id: "wp-personal",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           organizationId: null,
           organization: null,
           collaborators: [],
@@ -538,11 +536,11 @@ describe("planner GET projects consultantProfile", () => {
         webinarPlanId: "wp-org",
         webinarPlan: {
           id: "wp-org",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           organizationId: "org-1",
           organization: {
             memberships: [
-              { consultantProfileId: "cp-1", status: standing, role: "EXPERT" },
+              { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
             ],
           },
           collaborators: [],

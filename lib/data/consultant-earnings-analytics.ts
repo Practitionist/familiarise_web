@@ -1,6 +1,10 @@
 import "server-only";
 
-import { format, startOfMonth, subMonths } from "date-fns";
+import {
+  istMonthKey,
+  istMonthKeys,
+  istMonthStart,
+} from "@/lib/compliance/ist-period";
 import type { EarningStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
@@ -47,14 +51,12 @@ export async function getConsultantMonthlyEarnings(
   months = 6,
   organizationId?: string | null,
 ): Promise<MonthlyEarning[]> {
-  // One clock read for the whole computation — repeated new Date() calls
-  // could straddle a month rollover and misalign the buckets vs the query
-  // window.
-  const now = new Date();
-  const since = startOfMonth(subMonths(now, months - 1));
+  // IST calendar months from one clock read, so the buckets and the query window agree.
+  const monthKeys = istMonthKeys(new Date(), months);
+  const since = istMonthStart(monthKeys[0]);
   const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       createdAt: { gte: since },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
@@ -62,14 +64,9 @@ export async function getConsultantMonthlyEarnings(
   });
 
   const buckets = new Map<string, { totalPaise: number; count: number }>();
-  for (let i = months - 1; i >= 0; i--) {
-    buckets.set(format(subMonths(now, i), "yyyy-MM"), {
-      totalPaise: 0,
-      count: 0,
-    });
-  }
+  for (const key of monthKeys) buckets.set(key, { totalPaise: 0, count: 0 });
   for (const row of rows) {
-    const bucket = buckets.get(format(row.createdAt, "yyyy-MM"));
+    const bucket = buckets.get(istMonthKey(row.createdAt));
     if (!bucket) continue;
     // consultantSharePaise is BigInt — convert before JSON serialization.
     // BigInt fallback keeps the ?? branch type-consistent (0n literal needs
@@ -202,7 +199,7 @@ async function readActiveFeeWaiver(
   const now = new Date();
   const waivers = await prisma.expertFeeWaiver.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsRemaining: { gt: 0 },
       expiresAt: { gt: now },
     },
@@ -225,7 +222,7 @@ async function readConsultantTdsRecords(
   consultantProfileId: string,
 ): Promise<ConsultantTdsRecordRow[]> {
   const rows = await prisma.tDSRecord.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     orderBy: [
       { financialYear: "desc" },
       { quarter: "desc" },
@@ -265,7 +262,7 @@ async function readAttributionAndRepeatStats(
 }> {
   const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { not: "REFUNDED" },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
@@ -351,7 +348,7 @@ async function getConsultantBucketTotals(
     prisma.expertEarnings.groupBy({
       by: ["status"],
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         ...(organizationId !== undefined
           ? { payment: { organizationId } }
           : {}),
@@ -363,7 +360,7 @@ async function getConsultantBucketTotals(
     // the row shows amount − tdsDeducted for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
     prisma.expertPayout.findMany({
-      where: { consultantProfileId, status: "COMPLETED" },
+      where: { expertProfileId: consultantProfileId, status: "COMPLETED" },
       select: { id: true, amount: true, tdsDeducted: true, netAmount: true },
     }),
   ]);

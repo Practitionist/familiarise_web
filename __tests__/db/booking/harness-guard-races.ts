@@ -35,7 +35,7 @@ export async function classSeat() {
   const bought = await seatClassBuyer(cls, CLASS);
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: bought.paymentId,
       grossAmount: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),
@@ -381,7 +381,7 @@ export async function learnerLeaves(seat: ClassSeat, exit = false) {
       id: seat.userId,
       role: "LEARNER",
       learnerProfileId: profile.id,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Learner",
     },
     { exit, body },
@@ -395,7 +395,7 @@ export function organiserRemoves(seat: ClassSeat) {
     {
       id: seat.host.userId,
       role: "CONSULTANT",
-      consultantProfileId: seat.host.consultantProfileId,
+      expertProfileId: seat.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",
     },

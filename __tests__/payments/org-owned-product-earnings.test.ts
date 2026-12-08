@@ -129,7 +129,7 @@ const NO_CARD = {
 };
 
 function productSale(
-  owner: { consultantProfileId: string } | { organizationId: string },
+  owner: { expertProfileId: string } | { organizationId: string },
 ): CreateEarningsParams {
   const payment = {
     id: PAYMENT_ID,
@@ -148,10 +148,8 @@ function productSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
-          "consultantProfileId" in owner
-            ? { id: owner.consultantProfileId }
-            : null,
+        expertProfile:
+          "expertProfileId" in owner ? { id: owner.expertProfileId } : null,
         organizationId: "organizationId" in owner ? owner.organizationId : null,
         webinar: null,
         class: null,
@@ -214,7 +212,7 @@ describe("an organisation-owned product sale", () => {
     expect(row).toMatchObject({
       organizationId: ORG,
       paymentId: PAYMENT_ID,
-      consultantProfileId: null,
+      expertProfileId: null,
       role: "OWNER",
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
@@ -301,14 +299,12 @@ describe("an organisation-owned product sale", () => {
 
 describe("a consultant-owned product sale (unchanged)", () => {
   it("an independent author: one consultant row on the default fee", async () => {
-    await createEarningsFromPayment(
-      productSale({ consultantProfileId: AUTHOR }),
-    );
+    await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.org).toEqual([]);
     expect(created.consultant).toEqual([
       expect.objectContaining({
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         paymentId: PAYMENT_ID,
         grossAmount: 50_000,
         platformFeePaise: 10_000,
@@ -335,13 +331,11 @@ describe("a consultant-owned product sale (unchanged)", () => {
       orgBps: 1000,
       consultantBps: 8000,
     });
-    await createEarningsFromPayment(
-      productSale({ consultantProfileId: AUTHOR }),
-    );
+    await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.consultant).toEqual([
       expect.objectContaining({
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         platformFeePaise: 5_000,
         consultantSharePaise: 40_000,
       }),
@@ -349,7 +343,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
     expect(created.org).toEqual([
       expect.objectContaining({
         organizationId: ORG,
-        consultantProfileId: AUTHOR,
+        expertProfileId: AUTHOR,
         role: "OWNER",
         platformFeePaise: 5_000,
         orgSharePaise: 5_000,
@@ -378,7 +372,7 @@ describe("a consultant-owned product sale on an approved fee schedule", () => {
       ["MARKETPLACE", 10_000],
     ] as const) {
       created.consultant = [];
-      const sale = productSale({ consultantProfileId: AUTHOR });
+      const sale = productSale({ expertProfileId: AUTHOR });
       await createEarningsFromPayment({
         ...sale,
         payment: { ...sale.payment, attributionSource: source },

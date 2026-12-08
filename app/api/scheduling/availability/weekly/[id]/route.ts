@@ -44,9 +44,9 @@ import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 async function applyWeeklySlotEdit(
   id: string,
   currentSlot: {
-    consultantProfileId: string;
+    expertProfileId: string;
     timezone: string | null;
-    consultantProfile: { user: { timezone: string | null } | null };
+    expertProfile: { user: { timezone: string | null } | null };
   },
   next: {
     startDay: DayOfWeek;
@@ -62,7 +62,7 @@ async function applyWeeklySlotEdit(
   // every row it touched projected five and a half hours away from where it
   // was published. Resolved before the transaction so a contradiction costs no
   // write.
-  const profileTimezone = currentSlot.consultantProfile.user?.timezone ?? null;
+  const profileTimezone = currentSlot.expertProfile.user?.timezone ?? null;
   // An edited row stays in the zone it is kept in; the profile zone is the fallback.
   const rowTimezone = resolveWeeklyTimezone(
     currentSlot.timezone ?? profileTimezone,
@@ -99,7 +99,7 @@ async function applyWeeklySlotEdit(
         // consultant.
         const overlappingSlot = await tx.availabilityWindowWeekly.findFirst({
           where: buildWeeklyOverlapWhere(
-            currentSlot.consultantProfileId,
+            currentSlot.expertProfileId,
             next.startDay,
             next.endDay,
             next.startTimeUtc,
@@ -115,7 +115,7 @@ async function applyWeeklySlotEdit(
         ) {
           const existingRows = await tx.availabilityWindowWeekly.findMany({
             where: {
-              consultantProfileId: currentSlot.consultantProfileId,
+              expertProfileId: currentSlot.expertProfileId,
               id: { not: id },
             },
             select: {
@@ -151,12 +151,12 @@ async function applyWeeklySlotEdit(
 
         const covering = await coalesceAndResolve(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
           localColumns,
         );
         const { uncoveredUpcoming } = await settleAvailabilityWrite(
           tx,
-          currentSlot.consultantProfileId,
+          currentSlot.expertProfileId,
         );
         return NextResponse.json(
           { data: covering, uncoveredUpcoming },
@@ -216,7 +216,7 @@ export async function GET(
     const weeklySlot = await prisma.availabilityWindowWeekly.findUnique({
       where: { id: id },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -267,7 +267,7 @@ export async function PUT(
     const currentSlot = await prisma.availabilityWindowWeekly.findUnique({
       where: { id },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: { userId: true, user: { select: { timezone: true } } },
         },
       },
@@ -281,7 +281,7 @@ export async function PUT(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -365,12 +365,12 @@ export async function PUT(
     }
 
     // Use authoritative consultantProfileId from existing slot (FIX 9)
-    const effectiveConsultantProfileId = currentSlot.consultantProfileId;
+    const effectiveConsultantProfileId = currentSlot.expertProfileId;
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== effectiveConsultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== effectiveConsultantProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -380,7 +380,7 @@ export async function PUT(
 
     return await applyWeeklySlotEdit(
       id,
-      { ...currentSlot, consultantProfileId: effectiveConsultantProfileId },
+      { ...currentSlot, expertProfileId: effectiveConsultantProfileId },
       {
         startDay: body.startDay,
         endDay: body.endDay,
@@ -423,7 +423,7 @@ export async function PATCH(
     const currentSlot = await prisma.availabilityWindowWeekly.findUnique({
       where: { id: id },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: { userId: true, user: { select: { timezone: true } } },
         },
       },
@@ -437,7 +437,7 @@ export async function PATCH(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -446,8 +446,8 @@ export async function PATCH(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -544,7 +544,7 @@ export async function DELETE(
 
     const weeklySlot = await prisma.availabilityWindowWeekly.findUnique({
       where: { id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!weeklySlot) {
@@ -555,7 +555,7 @@ export async function DELETE(
     }
 
     // Ownership check
-    if (weeklySlot.consultantProfile.userId !== session.user.id) {
+    if (weeklySlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -565,13 +565,13 @@ export async function DELETE(
     const deletedSlot = await prisma.availabilityWindowWeekly.delete({
       where: { id: id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
       },
     });
     // Shrink notice + completion recompute (allowed, reported — see contract doc).
     const { uncoveredUpcoming } = await settleAvailabilityWrite(
       prisma,
-      deletedSlot.consultantProfileId,
+      deletedSlot.expertProfileId,
     );
 
     return NextResponse.json(

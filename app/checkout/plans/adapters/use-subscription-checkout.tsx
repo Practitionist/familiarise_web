@@ -48,7 +48,7 @@ import {
 // pricePaise arrives as number: extended client + JSON serialization
 type SubscriptionPlanWithConsultant = Omit<MentorshipPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile: ExpertProfile & {
+  expertProfile: ExpertProfile & {
     user: {
       id: string;
       name: string;
@@ -111,7 +111,7 @@ export function useSubscriptionCheckout(
         throw planLoadError(response.status);
       }
       const data = await response.json();
-      if (!data.data.consultantProfile?.user) {
+      if (!data.data.expertProfile?.user) {
         throw new Error("Consultant details not found");
       }
       return data;
@@ -119,7 +119,7 @@ export function useSubscriptionCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const plan = planData?.data;
-  const consultantDetails = plan?.consultantProfile;
+  const consultantDetails = plan?.expertProfile;
 
   useEffect(() => {
     if (checkoutPlanQuery.error) {
@@ -238,7 +238,7 @@ export function useSubscriptionCheckout(
     () =>
       effectiveSearchParams?.schedulingPeriodStartsAt
         ? {
-            appointmentType: "SUBSCRIPTION" as const,
+            appointmentType: "MENTORSHIP" as const,
             planId: plan?.id || "",
             schedulingPeriodStartsAt:
               effectiveSearchParams.schedulingPeriodStartsAt,
@@ -254,11 +254,11 @@ export function useSubscriptionCheckout(
   const computedSessions = sessionsPerWeek * durationInMonths * 4;
 
   return {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     isLoading: checkoutPlanQuery.isPending,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: null,
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: consultantDetails?.user,
       headline: consultantDetails?.headline || "Consultant",

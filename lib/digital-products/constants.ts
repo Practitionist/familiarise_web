@@ -266,9 +266,9 @@ export function ownProductNotice(free: boolean): string {
 /** The buyer's Library › Purchases; null when they have no personal dashboard yet. */
 export function digitalProductLibraryHref(user: {
   learnerProfileId?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
 }): string | null {
-  return user.learnerProfileId || user.consultantProfileId
+  return user.learnerProfileId || user.expertProfileId
     ? goLibraryHref("purchases")
     : null;
 }

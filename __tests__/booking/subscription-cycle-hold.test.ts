@@ -64,7 +64,7 @@ function wrapperWith(statuses: string[], sessionsRefunded = 0) {
         totalSessions: 12,
         sessionsPerWeek: 4,
         durationInMonths: 3,
-        consultantProfile: { user: { name: "Asha" } },
+        expertProfile: { user: { name: "Asha" } },
       },
     },
     occurrences: statuses.map((status, i) => row(i, status)),
@@ -87,7 +87,7 @@ function makeTx(
     },
     expertEarnings: {
       updateMany,
-      findMany: jest.fn().mockResolvedValue([{ consultantProfileId: "cp-1" }]),
+      findMany: jest.fn().mockResolvedValue([{ expertProfileId: "cp-1" }]),
       findFirst: jest.fn().mockResolvedValue({ createdAt: firstPaidAt }),
       aggregate: jest.fn().mockResolvedValue({
         _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
@@ -296,7 +296,7 @@ it("cancel after 6: tranche 0 matured and untouched, tranche 1 keeps a stamped r
   };
   expect(cancel.where).toEqual({
     paymentId: "pay-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     cycleOrdinal: { not: null },
     holdUntil: null,
     OR: [

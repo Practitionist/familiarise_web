@@ -186,8 +186,8 @@ function findNoShowCandidates(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
-          consultantProfile: {
+          expertProfileId: true,
+          expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },
         },
@@ -270,8 +270,7 @@ export function evaluateConsultantNoShow(
   graceCutoff: Date,
   intervals: ReadonlyMap<string, readonly PresenceInterval[]>,
 ): NoShowParty | null {
-  const consultantUserId =
-    consultation.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = consultation.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = consultation.requestedBy?.userId;
   const appointmentId = consultation.appointment?.id;
   if (!consultantUserId || !consulteeUserId || !appointmentId) {

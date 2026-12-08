@@ -134,7 +134,7 @@ export function OperatorHome({ orgId }: Readonly<{ orgId: string }>) {
     role,
     canSponsor,
     canHost,
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   const opens = (href: string) => canOpenOrgPage(viewer, href);
   const base = `/dashboard/organization/${orgId}`;

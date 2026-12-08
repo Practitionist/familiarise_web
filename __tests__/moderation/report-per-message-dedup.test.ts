@@ -103,7 +103,7 @@ beforeEach(() => {
   mockQueryChannels.mockResolvedValue([{ data: {} }]);
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",
-    consultantProfile: { userId: "reporter" },
+    expertProfile: { userId: "reporter" },
     learnerProfile: { userId: "target" },
     appointment: { organizationId: null },
   });

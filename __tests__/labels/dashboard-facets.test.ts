@@ -35,7 +35,7 @@ describe("resolveDashboardFacets", () => {
 
   it("consultant only: Expert, nothing to add", () => {
     expect(
-      keys({ ...base, role: "CONSULTANT", consultantProfileId: "cp-1" }),
+      keys({ ...base, role: "CONSULTANT", expertProfileId: "cp-1" }),
     ).toEqual({
       you: ["Expert"],
       organizations: [],
@@ -49,7 +49,7 @@ describe("resolveDashboardFacets", () => {
     const f = resolveDashboardFacets({
       ...base,
       role: "CONSULTANT",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       learnerProfileId: "ce-1",
     });
     // #1527 — end users read Expert / Learner, B2C as well as B2B.

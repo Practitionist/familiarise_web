@@ -5,8 +5,6 @@
  * PLATFORM `Recording` the existing player, retention and erasure handle.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   MultipartUploadStatus,
   type OccurrenceOutcome,
@@ -65,6 +63,7 @@ import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
+import { newId } from "@/lib/ids/new-id";
 
 /** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
@@ -94,11 +93,11 @@ const PLAYABLE: RecordingStatus[] = [
 ];
 
 const planSelect = {
-  consultantProfileId: true,
+  expertProfileId: true,
   recordingEnabled: true,
   title: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 const groupPlanSelect = {
@@ -106,9 +105,9 @@ const groupPlanSelect = {
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
-    select: { consultantProfileId: true, role: true },
+    select: { expertProfileId: true, role: true },
   },
 } satisfies Prisma.WebinarPlanSelect;
 
@@ -126,7 +125,7 @@ const uploadGateSelect = {
   hostCancelledAt: true,
   completionStatus: true,
   outcome: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   meeting: {
     select: {
       id: true,
@@ -226,7 +225,7 @@ export type UploadRefusal = Extract<
 >;
 
 interface UploadGateInput {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   attested: boolean;
   now: Date;
   /** When a recording of this session would be deleted; null for not yet scheduled. */
@@ -259,7 +258,7 @@ export function uploadGateRefusal(
 ): UploadRefusal | null {
   const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
     { occurrence: row },
-    input.consultantProfileId,
+    input.expertProfileId,
   );
   if (!isOwner) return "FORBIDDEN";
   if (!recordingEnabled) return "RECORDING_NOT_ENABLED";
@@ -377,7 +376,7 @@ export async function openRecordingUpload(
   const [row] = await loadUploadGates(prisma, { id: body.occurrenceId });
   if (!row) return { kind: "not-found" };
   const gateInput: UploadGateInput = {
-    consultantProfileId: await callerProfileId(userId),
+    expertProfileId: await callerProfileId(userId),
     attested: body.attested,
     now,
     retentionDeadline: await retentionOf(prisma, row, now),
@@ -400,8 +399,8 @@ export async function openRecordingUpload(
   }
   if (refusal) return { kind: "refused", code: refusal };
 
-  const sessionId = randomUUID();
-  const recordingId = randomUUID();
+  const sessionId = newId();
+  const recordingId = newId();
   const storageKey = recordingUploadKey(recordingId, sessionId);
   let r2UploadId: string;
   try {
@@ -598,7 +597,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -694,7 +693,7 @@ export async function loadUploadSlots(
       occurrenceId: row.id,
       regime: consentRegimeFor(row.appointment),
       refusal: uploadGateRefusal(row, {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         attested: true,
         now,
         retentionDeadline,

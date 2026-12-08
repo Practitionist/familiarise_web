@@ -59,7 +59,7 @@ it("a ₹0 referred purchase credits no reward and owns no relationship", async 
   const tx = fakeTx([]);
   await recordReferralCapture(asTx(tx), {
     paymentId: "pay_1",
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   });
   expect(tx.referral.updateMany).not.toHaveBeenCalled();
   expect(tx.referralCredit.createMany).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ it("a paid referred purchase still qualifies the referral", async () => {
   const tx = fakeTx([50_000]);
   await recordReferralCapture(asTx(tx), {
     paymentId: "pay_1",
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   });
   expect(tx.referralCredit.createMany).toHaveBeenCalledTimes(1);
   expect(tx.expertCustomerRelationship.createMany).toHaveBeenCalledTimes(1);

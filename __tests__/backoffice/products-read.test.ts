@@ -44,7 +44,7 @@ const summary = (over: Record<string, unknown> = {}) => ({
   pricePaise: 49_900,
   status: "PUBLISHED",
   takenDownAt: null,
-  consultantProfile: { user: owner },
+  expertProfile: { user: owner },
   organization: { name: "Academy" },
   assets: [
     { sizeBytes: 1000, durationSeconds: 600 },

@@ -41,13 +41,14 @@ every trigger, `CHECK` constraint and partial index in this database is applied
 separately and would otherwise be silently dropped by the next push. Those
 objects live in checked-in SQL and are applied and asserted by scripts.
 
-| File                                   | Contents                                                                                                                                                                                                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prisma/sql/check-constraints.sql`     | Every `CHECK` constraint and partial index, including `occurrence_no_confirmed_overlap` and the money invariants. Its final section mixes applied statements with commented-out staged ones; a staged statement needs review and is never applied by `db push` or the sidecar replay. |
-| `prisma/sql/ledger-triggers.sql`       | The double-entry ledger constraint triggers.                                                                                                                                                                                                                                          |
-| `prisma/sql/payment-legs-triggers.sql` | The trigger asserting that payment legs sum to the payment amount.                                                                                                                                                                                                                    |
-| `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
-| `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
+| File                                   | Contents                                                                                                                                                                                                                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prisma/sql/check-constraints.sql`     | Every `CHECK` constraint and partial index, including `occurrence_no_confirmed_overlap` and the money invariants. Its final section mixes applied statements with commented-out staged ones; a staged statement needs review and is never applied by `db push` or the sidecar replay.         |
+| `prisma/sql/ledger-triggers.sql`       | The double-entry ledger constraint triggers.                                                                                                                                                                                                                                                  |
+| `prisma/sql/payment-legs-triggers.sql` | The trigger asserting that payment legs sum to the payment amount.                                                                                                                                                                                                                            |
+| `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                        |
+| `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                            |
+| `prisma/sql/uuidv7.sql`                | `public.uuidv7()`, the RFC 9562 version-7 uuid that raw SQL inserts mint row ids with on Postgres 17 (see "Row ids" below). Postgres 18's built-in takes over and the file is dropped. `check-db-sidecars` checks each sidecar function by its exact arguments and return type, not its name. |
 
 Every function in the sidecars ends `SET search_path = public, pg_temp`, helpers
 as well as trigger functions. A function without it resolves bare names through
@@ -128,7 +129,7 @@ private connection to the disposable database.
 Raw SQL that names a calendar day must not depend on the column's type. The
 shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
 column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
-Go through the epoch instead, as `istDayOf` in `lib/backoffice/job-run-metrics.ts`
+Go through the epoch instead, as `istDayOf` in `lib/db/sql-instants.ts`
 does, so the reader survives the `timestamptz` cutover unchanged.
 
 Three pieces set and check it.
@@ -193,6 +194,64 @@ Three pieces set and check it.
 A new database or Supabase project gets the setting from `npm run db:push`,
 which runs `db:sidecars` and then the check. See the check pass before any
 traffic reaches it.
+
+## Calendar days and instants
+
+Every `DateTime` is an instant or a calendar day, and code must read it the same
+way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
+`timestamptz(3)` or `date`. The decision record is
+`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md`.
+
+- **Instants in raw SQL are compared as epoch seconds.** Use `epochOf(col)` and
+  `epochParam(now)` from `lib/db/sql-instants.ts`. Never write
+  `col AT TIME ZONE 'UTC'`, which yields an instant from a plain column but a
+  plain timestamp from a timestamptz, and never bind a `Date` to compare with a
+  timestamp, because the adapter sends it without its offset. `readPendingAges`
+  (`lib/cron/pending-ages.ts`) is the worked example: a webhook received two
+  hours ago reads 7200 seconds on either column type and on any session zone.
+- **A calendar day is UTC midnight of that day.** The nine calendar fields are
+  `User.dateOfBirth`, `WorkExperience.startDate`/`endDate`,
+  `Certification.issueDate`/`expiryDate`, `PurchaseOrder.poDate`/`validUntil`,
+  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`; they
+  become `@db.Date` at the cutover. API bodies parse them with
+  `CalendarDaySchema` (`schemas/calendar-day.ts`); "today in India" is
+  `istCalendarDay(now)` (`lib/compliance/ist-period.ts`); screens read them with
+  `utils/calendar-day.ts`, which formats in UTC; seeds write them with
+  `calendarDay` (`prisma/seedFiles/utils.ts`). Never read one with local
+  components (`getFullYear`, date-fns `format`), which shows the day before
+  west of UTC, and never compare one with `now`.
+- **A last day is inclusive through its IST day.** `unexpiredPurchaseOrder(now)`
+  keeps a PO whose `validUntil` is on or after `istCalendarDay(now)`, and
+  `isPastCalendarDay` does the same for a certification's expiry: valid until
+  31 December draws at 17:30 IST that day and lapses at 00:00 IST on 1 January.
+- **"Today" is the IST date** wherever a person or a form sees it: the 18+
+  gate (`ageInYears`), the default dates of the PO and contract dialogs
+  (`istDateKey()`). A plan's weeks are cut in its own `schedulingTimezone`
+  (`countWeeks`), which defaults to `Asia/Kolkata`.
+- **A contract term day is an instant at 00:00 IST** (`istDayStartOfKey`), not
+  UTC midnight, because checkout compares `effectiveFrom` with now: a term
+  started "today" at 01:30 IST must already be in force. Read it back as its
+  IST day (`timeZone: "Asia/Kolkata"`).
+- **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
+  `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
+  server.
+- **Prove both types in the database tier** by converting the column inside a
+  rolled-back transaction (`toTimestamptz` and `toDate` in
+  `__tests__/db/rollback-harness.ts`), then reading on a non-UTC session with
+  `SET LOCAL TIME ZONE` after the fixtures are written.
+
+## Row ids
+
+Every application-minted row id is a UUIDv7, and random v4 is kept for secrets.
+TypeScript mints a row id with `newId()` from `lib/ids/new-id.ts`. A raw SQL
+insert calls `uuidv7()` uncast, so the same statement fills a `text` id column
+today and a `uuid` one after the retype. `crypto.randomUUID()` stays only where
+the value is a secret, token, nonce or idempotency key, each with a one-line
+reason. `scripts/ci/check-uuid-v4-mints.ts` (the CI "Row-id guard") counts every
+random-v4 call per file against its list and fails on any other. The schema
+defaults themselves move to `@default(uuid(7)) @db.Uuid` in the cutover
+baseline. Portable background: `id-strategy.md`. Record:
+`docs/decisions/2026-12-08-uuidv7-row-ids.md`.
 
 ## Making a schema change today
 
@@ -303,7 +362,7 @@ Today's rows carry cuids and uuids; after the cutover every id is a UUIDv7 in a 
 - Check an id with `isId` or `idSchema` from `schemas/common/id.ts`. Never add `.cuid()`, `.uuid()` or another id regex.
 - A search box never runs `contains`, `startsWith` or `endsWith` on an id column. Take `const qId = searchId(q)` (or `searchUserId` for a `userId` column), add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields.
 - A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2023` on a malformed value instead of matching no row.
-- Raw SQL never casts an id parameter so that it is compared with an id column as text (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `gen_random_uuid()`, never `gen_random_uuid()::text` or `SELECT ${randomUUID()}`.
+- Raw SQL never casts an id parameter so that it is compared with an id column as text (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `uuidv7()` uncast (see "Row ids"), never `gen_random_uuid()` or `SELECT ${randomUUID()}`.
 - The one exception is an `unnest` that carries per-row values: it needs a typed array (`unnest(${ids}::text[], ...)`), so it matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index, as `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` does.
 - Leave `prisma/sql` alone for this: its four `text` id parameters change with the baseline.
 
@@ -322,6 +381,8 @@ so a baseline generated by `migrate diff --from-empty` will not contain them,
 and a database rebuilt from that baseline would come up without the money
 invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
+
+The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
 
 The full ordered plan, including the freeze table it depends on, is
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The operational

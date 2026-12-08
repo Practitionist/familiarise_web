@@ -42,7 +42,7 @@ jest.mock("@/lib/prisma", () => {
         videoIntroDurationSeconds: null,
       })),
       updateMany: jest.fn(async () => {
-        mockState.writes.push("consultantProfile");
+        mockState.writes.push("expertProfile");
         return { count: 1 };
       }),
     },
@@ -160,7 +160,7 @@ describe("a commit whose claim copy runs after the staged purge", () => {
     eraseBeforeCopy();
 
     const result = await commitIntroVideo(
-      { consultantProfileId: PROFILE, userId: USER },
+      { expertProfileId: PROFILE, userId: USER },
       INTRO,
     );
 

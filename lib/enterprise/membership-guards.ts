@@ -54,13 +54,13 @@ export interface GuardedMembership {
   userId: string;
   role: OrgRole;
   status: MemberStatus;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 }
 
 /** The membership that makes a consultant an active expert of an organisation. */
 const activeExpertMembership = (consultantProfileId: string) =>
   ({
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     status: "ACTIVE",
     role: "EXPERT",
   }) satisfies Prisma.MembershipWhereInput;
@@ -82,7 +82,7 @@ export function activeOrgExpertWhere(
  */
 export function managedAsNamedExpertWhere(consultantProfileId: string) {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     OR: [
       { organizationId: null },
       {
@@ -115,7 +115,7 @@ export async function orgPlanEditRefusal(
 /** A webinar or class plan as a booking read carries it. */
 type NamedExpertPlan = {
   organizationId: string | null;
-  consultantProfile: { id: string; userId: string } | null;
+  expertProfile: { id: string; userId: string } | null;
 };
 
 /**
@@ -132,7 +132,7 @@ export async function managesGroupPlanAsNamedExpert(
   userId: string,
 ): Promise<boolean> {
   const plan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
-  const expert = plan?.consultantProfile;
+  const expert = plan?.expertProfile;
   if (!plan || !expert || expert.userId !== userId) return false;
   return (
     !plan.organizationId ||
@@ -246,18 +246,18 @@ export async function countMemberHistory(
     }),
     tx.payment.count({ where: { userId: m.userId, organizationId: orgId } }),
     tx.programAssignment.count({ where: { membershipId: m.id } }),
-    m.consultantProfileId
+    m.expertProfileId
       ? tx.appointmentOccurrence.count({
           where: {
-            consultantProfileId: m.consultantProfileId,
+            expertProfileId: m.expertProfileId,
             appointment: { organizationId: orgId },
           },
         })
       : 0,
-    m.consultantProfileId
+    m.expertProfileId
       ? tx.expertEarnings.count({
           where: {
-            consultantProfileId: m.consultantProfileId,
+            expertProfileId: m.expertProfileId,
             payment: { appointment: { organizationId: orgId } },
           },
         })
@@ -459,11 +459,11 @@ export async function countRemovalObligations(
         },
       },
     }),
-    m.consultantProfileId
+    m.expertProfileId
       ? tx.appointmentOccurrence.count({
           where: {
             ...upcoming,
-            consultantProfileId: m.consultantProfileId,
+            expertProfileId: m.expertProfileId,
             appointment: { deletedAt: null, organizationId: orgId },
           },
         })
@@ -481,10 +481,10 @@ export async function countRemovalObligations(
         payment: { userId: m.userId, organizationId: orgId },
       },
     }),
-    m.consultantProfileId
+    m.expertProfileId
       ? tx.expertEarnings.count({
           where: {
-            consultantProfileId: m.consultantProfileId,
+            expertProfileId: m.expertProfileId,
             status: {
               in: ["PENDING", "PENDING_TRUST", "HELD", "READY", "BATCHED"],
             },

@@ -231,12 +231,12 @@ const OnboardingSubmitBaseSchema = OnboardingBaseSchema.merge(
 export const OnboardingDataSchema = z.discriminatedUnion("role", [
   OnboardingSubmitBaseSchema.extend({
     role: z.literal(PlatformRole.CONSULTANT),
-    consultantProfile: ConsultantProfileCreateObjectSchema,
+    expertProfile: ConsultantProfileCreateObjectSchema,
     learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
     role: z.literal(PlatformRole.LEARNER),
-    consultantProfile: z.undefined().optional(),
+    expertProfile: z.undefined().optional(),
     learnerProfile: ConsulteeProfileCreateObjectSchema,
   }),
 ]);
@@ -479,7 +479,7 @@ export function transformOnboardingFormToServerData(
       return {
         ...base,
         role: PlatformRole.CONSULTANT,
-        consultantProfile: { create: buildConsultantServerProfile(formData) },
+        expertProfile: { create: buildConsultantServerProfile(formData) },
         learnerProfile: undefined,
       };
 
@@ -487,7 +487,7 @@ export function transformOnboardingFormToServerData(
       return {
         ...base,
         role: PlatformRole.LEARNER,
-        consultantProfile: undefined,
+        expertProfile: undefined,
         learnerProfile: {
           create: {
             aboutMe: formData.aboutMe,

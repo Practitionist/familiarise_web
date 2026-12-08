@@ -55,7 +55,7 @@ import type { RevenueSplit } from "@/types/collaborators";
 // ============================================
 
 export interface EarningsSummary {
-  consultantProfileId: string;
+  expertProfileId: string;
   totalEarnings: number;
   pendingEarnings: number;
   readyEarnings: number;
@@ -119,7 +119,7 @@ type PaymentRow = Omit<
 export interface CreateEarningsParams {
   payment: PaymentRow & {
     appointment?: {
-      consultantProfile?: {
+      expertProfile?: {
         id: string;
       } | null;
       organizationId?: string | null;
@@ -144,7 +144,7 @@ export interface CreateEarningsParams {
 
 export interface PartySettlement {
   role: EarningRole;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   grossSlicePaise: number;
   platformFeePaise: number;
@@ -252,7 +252,7 @@ async function resolveSubscriptionTranches(
 const RATE_CARD_PLAN_TYPE: Record<AppointmentType, CoveredPlanType | null> = {
   CONSULTATION: "CONSULTATION",
   WEBINAR: "WEBINAR",
-  SUBSCRIPTION: "SUBSCRIPTION",
+  MENTORSHIP: "MENTORSHIP",
   CLASS: "CLASS",
   // No plan-typed rate card covers a file sale; it settles on the org default.
   DIGITAL_PRODUCT: null,
@@ -264,7 +264,7 @@ const RATE_CARD_PLAN_TYPE: Record<AppointmentType, CoveredPlanType | null> = {
  * The only link a settling payment has to a `Contract` is the org-funded one:
  * `BookingUtilization` (unique on `paymentId`) → `ProgramAssignment` →
  * `Program` → `Contract`. A marketplace or self-funded booking has no contract
- * at all, and a SUBSCRIPTION meters its utilization at slot-allocation time,
+ * at all, and a MENTORSHIP meters its utilization at slot-allocation time,
  * which is after settlement, so it has none yet either. Both cases resolve
  * null and fall through to org scope.
  *
@@ -358,7 +358,7 @@ async function resolveOrgSplit(
     (ownerOrgId
       ? await tx.membership.findFirst({
           where: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             role: "EXPERT",
             status: "ACTIVE",
             organizationId: ownerOrgId,
@@ -371,7 +371,7 @@ async function resolveOrgSplit(
     // OWN plans route deterministically to the same org.
     (await tx.membership.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         role: "EXPERT",
         status: "ACTIVE",
         organization: { canHost: true, status: "ACTIVE" },
@@ -479,25 +479,25 @@ async function resolveOrgSplit(
 // ============================================
 
 const APPOINTMENT_TYPE_NORMALIZE: Record<
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS" | "TRIAL",
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS" | "TRIAL",
   AppointmentType
 > = {
   CONSULTATION: "CONSULTATION",
-  SUBSCRIPTION: "SUBSCRIPTION",
+  MENTORSHIP: "MENTORSHIP",
   WEBINAR: "WEBINAR",
   CLASS: "CLASS",
-  TRIAL: "SUBSCRIPTION",
+  TRIAL: "MENTORSHIP",
 };
 
 const rawEarningsAppointmentTypeSchema = z
-  .enum(["CONSULTATION", "SUBSCRIPTION", "WEBINAR", "CLASS", "TRIAL"])
+  .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"])
   .transform((t): AppointmentType => APPOINTMENT_TYPE_NORMALIZE[t])
   .catch("CONSULTATION");
 
 export interface ResolvedEarningsPayment {
   paymentForEarnings: CreateEarningsParams["payment"];
   earningsAppointmentType: AppointmentType;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 }
 
 async function resolveScopeOrganizationId(
@@ -638,14 +638,14 @@ export const EARNINGS_PAYMENT_INCLUDE = {
       consultation: {
         include: {
           consultationPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
       mentorship: {
         include: {
           mentorshipPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
@@ -654,7 +654,7 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           id: true,
           webinarPlanId: true,
           webinarPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
@@ -663,14 +663,14 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           id: true,
           classPlanId: true,
           classPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
       trial: {
         select: {
           id: true,
-          mentorshipPlan: { include: { consultantProfile: true } },
+          mentorshipPlan: { include: { expertProfile: true } },
         },
       },
     },
@@ -691,15 +691,14 @@ export async function resolvePaymentForEarnings(
 
   if (!paymentWithAppointment?.appointment) return null;
 
-  const consultantProfile =
+  const expertProfile =
     paymentWithAppointment.appointment.consultation?.consultationPlan
-      ?.consultantProfile ||
+      ?.expertProfile ||
     paymentWithAppointment.appointment.mentorship?.mentorshipPlan
-      ?.consultantProfile ||
-    paymentWithAppointment.appointment.webinar?.webinarPlan
-      ?.consultantProfile ||
-    paymentWithAppointment.appointment.class?.classPlan?.consultantProfile ||
-    paymentWithAppointment.appointment.trial?.mentorshipPlan?.consultantProfile;
+      ?.expertProfile ||
+    paymentWithAppointment.appointment.webinar?.webinarPlan?.expertProfile ||
+    paymentWithAppointment.appointment.class?.classPlan?.expertProfile ||
+    paymentWithAppointment.appointment.trial?.mentorshipPlan?.expertProfile;
 
   const ownerOrganizationId =
     paymentWithAppointment.appointment.webinar?.webinarPlan?.organizationId ??
@@ -707,7 +706,7 @@ export async function resolvePaymentForEarnings(
     paymentWithAppointment.appointment.organizationId ??
     null;
 
-  if (!consultantProfile && !ownerOrganizationId) return null;
+  if (!expertProfile && !ownerOrganizationId) return null;
 
   const earningsAppointmentType =
     rawEarningsAppointmentTypeSchema.parse(rawAppointmentType);
@@ -715,9 +714,7 @@ export async function resolvePaymentForEarnings(
   const paymentForEarnings: CreateEarningsParams["payment"] = {
     ...paymentWithAppointment,
     appointment: {
-      ...(consultantProfile
-        ? { consultantProfile: { id: consultantProfile.id } }
-        : {}),
+      ...(expertProfile ? { expertProfile: { id: expertProfile.id } } : {}),
       organizationId: ownerOrganizationId,
       webinar: paymentWithAppointment.appointment.webinar
         ? {
@@ -739,7 +736,7 @@ export async function resolvePaymentForEarnings(
   return {
     paymentForEarnings,
     earningsAppointmentType,
-    consultantProfileId: consultantProfile?.id ?? null,
+    expertProfileId: expertProfile?.id ?? null,
   };
 }
 
@@ -878,7 +875,7 @@ async function settleOwnerlessOrgParty(
   );
   return {
     role: EarningRole.OWNER,
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: ownerOrgId,
     grossSlicePaise: split.share,
     platformFeePaise: orgSplit.platformFeePaise,
@@ -892,7 +889,7 @@ async function resolveConsultantPartyPlatformFee(
   db: Tx | typeof prisma,
   params: {
     payment: CreateEarningsParams["payment"];
-    consultantProfileId: string;
+    expertProfileId: string;
     grossSlice: number;
     settleFeeStamp: boolean;
     feeStampSettled: boolean;
@@ -900,7 +897,7 @@ async function resolveConsultantPartyPlatformFee(
 ): Promise<{ feePaise: number; feeStampSettled: boolean }> {
   const {
     payment,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     grossSlice,
     settleFeeStamp,
     feeStampSettled,
@@ -930,7 +927,7 @@ async function resolveConsultantPartyPlatformFee(
 async function settleConsultantParty(
   db: Tx | typeof prisma,
   params: {
-    split: RevenueSplit & { consultantProfileId: string };
+    split: RevenueSplit & { expertProfileId: string };
     isOwner: boolean;
     role: EarningRole;
     payment: CreateEarningsParams["payment"];
@@ -961,7 +958,7 @@ async function settleConsultantParty(
     split.share > 0
       ? await resolveOrgSplit(
           db,
-          split.consultantProfileId,
+          split.expertProfileId,
           split.share,
           payment.createdAt,
           ownerScope,
@@ -973,7 +970,7 @@ async function settleConsultantParty(
     return {
       settlement: {
         role,
-        consultantProfileId: split.consultantProfileId,
+        expertProfileId: split.expertProfileId,
         organizationId: partyOrgSplit.organizationId,
         grossSlicePaise: split.share,
         platformFeePaise: partyOrgSplit.platformFeePaise,
@@ -992,7 +989,7 @@ async function settleConsultantParty(
     db,
     {
       payment,
-      consultantProfileId: split.consultantProfileId,
+      expertProfileId: split.expertProfileId,
       grossSlice: split.share,
       settleFeeStamp,
       feeStampSettled: params.feeStampSettled,
@@ -1001,7 +998,7 @@ async function settleConsultantParty(
   return {
     settlement: {
       role,
-      consultantProfileId: split.consultantProfileId,
+      expertProfileId: split.expertProfileId,
       organizationId: null,
       grossSlicePaise: split.share,
       platformFeePaise: feePaise,
@@ -1039,7 +1036,7 @@ async function resolvePartySettlements(
 
   for (const split of splits) {
     const isOwner = split.role === "OWNER";
-    if (isOwner && !split.consultantProfileId) {
+    if (isOwner && !split.expertProfileId) {
       const ownerSettlement = await settleOwnerlessOrgParty(db, {
         split,
         payment,
@@ -1052,11 +1049,11 @@ async function resolvePartySettlements(
       continue;
     }
 
-    if (!split.consultantProfileId) continue;
+    if (!split.expertProfileId) continue;
 
     const role = isOwner ? EarningRole.OWNER : EarningRole.COLLABORATOR;
     const outcome = await settleConsultantParty(db, {
-      split: { ...split, consultantProfileId: split.consultantProfileId },
+      split: { ...split, expertProfileId: split.expertProfileId },
       isOwner,
       role,
       payment,
@@ -1067,7 +1064,7 @@ async function resolvePartySettlements(
     });
     feeStampSettled = outcome.feeStampSettled;
     if (outcome.collabEntry) {
-      collabSettlements.set(split.consultantProfileId, outcome.collabEntry);
+      collabSettlements.set(split.expertProfileId, outcome.collabEntry);
     }
     partySettlements.push(outcome.settlement);
   }
@@ -1147,7 +1144,7 @@ async function resolveEffectiveSplits(
     planType: "webinar" | "class" | null;
     planId: string | null;
     scope: { id: string; kind: "webinar" | "class" } | null;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     grossAmount: number;
     teamAt: Date;
   },
@@ -1157,7 +1154,7 @@ async function resolveEffectiveSplits(
     planType,
     planId,
     scope,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     grossAmount,
     teamAt,
   } = params;
@@ -1183,7 +1180,7 @@ async function resolveEffectiveSplits(
     }
     splits = [
       {
-        consultantProfileId: null,
+        expertProfileId: null,
         organizationId: ownerOrgId,
         share: grossAmount,
         role: "OWNER",
@@ -1213,7 +1210,7 @@ export async function planEarningsForPayment(
   const {
     paymentForEarnings: payment,
     earningsAppointmentType: appointmentType,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   } = resolvedPayment;
   const grossAmount = payment.originalAmountPaise;
   const { planType, planId, scope } = resolvePlanScope(
@@ -1234,7 +1231,7 @@ export async function planEarningsForPayment(
     planType,
     planId,
     scope,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     grossAmount,
     teamAt,
   });
@@ -1269,7 +1266,7 @@ export async function planEarningsForPayment(
         };
 
   const tranches =
-    splits.length === 0 && appointmentType === "SUBSCRIPTION"
+    splits.length === 0 && appointmentType === "MENTORSHIP"
       ? await resolveSubscriptionTranches(db, payment.appointmentId)
       : null;
 
@@ -1302,7 +1299,7 @@ function sameSplits(a: RevenueSplit[], b: RevenueSplit[]): boolean {
     a.length === b.length &&
     a.every(
       (split, i) =>
-        split.consultantProfileId === b[i].consultantProfileId &&
+        split.expertProfileId === b[i].expertProfileId &&
         (split.organizationId ?? null) === (b[i].organizationId ?? null) &&
         split.share === b[i].share &&
         split.role === b[i].role,
@@ -1351,12 +1348,12 @@ async function createMultiPartyConsultantEarnings(
 
   for (let i = 0; i < partySettlements.length; i++) {
     const p = partySettlements[i];
-    if (!p.consultantProfileId) continue;
+    if (!p.expertProfileId) continue;
 
     const isOwner = p.role === EarningRole.OWNER;
     const earnings = await tx.expertEarnings.create({
       data: {
-        consultantProfileId: p.consultantProfileId,
+        expertProfileId: p.expertProfileId,
         paymentId,
         grossAmount: p.grossSlicePaise,
         platformFeePaise: p.platformFeePaise,
@@ -1366,11 +1363,7 @@ async function createMultiPartyConsultantEarnings(
         appointmentOccurrenceId,
         status: initialEarningStatus,
         // The new-expert days follow each payee, never the owner's standing.
-        holdUntil: await withNewExpertHold(
-          tx,
-          p.consultantProfileId,
-          holdUntil,
-        ),
+        holdUntil: await withNewExpertHold(tx, p.expertProfileId, holdUntil),
         currency: "INR",
       },
     });
@@ -1379,7 +1372,7 @@ async function createMultiPartyConsultantEarnings(
     }
     const orgNote = p.orgSplit ? " [org-settled]" : "";
     console.log(
-      `Earnings created for ${p.role} (${p.consultantProfileId}): ${p.consultantSharePaise / 100} from payment ${paymentId}${orgNote}`,
+      `Earnings created for ${p.role} (${p.expertProfileId}): ${p.consultantSharePaise / 100} from payment ${paymentId}${orgNote}`,
     );
   }
   return ownerId;
@@ -1394,7 +1387,7 @@ async function resolveEffectiveTranches(
   if (preplanned !== null && preplanned !== undefined) {
     return preplanned.tranches;
   }
-  if (appointmentType === "SUBSCRIPTION") {
+  if (appointmentType === "MENTORSHIP") {
     return resolveSubscriptionTranches(tx, appointmentId);
   }
   return null;
@@ -1403,7 +1396,7 @@ async function resolveEffectiveTranches(
 async function createSingleOwnerConsultantEarnings(
   tx: Tx,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     paymentId: string;
     grossAmount: number;
     platformFeePaise: number;
@@ -1415,7 +1408,7 @@ async function createSingleOwnerConsultantEarnings(
   },
 ): Promise<string> {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     paymentId,
     grossAmount,
     platformFeePaise,
@@ -1453,7 +1446,7 @@ async function createSingleOwnerConsultantEarnings(
       k: number,
       row: { gross: number; fee: number; share: number },
     ) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId,
       grossAmount: row.gross,
       platformFeePaise: row.fee,
@@ -1477,7 +1470,7 @@ async function createSingleOwnerConsultantEarnings(
 
   const earnings = await tx.expertEarnings.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId,
       grossAmount,
       platformFeePaise,
@@ -1494,7 +1487,7 @@ async function createSingleOwnerConsultantEarnings(
 async function createPrimaryAndCollabOrgEarnings(
   tx: Tx,
   params: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     orgSplit: OrgEarningsSplit | null;
     partySettlements: PartySettlement[];
     paymentId: string;
@@ -1504,7 +1497,7 @@ async function createPrimaryAndCollabOrgEarnings(
   },
 ): Promise<void> {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     orgSplit,
     partySettlements,
     paymentId,
@@ -1526,7 +1519,7 @@ async function createPrimaryAndCollabOrgEarnings(
         data: {
           organizationId: p.orgSplit.organizationId,
           paymentId,
-          consultantProfileId: p.consultantProfileId,
+          expertProfileId: p.expertProfileId,
           role: p.role,
           grossAmountPaise: p.grossSlicePaise,
           platformFeePaise: p.orgSplit.platformFeePaise,
@@ -1554,7 +1547,7 @@ async function createPrimaryAndCollabOrgEarnings(
       data: {
         organizationId: orgSplit.organizationId,
         paymentId,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         role: EarningRole.OWNER,
         grossAmountPaise: grossAmount,
         platformFeePaise: orgSplit.platformFeePaise,
@@ -1715,11 +1708,11 @@ function appendPartySettlementCredits(
   pushCredit({ kind: "PLATFORM_FEE" }, totalPlatformFee + overageSurcharge);
 
   for (const p of partySettlements) {
-    if (p.consultantProfileId) {
+    if (p.expertProfileId) {
       pushCredit(
         {
           kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: p.consultantProfileId,
+          expertProfileId: p.expertProfileId,
         },
         p.consultantSharePaise,
       );
@@ -1740,7 +1733,7 @@ async function resolveBookingJournalCredits(
   tx: Tx,
   params: {
     payment: CreateEarningsParams["payment"];
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     platformFeePaise: number;
     totalConsultantPool: number;
     orgSplit: OrgEarningsSplit | null;
@@ -1752,7 +1745,7 @@ async function resolveBookingJournalCredits(
 ): Promise<Posting[]> {
   const {
     payment,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     platformFeePaise,
     totalConsultantPool,
     orgSplit,
@@ -1787,7 +1780,7 @@ async function resolveBookingJournalCredits(
     pushCredit({ kind: "PLATFORM_FEE" }, platformFeePaise + overageSurcharge);
     if (consultantProfileId) {
       pushCredit(
-        { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        { kind: "CONSULTANT_PAYABLE", expertProfileId: consultantProfileId },
         totalConsultantPool,
       );
     }
@@ -1821,7 +1814,7 @@ async function postBookingLedgerJournal(
   tx: Tx,
   params: {
     payment: CreateEarningsParams["payment"];
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     platformFeePaise: number;
     totalConsultantPool: number;
     orgSplit: OrgEarningsSplit | null;
@@ -1892,7 +1885,7 @@ async function findExistingEarningsId(
 ): Promise<{ exists: boolean; id: string | null }> {
   if (consultantProfileId) {
     const existingEarnings = await tx.expertEarnings.findFirst({
-      where: { paymentId, consultantProfileId },
+      where: { paymentId, expertProfileId: consultantProfileId },
     });
     if (existingEarnings) {
       console.warn(
@@ -1929,13 +1922,13 @@ async function settlePreplannedPartyFees(
     if (
       !feeStampSettled &&
       !p.orgSplit &&
-      p.consultantProfileId &&
+      p.expertProfileId &&
       p.grossSlicePaise > 0
     ) {
       const settledFee = await settleB2cPlatformFeePaise(
         tx,
         payment,
-        p.consultantProfileId,
+        p.expertProfileId,
         p.grossSlicePaise,
         { allowWaiver: false },
       );
@@ -1955,7 +1948,7 @@ async function settlePreplannedPartyFees(
 async function settleSingleOwnerEarningsInTx(
   tx: Tx,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     payment: CreateEarningsParams["payment"];
     appointmentType: AppointmentType;
     scope: { id: string; kind: "webinar" | "class" } | null;
@@ -1968,7 +1961,7 @@ async function settleSingleOwnerEarningsInTx(
   },
 ): Promise<string> {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     payment,
     appointmentType,
     scope,
@@ -2011,7 +2004,7 @@ async function settleSingleOwnerEarningsInTx(
   );
 
   const ownerId = await createSingleOwnerConsultantEarnings(tx, {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     paymentId: payment.id,
     grossAmount,
     platformFeePaise,
@@ -2023,7 +2016,7 @@ async function settleSingleOwnerEarningsInTx(
   });
 
   await createPrimaryAndCollabOrgEarnings(tx, {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     orgSplit,
     partySettlements: [],
     paymentId: payment.id,
@@ -2034,7 +2027,7 @@ async function settleSingleOwnerEarningsInTx(
 
   await postBookingLedgerJournal(tx, {
     payment,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     platformFeePaise,
     totalConsultantPool,
     orgSplit,
@@ -2050,7 +2043,7 @@ async function executeEarningsCreationInTx(
   params: {
     payment: CreateEarningsParams["payment"];
     appointmentType: AppointmentType;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     planType: "webinar" | "class" | null;
     planId: string | null;
     scope: { id: string; kind: "webinar" | "class" } | null;
@@ -2067,7 +2060,7 @@ async function executeEarningsCreationInTx(
   const {
     payment,
     appointmentType,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     planType,
     planId,
     scope,
@@ -2101,7 +2094,7 @@ async function executeEarningsCreationInTx(
     planType,
     planId,
     scope,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     grossAmount,
     teamAt,
   });
@@ -2118,7 +2111,7 @@ async function executeEarningsCreationInTx(
 
   if (splits.length === 0 && consultantProfileId) {
     const ownerEarningsId = await settleSingleOwnerEarningsInTx(tx, {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       payment,
       appointmentType,
       scope,
@@ -2162,7 +2155,7 @@ async function executeEarningsCreationInTx(
   }
 
   await createPrimaryAndCollabOrgEarnings(tx, {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     orgSplit: null,
     partySettlements,
     paymentId: payment.id,
@@ -2173,7 +2166,7 @@ async function executeEarningsCreationInTx(
 
   await postBookingLedgerJournal(tx, {
     payment,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     platformFeePaise: 0,
     totalConsultantPool: 0,
     orgSplit: null,
@@ -2230,8 +2223,7 @@ export async function createEarningsFromPayment(
   const { payment, appointmentType, teamAt, tx: outerTx, preplanned } = params;
   const hasPreplanned = preplanned !== null && preplanned !== undefined;
 
-  const consultantProfileId =
-    payment.appointment?.consultantProfile?.id ?? null;
+  const consultantProfileId = payment.appointment?.expertProfile?.id ?? null;
   const { planType, planId, scope } = resolvePlanScope(
     appointmentType,
     payment.appointment,
@@ -2269,7 +2261,7 @@ export async function createEarningsFromPayment(
       executeEarningsCreationInTx(tx, {
         payment,
         appointmentType,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         planType,
         planId,
         scope,
@@ -2303,7 +2295,7 @@ export async function createEarningsFromPayment(
       });
       const existing = await (outerTx ?? prisma).expertEarnings.findFirst({
         where: consultantProfileId
-          ? { paymentId: payment.id, consultantProfileId }
+          ? { paymentId: payment.id, expertProfileId: consultantProfileId }
           : { paymentId: payment.id },
       });
       return existing?.id ?? null;
@@ -2337,7 +2329,7 @@ export async function getConsultantEarningsSummary(
     [
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.PENDING,
           ...orgFilter,
         },
@@ -2345,7 +2337,7 @@ export async function getConsultantEarningsSummary(
       }),
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.READY,
           ...orgFilter,
         },
@@ -2353,7 +2345,7 @@ export async function getConsultantEarningsSummary(
       }),
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.BATCHED,
           ...orgFilter,
         },
@@ -2361,7 +2353,7 @@ export async function getConsultantEarningsSummary(
       }),
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.PAID,
           ...orgFilter,
         },
@@ -2369,7 +2361,7 @@ export async function getConsultantEarningsSummary(
       }),
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.HELD,
           ...orgFilter,
         },
@@ -2377,7 +2369,7 @@ export async function getConsultantEarningsSummary(
       }),
       prisma.expertEarnings.aggregate({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: EarningStatus.PENDING_TRUST,
           ...orgFilter,
         },
@@ -2394,7 +2386,7 @@ export async function getConsultantEarningsSummary(
   const pendingTrustEarnings = sumPaise(pendingTrust._sum.consultantSharePaise);
 
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     // #837 — batched money is real cleared earnings in transit; keep it in the total.
     totalEarnings:
       pendingEarnings +
@@ -2435,7 +2427,7 @@ export async function getConsultantEarnings(
   const [earnings, total] = await Promise.all([
     prisma.expertEarnings.findMany({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2492,7 +2484,7 @@ export async function getConsultantEarnings(
     }),
     prisma.expertEarnings.count({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2643,7 +2635,7 @@ async function reverseSingleConsultantEarning(
     if (earnings.payoutId && paidReversal.reversedPaise > 0) {
       await recordTdsReversal(db, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: refundNumPaise,
         paymentAmountPaise: refundDenPaise,

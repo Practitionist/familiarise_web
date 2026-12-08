@@ -126,7 +126,7 @@ export interface CheckoutErrorRecovery {
  * state, the totals and the payment controls.
  */
 export interface CheckoutPlanAdapter {
-  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "SUBSCRIPTION";
+  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "MENTORSHIP";
   isLoading: boolean;
   /** A load or staleness error shown in place of the page. */
   error: string | null;
@@ -134,7 +134,7 @@ export interface CheckoutPlanAdapter {
   errorRecovery?: CheckoutErrorRecovery | null;
   /** Set when the loaded plan is incomplete; shown in place of the page. */
   missingMessage: string | null;
-  consultantProfileId: string | undefined;
+  expertProfileId: string | undefined;
   header: {
     user: CheckoutHeaderUser | undefined;
     headline: string;
@@ -397,7 +397,7 @@ export function PlanCheckoutShell({
   );
   const adapter = useAdapter(planId, searchParams);
   const queryClient = useQueryClient();
-  const referralPricing = useReferralPricing(adapter.consultantProfileId);
+  const referralPricing = useReferralPricing(adapter.expertProfileId);
 
   const [isCheckoutProcessing, setIsCheckoutProcessing] = useState(false);
   const attemptKey = useCheckoutAttemptKey();
@@ -426,7 +426,7 @@ export function PlanCheckoutShell({
   const creditsLoadFailed = baseCreditsLoadFailed || held.loadFailed;
   const discount = useDiscountCode({
     amountPaise: adapter.basePricePaise,
-    consultantProfileId: adapter.consultantProfileId,
+    expertProfileId: adapter.expertProfileId,
     checkout: openOrderItem,
   });
   const appliedDiscount = discount.applied;

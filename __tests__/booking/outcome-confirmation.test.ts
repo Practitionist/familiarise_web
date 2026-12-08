@@ -133,8 +133,8 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
       organizationId: null,
       consultation: {
         consultationPlan: {
-          consultantProfileId: "cp-hannah",
-          consultantProfile: { userId: "hannah" },
+          expertProfileId: "cp-hannah",
+          expertProfile: { userId: "hannah" },
         },
       },
       mentorship: null,
@@ -208,7 +208,7 @@ describe("who may report on each side", () => {
       status: endedAt ? ("REMOVED" as const) : ("ACCEPTED" as const),
       acceptedAt,
       endedAt,
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
     });
     const parties = reportParties(
       {
@@ -218,7 +218,7 @@ describe("who may report on each side", () => {
         webinar: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [
               period("cohost-then", at(-600), at(600)),
               period("priya", at(600), null),
@@ -248,7 +248,7 @@ describe("which learner seats count for a session", () => {
     trial: null,
     webinar: null,
     class: {
-      classPlan: { consultantProfile: { userId: "hannah" }, collaborators: [] },
+      classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
     },
     participants,
   });
@@ -299,7 +299,7 @@ describe("the window-close pass", () => {
         status: "ACCEPTED",
         acceptedAt: at(600),
         endedAt: null,
-        consultantProfile: { userId: "priya", deletedAt: null },
+        expertProfile: { userId: "priya", deletedAt: null },
       },
     ];
     occurrences.rows.push(
@@ -317,7 +317,7 @@ describe("the window-close pass", () => {
             webinar: null,
             class: {
               classPlan: {
-                consultantProfile: { userId: "hannah" },
+                expertProfile: { userId: "hannah" },
                 collaborators,
               },
             },
@@ -1094,7 +1094,7 @@ describe("a host-attributed class void", () => {
         consultation: null,
         class: {
           classPlan: {
-            consultantProfile: { userId: "hannah" },
+            expertProfile: { userId: "hannah" },
             collaborators: [],
           },
         },

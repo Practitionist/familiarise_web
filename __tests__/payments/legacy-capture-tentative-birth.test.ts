@@ -230,7 +230,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      consultantProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "consultant-1" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -407,7 +407,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
 // nothing.
 describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
   const SUB_METADATA = {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     userId: "user-1",
     planId: "plan-1",
     mentorshipId: "sub-1",

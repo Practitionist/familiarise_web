@@ -82,7 +82,7 @@ export async function GET(
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: HOST_PROFILE_SELECT,
+            expertProfile: HOST_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -107,9 +107,9 @@ export async function GET(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!subscriptionData.mentorshipPlan?.consultantProfile?.id &&
-      subscriptionData.mentorshipPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!subscriptionData.mentorshipPlan?.expertProfile?.id &&
+      subscriptionData.mentorshipPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!subscriptionData.requestedById &&
       subscriptionData.requestedById === session.user.learnerProfileId;
@@ -215,7 +215,7 @@ export async function PATCH(
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -235,9 +235,9 @@ export async function PATCH(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
-      existingSubscription.mentorshipPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
+      existingSubscription.mentorshipPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;
@@ -254,7 +254,7 @@ export async function PATCH(
     });
     if (doorRefusal) return doorRefusal;
 
-    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -270,7 +270,7 @@ export async function PATCH(
 
     if (
       APPROVAL_STATUSES_DETAIL_ONLY.has(status) &&
-      existingSubscription.mentorshipPlan.consultantProfile.user.id ===
+      existingSubscription.mentorshipPlan.expertProfile.user.id ===
         existingSubscription.requestedBy.user.id &&
       !isPrivileged(session.user.role)
     ) {
@@ -315,7 +315,7 @@ export async function PATCH(
               include: {
                 mentorshipPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -401,7 +401,7 @@ export async function PATCH(
               include: {
                 mentorshipPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -504,8 +504,7 @@ export async function PATCH(
         if (status === AppointmentStatus.APPROVED && consulteeUserId) {
           const planTitle = subData.mentorshipPlan?.title || "Subscription";
           const consultantName =
-            subData.mentorshipPlan?.consultantProfile?.user?.name ||
-            "Consultant";
+            subData.mentorshipPlan?.expertProfile?.user?.name || "Consultant";
           const dashboardUrl = goHref("client", "appointments");
           const [bellResult, emailRows] = await Promise.all([
             notifySubscriptionStarted(
@@ -548,8 +547,7 @@ export async function PATCH(
       ) {
         try {
           const subData = result.data;
-          const consultantUid =
-            subData.mentorshipPlan?.consultantProfile?.user?.id;
+          const consultantUid = subData.mentorshipPlan?.expertProfile?.user?.id;
           const consulteeUid = subData.requestedBy?.user?.id;
 
           if (consultantUid && consulteeUid) {

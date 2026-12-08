@@ -89,7 +89,7 @@ const rows = [
           pricePaise: 50_000,
           priceCurrency: "INR",
           durationInHours: 1,
-          consultantProfile: { userId: "u-expert" },
+          expertProfile: { userId: "u-expert" },
         },
         requestedBy: { userId: "u-learner" },
       },
@@ -121,7 +121,7 @@ const rows = [
           pricePaise: 0,
           priceCurrency: "INR",
           maxParticipants: 50,
-          consultantProfile: { userId: "u-expert" },
+          expertProfile: { userId: "u-expert" },
         },
       },
     },
@@ -267,7 +267,7 @@ it("offers Confirm on an applied negative verdict nobody confirmed and on a cons
       id: "occ-parked",
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
-      appointment: { ...closed.appointment, appointmentType: "SUBSCRIPTION" },
+      appointment: { ...closed.appointment, appointmentType: "MENTORSHIP" },
     },
     rows[0],
   ]);
@@ -312,7 +312,7 @@ it("lists a reported verdict and names each counted report by side, leaving out 
     appointment: {
       ...noPlans,
       consultation: {
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
       participants: [{ userId: "u-learner", createdAt: SEATED }],
     },
@@ -375,7 +375,7 @@ it("counts a paid trial's expert's 'I was there' as the host's dispute in the op
           ...noPlans,
           trial: {
             mentorshipPlan: {
-              consultantProfile: { userId: "u-trial-expert" },
+              expertProfile: { userId: "u-trial-expert" },
             },
           },
           participants: [{ userId: "u-learner", createdAt: SEATED }],

@@ -125,7 +125,7 @@ async function loadConsultationCandidates(
         select: {
           requestedBy: { select: { userId: true } },
           consultationPlan: {
-            select: { consultantProfile: { select: { userId: true } } },
+            select: { expertProfile: { select: { userId: true } } },
           },
         },
       },
@@ -136,7 +136,7 @@ async function loadConsultationCandidates(
   return appointments.flatMap((appointment) => {
     const consulteeUserId = appointment.consultation?.requestedBy.userId;
     const consultantUserId =
-      appointment.consultation?.consultationPlan.consultantProfile.userId;
+      appointment.consultation?.consultationPlan.expertProfile.userId;
     if (!consulteeUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
@@ -159,7 +159,7 @@ async function loadSubscriptionCandidates(
 ): Promise<Candidate[]> {
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       deletedAt: null,
       rescheduleRequests: { none: {} },
       mentorship: { status: "APPROVED" },
@@ -179,7 +179,7 @@ async function loadSubscriptionCandidates(
         select: {
           requestedBy: { select: { userId: true } },
           mentorshipPlan: {
-            select: { consultantProfile: { select: { userId: true } } },
+            select: { expertProfile: { select: { userId: true } } },
           },
         },
       },
@@ -190,7 +190,7 @@ async function loadSubscriptionCandidates(
   return appointments.flatMap((appointment) => {
     const consulteeUserId = appointment.mentorship?.requestedBy.userId;
     const consultantUserId =
-      appointment.mentorship?.mentorshipPlan.consultantProfile.userId;
+      appointment.mentorship?.mentorshipPlan.expertProfile.userId;
     if (!consulteeUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 

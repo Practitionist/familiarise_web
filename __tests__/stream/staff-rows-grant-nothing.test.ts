@@ -89,7 +89,7 @@ describe("a collaborator's own participant row, once the collaboration has ended
       }) => ({
         webinarPlan: {
           organization: null,
-          consultantProfile: { userId: "u-host", deletedAt: null },
+          expertProfile: { userId: "u-host", deletedAt: null },
           collaborators: [],
         },
         appointment: {

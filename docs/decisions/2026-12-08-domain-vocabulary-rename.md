@@ -18,7 +18,7 @@ Several models carry names from an older product. The schema says `Subscription`
 | `NewsletterSubscriber` and its enums | `NewsletterMailingListMember`, with `…Status` and `…Source` | Word 1. Built in this pull request. |
 | `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2, in four pull requests.      |
 | `Subscription`                       | `Mentorship`, `MentorshipPlan`, `MentorshipContent`         | Word 3.                             |
-| `ConsultantX` (eight models)         | `ExpertX`                                                   | Word 4.                             |
+| `ConsultantX` (nine models)          | `ExpertX`                                                   | Word 4.                             |
 | `UserRole` and `MemberRole`          | `PlatformRole` and `OrgRole`                                | Type names only. Built; see Roles.  |
 
 The order of the words is newsletter, consultee, subscription, consultant. The newsletter list goes first because it is the smallest and proves the recipe for the larger words.
@@ -46,6 +46,8 @@ Before the cutover a word renames only what the database baseline and the wire c
 ### Sonar on rename pull requests
 
 A rename touches one line in many files, and Sonar counts every touched line as new code. When the quality gate fails only on "Duplicated Lines on New Code" and every flagged block is an existing duplicate in a file the rename touched, the owner accepts the gate. The pull request body lists the flagged files and blocks and says why they are accepted, and one follow-up issue tracks removing the duplicates.
+
+The follow-up removes a duplicate at its source: a shared fixture under `__tests__/fixtures/` for a cluster of suites, one shared function (with a unit test) for a cluster of routes, and no change to what any suite or route answers. A helper that would name a relation the open renames change takes an accessor from its caller instead. Tables that are repeated on purpose, such as same-shaped config and seed rows, stay as they are.
 
 ## Word 1: the newsletter list
 
@@ -159,7 +161,7 @@ Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `
 | 1            | The three models and their accessors: `prisma.subscription` becomes `prisma.mentorship`, and likewise for the plan and the content, with the generated type names and the mocks | Built |
 | 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Built |
 | 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | Built |
-| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Next  |
+| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Built |
 
 ### Pull request 1: what changed
 
@@ -206,6 +208,22 @@ The columns, the table names and every index and constraint name are unchanged: 
 
 Left as they are: the route parameters `[subscriptionId]` and `[subscriptionPlanId]` and the URLs under `/api/bookings/subscriptions` and `/api/plans/subscriptions` (the post-cutover sweep), the local variables that held an id, the Novu and email payload keys, the `BillingSubscription` foreign keys and `jobs/billing`, and the enum value `SUBSCRIPTION` (pull request 4).
 
+### Pull request 4: what changed
+
+| Kind                                                                                                                         | Old                                                                                                                               | New                                           |
+| ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Enum value (stored value kept by `@map("SUBSCRIPTION")`) in `AppointmentsType`, `BookingHistoryEntity` and `CoveredPlanType` | `SUBSCRIPTION`                                                                                                                    | `MENTORSHIP`                                  |
+| Enum value in `IncidentRemedyKind` (stored value kept by `@map("SUBSCRIPTION_EXTEND")`)                                      | `SUBSCRIPTION_EXTEND`                                                                                                             | `MENTORSHIP_EXTEND`                           |
+| Every TypeScript and Zod reference                                                                                           | `AppointmentsType.SUBSCRIPTION`, `"SUBSCRIPTION"` in a `where`, a `data`, a comparison, a switch case, a record key or a `z.enum` | `AppointmentsType.MENTORSHIP`, `"MENTORSHIP"` |
+| App-defined unions and maps that mirror the enum                                                                             | `"CONSULTATION" \| "SUBSCRIPTION" \| "WEBINAR" \| "CLASS"`, a `Record` keyed by appointment type                                  | `"MENTORSHIP"` in the same positions          |
+| Query values the routes parse as the enum                                                                                    | `?appointmentType=SUBSCRIPTION`, `?type=SUBSCRIPTION` on three routes                                                             | `MENTORSHIP`                                  |
+
+Stored values do not change. Each value keeps its `@map`, so the database enums and every existing row still say `SUBSCRIPTION`, and the schema-to-schema `prisma migrate diff` against `dev` is empty. Raw SQL that compares the stored value keeps it: `h.entity = 'SUBSCRIPTION'` in `scripts/appointments/expire-stale-requests.ts` and the `appointment_parent_matches_type` check in `prisma/sql/check-constraints.sql`. No other `$queryRaw` reads or compares one of these columns.
+
+The lowercase wire label `"subscription"` (the `{ consultation, subscription, webinar, class }` maps, `PlanKind`, the `?type=subscription` of the allocate page, the staff appointment `type`, the pending-payments `type`, the email `appointmentType`) is a different vocabulary and keeps its spelling until the sweep. Every place that converted an enum value into that label, or the label back into the enum value, with `toLowerCase()` or `toUpperCase()` now maps `MENTORSHIP` and `"subscription"` explicitly, because the case conversion no longer reaches the old spelling (the staff appointment list, the pending-payments widget and route, the org materials panel, the payment-success email, the cancellation notice fallback, the allocate link of the request detail, the slot read of the scheduling service, the library player's type label and the notices that hand the label to the Novu type label). The identifiers and codes that merely contain the word (`SUBSCRIPTION_STARTED`, `SUBSCRIPTION_UNPAID`, `LIVE_SUBSCRIPTION_STATUSES`, `MAX_SUBSCRIPTION_SESSIONS_PER_DAY`, the Novu workflow ids) are not values of these enums and wait for the sweep.
+
+The wire changes with the value: every `appointmentType`, `planType`, `planKind`, `entity` and `kind` that carries the enum now reads `MENTORSHIP`, and the three query values above. There is no alias for the old value. Stored JSON: no Novu template reads the appointment type code (`appointmentTypeCode` is informational), so a queued `NotificationOutbox` payload that still carries `SUBSCRIPTION` renders the same text and needs no rewrite. The one persisted copy that is read back is a Razorpay order's `notes.appointmentType`, and it is read only for a capture that has no booking yet: a booking that exists names its own type (`lib/payments/webhooks/handlers.ts`), and a mentorship checkout creates its placeholder `Appointment` and links the `Payment` to it in the same request, so no mentorship capture reads the old note. No Data Cache shape carries the value. The Redis checkout lock key `event-checkout:SUBSCRIPTION:{planId}` is now `event-checkout:MENTORSHIP:{planId}`; the lock lives 45 to 60 seconds, so a deploy overlap cannot strand one.
+
 ### Wire keys in word 3
 
 No model name is a JSON or query key, so pull request 1 changes nothing on the wire. The keys that mirror a schema field follow their field: the relation-field keys (`subscription`, `subscriptionPlan`, `subscriptionPlans`) move in pull request 2, the foreign-key keys (`subscriptionId`, `subscriptionPlanId`) in pull request 3, and the enum value `SUBSCRIPTION` in pull request 4, each with its zod schema and every caller and each with an old-to-new table for the mobile repository in its body. URL paths and route params keep their names until the post-cutover sweep.
@@ -228,14 +246,14 @@ This is only the rename. The two axes are still entangled with personas. The own
 
 ## Word 4: the expert
 
-Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight models, and two enums (`ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`) carry the prefix too. Like word 2, it lands by Prisma surface, each pull request compiler-atomic and branched from `dev` after the one before merged.
+Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight models with the `Consultant` prefix and a ninth, `ProgramConsultantAllowlist`, which pull request 2 renames; two enums (`ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`) carry the prefix too. Like word 2, it lands by Prisma surface, each pull request compiler-atomic and branched from `dev` after the one before merged.
 
-| Pull request | Surface                                                                                                                                                       | State |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| 1            | The eight models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
-| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings` | Next  |
-| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                    | After |
-| 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                           | Last  |
+| Pull request | Surface                                                                                                                                                                     | State |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The eight `Consultant…` models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
+| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`               | Built |
+| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | Built |
+| 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                                         | Last  |
 
 ### Pull request 1: what changed
 
@@ -255,6 +273,35 @@ The database: the sidecars, `$queryRaw` strings and the `@@map` strings keep `"C
 ### Wire keys, vendor ids and copy
 
 No wire change: no JSON or query key is a model name, and every key that mirrors a relation or a foreign key keeps its spelling until pull requests 2 and 3. No vendor-facing id carries a model name.
+
+### Pull request 2: what changed
+
+| Kind                                                                    | Old                                                                                                                                                                                    | New                                                                               |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Relation fields (no column, so no `@map`)                               | `consultantProfile` (25 fields), `consultantProfiles` on `Domain`, `SubDomain` and `Tag`, `consultantReviews` on `LearnerProfile` and `Appointment`, `EarningsHold.consultantEarnings` | `expertProfile`, `expertProfiles`, `expertReviews`, `expertEarnings`              |
+| Relation names of the explicit one-to-many relations                    | `ConsultantMembership`, `ConsultantOrganizationEarnings`                                                                                                                               | `ExpertMembership`, `ExpertOrganizationEarnings`                                  |
+| Include, select, where and order-by keys, nested writes, and every read | `{ consultantProfile: { select: ... } }`, `data: { consultantProfile: { create } }`, `plan.consultantProfile?.user`                                                                    | the `expert…` names                                                               |
+| Zod keys, types, mocks and local variables that held a relation         | `consultantProfile` in the onboarding payload and in every hand-written type that mirrors a row                                                                                        | `expertProfile`                                                                   |
+| JSON keys that mirror the relation                                      | `consultantProfile` in a response that returns a plan, appointment, membership, collaborator, review, earning or payout row                                                            | `expertProfile`, and likewise `expertProfiles`, `expertReviews`, `expertEarnings` |
+
+The two implicit many-to-many relations, `ConsultantProfileToSubDomain` and `ConsultantProfileToTag`, keep their names: Prisma derives the join table names (`_ConsultantProfileToTag`) from them, so renaming them would be a table rename. They go with the cutover. The ninth model, `ProgramConsultantAllowlist` (a curated expert panel per program), is renamed here: `ProgramExpertAllowlist` with `@@map("ProgramConsultantAllowlist")`, its accessor `programExpertAllowlist`, and the field `Program.consultantAllowlist`, which becomes `expertAllowlist`; the default index and constraint names derive from the mapped table name, so the schema diff stays empty. The foreign keys (`consultantProfileId`, `consultantEarningsId`), the enum values, the route params and the URLs are unchanged, and so is the `owner: "consultantProfile"` label in `lib/storage/profile-folders.ts`, which names a storage folder owner and not a relation.
+
+The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it; it is the same atomic exception as pull request 1.
+
+### Pull request 3: what changed
+
+| Kind                                                                    | Old                                                                                                                                                                 | New                                   |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Foreign keys (column kept by `@map("<old column>")`)                    | `consultantProfileId` on 28 models, `EarningsHold.consultantEarningsId`                                                                                             | `expertProfileId`, `expertEarningsId` |
+| Session field                                                           | `User.consultantProfileId`, the Better Auth `additionalFields` key and `session.user.consultantProfileId`                                                           | `expertProfileId`                     |
+| Compound unique keys that Prisma derives from the field names           | `programId_consultantProfileId`, `consultantProfileId_buyerUserId`, `referralId_consultantProfileId`, `consultantProfileId_userId_windowStart`, and two longer ones | the same names with `expertProfileId` |
+| Index and unique field lists, `where`, `select`, `data`, `groupBy` keys | `by: ["consultantProfileId"]`, `{ consultantProfileId }`, `Pick<T, "consultantProfileId">`                                                                          | the `expert…` names                   |
+| Query parameters and request body keys                                  | `?consultantProfileId=` on thirteen routes, `consultantProfileId` in the plan, slot, trial, backup-interest, catalog, discount and fee-waiver bodies                | `expertProfileId`                     |
+| JSON keys that mirror a foreign key                                     | `consultantProfileId` in any response row of the 29 models and in the session user                                                                                  | `expertProfileId`                     |
+
+The default index, unique and foreign-key names derive from the mapped column, so the schema diff stays empty and no `map:` was needed. The pull request is over 150 files for the same reason as pull request 1: Prisma drops the old field and the compiler fails every reader.
+
+What stays old on purpose: every `$queryRaw` string and sidecar (they name the column; the one raw read that feeds a renamed row type, `lib/digital-products/review-reminders.ts`, aliases the column `AS "expertProfileId"`), the `[consultantProfileId]` route segment of `/api/consultants/[consultantProfileId]/plan-client`, the plural body key `consultantProfileIds` of the admin payout batch (it is not a schema field), the log and Sentry context keys and the stored `SystemEvent.context` key of the expert-reliability strike (the identifier sweep takes them after the cutover), local variables, prose and comments. The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps` are not foreign keys and move in their own pull request before the cutover.
 
 ## Alternatives not chosen
 

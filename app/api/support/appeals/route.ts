@@ -104,7 +104,7 @@ async function moderationAppealScope(
       review: {
         select: {
           learnerProfile: { select: { userId: true } },
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true } } },
           },
         },
@@ -117,7 +117,7 @@ async function moderationAppealScope(
     (action.report?.reportedById === userId ||
       action.report?.targetUserId === userId ||
       action.review?.learnerProfile.userId === userId ||
-      action.review?.consultantProfile.user?.id === userId ||
+      action.review?.expertProfile.user?.id === userId ||
       action.feedback?.userId === userId);
   if (!action || !eligible)
     throw new CaseActionError("NOT_FOUND", "Decision not found.", 404);

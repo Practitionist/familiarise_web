@@ -14,7 +14,7 @@ const STALE: Array<{
   id: string;
   appointmentId: string;
   startsAt: Date;
-  consultantProfileId?: string;
+  expertProfileId?: string;
 }> = [
   {
     id: "occ-r1",
@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
           requestedBy: { user: { id: "u-learner", name: "Asha" } },
           mentorshipPlan: {
             title: "Mentoring",
-            consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
           },
         },
       }),
@@ -192,19 +192,19 @@ it("tells waiters only about windows the release freed, under each row's host", 
       id: "occ-a",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-01T04:30:00Z"),
-      consultantProfileId: "cp-a",
+      expertProfileId: "cp-a",
     },
     {
       id: "occ-b",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-02T04:30:00Z"),
-      consultantProfileId: "cp-b",
+      expertProfileId: "cp-b",
     },
     {
       id: "occ-c",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-03T04:30:00Z"),
-      consultantProfileId: "cp-b",
+      expertProfileId: "cp-b",
     },
   );
   FREED.splice(0, FREED.length, { id: "occ-a" }, { id: "occ-c" });

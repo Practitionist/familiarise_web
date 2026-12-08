@@ -9,7 +9,7 @@ export interface RequestParents {
   learnerProfileId: string;
   /** The organisation the appointment or trial is tagged with, or null. */
   organizationId: string | null;
-  plan: { kind: "CONSULTATION" | "SUBSCRIPTION"; id: string };
+  plan: { kind: "CONSULTATION" | "MENTORSHIP"; id: string };
 }
 
 /**

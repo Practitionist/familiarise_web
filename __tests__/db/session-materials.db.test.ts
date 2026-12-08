@@ -92,7 +92,7 @@ async function seedBatch(
         startsAt: at,
         endsAt: new Date(at.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
   }
@@ -144,7 +144,7 @@ async function seedMatrix() {
       title: "Database tier class",
       pricePaise: BigInt(50_000),
       totalSessions: 4,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       organizationId: org.id,
       classContents: {
         create: [1, 2, 3, 4].map((order) => ({
@@ -161,7 +161,7 @@ async function seedMatrix() {
       userId: host.userId,
       organizationId: org.id,
       role: "EXPERT",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const a = await seedBatch(host, plan.id, 3);
@@ -169,7 +169,7 @@ async function seedMatrix() {
   const cohost = await seedHost();
   const invite = await prisma.collaborator.create({
     data: {
-      consultantProfileId: cohost.consultantProfileId,
+      expertProfileId: cohost.expertProfileId,
       collaboratorType: "CLASS",
       classPlanId: plan.id,
       role: "CO_INSTRUCTOR",

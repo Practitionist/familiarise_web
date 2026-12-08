@@ -95,6 +95,7 @@ export function StaffSupportComposeDialog({
       issueType: OutboundIssueType;
       priority: SupportPriority;
     }) => {
+      // Random v4, not newId(): an idempotency key.
       intakeId.current ??= crypto.randomUUID();
       const res = await fetch("/api/support/cases", {
         method: "POST",

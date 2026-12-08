@@ -79,7 +79,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
-    const sellerProfileId = sale.product.consultantProfileId;
+    const sellerProfileId = sale.product.expertProfileId;
     const [customerId, { buyerCountry, derived }, attributionSource] =
       await Promise.all([
         savedCardCustomerId(buyerId),
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         sellerProfileId
           ? resolveExpertSource(prisma, {
               buyerUserId: buyerId,
-              consultantProfileId: sellerProfileId,
+              expertProfileId: sellerProfileId,
               viaToken: parseViaToken(
                 request.cookies.get(EXPERT_VIA_COOKIE)?.value,
               ),

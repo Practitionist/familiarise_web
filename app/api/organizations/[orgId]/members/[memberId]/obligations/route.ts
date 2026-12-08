@@ -38,7 +38,7 @@ export async function GET(
       userId: true,
       role: true,
       status: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (!membership) {

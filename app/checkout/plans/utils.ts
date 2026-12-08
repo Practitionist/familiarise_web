@@ -152,6 +152,7 @@ export function createHandleApiError(
 // server CASes on Payment.clientIdempotencyKey and replays the original
 // response instead of minting a duplicate order.
 function mintClientIdempotencyKey(): string {
+  // Random v4, not newId(): an idempotency key.
   return globalThis.crypto?.randomUUID
     ? `ck_${globalThis.crypto.randomUUID().replace(/-/g, "")}`
     : `ck_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -316,7 +317,7 @@ export function busyRetryToast(
 export function createHandleCheckoutSuccess(
   toast: ReturnType<typeof useToast>["toast"],
   appointmentType:
-    "CONSULTATION" | "WEBINAR" | "CLASS" | "SUBSCRIPTION" | "TRIAL",
+    "CONSULTATION" | "WEBINAR" | "CLASS" | "MENTORSHIP" | "TRIAL",
   navigate?: (url: string) => void,
 ) {
   return (
@@ -343,7 +344,7 @@ export function createHandleCheckoutSuccess(
         prod: "Redirecting to secure payment gateway. Complete your payment to confirm the registration.",
         successTitle: "✅ Class Booked Successfully!",
       },
-      SUBSCRIPTION: {
+      MENTORSHIP: {
         dev: "Your subscription has been activated. Check your dashboard for details.",
         mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
         prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",

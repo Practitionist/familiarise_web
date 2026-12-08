@@ -52,14 +52,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     webinarPlan: {
                       select: {
                         recordingEnabled: true,
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -70,14 +70,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     classPlan: {
                       select: {
                         recordingEnabled: true,
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                       // without selecting it the resolver reports recording as
                       // unavailable for every consultation.
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -103,7 +103,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -116,7 +116,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -143,13 +143,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Authorization check - verify user has access to this meeting
     const consultantProfileId =
-      meeting.occurrence?.consultantProfileId ||
-      appointment?.webinar?.webinarPlan?.consultantProfileId ||
-      appointment?.class?.classPlan?.consultantProfileId ||
-      appointment?.consultation?.consultationPlan?.consultantProfileId ||
-      appointment?.mentorship?.mentorshipPlan?.consultantProfileId ||
-      appointment?.trial?.consultantProfileId ||
-      appointment?.trial?.mentorshipPlan?.consultantProfileId;
+      meeting.occurrence?.expertProfileId ||
+      appointment?.webinar?.webinarPlan?.expertProfileId ||
+      appointment?.class?.classPlan?.expertProfileId ||
+      appointment?.consultation?.consultationPlan?.expertProfileId ||
+      appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
+      appointment?.trial?.expertProfileId ||
+      appointment?.trial?.mentorshipPlan?.expertProfileId;
 
     // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
     // Access is granted if ANY independent path passes; each path is an
@@ -177,11 +177,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
-      (session.user.consultantProfileId === consultantProfileId ||
+      (session.user.expertProfileId === consultantProfileId ||
         isAppointmentOwner(
           appointment,
-          session.user.consultantProfileId,
-          meeting.occurrence?.consultantProfileId,
+          session.user.expertProfileId,
+          meeting.occurrence?.expertProfileId,
         ))
     ) {
       hasAccess = true;

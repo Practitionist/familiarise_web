@@ -14,7 +14,7 @@ Official citations:
 | File                                                                                                                                                                                                | Responsibility                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`lib/payments/payouts/razorpay-payouts.ts`](../../../../../lib/payments/payouts/razorpay-payouts.ts)                                                                                               | `validateBankAccount(fundAccountId, options)`, `createReversePennyDrop({ referenceId, notes })`, `fetchFundAccountValidation(validationId)`, and `summariseFundAccountValidation(raw)` (normalizes both `results` and `validation_results` plus string/number `name_match_score`). |
-| [`lib/payments/payouts/reverse-penny-drop.ts`](../../../../../lib/payments/payouts/reverse-penny-drop.ts)                                                                                           | `startReversePennyDrop(consultantProfileId)`, `settleReversePennyDrop(consultantProfileId, validationId)` (client poll under `rpd:settle:<validationId>` Redis mutex), and `handleFundAccountValidationWebhook` (CAS status verification strictly bound to `fund_account.id`).     |
+| [`lib/payments/payouts/reverse-penny-drop.ts`](../../../../../lib/payments/payouts/reverse-penny-drop.ts)                                                                                           | `startReversePennyDrop(expertProfileId)`, `settleReversePennyDrop(expertProfileId, validationId)` (client poll under `rpd:settle:<validationId>` Redis mutex), and `handleFundAccountValidationWebhook` (CAS status verification strictly bound to `fund_account.id`).             |
 | [`app/api/webhooks/razorpay/signature.ts`](../../../../../app/api/webhooks/razorpay/signature.ts) & [`app/api/webhooks/razorpay-dispatch.ts`](../../../../../app/api/webhooks/razorpay-dispatch.ts) | `isPayoutEventName(body)` verifies `fund_account.*` under `RAZORPAYX_WEBHOOK_SECRET`, and `razorpay-dispatch.ts` dispatches `fund_account.validation.completed` / `fund_account.validation.failed`.                                                                                |
 
 ---
@@ -63,16 +63,16 @@ On mobile or desktop QR flows, consultants frequently scan the ₹1 UPI Intent Q
 
 To guarantee zero-loss payout account onboarding:
 
-1. **Start (`startReversePennyDrop(consultantProfileId)`)**:
-   - Calls `POST /v1/fund_accounts/validations` with `source_account_number: RAZORPAYX_ACCOUNT_NUMBER`, `validation_type: "upi_intent"`, and `reference_id: consultantProfileId`.
+1. **Start (`startReversePennyDrop(expertProfileId)`)**:
+   - Calls `POST /v1/fund_accounts/validations` with `source_account_number: RAZORPAYX_ACCOUNT_NUMBER`, `validation_type: "upi_intent"`, and `reference_id: expertProfileId`.
    - Returns `{ validationId: "fav_...", upiIntent }` with UPI app links and QR code (RazorpayX refunds the ₹1.00 **automatically in real time / instantly** per `reverse-penny-drop.md`).
-2. **Path A — Interactive Client Poll (`settleReversePennyDrop(consultantProfileId, validationId)`)**:
-   - Polls `GET /v1/fund_accounts/validations/:fav_id` and verifies `validation.referenceId === consultantProfileId` (`404 RPD_NOT_YOURS` on mismatch).
+2. **Path A — Interactive Client Poll (`settleReversePennyDrop(expertProfileId, validationId)`)**:
+   - Polls `GET /v1/fund_accounts/validations/:fav_id` and verifies `validation.referenceId === expertProfileId` (`404 RPD_NOT_YOURS` on mismatch).
    - Acquires short-lived Redis mutex `rpd:settle:<validationId>` (30s TTL), creates RazorpayX Contact + FundAccount (`fa_...`), and writes the verified `PayoutAccount` row in Postgres.
 3. **Path B — Server-Side Webhook Completion (`fund_account.validation.completed` / `fund_account.validation.failed`)**:
    - Verified at `POST /api/webhooks/razorpay` via `isPayoutEventName(body)` (`event.startsWith("fund_account.")`) under `RAZORPAYX_WEBHOOK_SECRET` (or `RAZORPAY_WEBHOOK_SECRET`), deduplicated on `${eventType}:${entityId}:${x-razorpay-event-id | sha256(rawBody).slice(0, 16)}`.
    - Normalizes both standard penny-drop (`results`) and RPD (`validation_results`) payloads through `summariseFundAccountValidation` (`lib/payments/payouts/razorpay-payouts.ts`), requiring `eventType === "fund_account.validation.completed"` **and** explicit `accountStatus === "valid"` (`account_status === "active"`).
-   - Matches authoritatively on `razorpayFundAccId` (`PayoutAccount`) / `razorpayFundAccountId` (`OrganizationPayoutAccount`) when present — never joining `razorpayFundAccId` and `consultantProfileId` via `OR` — so swapping bank accounts mid-validation never marks an unvalidated replacement account as verified.
+   - Matches authoritatively on `razorpayFundAccId` (`PayoutAccount`) / `razorpayFundAccountId` (`OrganizationPayoutAccount`) when present — never joining `razorpayFundAccId` and `expertProfileId` via `OR` — so swapping bank accounts mid-validation never marks an unvalidated replacement account as verified.
    - On `fund_account.validation.failed` (or non-active validation outcome): transitions `OrganizationPayoutAccount` (`PENDING_VERIFICATION -> FAILED_VERIFICATION`) via CAS `updateMany`, matching on `razorpayFundAccountId` when `fund_account.id` is present and falling back to `{ id: referenceId, status: "PENDING_VERIFICATION" }` when `entity.fund_account` is `null`.
 
 ---

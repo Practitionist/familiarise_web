@@ -12,7 +12,7 @@ async function seedSession(): Promise<string> {
     data: {
       title: "Database tier class",
       pricePaise: BigInt(50_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const klass = await prisma.class.create({ data: { classPlanId: plan.id } });
@@ -27,7 +27,7 @@ async function seedSession(): Promise<string> {
       ordinal: 1,
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
     select: { id: true },
   });

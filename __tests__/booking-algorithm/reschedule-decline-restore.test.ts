@@ -317,7 +317,7 @@ function consultationSide() {
     requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
     consultationPlan: {
       title: "Plan",
-      consultantProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
     },
   };
 }
@@ -371,14 +371,14 @@ function seed(
       appointment: {
         id: "appt-1",
         organizationId: null,
-        appointmentType: consultationId ? "CONSULTATION" : "SUBSCRIPTION",
+        appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
         mentorship: subscriptionId
           ? {
               requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
               mentorshipPlan: {
                 title: "Plan",
-                consultantProfile: {
+                expertProfile: {
                   user: { id: CONSULTANT, name: "Consultant" },
                 },
               },

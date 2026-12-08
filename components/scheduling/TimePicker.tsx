@@ -435,7 +435,7 @@ export function TimePicker({
   const grid = (
     <SafeUnifiedCalendar
       className="min-h-0 flex-1"
-      consultantId={subject.consultantProfileId}
+      consultantId={subject.expertProfileId}
       eventType={subject.eventType}
       eventId={subject.eventId}
       consulteeUserId={subject.counterpartUserId}
@@ -517,7 +517,7 @@ export function TimePicker({
       return (
         <MobileDayListPicker
           className="min-h-0 flex-1"
-          consultantId={subject.consultantProfileId}
+          consultantId={subject.expertProfileId}
           consulteeUserId={subject.counterpartUserId}
           mentorshipId={
             subject.eventType === "subscription" ? subject.eventId : undefined

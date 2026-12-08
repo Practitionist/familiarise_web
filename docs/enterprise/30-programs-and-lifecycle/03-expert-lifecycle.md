@@ -24,7 +24,7 @@ is rejected when the organization's capability booleans don't support
 hosting.
 
 Each expert still owns a personal `ConsultantProfile` on the platform.
-The `Membership.consultantProfileId` foreign key links to that
+The `Membership.expertProfileId` foreign key links to that
 profile, so the org side can read the expert's domain, reviews, and
 availability without duplicating data.
 

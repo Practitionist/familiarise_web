@@ -133,7 +133,7 @@ describe("products filters", () => {
     const tag = randomUUID();
     const product = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         title: `Database tier product ${tag}`,
         slug: `db-tier-${tag}`,
         description: "A product",
@@ -145,7 +145,7 @@ describe("products filters", () => {
     });
     const quiet = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         title: `Database tier quiet ${tag}`,
         slug: `db-tier-quiet-${tag}`,
         description: "Another",

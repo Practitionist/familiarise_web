@@ -56,7 +56,7 @@ it("takes every lock as a key share, the strength the inserts' foreign keys take
     userIds: ["u_learner", "u_expert"],
     learnerProfileId: "cs_1",
     organizationId: "org_1",
-    plan: { kind: "SUBSCRIPTION", id: "plan_2" },
+    plan: { kind: "MENTORSHIP", id: "plan_2" },
   });
 
   expect(statements).toHaveLength(4);

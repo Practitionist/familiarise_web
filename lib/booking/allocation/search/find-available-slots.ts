@@ -140,13 +140,13 @@ export async function findAvailableSlots(
   const walk: AllocationWalkContext = {
     eventType,
     eventId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     reportedTruncations: new Set(),
   };
   if (consultant.scheduleType === ScheduleType.WEEKLY) {
     reportIncompleteWeeklyRows(
       partitionWeeklyRows(consultant.availabilityWindowsWeekly).refused,
-      { op: "auto-allocate", consultantProfileId },
+      { op: "auto-allocate", expertProfileId: consultantProfileId },
     );
   }
   // Only FUTURE occupancy can collide with a candidate: buildConsecutiveBlock

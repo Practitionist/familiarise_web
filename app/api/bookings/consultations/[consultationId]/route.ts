@@ -82,7 +82,7 @@ export async function GET(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: HOST_PROFILE_SELECT,
+            expertProfile: HOST_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -107,11 +107,11 @@ export async function GET(
 
     // Check authorization: must be a participant or privileged
     const consultantProfileId =
-      consultationData.consultationPlan?.consultantProfile?.id;
+      consultationData.consultationPlan?.expertProfile?.id;
     const learnerProfileId = consultationData.requestedBy?.id;
     const isConsultant =
       !!consultantProfileId &&
-      consultantProfileId === session.user.consultantProfileId;
+      consultantProfileId === session.user.expertProfileId;
     const isConsultee =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
@@ -231,7 +231,7 @@ export async function PATCH(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -249,7 +249,7 @@ export async function PATCH(
       );
     }
 
-    if (!existingConsultation.consultationPlan?.consultantProfile?.user?.id) {
+    if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid consultation: missing consultant information" },
         { status: 400 },
@@ -265,9 +265,9 @@ export async function PATCH(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingConsultation.consultationPlan?.consultantProfile?.id &&
-      existingConsultation.consultationPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!existingConsultation.consultationPlan?.expertProfile?.id &&
+      existingConsultation.consultationPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
@@ -288,7 +288,7 @@ export async function PATCH(
 
     if (
       APPROVAL_STATUSES_DETAIL_ONLY.has(status) &&
-      existingConsultation.consultationPlan.consultantProfile.user.id ===
+      existingConsultation.consultationPlan.expertProfile.user.id ===
         existingConsultation.requestedBy.user.id &&
       !isPrivileged(session.user.role)
     ) {
@@ -333,7 +333,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -404,7 +404,7 @@ export async function PATCH(
                   include: {
                     consultationPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                     requestedBy: {
@@ -483,7 +483,7 @@ export async function PATCH(
                     include: {
                       consultationPlan: {
                         include: {
-                          consultantProfile: PARTY_PROFILE_SELECT,
+                          expertProfile: PARTY_PROFILE_SELECT,
                         },
                       },
                       requestedBy: {
@@ -553,7 +553,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -691,7 +691,7 @@ export async function PATCH(
         try {
           const consultationData = result.data;
           const consultantUserId =
-            consultationData.consultationPlan?.consultantProfile?.userId;
+            consultationData.consultationPlan?.expertProfile?.userId;
           const consulteeUserId = consultationData.requestedBy?.userId;
 
           if (consultantUserId && consulteeUserId) {

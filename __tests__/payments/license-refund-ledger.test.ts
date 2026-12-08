@@ -23,64 +23,12 @@
  * the emitted journal is inspected.
  */
 
-const mockPostLedgerTxn = jest.fn();
-const mockReverseBookingUtilization = jest.fn();
-const mockRecordTdsReversal = jest.fn();
-const mockWalletCredit = jest.fn();
-
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
-);
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
-}));
-
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: (...a: unknown[]) =>
-    mockReverseBookingUtilization(...a),
-}));
-
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
-}));
-
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletCredit: (...a: unknown[]) => mockWalletCredit(...a),
-}));
-
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn().mockResolvedValue(undefined),
-}));
-
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
-}));
-
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
-  return {
-    recordSystemError,
-    recordSystemErrorSafe: recordSystemError,
-    recordSystemEventSafe: jest.fn().mockResolvedValue(undefined),
-  };
-});
-
-// The clawback notice has its own suite; the journal is what this file pins.
-jest.mock("../../lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
-
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
-}));
-
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {},
-}));
-
+import {
+  mockPostLedgerTxn,
+  mockReverseBookingUtilization,
+  mockWalletCredit,
+  refundCascadeTx,
+} from "../fixtures/refund-cascade-world";
 import type { Posting } from "../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 import { txDouble } from "../fixtures/tx-double";
@@ -122,7 +70,7 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
     earnings: [
       {
         id: "earn-1",
-        consultantProfileId: CONSULTANT,
+        expertProfileId: CONSULTANT,
         consultantSharePaise: CONSULTANT_SHARE,
         refundedShareAmount: 0,
         status: "PENDING",
@@ -151,47 +99,7 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
 let payment: ReturnType<typeof paymentRow>;
 
 function txStub() {
-  return {
-    refund: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    payment: {
-      findUniqueOrThrow: jest.fn(async () => payment),
-      findUnique: jest.fn(async () => payment),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // W1c — the earnings REFUNDED writers moved from a plain `update` to a
-    // CAS `updateMany` (source status in WHERE, `refundedShareAmount` pinned to
-    // the pre-read). Keep the surface complete so this suite fails on an
-    // assertion rather than on `updateMany is not a function`.
-    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    organizationEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-    expertPayout: { update: jest.fn().mockResolvedValue({}) },
-    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    // #1365 — the B2C sibling mint probes both of these and no-ops when the
-    // payment has no consumer invoice, which is the case in every fixture here.
-    consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    overageEvent: { findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    paymentLeg: { upsert: jest.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
-    organization: { findUnique: jest.fn().mockResolvedValue(null) },
-    digitalProductPurchase: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-  };
+  return refundCascadeTx(() => payment);
 }
 
 /** The postings the cascade emitted, flattened. */
@@ -312,7 +220,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
       earnings: [
         {
           id: "earn-1",
-          consultantProfileId: CONSULTANT,
+          expertProfileId: CONSULTANT,
           consultantSharePaise: CONSULTANT_SHARE,
           refundedShareAmount: 0,
           status: "PAID",
@@ -365,7 +273,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "CONSULTANT_RECEIVABLE",
-            consultantProfileId: CONSULTANT,
+            expertProfileId: CONSULTANT,
           },
           direction: "DEBIT",
           amountPaise: 630_000,
@@ -373,7 +281,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "CONSULTANT_PAYABLE",
-            consultantProfileId: CONSULTANT,
+            expertProfileId: CONSULTANT,
           },
           direction: "CREDIT",
           amountPaise: 630_000,

@@ -305,7 +305,7 @@ export async function transitionSubscriptionRequest(
   }
   await appendHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     args.where.id,
     before?.status,
     args.to,

@@ -519,6 +519,7 @@ async function refundFreeCreditPayment(
             currency: payment.currency,
             reason: input.reason,
             status: RefundStatus.SUCCEEDED,
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `credits_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId
@@ -726,6 +727,7 @@ export async function restoreSessionCredits(input: {
               currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.SUCCEEDED,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `credits_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey,
               paymentGateway: payment.paymentGateway,
@@ -1066,7 +1068,7 @@ async function reverseFreeCreditSettlement(
       earnings: {
         select: {
           id: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           consultantSharePaise: true,
           refundedShareAmount: true,
           status: true,
@@ -1158,7 +1160,7 @@ async function reverseFreeCreditSettlement(
       // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: reversal.reversedPaise,
         paymentAmountPaise: earnings.consultantSharePaise,
@@ -1293,7 +1295,7 @@ async function reverseFreeCreditSettlement(
       debits.push({
         account: {
           kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: earnings.consultantProfileId,
+          expertProfileId: earnings.expertProfileId,
         },
         direction: "DEBIT",
         amountPaise: delta,
@@ -1475,6 +1477,7 @@ async function refundInternalFundedPayment(
             reason: input.reason,
             status: RefundStatus.PENDING,
             // No gateway ever mints an id for these, so the row owns its own.
+            // Random v4, not newId(): a unique placeholder for the gateway reference.
             refundId: `internal_${globalThis.crypto.randomUUID()}`,
             dedupeKey: input.dedupeKey ?? null,
             ...(input.supportRecommendationId

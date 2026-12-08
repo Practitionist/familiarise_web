@@ -9,15 +9,9 @@
  * pages a bounded window.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
@@ -106,7 +100,7 @@ const subscriptionPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  consultantProfile: consultant,
+  expertProfile: consultant,
 };
 
 function subscription(
@@ -152,7 +146,7 @@ function consultation(
       durationInHours: 1,
       pricePaise: 150000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     requestedBy: learner(`ce-${id}`),
     appointment,
@@ -178,7 +172,7 @@ function trial(
       trialDurationMinutes: 30,
       trialPricePaise: 50000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     appointment: null,
   };
@@ -234,7 +228,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       chip: "answer-today",
       sort: "deadline",
@@ -264,7 +258,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       chip: "awaiting-payment",
       sort: "deadline",
@@ -281,7 +275,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
   it("dates a next cycle by its window start", async () => {
     // The shared fixture: a next cycle due NOW (asked 20 days ago); a plan never awaits payment.
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "deadline",
       page: 1,
@@ -298,7 +292,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       trial("t-soon", "AWAITING_PAYMENT", hoursAgo(1), hoursAhead(3)),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "trial",
       sort: "deadline",
       page: 1,
@@ -321,7 +315,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     only("trial", rows);
     const read = (page: number) =>
       readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "trial",
         sort: "deadline",
         page,

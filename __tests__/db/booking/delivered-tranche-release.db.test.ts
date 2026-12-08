@@ -47,7 +47,7 @@ async function seedTwoCyclePlan() {
         startsAt: delivered,
         endsAt: new Date(delivered.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
         completedAt: delivered,
       },
@@ -57,7 +57,7 @@ async function seedTwoCyclePlan() {
         startsAt: upcoming,
         endsAt: new Date(upcoming.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "SCHEDULED",
       },
     ],
@@ -65,7 +65,7 @@ async function seedTwoCyclePlan() {
   for (const cycleOrdinal of [0, 1]) {
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
         grossAmount: BigInt(200_000),
         platformFeePaise: BigInt(40_000),

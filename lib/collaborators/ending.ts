@@ -81,7 +81,7 @@ export async function endCollaboration(
   if (!collaborator) return null;
   const ref = refOf(collaborator);
   const profile = await tx.expertProfile.findUnique({
-    where: { id: collaborator.consultantProfileId },
+    where: { id: collaborator.expertProfileId },
     select: { userId: true },
   });
   if (!ref || !profile) return null;
@@ -121,7 +121,7 @@ export async function endCollaborationsForUser(
 ): Promise<EndedCollaboration[]> {
   const rows = await tx.collaborator.findMany({
     where: {
-      consultantProfile: { userId },
+      expertProfile: { userId },
       status: { in: ["PENDING", "ACCEPTED"] },
     },
     select: { id: true },

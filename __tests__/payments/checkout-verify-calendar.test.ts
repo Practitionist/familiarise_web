@@ -126,7 +126,7 @@ it("sends none while the buyer's money is coming back", async () => {
 
 const requestedAt = new Date(Date.now() - 24 * 3600_000);
 
-type Kind = "TRIAL" | "CONSULTATION" | "SUBSCRIPTION";
+type Kind = "TRIAL" | "CONSULTATION" | "MENTORSHIP";
 
 /** The verify read's shape for each booking the pay page serves; a trial has no request row. */
 function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
@@ -155,7 +155,7 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
           ? { ...request, consultationPlan: { title: "Career call" } }
           : null,
       mentorship:
-        kind === "SUBSCRIPTION"
+        kind === "MENTORSHIP"
           ? { ...request, mentorshipPlan: { title: "Six weeks" } }
           : null,
       webinar: null,
@@ -183,7 +183,7 @@ const verifyWithStatus = async () => {
   return { status: res.status, body: await res.json() };
 };
 
-const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "SUBSCRIPTION"];
+const KINDS: Kind[] = ["TRIAL", "CONSULTATION", "MENTORSHIP"];
 
 it.each(KINDS)(
   "%s: keeps the poll waiting while the capture has not landed",

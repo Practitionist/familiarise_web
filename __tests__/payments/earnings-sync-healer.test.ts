@@ -97,7 +97,7 @@ function healablePayment(id: string, ageDays: number) {
     appointment: {
       appointmentType: "CONSULTATION",
       consultation: {
-        consultationPlan: { consultantProfileId: CONSULTANT_PROFILE },
+        consultationPlan: { expertProfileId: CONSULTANT_PROFILE },
       },
       mentorship: null,
       webinar: null,
@@ -464,7 +464,7 @@ describe("the healed case still accrues", () => {
     expect(mockCreateEarningsFromPayment).toHaveBeenCalledTimes(2);
     expect(
       mockCreateEarningsFromPayment.mock.calls[0][0].payment.appointment
-        .consultantProfile,
+        .expertProfile,
     ).toEqual({ id: CONSULTANT_PROFILE });
   });
 

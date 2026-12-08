@@ -39,20 +39,20 @@ describe("canReadEventSlots", () => {
     jest.clearAllMocks();
     subscriptionFindUnique.mockResolvedValue({
       requestedById: "consultee-1",
-      mentorshipPlan: { consultantProfileId: "consultant-1" },
+      mentorshipPlan: { expertProfileId: "consultant-1" },
     });
   });
 
   it("admits the consultant whose fresh profile id matches the filter", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
+      expertProfileId: "consultant-1",
       learnerProfileId: null,
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
         filter: {
-          consultantProfileId: "consultant-1",
+          expertProfileId: "consultant-1",
           learnerProfileId: null,
         },
         eventIds: noEvent,
@@ -62,14 +62,14 @@ describe("canReadEventSlots", () => {
 
   it("admits the requesting consultee of a named subscription", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "consultee-1",
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          consultantProfileId: "consultant-1",
+          expertProfileId: "consultant-1",
           learnerProfileId: null,
         },
         eventIds: { ...noEvent, mentorshipId: "sub-1" },
@@ -79,14 +79,14 @@ describe("canReadEventSlots", () => {
 
   it("refuses a stranger, and refuses the consultee without an event id", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-9",
+      expertProfileId: "consultant-9",
       learnerProfileId: "consultee-9",
     });
     await expect(
       canReadEventSlots({
         userId: "u3",
         filter: {
-          consultantProfileId: "consultant-1",
+          expertProfileId: "consultant-1",
           learnerProfileId: null,
         },
         eventIds: { ...noEvent, mentorshipId: "sub-1" },
@@ -94,14 +94,14 @@ describe("canReadEventSlots", () => {
     ).resolves.toBe(false);
 
     userFindUnique.mockResolvedValue({
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "consultee-1",
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
-          consultantProfileId: "consultant-1",
+          expertProfileId: "consultant-1",
           learnerProfileId: null,
         },
         eventIds: noEvent,
@@ -111,12 +111,12 @@ describe("canReadEventSlots", () => {
 
   it("admits the named expert of an organisation's webinar only while an active expert of that organisation", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
+      expertProfileId: "consultant-1",
       learnerProfileId: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         organizationId: "org-1",
       },
     });
@@ -124,7 +124,7 @@ describe("canReadEventSlots", () => {
     const read = () =>
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, learnerProfileId: null },
+        filter: { expertProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       });
 
@@ -133,7 +133,7 @@ describe("canReadEventSlots", () => {
     expect(membershipCount).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         status: "ACTIVE",
         role: "EXPERT",
       },
@@ -145,19 +145,19 @@ describe("canReadEventSlots", () => {
 
   it("reads no membership for a personal plan's expert", async () => {
     userFindUnique.mockResolvedValue({
-      consultantProfileId: "consultant-1",
+      expertProfileId: "consultant-1",
       learnerProfileId: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
-        consultantProfileId: "consultant-1",
+        expertProfileId: "consultant-1",
         organizationId: null,
       },
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, learnerProfileId: null },
+        filter: { expertProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       }),
     ).resolves.toBe(true);

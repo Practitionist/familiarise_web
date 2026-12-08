@@ -66,7 +66,7 @@ export async function GET(
         // including them here means the consultants page gets
         // `headline / rating / isVerified` in one round-trip without
         // needing a separate /consultants endpoint.
-        consultantProfile: { select: MEMBER_EXPERT_SELECT },
+        expertProfile: { select: MEMBER_EXPERT_SELECT },
         learnerProfile: {
           select: { id: true },
         },
@@ -89,7 +89,7 @@ export async function GET(
   const canSeePayout = hasOrgPermission(access.member.role, "payouts.read");
   const rows = data.map((m) => ({
     ...m,
-    consultantProfile: memberExpertOf(m.consultantProfile),
+    expertProfile: memberExpertOf(m.expertProfile),
   }));
   return NextResponse.json({
     data: canSeePayout

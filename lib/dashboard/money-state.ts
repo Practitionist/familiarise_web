@@ -258,7 +258,7 @@ export interface BookingPresentation {
   /**
    * #1675 — the header's one session-count story: "<held> of <plan> sessions
    * scheduled" once the plan size is known, else the bare held count. The
-   * header uses this for SUBSCRIPTION/CLASS instead of a second, conflicting
+   * header uses this for MENTORSHIP/CLASS instead of a second, conflicting
    * count next to the money line.
    */
   sessionProgress: string;
@@ -289,7 +289,7 @@ const toDateOrNull = (v: Date | string | null | undefined): Date | null =>
 // imported: that script loads Prisma.
 const REQUEST_HOLD_MS: Record<string, number> = {
   CONSULTATION: 48 * 60 * 60 * 1000,
-  SUBSCRIPTION: 30 * 24 * 60 * 60 * 1000,
+  MENTORSHIP: 30 * 24 * 60 * 60 * 1000,
 };
 
 /** The deadline a PENDING request's held slots release at. */
@@ -323,7 +323,7 @@ function allocationWait(
   paid: boolean,
   now: Date,
 ): "CYCLE_1" | "NEXT_CYCLE" | null {
-  if (normalizeStatus(input.appointmentType) !== "SUBSCRIPTION") return null;
+  if (normalizeStatus(input.appointmentType) !== "MENTORSHIP") return null;
   const status = normalizeStatus(input.request?.status);
   if (status === "PENDING" && paid && live.length === 0) return "CYCLE_1";
   const upcoming = live.some((o) => occurrenceEnd(o) >= now.getTime());
@@ -1182,7 +1182,7 @@ export function deriveBookingPresentation(
   );
   // Money in but nothing confirmed: rows still tentative, or a single-sitting
   // kind with no live row at all (a subscription/class allocates lazily).
-  const lazy = ["SUBSCRIPTION", "CLASS"].includes(
+  const lazy = ["MENTORSHIP", "CLASS"].includes(
     normalizeStatus(input.appointmentType),
   );
   const settled = !(

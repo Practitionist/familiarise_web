@@ -159,7 +159,7 @@ export async function cancelFutureEngagementsForUser(
 
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { learnerProfileId: true, consultantProfileId: true },
+    select: { learnerProfileId: true, expertProfileId: true },
   });
   if (!target) return summary;
 
@@ -178,9 +178,9 @@ export async function cancelFutureEngagementsForUser(
       )),
     );
   }
-  if (target.consultantProfileId) {
+  if (target.expertProfileId) {
     work.push(
-      ...(await collectConsultantWork(target.consultantProfileId, futureSlot)),
+      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
     );
   }
 
@@ -276,7 +276,7 @@ async function collectConsultantWork(
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        consultationPlan: { consultantProfileId },
+        consultationPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -284,14 +284,14 @@ async function collectConsultantWork(
     }),
     prisma.mentorship.findMany({
       where: {
-        mentorshipPlan: { consultantProfileId },
+        mentorshipPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
     }),
     prisma.webinar.findMany({
       where: {
-        webinarPlan: { consultantProfileId },
+        webinarPlan: { expertProfileId: consultantProfileId },
         status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -299,7 +299,7 @@ async function collectConsultantWork(
     }),
     prisma.class.findMany({
       where: {
-        classPlan: { consultantProfileId },
+        classPlan: { expertProfileId: consultantProfileId },
         status: { in: CLASS_EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -384,7 +384,7 @@ async function loadExclusiveEngagement(
   const planSelect = {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -414,7 +414,7 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.consultantProfile?.user,
+      consultantUser: row.consultationPlan?.expertProfile?.user,
       consulteeUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
@@ -431,7 +431,7 @@ async function loadExclusiveEngagement(
   if (!row) return null;
   return {
     planTitle: row.mentorshipPlan?.title,
-    consultantUser: row.mentorshipPlan?.consultantProfile?.user,
+    consultantUser: row.mentorshipPlan?.expertProfile?.user,
     consulteeUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
@@ -688,19 +688,18 @@ async function notifyExclusiveCancellation(
   if (userIds.length === 0) return;
 
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
+  const appointmentType =
+    engagement.appointments[0]?.appointmentType ??
+    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
   await notifyAppointmentCancelled(
     userIds,
     {
       ...notificationScope(engagementOrgId),
-      appointmentType:
-        engagement.appointments[0]?.appointmentType ?? kind.toUpperCase(),
+      appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
       // #536 — never show the customer a placeholder as the session's name.
-      planTitle: planTitleOrSessionLabel(
-        engagement.planTitle,
-        engagement.appointments[0]?.appointmentType ?? kind,
-      ),
+      planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
       reason: "MODERATION",
       cancelledBy: "system",

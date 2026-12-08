@@ -133,7 +133,7 @@ export async function releaseCaseHoldRows(
   const onPayment = input.paymentId
     ? {
         OR: [
-          { consultantEarnings: { paymentId: input.paymentId } },
+          { expertEarnings: { paymentId: input.paymentId } },
           { organizationEarnings: { paymentId: input.paymentId } },
         ],
       }
@@ -145,10 +145,10 @@ export async function releaseCaseHoldRows(
       releasedAt: null,
       ...onPayment,
     },
-    select: { consultantEarningsId: true, organizationEarningsId: true },
+    select: { expertEarningsId: true, organizationEarningsId: true },
   });
   const consultant = active.flatMap((h) =>
-    h.consultantEarningsId ? [h.consultantEarningsId] : [],
+    h.expertEarningsId ? [h.expertEarningsId] : [],
   );
   const org = active.flatMap((h) =>
     h.organizationEarningsId ? [h.organizationEarningsId] : [],

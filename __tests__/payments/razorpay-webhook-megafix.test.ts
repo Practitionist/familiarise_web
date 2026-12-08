@@ -453,7 +453,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       for (const sourceRef of ["disp_row_1", "disp_row_2"]) {
         holds.holds.push({
           id: `h_${sourceRef}`,
-          consultantEarningsId: "ce_shared",
+          expertEarningsId: "ce_shared",
           organizationEarningsId: null,
           reason: "DISPUTE",
           sourceRef,
@@ -647,7 +647,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       db.expertPayout = {
         findFirst: jest.fn(async () => ({
           id: "cp_processing_1",
-          consultantProfileId: "prof_1",
+          expertProfileId: "prof_1",
           providerPayoutId: "pout_queued_1",
           amount: 75000,
           tdsDeducted: 7500,
@@ -657,7 +657,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           method: "UPI",
           currency: "INR",
           status: "PROCESSING",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "u_1", email: "c@example.com", name: "C" },
           },
         })),

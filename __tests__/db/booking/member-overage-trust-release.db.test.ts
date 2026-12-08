@@ -67,7 +67,7 @@ async function seedTrustParkedParent() {
   const matured = new Date(Date.now() - HOUR_MS);
   const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: parent.id,
       grossAmount: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
@@ -97,7 +97,7 @@ async function seedTrustParkedParent() {
   return {
     sponsorId: sponsor.id,
     hostOrgId: hostOrg.id,
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
     consultantEarningId: consultantEarning.id,
     orgEarningId: orgEarning.id,
     sideId: side.id,
@@ -155,9 +155,7 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     },
     select: { id: true },
   });
-  expect(
-    (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
-  ).toBe(0);
+  expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(0);
   expect((await getOrgPayoutEligibility(s.hostOrgId)).readyAmount).toBe(0);
 
   // The member pays: the overage is charged and nothing holds the parent any more.
@@ -171,7 +169,7 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     data: { chargeStatus: "CHARGED", settledAt: new Date() },
   });
   expect(
-    (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
+    (await checkPayoutEligibility(s.expertProfileId)).readyAmount,
   ).toBeGreaterThan(0);
   expect(
     (await getOrgPayoutEligibility(s.hostOrgId)).readyAmount,

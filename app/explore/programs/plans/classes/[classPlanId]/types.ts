@@ -22,7 +22,7 @@ type TClassSessionWithSchedule = PrismaClass & {
 export type TClassPlanDetailsData = Omit<
   Prisma.ClassPlanGetPayload<{
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: ConsultantPublicScalars & {
           user: { select: { id: true; name: true; image: true } };
           domain: true;

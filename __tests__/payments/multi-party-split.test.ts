@@ -88,7 +88,7 @@ import type { Posting } from "@/lib/payments/ledger/post";
 
 interface MockEarningRow {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   grossAmount: number;
   platformFeePaise: number;
   consultantSharePaise: number;
@@ -99,7 +99,7 @@ interface MockEarningRow {
 interface MockOrgEarningRow {
   id: string;
   organizationId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   role: string;
   grossAmountPaise: number;
   platformFeePaise: number;
@@ -143,7 +143,7 @@ function useRealFeeModule() {
 
 function makeCollaboratorRow(opts: {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   revenueShareBps: number;
   role?: string;
   userId?: string;
@@ -151,12 +151,12 @@ function makeCollaboratorRow(opts: {
 }) {
   return {
     id: opts.id,
-    consultantProfileId: opts.consultantProfileId,
+    expertProfileId: opts.expertProfileId,
     status: "ACCEPTED",
     role: opts.role ?? "CO_HOST",
     revenueShareBps: opts.revenueShareBps,
-    consultantProfile: {
-      userId: opts.userId ?? `u-${opts.consultantProfileId}`,
+    expertProfile: {
+      userId: opts.userId ?? `u-${opts.expertProfileId}`,
       user: { name: opts.name ?? "Collaborator" },
     },
   };
@@ -174,15 +174,15 @@ function makeRateCard(id: string, platformBps: number, orgBps: number) {
 interface EarningsHarnessOptions {
   collaborators?: ReturnType<typeof makeCollaboratorRow>[];
   webinarOwner?: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
   };
   classOwner?: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
   };
   membershipResolver?: (where: {
-    consultantProfileId?: string;
+    expertProfileId?: string;
     organizationId?: string;
   }) => unknown;
   rateCardResolver?: (where: {
@@ -238,7 +238,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
         async ({
           where,
         }: {
-          where: { consultantProfileId?: string; organizationId?: string };
+          where: { expertProfileId?: string; organizationId?: string };
         }) =>
           options.membershipResolver ? options.membershipResolver(where) : null,
       ),
@@ -282,7 +282,7 @@ function makeSplitPayment(opts: {
   id: string;
   amount: number;
   appointmentId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId?: string | null;
   webinarPlanId?: string;
   classPlanId?: string;
@@ -311,9 +311,7 @@ function makeSplitPayment(opts: {
     createdAt: new Date("2026-10-09T10:00:00Z"),
     appointmentId: opts.appointmentId,
     appointment: {
-      consultantProfile: opts.consultantProfileId
-        ? { id: opts.consultantProfileId }
-        : null,
+      expertProfile: opts.expertProfileId ? { id: opts.expertProfileId } : null,
       organizationId: opts.organizationId ?? null,
       ...(opts.webinarPlanId
         ? { webinar: { webinarPlanId: opts.webinarPlanId } }
@@ -344,12 +342,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-1",
-            consultantProfileId: "cp-collab",
+            expertProfileId: "cp-collab",
             revenueShareBps: 3333,
             name: "Collab",
           }),
         ],
-        webinarOwner: { consultantProfileId: "cp-host", organizationId: null },
+        webinarOwner: { expertProfileId: "cp-host", organizationId: null },
       });
 
     const ownerEarningId = await createEarningsFromPayment({
@@ -357,7 +355,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-solo-odd",
         amount: 10_003,
         appointmentId: "appt-1",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         webinarPlanId: "wp-solo",
       }),
       appointmentType: "WEBINAR",
@@ -411,18 +409,18 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-org",
-            consultantProfileId: "cp-collab-org",
+            expertProfileId: "cp-collab-org",
             revenueShareBps: 3000,
             name: "Org Collab",
           }),
         ],
         webinarOwner: {
-          consultantProfileId: "cp-host-org",
+          expertProfileId: "cp-host-org",
           organizationId: "org-host",
         },
         membershipResolver: (where) => {
-          const hit = where.consultantProfileId
-            ? memberships[where.consultantProfileId]
+          const hit = where.expertProfileId
+            ? memberships[where.expertProfileId]
             : undefined;
           return hit
             ? {
@@ -444,7 +442,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-org-multi",
         amount: 100_000,
         appointmentId: "appt-org-1",
-        consultantProfileId: "cp-host-org",
+        expertProfileId: "cp-host-org",
         organizationId: "org-host",
         webinarPlanId: "wp-org-1",
       }),
@@ -484,12 +482,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-guest",
-            consultantProfileId: "cp-guest",
+            expertProfileId: "cp-guest",
             revenueShareBps: 3000,
             name: "Guest",
           }),
         ],
-        webinarOwner: { consultantProfileId: null, organizationId: "org_1" },
+        webinarOwner: { expertProfileId: null, organizationId: "org_1" },
         organization: { id: "org_1", status: "ACTIVE", canHost: true },
         rateCardResolver: () => makeRateCard("rc-org-default", 1000, 9000),
       });
@@ -499,7 +497,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-ownerless-org",
         amount: 100_000,
         appointmentId: "appt-ownerless",
-        consultantProfileId: null,
+        expertProfileId: null,
         organizationId: "org_1",
         webinarPlanId: "wp-ownerless",
       }),
@@ -511,7 +509,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(ownerId).toBeNull();
     expect(createdConsultantRows).toHaveLength(1);
     expect(createdConsultantRows[0]).toMatchObject({
-      consultantProfileId: "cp-guest",
+      expertProfileId: "cp-guest",
       role: "COLLABORATOR",
       grossAmount: 30_000,
       platformFeePaise: 6_000,
@@ -521,7 +519,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(createdOrgRows).toHaveLength(1);
     expect(createdOrgRows[0]).toMatchObject({
       organizationId: "org_1",
-      consultantProfileId: null,
+      expertProfileId: null,
       role: "OWNER",
       grossAmountPaise: 70_000,
       platformFeePaise: 7_000,
@@ -539,13 +537,13 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       collaborators: [
         makeCollaboratorRow({
           id: "collab-b2b",
-          consultantProfileId: "cp-collab-b2b",
+          expertProfileId: "cp-collab-b2b",
           revenueShareBps: 2000,
           role: "CO_INSTRUCTOR",
           name: "B2B Collab",
         }),
       ],
-      classOwner: { consultantProfileId: "cp-host-b2b", organizationId: null },
+      classOwner: { expertProfileId: "cp-host-b2b", organizationId: null },
       paymentLegs: [{ source: "WALLET", amountPaise: 1_000_000 }],
       billingAccount: { ownerOrgId: "org-sponsor", fundingSource: "WALLET" },
       organization: { status: "ACTIVE" },
@@ -556,7 +554,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-b2b",
         amount: 1_000_000,
         appointmentId: "appt-b2b",
-        consultantProfileId: "cp-host-b2b",
+        expertProfileId: "cp-host-b2b",
         classPlanId: "cp-plan-b2b",
         paymentOrgId: "org-sponsor",
         billingAccountId: "ba-sponsor",
@@ -569,14 +567,14 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
 
     expect(createdConsultantRows).toHaveLength(2);
     expect(createdConsultantRows[0]).toMatchObject({
-      consultantProfileId: "cp-host-b2b",
+      expertProfileId: "cp-host-b2b",
       role: "OWNER",
       grossAmount: 800_000,
       platformFeePaise: 160_000,
       consultantSharePaise: 640_000,
     });
     expect(createdConsultantRows[1]).toMatchObject({
-      consultantProfileId: "cp-collab-b2b",
+      expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
       grossAmount: 200_000,
       platformFeePaise: 40_000,

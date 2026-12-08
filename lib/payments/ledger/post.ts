@@ -38,7 +38,7 @@ export interface AccountRef {
   /** Org-scoped accounts (WALLET, ORG_PAYABLE, ORG_RECEIVABLE). */
   organizationId?: string | null;
   /** Consultant-scoped accounts (CONSULTANT_PAYABLE, CONSULTANT_RECEIVABLE). */
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   /**
    * Leave unset (INR): the ledger is INR paise, and the sidecar CHECK
    * `ledger_account_currency_inr` rejects any other account currency.
@@ -81,7 +81,7 @@ export class LedgerImbalanceError extends Error {
 /** Deterministic account id for a scope; stable across calls, so inserts dedupe on the key. */
 export function ledgerAccountId(ref: AccountRef): string {
   const currency = ref.currency ?? "INR";
-  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.consultantProfileId ?? "_"}|${currency}`;
+  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${currency}`;
 }
 
 /**
@@ -101,7 +101,7 @@ async function ensureAccounts(
         id,
         kind: ref.kind,
         organizationId: ref.organizationId ?? null,
-        consultantProfileId: ref.consultantProfileId ?? null,
+        expertProfileId: ref.expertProfileId ?? null,
         currency: ref.currency ?? "INR",
       })),
     skipDuplicates: true,

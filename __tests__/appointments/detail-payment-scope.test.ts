@@ -40,10 +40,10 @@ const detail = {
     classId: null,
     webinar: {
       webinarPlan: {
-        consultantProfile: { userId: HOST },
+        expertProfile: { userId: HOST },
         collaborators: [
-          { tier: "PRESENTER", consultantProfile: { userId: PRESENTER } },
-          { tier: "CREW", consultantProfile: { userId: CREW } },
+          { tier: "PRESENTER", expertProfile: { userId: PRESENTER } },
+          { tier: "CREW", expertProfile: { userId: CREW } },
         ],
       },
     },
@@ -106,7 +106,7 @@ describe("scopeAppointmentDetail", () => {
         webinarId: null,
         classId: null,
         consultation: {
-          consultationPlan: { consultantProfile: { userId: HOST } },
+          consultationPlan: { expertProfile: { userId: HOST } },
           requestedBy: { userId: A },
         },
         occurrences: [],
@@ -518,7 +518,7 @@ describe("managesGroupPlanAsNamedExpert", () => {
     webinar: {
       webinarPlan: {
         organizationId,
-        consultantProfile: { id: "cp-host", userId: HOST },
+        expertProfile: { id: "cp-host", userId: HOST },
       },
     },
     class: null,
@@ -534,7 +534,7 @@ describe("managesGroupPlanAsNamedExpert", () => {
     expect(count).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         status: "ACTIVE",
         role: "EXPERT",
       },

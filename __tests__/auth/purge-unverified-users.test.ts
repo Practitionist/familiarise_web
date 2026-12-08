@@ -51,7 +51,7 @@ describe("unverifiedUserPurgeWhere", () => {
   it("spares anyone with another sign-in method, a profile or any activity", () => {
     expect(where).toMatchObject({
       accounts: { every: { providerId: "credential" } },
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,

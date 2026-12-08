@@ -300,7 +300,7 @@ export async function fetchExpertsMetadata() {
           tags: { select: { id: true, name: true, domainId: true } },
           _count: {
             select: {
-              consultantProfiles: {
+              expertProfiles: {
                 where: { verificationStatus: "VERIFIED", deletedAt: null },
               },
             },
@@ -366,7 +366,7 @@ export async function fetchExpertsMetadata() {
         where: {
           company: { not: "" },
           user: {
-            consultantProfile: {
+            expertProfile: {
               verificationStatus: "VERIFIED",
               deletedAt: null,
             },
@@ -394,7 +394,7 @@ export async function fetchExpertsMetadata() {
     consultantsByDomain: domainsWithSubs.map((d) => ({
       id: d.id,
       name: d.name,
-      consultantCount: d._count.consultantProfiles,
+      consultantCount: d._count.expertProfiles,
     })),
     ...deriveDirectoryRating(
       ratedProfiles.map((p) => ({
@@ -451,7 +451,7 @@ const getCachedRecentReviews = unstable_cache(
       where: {
         rating: { gte: 4 },
         deletedAt: null,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       orderBy: { createdAt: "desc" },
       take: limit,

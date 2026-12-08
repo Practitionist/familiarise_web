@@ -1,4 +1,9 @@
-import { readJsonBody } from "@/lib/api/parse";
+import {
+  bookingListFailure,
+  REQUEST_WITH_BUYER_AND_APPOINTMENT,
+  openEventMutation,
+  pageMeta,
+} from "@/lib/api/bookings/list-route";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
@@ -34,8 +39,7 @@ import {
 } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
-import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
-import { resolveOrgScope, scopeOrgId } from "@/lib/api/scope/parse";
+import { bookingListOrgFilter } from "@/lib/api/scope/caller-scope";
 import { assertNoLiveCheckoutHold } from "@/lib/booking/request-cohort";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 
@@ -46,7 +50,7 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
   const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -66,10 +70,12 @@ export async function GET(request: NextRequest) {
     if (!isPrivileged(session.user.role)) {
       const ownershipArms: Prisma.MentorshipWhereInput[] = [];
       if (consultantProfileId) {
-        if (consultantProfileId !== session.user.consultantProfileId) {
+        if (consultantProfileId !== session.user.expertProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ mentorshipPlan: { consultantProfileId } });
+        ownershipArms.push({
+          mentorshipPlan: { expertProfileId: consultantProfileId },
+        });
       }
       if (learnerProfileId) {
         if (learnerProfileId !== session.user.learnerProfileId) {
@@ -79,10 +85,10 @@ export async function GET(request: NextRequest) {
       }
       if (ownershipArms.length === 0) {
         // No explicit side → union whichever profiles the session carries.
-        if (session.user.consultantProfileId) {
+        if (session.user.expertProfileId) {
           ownershipArms.push({
             mentorshipPlan: {
-              consultantProfileId: session.user.consultantProfileId,
+              expertProfileId: session.user.expertProfileId,
             },
           });
         }
@@ -101,7 +107,7 @@ export async function GET(request: NextRequest) {
       // Privileged users can filter by any profile
       if (consultantProfileId) {
         whereClause.mentorshipPlan = {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         };
       }
 
@@ -121,53 +127,12 @@ export async function GET(request: NextRequest) {
     // union: the personal dashboards dropped the org switcher and must stay B2C.
     // A subscription whose wrapper carries no org stamp — including one with
     // no wrapper yet — is personal.
-    const rawOrgScope = searchParams.get("orgScope");
-    const explicitPersonal =
-      rawOrgScope === "mine" || rawOrgScope === "personal";
-    // Absent param defaults to personal for non-privileged callers (B2C
-    // dashboards) but stays unfiltered for ADMIN/STAFF (they oversee all).
-    const defaultPersonal = !rawOrgScope && !isPrivileged(session.user.role);
-    if (explicitPersonal || defaultPersonal) {
-      // Personal — no membership lookup needed. #997 — the composite index
-      // rides #1169 PR 9 (#1176); with one wrapper the filter is a plain
-      // relation predicate.
-      whereClause.OR = [
-        { appointment: null },
-        { appointment: { organizationId: null } },
-      ];
-    } else if (rawOrgScope) {
-      // Explicit org / all (privileged + absent falls through → no filter).
-      const memberships = await prisma.membership.findMany({
-        where: { userId: session.user.id, status: "ACTIVE" },
-        select: {
-          organizationId: true,
-          status: true,
-          role: true,
-          organization: { select: { status: true } },
-        },
-      });
-      const scopeResolution = resolveOrgScope({
-        raw: rawOrgScope,
-        memberships,
-        userRole: session.user.role,
-        userId: session.user.id,
-        // Self-scoped: the ownership filter above already locks non-admin
-        // callers to their own rows, so "all" just means "all of MY data".
-        allowAllForOwner: true,
-      });
-      if (!scopeResolution.ok) {
-        return NextResponse.json(
-          { error: scopeResolution.message, code: scopeResolution.code },
-          { status: scopeResolution.status },
-        );
-      }
-      // `orgMember` pins an org exactly as `org` does — see scopeOrgId.
-      const scopedOrgId = scopeOrgId(scopeResolution.scope);
-      if (scopedOrgId) {
-        whereClause.appointment = { organizationId: scopedOrgId };
-      }
-      // kind === "all": no additional filter
-    }
+    const orgFilter = await bookingListOrgFilter({
+      rawOrgScope: searchParams.get("orgScope"),
+      user: session.user,
+    });
+    if (!orgFilter.ok) return orgFilter.response;
+    Object.assign(whereClause, orgFilter.where);
 
     // #997 Phase 0 — narrow SELECTs replace the old include tree. The deep
     // includes joined consultantProfile.domain/subDomains/tags (M2M) and a
@@ -203,8 +168,8 @@ export async function GET(request: NextRequest) {
               durationInMonths: true,
               sessionDurationInHours: true,
               totalSessions: true,
-              consultantProfileId: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfileId: true,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           requestedBy: PROFILE_WITH_USER_SELECT,
@@ -228,40 +193,18 @@ export async function GET(request: NextRequest) {
           sessionDurationInHours: soldSessionMinutes(sub) / 60,
         },
       })),
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      },
+      meta: pageMeta(total, page, limit),
     });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error fetching subscriptions:", error);
-    return NextResponse.json(
-      { error: "An error occurred while fetching subscriptions" },
-      { status: 500 },
-    );
+    return bookingListFailure(error, "subscriptions");
   }
 }
 
 export async function PATCH(request: NextRequest) {
   try {
-    // Require authentication
-    const authResult = await requireApiAuth();
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
-
-    // #831 — event mutations previously had no limiter
-    const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
-    if (rl) return rl;
-
-    const read = await readJsonBody(request);
-    if (read.error) return read.error;
-    const body = read.body;
+    const opened = await openEventMutation(request);
+    if (!opened.ok) return opened.response;
+    const { session, body } = opened;
     const result = UpdateSubscriptionStatusSchema.safeParse(body);
     if (!result.success) {
       return NextResponse.json(
@@ -281,7 +224,7 @@ export async function PATCH(request: NextRequest) {
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -308,7 +251,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -324,9 +267,9 @@ export async function PATCH(request: NextRequest) {
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
-      existingSubscription.mentorshipPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
+      existingSubscription.mentorshipPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;
@@ -400,36 +343,10 @@ export async function PATCH(request: NextRequest) {
         include: {
           mentorshipPlan: {
             include: {
-              consultantProfile: PARTY_PROFILE_SELECT,
+              expertProfile: PARTY_PROFILE_SELECT,
             },
           },
-          requestedBy: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                  image: true,
-                  role: true,
-                  phone: true,
-                },
-              },
-            },
-          },
-          appointment: {
-            include: {
-              occurrences: true,
-              payment: {
-                select: {
-                  id: true,
-                  paymentStatus: true,
-                  amountPaise: true,
-                  currency: true,
-                },
-              },
-            },
-          },
+          ...REQUEST_WITH_BUYER_AND_APPOINTMENT,
         },
       });
 

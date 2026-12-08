@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     // A profile row can outlive a role change, so existence alone must not
     // authorize a review-queue write (review comment on #1698).
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
         user: { select: { role: true } },
       },
     });
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { success: false, error: "Consultant profile not found" },
         { status: 404 },
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     }
     if (
       !canSubmitVerification({
-        role: consultantProfile.user.role,
+        role: expertProfile.user.role,
         hasConsultantProfile: true,
       })
     ) {
@@ -79,11 +79,11 @@ export async function POST(request: NextRequest) {
     // of the previous request forward, so only what was flagged is re-uploaded.
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       notes: notes ?? null,
       linkedinUrl: linkedinUrl ?? null,
       documentIds: documentIds ?? [],
-      carryOver: consultantProfile.verificationStatus !== "UNDER_REVIEW",
+      carryOver: expertProfile.verificationStatus !== "UNDER_REVIEW",
     });
     if (!outcome.ok) {
       return NextResponse.json(

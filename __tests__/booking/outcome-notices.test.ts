@@ -59,7 +59,7 @@ const ZONES: Record<string, string> = {
 const plan = (title: string) => ({
   title,
   recordingEnabled: false,
-  consultantProfile: { userId: "host" },
+  expertProfile: { userId: "host" },
 });
 
 const BOOKED = new Date("2026-11-01T09:00:00Z");
@@ -142,8 +142,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   findAppointment.mockResolvedValue(consultation);
   findUsers.mockResolvedValue([
-    { id: "host", consultantProfileId: "cp-1", learnerProfileId: null },
-    { id: "learner", consultantProfileId: null, learnerProfileId: "ce-1" },
+    { id: "host", expertProfileId: "cp-1", learnerProfileId: null },
+    { id: "learner", expertProfileId: null, learnerProfileId: "ce-1" },
   ]);
 });
 
@@ -502,7 +502,7 @@ it("tells the hosts the session had: a co-host removed since still hears of it, 
     status: endedAt ? ("REMOVED" as const) : ("ACCEPTED" as const),
     acceptedAt: new Date(acceptedAt),
     endedAt: endedAt ? new Date(endedAt) : null,
-    consultantProfile: {
+    expertProfile: {
       userId,
       deletedAt: endedAt ? new Date(endedAt) : null,
     },

@@ -89,7 +89,7 @@ export async function GET(req: NextRequest) {
       })),
       ...cancelledSubscriptions.map((s) => ({
         ...s,
-        type: "SUBSCRIPTION" as const,
+        type: "MENTORSHIP" as const,
         pricePaise: s.mentorshipPlan.pricePaise,
         currency: s.mentorshipPlan.priceCurrency,
       })),
@@ -146,7 +146,7 @@ export async function GET(req: NextRequest) {
     const byType = {
       CONSULTATION: allCancellations.filter((c) => c.type === "CONSULTATION")
         .length,
-      SUBSCRIPTION: allCancellations.filter((c) => c.type === "SUBSCRIPTION")
+      MENTORSHIP: allCancellations.filter((c) => c.type === "MENTORSHIP")
         .length,
     };
 

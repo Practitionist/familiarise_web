@@ -107,7 +107,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -122,7 +122,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -137,7 +137,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               webinarPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -149,7 +149,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               classPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -163,7 +163,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
                   title: true,
                 },
               },
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
               learnerProfile: {
@@ -287,7 +287,7 @@ async function freezeConsultation(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
-      consultantUser: consultation.consultationPlan?.consultantProfile?.user,
+      consultantUser: consultation.consultationPlan?.expertProfile?.user,
       participantIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
@@ -324,8 +324,8 @@ async function freezeSubscription(
     buildCancellationNotification({
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
-      appointmentType: "SUBSCRIPTION",
-      consultantUser: subscription.mentorshipPlan?.consultantProfile?.user,
+      appointmentType: "MENTORSHIP",
+      consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
       participantIds: subscription.requestedBy?.user?.id
         ? [subscription.requestedBy.user.id]
         : [],
@@ -368,7 +368,7 @@ async function freezeWebinar(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
-      consultantUser: webinar.webinarPlan?.consultantProfile?.user,
+      consultantUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       planTitle: webinar.webinarPlan?.title || "Webinar",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
@@ -399,7 +399,7 @@ async function freezeClass(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
-      consultantUser: classEvent.classPlan?.consultantProfile?.user,
+      consultantUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
@@ -434,7 +434,7 @@ async function freezeTrial(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
-      consultantUser: trial.consultantProfile?.user,
+      consultantUser: trial.expertProfile?.user,
       participantIds: trial.learnerProfile?.user?.id
         ? [trial.learnerProfile.user.id]
         : [],

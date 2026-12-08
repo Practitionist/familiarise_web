@@ -63,7 +63,7 @@ function hostedPlansOf(data: CollaborationsData): HostedPlanEntry[] {
       title: p.title,
       pricePaise: p.pricePaise,
       collaborators: p.collaborators,
-      host: p.consultantProfile?.user,
+      host: p.expertProfile?.user,
       webinarPlan: p,
     })),
     ...data.hostedClassPlans.map((p) => ({
@@ -72,7 +72,7 @@ function hostedPlansOf(data: CollaborationsData): HostedPlanEntry[] {
       title: p.title,
       pricePaise: p.pricePaise,
       collaborators: p.collaborators,
-      host: p.consultantProfile?.user,
+      host: p.expertProfile?.user,
       classPlan: p,
     })),
   ];

@@ -344,7 +344,7 @@ describe.each([
           expect(mockLeave).toHaveBeenCalledWith({
             ref,
             collaboratorId: id,
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             userId,
           });
           expect(mockRemove).not.toHaveBeenCalled();

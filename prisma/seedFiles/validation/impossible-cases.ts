@@ -282,7 +282,7 @@ export const impossibleCases: ValidationTestCase[] = [
       // Create first slot (9:00-12:00 UTC = 540-720 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          consultantProfileId: consultant.id,
+          expertProfileId: consultant.id,
           startDay: "MONDAY",
           startTimeUtc: 540, // 9:00 AM UTC
           endDay: "MONDAY",
@@ -293,7 +293,7 @@ export const impossibleCases: ValidationTestCase[] = [
       // Create overlapping slot (10:00-14:00 UTC = 600-840 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
         data: {
-          consultantProfileId: consultant.id,
+          expertProfileId: consultant.id,
           startDay: "MONDAY",
           startTimeUtc: 600, // 10:00 AM UTC — overlaps with first slot
           endDay: "MONDAY",
@@ -373,11 +373,11 @@ export const impossibleCases: ValidationTestCase[] = [
       const consultant = await prisma.user.findFirst({
         where: { role: "CONSULTANT" },
         include: {
-          consultantProfile: { include: { consultationPlans: true } },
+          expertProfile: { include: { consultationPlans: true } },
         },
       });
 
-      if (!consultant?.consultantProfile?.consultationPlans?.length) {
+      if (!consultant?.expertProfile?.consultationPlans?.length) {
         throw new Error("No consultant with plans found for test");
       }
 

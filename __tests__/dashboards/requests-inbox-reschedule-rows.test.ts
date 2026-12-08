@@ -6,20 +6,15 @@
  */
 
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
+jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
+  jest
+    .requireActual("../fixtures/requests-inbox-mocks")
+    .clawbackNoticesModule(),
+);
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
@@ -50,7 +45,7 @@ async function rowFor(...args: Parameters<typeof movingConsultation>) {
   m.consultation.findMany.mockImplementation(c.findMany);
   m.consultation.count.mockImplementation(c.count);
   const { rows } = await readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     sort: "priority",
     page: 1,
@@ -136,7 +131,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     m.mentorship.findMany.mockImplementation(s.findMany);
     m.mentorship.count.mockImplementation(s.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "priority",
       page: 1,
@@ -188,7 +183,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
     m.consultation.findMany.mockImplementation(c.findMany);
     m.consultation.count.mockImplementation(c.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,
@@ -215,7 +210,7 @@ describe("the inbox's tab counts", () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,

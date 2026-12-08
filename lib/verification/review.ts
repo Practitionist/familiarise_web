@@ -56,7 +56,7 @@ export type ReviewRefusalCode =
   | "NO_DOCUMENTS";
 
 export interface ReviewVerificationDecided {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string | null;
   /** The request's status before the decision, for the audit row. */
   previousStatus: ProfileVerificationStatus;
@@ -144,7 +144,7 @@ async function stageDecisionNotices(
   tx: Tx,
   args: {
     consultantUserId: string | null;
-    consultantProfileId: string;
+    expertProfileId: string;
     verificationId: string;
     profileStatus: ConsultantVerificationStatus;
     reason: string | undefined;
@@ -154,7 +154,7 @@ async function stageDecisionNotices(
   email: StagedOnboardingEmail | null;
 }> {
   if (!args.consultantUserId) return { bell: null, email: null };
-  const dashboardUrl = `/dashboard/consultant/${args.consultantProfileId}/settings`;
+  const dashboardUrl = `/dashboard/consultant/${args.expertProfileId}/settings`;
   // The bell template branches on the decision, so NEEDS_INFO is named
   // rather than mapped to the profile's PENDING_VERIFICATION.
   const bell = await notifyVerificationStatusChanged(
@@ -197,8 +197,8 @@ export async function reviewVerificationTx(
     where: { id: input.verificationId },
     select: {
       status: true,
-      consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
       _count: { select: { documents: true } },
     },
   });
@@ -211,7 +211,7 @@ export async function reviewVerificationTx(
     );
   }
 
-  const round = await countAnsweredRounds(tx, verification.consultantProfileId);
+  const round = await countAnsweredRounds(tx, verification.expertProfileId);
   if (input.status === "NEEDS_INFO" && round >= MAX_NEEDS_INFO_ROUNDS) {
     throw refuse(
       "ROUND_CAP",
@@ -251,25 +251,25 @@ export async function reviewVerificationTx(
 
   const profileStatus = PROFILE_STATUS_FOR_DECISION[input.status];
   await tx.expertProfile.update({
-    where: { id: verification.consultantProfileId },
+    where: { id: verification.expertProfileId },
     data: {
       verificationStatus: profileStatus,
       ...IS_VERIFIED_FOR_DECISION[input.status],
     },
   });
-  await recomputeProfileCompletion(tx, verification.consultantProfileId);
+  await recomputeProfileCompletion(tx, verification.expertProfileId);
 
-  const consultantUserId = verification.consultantProfile.userId ?? null;
+  const consultantUserId = verification.expertProfile.userId ?? null;
   const staged = await stageDecisionNotices(tx, {
     consultantUserId,
-    consultantProfileId: verification.consultantProfileId,
+    expertProfileId: verification.expertProfileId,
     verificationId: input.verificationId,
     profileStatus,
     reason: input.rejectionReason || input.feedbackDetails || undefined,
   });
 
   return {
-    consultantProfileId: verification.consultantProfileId,
+    expertProfileId: verification.expertProfileId,
     consultantUserId,
     previousStatus: verification.status,
     profileStatus,

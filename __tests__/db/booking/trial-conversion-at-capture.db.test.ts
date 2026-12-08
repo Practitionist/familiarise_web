@@ -40,7 +40,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
     data: {
       title: "Trial conversion plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -50,7 +50,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   const trial = await prisma.trial.create({
     data: {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       status: "COMPLETED",
       completedAt: new Date(Date.now() - completedDaysAgo * 24 * 3_600_000),
@@ -71,7 +71,7 @@ type Seeded = Awaited<ReturnType<typeof seedTrialledPlan>>;
 async function startCheckout({ buyer, plan }: Seeded) {
   await handleCheckout(
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: plan.id,
       schedulingPeriodStartsAt: futureAt(2, 0).toISOString(),
       paymentGateway: "RAZORPAY",

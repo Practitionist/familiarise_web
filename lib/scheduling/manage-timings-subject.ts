@@ -16,7 +16,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
  */
 
 export type ManageTimingsAppointmentType =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export interface ManageTimingsAppointmentLike {
   appointmentType: ManageTimingsAppointmentType;
@@ -104,7 +104,7 @@ function getEventDetails(
           appointment.consultation?.consultationPlan?.title || "Consultation",
       };
     }
-    case "SUBSCRIPTION": {
+    case "MENTORSHIP": {
       const sub = appointment.mentorship;
       // The sold terms: frozen at purchase, else the plan's.
       const sessionHours = sub?.sessionMinutes
@@ -165,7 +165,7 @@ function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
   start?: Date;
   end?: Date;
 } {
-  if (appointment.appointmentType === "SUBSCRIPTION") {
+  if (appointment.appointmentType === "MENTORSHIP") {
     const sub = appointment.mentorship;
     if (!sub?.schedulingPeriodStartsAt) return {};
     return {
@@ -213,7 +213,7 @@ function getDescription(
   switch (appointment.appointmentType) {
     case "CONSULTATION":
       return "Select consecutive time slots for your consultation.";
-    case "SUBSCRIPTION": {
+    case "MENTORSHIP": {
       const baseText = `Schedule ${eventDetails.sessionsPerWeek} session${eventDetails.sessionsPerWeek !== 1 ? "s" : ""} per week for ${eventDetails.durationInMonths} month${eventDetails.durationInMonths !== 1 ? "s" : ""}. Each session is ${eventDetails.sessionDurationInHours || 1} hour${(eventDetails.sessionDurationInHours || 1) > 1 ? "s" : ""}.`;
       return appendProgressText(
         baseText,
@@ -282,7 +282,7 @@ export function buildManageTimingsSubject(
           }
         : undefined,
     subject: {
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       eventType: eventDetails.eventType,
       eventId: eventDetails.eventId,
       durationInMonths: eventDetails.durationInMonths,

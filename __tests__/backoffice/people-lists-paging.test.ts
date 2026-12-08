@@ -51,7 +51,7 @@ const ROWS: Record<string, unknown[]> = {
       reviewedAt: null,
       reviewedById: null,
       reviewNotes: null,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "u-2",
         description: null,
@@ -125,7 +125,7 @@ const ROWS: Record<string, unknown[]> = {
         rating: 2,
         reviewDescription: "Late",
         appointmentId: null,
-        consultantProfile: { user: { name: "Aarav Anderson" } },
+        expertProfile: { user: { name: "Aarav Anderson" } },
       },
       organizationId: null,
       assignedToId: null,
@@ -151,7 +151,7 @@ const ROWS: Record<string, unknown[]> = {
       replyRemovedBy: null,
       editedAt: null,
       moderationActions: [],
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         user: {
           name: "Aarav Anderson",

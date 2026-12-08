@@ -33,9 +33,9 @@ const appointment = {
     requestedById: "cee-buyer",
     requestedBy: { user: { id: "u-buyer" } },
     consultationPlan: {
-      consultantProfileId: "cp-expert",
+      expertProfileId: "cp-expert",
       organizationId: "org-host",
-      consultantProfile: { user: { id: "u-expert" } },
+      expertProfile: { user: { id: "u-expert" } },
     },
   },
   mentorship: null,
@@ -57,7 +57,7 @@ it("the expert's own cancel still earns the strike", async () => {
   const actor = await resolveCancelActor(appointment, {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-expert",
+    expertProfileId: "cp-expert",
   });
   expect(actor.isExpertSideCancel).toBe(true);
   expect(actor.isConsultantInitiated).toBe(true);

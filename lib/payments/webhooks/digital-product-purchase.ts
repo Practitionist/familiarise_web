@@ -74,7 +74,7 @@ const PURCHASE_SELECT = {
   product: {
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       visibility: true,
       status: true,
@@ -93,7 +93,7 @@ interface SettlingPurchase {
   attributionSource: PaymentAttributionSource | null;
   product: {
     id: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
     visibility: OrgPlanVisibility;
     status: DigitalProductStatus;
@@ -102,14 +102,14 @@ interface SettlingPurchase {
 }
 
 type SaleOwner =
-  | { kind: "consultant"; consultantProfileId: string }
+  | { kind: "consultant"; expertProfileId: string }
   | { kind: "organization"; organizationId: string };
 
 function saleOwnerOf(product: SettlingPurchase["product"]): SaleOwner | null {
-  if (product.consultantProfileId) {
+  if (product.expertProfileId) {
     return {
       kind: "consultant",
-      consultantProfileId: product.consultantProfileId,
+      expertProfileId: product.expertProfileId,
     };
   }
   return product.organizationId
@@ -348,10 +348,8 @@ async function settleProductSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
-          owner.kind === "consultant"
-            ? { id: owner.consultantProfileId }
-            : null,
+        expertProfile:
+          owner.kind === "consultant" ? { id: owner.expertProfileId } : null,
         organizationId:
           owner.kind === "organization" ? owner.organizationId : null,
         webinar: null,
@@ -369,7 +367,7 @@ async function settleProductSale(
   }
   if (owner.kind === "consultant") {
     await recordExpertCustomerRelationship(tx, {
-      consultantProfileId: owner.consultantProfileId,
+      expertProfileId: owner.expertProfileId,
       buyerUserId: purchase.buyerId,
       source: purchase.attributionSource ?? "MARKETPLACE",
       firstPaymentId: payment.id,

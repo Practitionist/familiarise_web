@@ -101,7 +101,7 @@ export function assertExpertTakesDirectCheckout(
   profile: { acceptingRequests: boolean; bookingMode: BookingMode } | null,
 ): void {
   const oneToOne =
-    appointmentType === "CONSULTATION" || appointmentType === "SUBSCRIPTION";
+    appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
   if (oneToOne && profile?.acceptingRequests === false) {
     throw new BookingRuleError(
       "NOT_ACCEPTING_BOOKINGS",

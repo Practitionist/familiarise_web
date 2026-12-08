@@ -18,15 +18,9 @@ jest.mock("../../lib/auth-helpers", () => ({
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -58,7 +52,7 @@ beforeEach(() => {
 });
 const read = (args: Partial<Parameters<typeof readRequestsInbox>[0]> = {}) =>
   readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     sort: "priority",
     page: 1,
@@ -202,7 +196,11 @@ describe("inbox URL state (QA #1783 case 3)", () => {
 describe("GET /api/bookings/inbox (A-2)", () => {
   const session = (consultantProfileId: string) => ({
     session: {
-      user: { id: "u-1", role: "CONSULTANT", consultantProfileId },
+      user: {
+        id: "u-1",
+        role: "CONSULTANT",
+        expertProfileId: consultantProfileId,
+      },
     },
   });
   const call = (query: string) =>
@@ -210,16 +208,16 @@ describe("GET /api/bookings/inbox (A-2)", () => {
 
   it("answers 400 for a sort it does not know", async () => {
     (requireApiAuth as jest.Mock).mockResolvedValue(session(CP));
-    const res = await call(`consultantProfileId=${CP}&sort=xyz`);
+    const res = await call(`expertProfileId=${CP}&sort=xyz`);
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("VALIDATION_ERROR");
   });
 
   it("answers 403 for a foreign consultantProfileId and no-store for its own", async () => {
     (requireApiAuth as jest.Mock).mockResolvedValue(session("cp-other"));
-    expect((await call(`consultantProfileId=${CP}`)).status).toBe(403);
+    expect((await call(`expertProfileId=${CP}`)).status).toBe(403);
     (requireApiAuth as jest.Mock).mockResolvedValue(session(CP));
-    const res = await call(`consultantProfileId=${CP}&type=trial`);
+    const res = await call(`expertProfileId=${CP}&type=trial`);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect((await res.json()).rows.map((r: { id: string }) => r.id)).toEqual([
@@ -234,9 +232,9 @@ describe("countRequestsToAnswer", () => {
     m.consultation.count.mockResolvedValue(2);
     m.mentorship.count.mockResolvedValue(3);
     m.trial.count.mockResolvedValue(4);
-    await expect(
-      countRequestsToAnswer({ consultantProfileId: CP }),
-    ).resolves.toBe(5);
+    await expect(countRequestsToAnswer({ expertProfileId: CP })).resolves.toBe(
+      5,
+    );
     expect(m.trial.count).not.toHaveBeenCalled();
   });
 });

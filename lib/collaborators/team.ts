@@ -13,7 +13,7 @@ export type PlanRef = { planType: PlanType; planId: string };
 /** One collaborator on a plan's team, as money and access code read them. */
 export type TeamMember = {
   collaboratorId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   role: CollaboratorRole;
   tier: CollaboratorTier;
@@ -22,11 +22,11 @@ export type TeamMember = {
 
 const TEAM_MEMBER_SELECT = {
   id: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   role: true,
   tier: true,
   revenueShareBps: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } satisfies Prisma.CollaboratorSelect;
 
 type TeamMemberRow = Prisma.CollaboratorGetPayload<{
@@ -35,8 +35,8 @@ type TeamMemberRow = Prisma.CollaboratorGetPayload<{
 
 const toTeamMember = (row: TeamMemberRow): TeamMember => ({
   collaboratorId: row.id,
-  consultantProfileId: row.consultantProfileId,
-  userId: row.consultantProfile.userId,
+  expertProfileId: row.expertProfileId,
+  userId: row.expertProfile.userId,
   role: row.role,
   tier: row.tier,
   revenueShareBps: row.revenueShareBps,
@@ -101,7 +101,7 @@ export async function currentTeam(
     where: {
       ...planWhere(ref),
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: TEAM_MEMBER_SELECT,
     orderBy: [{ acceptedAt: "asc" }, { id: "asc" }],
@@ -126,9 +126,7 @@ export async function teamAsOf(
       ...planWhere(ref),
       acceptedAt: { lte: at },
       OR: [{ endedAt: null }, { endedAt: { gt: at } }],
-      ...(opts.liveProfilesOnly
-        ? { consultantProfile: { deletedAt: null } }
-        : {}),
+      ...(opts.liveProfilesOnly ? { expertProfile: { deletedAt: null } } : {}),
     },
     select: TEAM_MEMBER_SELECT,
     orderBy: [{ acceptedAt: "asc" }, { id: "asc" }],

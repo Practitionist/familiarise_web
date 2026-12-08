@@ -3,7 +3,7 @@
  */
 
 const session = {
-  current: { user: { id: "host-1", consultantProfileId: "cp-1" } } as unknown,
+  current: { user: { id: "host-1", expertProfileId: "cp-1" } } as unknown,
 };
 jest.mock("@/lib/auth-server", () => ({
   __esModule: true,
@@ -105,11 +105,11 @@ import { openUploadBodySchema } from "@/lib/stream/recording-upload-contract";
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (ms: number) => new Date(Date.now() - ms);
 const plan = (over: Record<string, unknown> = {}) => ({
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   recordingEnabled: true,
   title: "Career talk",
   organizationId: null,
-  consultantProfile: { user: { name: "Host" } },
+  expertProfile: { user: { name: "Host" } },
   ...over,
 });
 
@@ -126,7 +126,7 @@ function oneToOne(over: Record<string, unknown> = {}) {
     hostCancelledAt: null as Date | null,
     completionStatus: "COMPLETED",
     outcome: "HELD" as string | null,
-    consultantProfileId: null,
+    expertProfileId: null,
     meeting: {
       id: "m-1",
       isRecording: false,
@@ -233,7 +233,7 @@ beforeEach(() => {
   r2.listR2MultipartParts.mockImplementation(listHeldParts);
   r2.headR2Object.mockResolvedValue(null);
   db.findMany = null;
-  session.current = { user: { id: "host-1", consultantProfileId: "cp-1" } };
+  session.current = { user: { id: "host-1", expertProfileId: "cp-1" } };
 });
 
 describe("POST /api/stream/recordings/uploads gates", () => {
@@ -250,7 +250,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
   it.each<[string, () => unknown, number, string]>([
     [
       "caller is not the host",
-      () => consultation({ consultantProfileId: "cp-other" }),
+      () => consultation({ expertProfileId: "cp-other" }),
       403,
       "FORBIDDEN",
     ],
@@ -387,7 +387,7 @@ describe("POST /api/stream/recordings/uploads gates", () => {
     ["an unauthenticated caller", null, 401],
     [
       "a caller with no consultant profile",
-      { user: { id: "u-2", consultantProfileId: null } },
+      { user: { id: "u-2", expertProfileId: null } },
       403,
     ],
   ])("refuses %s", async (_label, who, status) => {

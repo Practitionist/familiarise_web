@@ -199,7 +199,7 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
       data: {
         role: "MAINTAINER",
         learnerProfileId: null,
-        consultantProfileId: null,
+        expertProfileId: null,
         payoutRecipient: "SELF",
       },
     });

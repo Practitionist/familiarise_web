@@ -97,7 +97,7 @@ function exclusionViolation(): Error {
 }
 
 const VALID_POST_BODY = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   title: "Advanced Pottery",
   description: "A long enough description to satisfy the plan schema rules.",
   durationInMonths: 1,
@@ -142,7 +142,7 @@ beforeEach(() => {
     title: "Advanced Pottery",
     topics: [],
     classContents: [],
-    consultantProfile: { id: "cp-1" },
+    expertProfile: { id: "cp-1" },
     faqs: [],
   });
 });
@@ -235,8 +235,8 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
   beforeEach(() => {
     base.classPlan.findUnique.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-1",
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfileId: "cp-1",
+      expertProfile: { id: "cp-1", userId: "user-1" },
       topics: [],
       classContents: [],
       classes: [],
@@ -254,7 +254,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
       topics: [],
       classContents: [],
       classes: [],
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfile: { id: "cp-1", userId: "user-1" },
     });
     mockTx.class.findUnique.mockResolvedValue({
       id: "class-1",
@@ -307,7 +307,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     base.expertProfile.findUnique.mockResolvedValue({ userId: "user-2" });
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-other" }),
+      request({ ...patchBody, expertProfileId: "cp-other" }),
     );
 
     expect(response.status).toBe(403);
@@ -318,7 +318,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     base.expertProfile.findUnique.mockResolvedValue({ userId: "user-1" });
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-2" }),
+      request({ ...patchBody, expertProfileId: "cp-2" }),
     );
 
     expect(response.status).not.toBe(403);
@@ -329,7 +329,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     base.expertProfile.findUnique.mockClear();
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-1" }),
+      request({ ...patchBody, expertProfileId: "cp-1" }),
     );
 
     expect(response.status).not.toBe(403);
@@ -353,8 +353,8 @@ describe("class PATCH on an organisation's plan", () => {
     base.classPlan.findUnique.mockResolvedValue({
       id: "plan-1",
       organizationId: "org-1",
-      consultantProfileId: "cp-1",
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfileId: "cp-1",
+      expertProfile: { id: "cp-1", userId: "user-1" },
     });
 
     const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));
@@ -364,7 +364,7 @@ describe("class PATCH on an organisation's plan", () => {
     expect(base.membership.count).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         status: "ACTIVE",
         role: "EXPERT",
       },

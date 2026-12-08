@@ -33,7 +33,7 @@ jest.mock("@/lib/prisma", () => {
       updateMany: (args: unknown) => mockTakeDown(args),
       count: async () => 1,
       findUniqueOrThrow: async () => ({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         slug: "guide",
       }),
     },

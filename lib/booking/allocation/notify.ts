@@ -74,7 +74,7 @@ export async function stageAllocationNotices(
         consultationPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -100,12 +100,12 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     context = {
       userIds: [
-        row.consultationPlan.consultantProfile.user.id,
+        row.consultationPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
       consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
-        row.consultationPlan.consultantProfile.user.name || "Consultant",
+        row.consultationPlan.expertProfile.user.name || "Consultant",
       consulteeName: row.requestedBy.user.name || "Consultee",
       planTitle: row.consultationPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
@@ -119,7 +119,7 @@ export async function stageAllocationNotices(
         mentorshipPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -144,12 +144,12 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     context = {
       userIds: [
-        row.mentorshipPlan.consultantProfile.user.id,
+        row.mentorshipPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
       consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
-        row.mentorshipPlan.consultantProfile.user.name || "Consultant",
+        row.mentorshipPlan.expertProfile.user.name || "Consultant",
       consulteeName: row.requestedBy.user.name || "Consultee",
       planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
@@ -164,7 +164,7 @@ export async function stageAllocationNotices(
           select: {
             id: true,
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -189,7 +189,7 @@ export async function stageAllocationNotices(
     });
     if (!row?.appointment) return [];
     const plan = row.webinarPlan;
-    const hostUser = plan.consultantProfile?.user;
+    const hostUser = plan.expertProfile?.user;
     if (!hostUser) return [];
     const userMap = new Map<string, string>();
     let firstStart: Date | null = null;
@@ -223,7 +223,7 @@ export async function stageAllocationNotices(
           select: {
             id: true,
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -249,7 +249,7 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     const appts = [row.appointment];
     const plan = row.classPlan;
-    const hostUser = plan.consultantProfile?.user;
+    const hostUser = plan.expertProfile?.user;
     if (!hostUser) return [];
     const host = hostUser;
     const userMap = new Map<string, string>();
@@ -287,7 +287,7 @@ export async function stageAllocationNotices(
     ...notificationScope(context.organizationId),
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
-    appointmentType: eventType,
+    appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
     consultantName: context.consultantName,
     consulteeName: context.consulteeName,
     planTitle: context.planTitle,

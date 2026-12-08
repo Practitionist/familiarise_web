@@ -111,7 +111,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
     data: {
       title: "Free consultation",
       pricePaise: BigInt(0),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -134,7 +134,7 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   const res = await cancel(

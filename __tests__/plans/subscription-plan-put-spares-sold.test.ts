@@ -114,8 +114,8 @@ const monthPlan = {
   trialEnabled: false,
   trialPricePaise: 0,
   status: "PUBLISHED",
-  consultantProfileId: "profile-1",
-  consultantProfile: { userId: "owner" },
+  expertProfileId: "profile-1",
+  expertProfile: { userId: "owner" },
 };
 
 beforeEach(() => {
@@ -202,7 +202,7 @@ it("refuses a terms edit the published hours can't deliver, before writing", asy
   expect(planPublishFeasibility).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
       sessionsPerWeek: 7,
       sessionMinutes: 60,
       perDayCap: 1,

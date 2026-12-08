@@ -58,7 +58,7 @@ export interface MyAppointmentSlot {
 
 interface PlanSide {
   title: string | null;
-  consultantProfile: {
+  expertProfile: {
     user: { id: string; name: string | null; email: string } | null;
   } | null;
 }
@@ -88,7 +88,7 @@ export interface MyAppointmentItem {
 
 const TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -117,7 +117,7 @@ function resolveIdentity(
     plan: PlanSide | null,
     requestedBy: RequestedBySide | null,
   ): ResolvedIdentity => {
-    const consultantUser = plan?.consultantProfile?.user ?? null;
+    const consultantUser = plan?.expertProfile?.user ?? null;
     const consulteeUser = requestedBy?.user ?? null;
     const consulteeUserId = consulteeUser?.id ?? null;
     // If the viewer is the consultee, the counterpart is the consultant;

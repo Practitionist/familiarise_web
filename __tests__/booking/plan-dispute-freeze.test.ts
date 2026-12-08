@@ -159,7 +159,7 @@ const placed = (id: string, daysAhead: number) => ({
   id,
   startsAt: new Date(NOW.getTime() + daysAhead * DAY_MS),
   endsAt: new Date(NOW.getTime() + daysAhead * DAY_MS + 3_600_000),
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
 });
 const livePlan = (planEndsAt: Date = ENDS) => ({
   id: "sub-1",
@@ -171,7 +171,7 @@ const livePlan = (planEndsAt: Date = ENDS) => ({
   mentorshipPlan: {
     durationInMonths: 3,
     title: "Twelve weeks",
-    consultantProfile: { user: { id: "u-expert" } },
+    expertProfile: { user: { id: "u-expert" } },
   },
 });
 const verdict = (tx: Tx, settledAs: "won" | "lost") =>
@@ -214,7 +214,7 @@ describe("the plan's half of a dispute verdict", () => {
     });
     expect(writeMark).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        entity: "SUBSCRIPTION",
+        entity: "MENTORSHIP",
         entityId: "sub-1",
         reason: "PAYMENT_DISPUTE_RESUMED",
         createdAt: NOW,

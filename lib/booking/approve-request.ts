@@ -130,7 +130,7 @@ const MINT_PLAN_SELECT = {
   select: {
     id: true,
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -277,7 +277,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         id: row.id,
         consulteeUserId: row.requestedBy.user.id,
         consulteeName: row.requestedBy.user.name,
-        consultantName: plan.consultantProfile.user.name,
+        consultantName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,
         startsAt: slot?.startsAt ?? null,
@@ -299,7 +299,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
   if (!paymentUrl) return { status: "not_delivered" };
 
   const { expiresAt } = paymentResult;
-  const consultantName = plan.consultantProfile.user.name || "Consultant";
+  const consultantName = plan.expertProfile.user.name || "Consultant";
   await Promise.all([
     notifyPaymentLink(
       row.requestedBy.user.id,

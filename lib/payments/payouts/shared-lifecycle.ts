@@ -47,7 +47,7 @@ export async function lockMemberOveragesForSend(
 }
 
 export type PayableLedgerAccount =
-  | { kind: "CONSULTANT_PAYABLE"; consultantProfileId: string }
+  | { kind: "CONSULTANT_PAYABLE"; expertProfileId: string }
   | { kind: "ORG_PAYABLE"; organizationId: string };
 
 /**

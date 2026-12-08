@@ -54,7 +54,7 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
 
 type Row = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string | null;
   classPlanId: string | null;
   status: string;
@@ -64,11 +64,11 @@ type Row = {
 };
 type Where = {
   id?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   webinarPlanId?: string;
   status?: string | { in: string[] };
   updatedAt?: Date | { lt: Date; gte?: Date };
-  consultantProfile?: { userId: string };
+  expertProfile?: { userId: string };
   /** The keyset cursor of a paged read: rows after `(updatedAt, id)`. */
   OR?: [{ updatedAt: { gt: Date } }, { updatedAt: Date; id: { gt: string } }];
 };
@@ -88,7 +88,7 @@ let rows: Row[] = [];
 let reminded: Set<string> = new Set();
 const row = (over: Partial<Row> = {}): Row => ({
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "plan-1",
   classPlanId: null,
   status: "PENDING",
@@ -101,7 +101,7 @@ const onTeam = (over: Partial<Row> = {}) =>
   row({ status: "ACCEPTED", acceptedAt: daysAgo(3), ...over });
 
 function matches(r: Row, where: Where): boolean {
-  const { status, updatedAt, consultantProfile } = where;
+  const { status, updatedAt, expertProfile } = where;
   if (typeof status === "string" && r.status !== status) return false;
   if (typeof status === "object" && !status.in.includes(r.status)) return false;
   if (updatedAt instanceof Date) {
@@ -110,10 +110,7 @@ function matches(r: Row, where: Where): boolean {
     if (!(r.updatedAt < updatedAt.lt)) return false;
     if (updatedAt.gte && r.updatedAt < updatedAt.gte) return false;
   }
-  if (
-    consultantProfile &&
-    USER_OF[r.consultantProfileId] !== consultantProfile.userId
-  ) {
+  if (expertProfile && USER_OF[r.expertProfileId] !== expertProfile.userId) {
     return false;
   }
   if (where.OR) {
@@ -125,8 +122,8 @@ function matches(r: Row, where: Where): boolean {
   }
   return (
     (where.id === undefined || r.id === where.id) &&
-    (where.consultantProfileId === undefined ||
-      r.consultantProfileId === where.consultantProfileId) &&
+    (where.expertProfileId === undefined ||
+      r.expertProfileId === where.expertProfileId) &&
     (where.webinarPlanId === undefined ||
       r.webinarPlanId === where.webinarPlanId)
   );
@@ -250,7 +247,7 @@ describe("endCollaboration", () => {
         collaboratorId: "c-1",
         to: "REMOVED",
         endedByUserId: null,
-        where: { consultantProfileId: "cp-other" },
+        where: { expertProfileId: "cp-other" },
       }),
     ).resolves.toBeNull();
     expect(rows[0].status).toBe("PENDING");
@@ -323,7 +320,7 @@ describe("endCollaborationsForUser", () => {
       row({ id: "c-1" }),
       onTeam({ id: "c-2", webinarPlanId: null, classPlanId: "class-9" }),
       row({ id: "c-3", status: "DECLINED" }),
-      onTeam({ id: "c-4", consultantProfileId: "cp-other" }),
+      onTeam({ id: "c-4", expertProfileId: "cp-other" }),
     ];
 
     const ended = await endCollaborationsForUser(tx, "u-guest", {
@@ -332,7 +329,7 @@ describe("endCollaborationsForUser", () => {
 
     expect(mockTx.collaborator.findMany).toHaveBeenCalledWith({
       where: {
-        consultantProfile: { userId: "u-guest" },
+        expertProfile: { userId: "u-guest" },
         status: { in: ["PENDING", "ACCEPTED"] },
       },
       select: { id: true },
@@ -424,7 +421,7 @@ describe("leaving and removing through the service", () => {
     leaveCollaboration({
       ref,
       collaboratorId: "c-1",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       userId: "u-guest",
     });
   const remove = (planId = "plan-1") =>

@@ -34,7 +34,7 @@ const plan = {
   visibility: "PUBLIC" as const,
   organizationId: null,
   archivedAt: null,
-  consultantProfile: null,
+  expertProfile: null,
   collaborators: [],
 };
 const ref = { planType: "webinar" as const, planId: plan.id };

@@ -281,7 +281,7 @@ export async function probeConfirmedOverlap(
   try {
     taken = await prisma.appointmentOccurrence.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         isTentative: false,
         deletedAt: null,
         completionStatus: {

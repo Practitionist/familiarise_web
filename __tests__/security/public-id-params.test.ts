@@ -47,7 +47,7 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invitationPreview } from "@/app/api/invitations/preview/route";
-import { GET as consultantProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
 import { GET as review } from "@/app/api/user/reviews/[id]/route";
 import { GET as weeklyWindow } from "@/app/api/scheduling/availability/weekly/[id]/route";
 import { GET as customWindow } from "@/app/api/scheduling/availability/custom/[id]/route";
@@ -82,7 +82,7 @@ const routes: Array<[string, Call]> = [
         ),
       ),
   ],
-  ["consultant profile", byPath(consultantProfile, "id")],
+  ["consultant profile", byPath(expertProfile, "id")],
   ["review", byPath(review, "id")],
   ["weekly window", byPath(weeklyWindow, "id")],
   ["custom window", byPath(customWindow, "id")],

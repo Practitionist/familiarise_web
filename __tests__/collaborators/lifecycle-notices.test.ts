@@ -72,7 +72,7 @@ jest.mock("@/lib/db/serializable-retry", () => ({
 
 const row = {
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "wp-1",
   classPlanId: null,
   invitedById: "cp-host",
@@ -98,7 +98,7 @@ let plan: {
   title: string;
   organizationId: string | null;
   organization: { name: string } | null;
-  consultantProfile: typeof hostProfile | null;
+  expertProfile: typeof hostProfile | null;
 };
 let seatHolders: string[];
 let claims: Set<string>;
@@ -251,7 +251,7 @@ beforeEach(() => {
     title: "Systems",
     organizationId: null,
     organization: null,
-    consultantProfile: hostProfile,
+    expertProfile: hostProfile,
   };
   seatHolders = [];
   claims = new Set();
@@ -312,7 +312,7 @@ describe("the host side", () => {
       title: "Systems",
       organizationId: "org",
       organization: { name: "Academy" },
-      consultantProfile: null,
+      expertProfile: null,
     };
     await stage("ACCEPTED");
     expect(tx.membership.findMany).toHaveBeenCalledWith(
@@ -340,7 +340,7 @@ describe("the host side", () => {
   });
 
   it("never includes the operator who ended the row", async () => {
-    plan = { ...plan, organizationId: "org", consultantProfile: null };
+    plan = { ...plan, organizationId: "org", expertProfile: null };
     await stage("WITHDRAWN", { endedByUserId: "u-op1" });
     expect(bellsTo()).toEqual([["u-op2"]]);
   });

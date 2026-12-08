@@ -48,7 +48,7 @@ async function seedPlanCase() {
       totalSessions: 4,
       sessionsPerWeek: 1,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const subscription = await prisma.mentorship.create({
@@ -67,7 +67,7 @@ async function seedPlanCase() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (const ordinal of [1, 2]) {
     const startsAt = new Date(now - (20 - ordinal * 7) * DAY_MS);
@@ -78,7 +78,7 @@ async function seedPlanCase() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
         completedAt: startsAt,
       },

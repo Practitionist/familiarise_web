@@ -31,8 +31,8 @@ describe("Consultant group-event counterpart resolution", () => {
         webinarPlan: {
           id: "wp_1",
           title: "Expert Workshop Webinar",
-          consultantProfileId: "cp_aarav",
-          consultantProfile: {
+          expertProfileId: "cp_aarav",
+          expertProfile: {
             id: "cp_aarav",
             user: { name: "Aarav Anderson", image: null },
           },
@@ -60,8 +60,8 @@ describe("Consultant group-event counterpart resolution", () => {
         classPlan: {
           id: "clp_1",
           title: "System Design Cohort",
-          consultantProfileId: "cp_aarav",
-          consultantProfile: {
+          expertProfileId: "cp_aarav",
+          expertProfile: {
             id: "cp_aarav",
             user: { name: "Aarav Anderson", image: null },
           },
@@ -126,13 +126,13 @@ describe("Consultant group-event counterpart resolution", () => {
         webinarPlan: {
           id: "wp_collab",
           title: "Co-hosted Workshop",
-          consultantProfileId: "cp_owner",
-          consultantProfile: {
+          expertProfileId: "cp_owner",
+          expertProfile: {
             id: "cp_owner",
             user: { name: "Aarav Anderson", image: null },
           },
           collaborators: [
-            { consultantProfileId: "cp_guest_speaker", role: "CO_HOST" },
+            { expertProfileId: "cp_guest_speaker", role: "CO_HOST" },
           ],
         },
       },
@@ -194,8 +194,8 @@ describe("Consultant group-event counterpart resolution", () => {
         webinarPlan: {
           id: "wp_running",
           title: "Live Webinar Session",
-          consultantProfileId: "cp_aarav",
-          consultantProfile: {
+          expertProfileId: "cp_aarav",
+          expertProfile: {
             id: "cp_aarav",
             user: { name: "Aarav Anderson", image: null },
           },

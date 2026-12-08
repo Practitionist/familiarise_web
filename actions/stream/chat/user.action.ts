@@ -58,6 +58,13 @@ type StreamActorContext = {
   role: string | null;
 };
 
+const REQUESTER_USER_SELECT = {
+  requestedBy: { select: { user: { select: { id: true } } } },
+} as const;
+const PLAN_HOST_USER_SELECT = {
+  select: { expertProfile: { select: { user: { select: { id: true } } } } },
+} as const;
+
 async function requireAuthenticatedStreamActor(
   targetIds: string[],
   options?: {
@@ -387,7 +394,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const [currentUser, users] = await Promise.all([
       prisma.user.findUnique({
         where: { id: validatedUserId },
-        select: { consultantProfileId: true, learnerProfileId: true },
+        select: { expertProfileId: true, learnerProfileId: true },
       }),
       prisma.user.findMany({
         where: {
@@ -413,7 +420,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           email: true,
           image: true,
           role: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           learnerProfileId: true,
         },
         take: SEARCH_CANDIDATE_LIMIT,
@@ -432,40 +439,48 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
 
     // Batch: find all related user IDs in a few queries instead of N+1
     const resultConsultantProfileIds = users
-      .map((u) => u.consultantProfileId)
+      .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
     const resultLearnerProfileIds = users
       .map((u) => u.learnerProfileId)
       .filter((id): id is string => !!id);
 
     const relatedUserIds = new Set<string>();
+    const addRequesterIds = (
+      rows: { requestedBy?: { user?: { id: string } | null } | null }[],
+    ) =>
+      rows.forEach((r) => {
+        if (r.requestedBy?.user?.id) relatedUserIds.add(r.requestedBy.user.id);
+      });
+    const addHostIds = (
+      plans: ({
+        expertProfile?: { user?: { id: string } | null } | null;
+      } | null)[],
+    ) =>
+      plans.forEach((plan) => {
+        if (plan?.expertProfile?.user?.id)
+          relatedUserIds.add(plan.expertProfile.user.id);
+      });
 
     // Build parallel batched relationship queries
     const relationshipQueries: Promise<void>[] = [];
 
     // Current user is consultant → find consultees among results
-    if (currentUser.consultantProfileId && resultLearnerProfileIds.length > 0) {
+    if (currentUser.expertProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+                expertProfileId: currentUser.expertProfileId,
               },
               requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
         // No `schedulingPeriodEndsAt` bound: under the ever-transacted rule a
         // lapsed subscription is still a relationship that happened, and the
         // window used to make this disagree with the search routes about who
@@ -475,22 +490,15 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+                expertProfileId: currentUser.expertProfileId,
               },
               requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
       );
     }
 
@@ -501,56 +509,28 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultConsultantProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              consultationPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { consultationPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.consultationPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.consultationPlan.consultantProfile.user.id,
-                );
-            }),
-          ),
+          .then((rows) => addHostIds(rows.map((r) => r.consultationPlan))),
         prisma.mentorship
           .findMany({
             where: {
               mentorshipPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultConsultantProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              mentorshipPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { mentorshipPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.mentorshipPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(r.mentorshipPlan.consultantProfile.user.id);
-            }),
-          ),
+          .then((rows) => addHostIds(rows.map((r) => r.mentorshipPlan))),
       );
     }
 

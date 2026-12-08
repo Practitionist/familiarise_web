@@ -4,9 +4,9 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
 
 type CancelActorPlan = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
-  consultantProfile: { user: { id: string } } | null;
+  expertProfile: { user: { id: string } } | null;
 } | null;
 
 type CancelActorRequest = {
@@ -29,7 +29,7 @@ export type CancelActorAppointment = {
 export type CancelActorUser = {
   id: string;
   role?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
 };
 
@@ -96,16 +96,16 @@ export async function resolveCancelActor(
 ): Promise<CancelActor> {
   const plan = planOf(appointment);
   const request = appointment.consultation ?? appointment.mentorship ?? null;
-  const consultantUserId = plan?.consultantProfile?.user.id ?? null;
+  const consultantUserId = plan?.expertProfile?.user.id ?? null;
   const consulteeUserId = request?.requestedBy.user.id ?? null;
-  const hostProfileId = plan?.consultantProfileId ?? null;
+  const hostProfileId = plan?.expertProfileId ?? null;
 
   const isHostOrgOperator = await isHostOrgOperatorOf(
     user.id,
     plan?.organizationId ?? null,
   );
   const isPlanConsultant =
-    !!user.consultantProfileId && user.consultantProfileId === hostProfileId;
+    !!user.expertProfileId && user.expertProfileId === hostProfileId;
   // Attendees of a class or webinar leave through the roster route; this door
   // is the organiser's whole-event cancel.
   const isLearner =
@@ -121,7 +121,7 @@ export async function resolveCancelActor(
       : null;
 
   const isBuyer = user.id === consulteeUserId;
-  const isExpert = !!user.consultantProfileId && consultantUserId === user.id;
+  const isExpert = !!user.expertProfileId && consultantUserId === user.id;
   return {
     isParticipant,
     isPrivilegedUser,

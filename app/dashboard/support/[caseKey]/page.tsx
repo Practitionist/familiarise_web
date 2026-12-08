@@ -42,9 +42,9 @@ export default async function CaseLink({
     redirect(
       `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/support/requests/${key}`,
     );
-  if (user.role === "CONSULTANT" && user.consultantProfileId)
+  if (user.role === "CONSULTANT" && user.expertProfileId)
     redirect(
-      `/dashboard/consultant/${user.consultantProfileId}/support/requests/${key}`,
+      `/dashboard/consultant/${user.expertProfileId}/support/requests/${key}`,
     );
   if (user.learnerProfileId)
     redirect(

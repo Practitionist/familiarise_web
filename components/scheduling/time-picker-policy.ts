@@ -43,7 +43,7 @@ const APPOINTMENT_TYPE: Record<
   AppointmentsType
 > = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
 };
@@ -129,7 +129,7 @@ export interface TimePickerPolicy {
  */
 export interface TimePickerSubject {
   /** Whose availability grid is drawn. */
-  consultantProfileId: string;
+  expertProfileId: string;
   eventType: "consultation" | "subscription" | "webinar" | "class";
   /** Consultation/Subscription/Webinar/Class id — what the grid keys on. */
   eventId?: string;

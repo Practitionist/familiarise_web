@@ -36,7 +36,7 @@ const row = (id: string) => ({
   _count: { assets: 1 },
   publishedAt: new Date("2026-11-01"),
   priceChanges: [],
-  consultantProfile: { id: "c1", user: { name: "Asha" } },
+  expertProfile: { id: "c1", user: { name: "Asha" } },
 });
 
 describe("Most purchased sort", () => {

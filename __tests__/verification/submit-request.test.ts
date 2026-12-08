@@ -35,7 +35,7 @@ import { submitVerificationRequest } from "../../lib/verification/submit-request
 
 const base = {
   userId: "u1",
-  consultantProfileId: "cp1",
+  expertProfileId: "cp1",
   documentIds: ["d1", "d2"],
   carryOver: false,
 };

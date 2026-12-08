@@ -74,7 +74,7 @@ beforeEach(() => {
     id: "plan-1",
     pricePaise: 20_000,
     durationInHours: 1,
-    consultantProfile: { userId: "owner" },
+    expertProfile: { userId: "owner" },
   });
   plans.update.mockResolvedValue({ id: "plan-1", topics: [] });
   plans.updateMany.mockResolvedValue({ count: 1 });

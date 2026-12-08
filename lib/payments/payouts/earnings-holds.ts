@@ -61,12 +61,12 @@ interface Rail {
   ): Promise<number>;
   holdWhere(ids: string[]): Prisma.EarningsHoldWhereInput;
   holdRow(id: string):
-    | { consultantEarningsId: string }
+    | { expertEarningsId: string }
     | {
         organizationEarningsId: string;
       };
   idOf(hold: {
-    consultantEarningsId: string | null;
+    expertEarningsId: string | null;
     organizationEarningsId: string | null;
   }): string | null;
 }
@@ -100,9 +100,9 @@ function railOf(db: EarningsHoldDb, side: EarningsSide): Rail {
             data,
           })
         ).count,
-      holdWhere: (ids) => ({ consultantEarningsId: { in: ids } }),
-      holdRow: (id) => ({ consultantEarningsId: id }),
-      idOf: (h) => h.consultantEarningsId,
+      holdWhere: (ids) => ({ expertEarningsId: { in: ids } }),
+      holdRow: (id) => ({ expertEarningsId: id }),
+      idOf: (h) => h.expertEarningsId,
     };
   }
   return {
@@ -181,7 +181,7 @@ export async function placeEarningsHolds(
       sourceRef: hold.sourceRef,
       releasedAt: null,
     },
-    select: { consultantEarningsId: true, organizationEarningsId: true },
+    select: { expertEarningsId: true, organizationEarningsId: true },
   });
   const skip = new Set(already.map(rail.idOf));
   let pending = [...new Set(ids)].filter((id) => !skip.has(id));
@@ -262,7 +262,7 @@ export async function releaseEarningsHolds(
     },
     select: {
       id: true,
-      consultantEarningsId: true,
+      expertEarningsId: true,
       organizationEarningsId: true,
     },
   });
@@ -279,7 +279,7 @@ export async function releaseEarningsHolds(
 
   const stillHeld = await db.earningsHold.findMany({
     where: { ...rail.holdWhere(released), releasedAt: null },
-    select: { consultantEarningsId: true, organizationEarningsId: true },
+    select: { expertEarningsId: true, organizationEarningsId: true },
   });
   const blocked = new Set(stillHeld.map(rail.idOf));
   const free = released.filter((id) => !blocked.has(id));

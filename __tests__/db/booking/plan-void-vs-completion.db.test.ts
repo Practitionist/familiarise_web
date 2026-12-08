@@ -62,7 +62,7 @@ async function seedPlan(shape: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus,
         ...(completionStatus === "COMPLETED" && { completedAt: startsAt }),
       },
@@ -86,7 +86,7 @@ async function seedPlan(shape: {
   for (let k = 0; k < tranches; k++) {
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
         grossAmount: BigInt(100_000),
         platformFeePaise: BigInt(20_000),

@@ -41,7 +41,7 @@ const tx = {
           mentorshipPlan: {
             title: "Weekly",
             durationInMonths: 1,
-            consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
           },
         },
       },
@@ -283,14 +283,14 @@ describe("expert reliability strikes", () => {
     const db = { systemEvent: { create } } as never;
     await expect(
       recordExpertStrike(db, {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         cause: "PLATFORM_VOID",
         appointmentId: "appt-1",
         occurrenceIds: ["occ-1"],
       }),
     ).resolves.toBe(false);
     await recordExpertStrike(db, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       cause: "EXPERT_CANCEL",
       appointmentId: "appt-1",
       occurrenceIds: ["occ-1"],
@@ -367,7 +367,7 @@ describe("expert reliability strikes", () => {
   it("records the judged occurrence on a no-show strike", async () => {
     const create = jest.fn(async () => ({}));
     await recordExpertStrike({ systemEvent: { create } } as never, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       cause: "CONSULTANT_NO_SHOW",
       appointmentId: "appt-1",
       occurrenceIds: ["occ-new"],

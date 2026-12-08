@@ -90,7 +90,7 @@ function subscriptionDetail(over: {
   return {
     appointment: {
       id: "appt-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       organizationId: null,
       organization: null,
       deletedAt: null,
@@ -113,7 +113,7 @@ function subscriptionDetail(over: {
           pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -270,11 +270,11 @@ describe("consultee · COMPLETED subscription", () => {
     currentReviewable = [
       {
         appointmentId: "appt-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         title: "Comprehensive Subscription",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,
@@ -404,8 +404,8 @@ function hostedWebinarDetail(): TAppointmentDetail {
           title: "Expert Workshop Webinar",
           pricePaise: 0,
           priceCurrency: "INR",
-          consultantProfileId: "cp-1",
-          consultantProfile: {
+          expertProfileId: "cp-1",
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -494,7 +494,7 @@ function endedConsultationDetail(): TAppointmentDetail {
           title: "Career strategy",
           pricePaise: 150_000,
           priceCurrency: "INR",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),

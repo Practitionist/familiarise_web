@@ -10,48 +10,10 @@
  * mirrors the BOOKING journal (₹500 + 18% GST, default 20% fee).
  */
 
-const mockPostLedgerTxn = jest.fn();
-
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
-);
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
-}));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: jest.fn(),
-}));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: jest.fn(),
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(null),
-}));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletCredit: jest.fn(),
-}));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn().mockResolvedValue(undefined),
-}));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
-}));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
-  return {
-    recordSystemError,
-    recordSystemErrorSafe: recordSystemError,
-    recordSystemEventSafe: jest.fn().mockResolvedValue(undefined),
-  };
-});
-jest.mock("../../lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
-}));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-
+import {
+  mockPostLedgerTxn,
+  refundCascadeTx,
+} from "../fixtures/refund-cascade-world";
 import type { Posting } from "../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 
@@ -91,7 +53,7 @@ function paymentRow() {
       {
         id: "oe-1",
         organizationId: ORG,
-        consultantProfileId: null,
+        expertProfileId: null,
         role: "OWNER",
         grossAmountPaise: GROSS,
         platformFeePaise: FEE,
@@ -112,36 +74,13 @@ function paymentRow() {
 
 function txStub() {
   const payment = paymentRow();
-  return {
-    refund: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    payment: {
-      findUniqueOrThrow: jest.fn(async () => payment),
-      findUnique: jest.fn(async () => payment),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    expertEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
+  return refundCascadeTx(() => payment, {
     organizationEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue(null),
     },
-    organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-    expertPayout: { update: jest.fn().mockResolvedValue({}) },
-    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    overageEvent: { findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    paymentLeg: { upsert: jest.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
-    organization: { findUnique: jest.fn().mockResolvedValue(null) },
     recordingPurchase: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -149,7 +88,7 @@ function txStub() {
       findUnique: jest.fn().mockResolvedValue({ id: "dpp-1" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-  };
+  });
 }
 
 function postings(): Posting[] {

@@ -187,13 +187,13 @@ export async function moneyInFlightForUser(
     await Promise.all([
       db.expertPayout.count({
         where: {
-          consultantProfile: { userId },
+          expertProfile: { userId },
           status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
         },
       }),
       db.expertEarnings.count({
         where: {
-          consultantProfile: { userId },
+          expertProfile: { userId },
           status: {
             in: ["PENDING", "PENDING_TRUST", "HELD", "READY", "BATCHED"],
           },
@@ -348,7 +348,7 @@ export async function hostedBookingsForUser(
   if (!profile) return null;
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfileId: profile.id, status: "ACCEPTED" as const },
+      some: { expertProfileId: profile.id, status: "ACCEPTED" as const },
     },
   };
   const [open, sessionsUnderWay] = await Promise.all([
@@ -365,7 +365,7 @@ export async function hostedBookingsForUser(
             startsAt: { lt: now },
             appointment: {
               deletedAt: null,
-              webinar: { webinarPlan: { consultantProfileId: profile.id } },
+              webinar: { webinarPlan: { expertProfileId: profile.id } },
             },
           },
           {
@@ -646,7 +646,7 @@ async function cleanupUserRecordingsOnErasure(
           occurrence: {
             appointment: {
               appointmentType: {
-                in: ["CONSULTATION", "SUBSCRIPTION", "TRIAL"],
+                in: ["CONSULTATION", "MENTORSHIP", "TRIAL"],
               },
               OR: [
                 { participants: { some: liveParticipant(userId) } },
@@ -656,7 +656,7 @@ async function cleanupUserRecordingsOnErasure(
                       { requestedBy: { userId } },
                       {
                         consultationPlan: {
-                          consultantProfile: { userId },
+                          expertProfile: { userId },
                         },
                       },
                     ],
@@ -668,7 +668,7 @@ async function cleanupUserRecordingsOnErasure(
                       { requestedBy: { userId } },
                       {
                         mentorshipPlan: {
-                          consultantProfile: { userId },
+                          expertProfile: { userId },
                         },
                       },
                     ],
@@ -678,10 +678,10 @@ async function cleanupUserRecordingsOnErasure(
                   trial: {
                     OR: [
                       { learnerProfile: { userId } },
-                      { consultantProfile: { userId } },
+                      { expertProfile: { userId } },
                       {
                         mentorshipPlan: {
-                          consultantProfile: { userId },
+                          expertProfile: { userId },
                         },
                       },
                     ],
@@ -1026,7 +1026,7 @@ export async function readPublicFootprint(
   const reviewCount =
     (await db.expertReview?.count?.({
       where: {
-        OR: [{ learnerProfile: { userId } }, { consultantProfile: { userId } }],
+        OR: [{ learnerProfile: { userId } }, { expertProfile: { userId } }],
       },
     })) ?? 0;
   return {
@@ -1110,7 +1110,7 @@ export async function scrubUser(
   // #1771 row 5 — bank data is reference-only: the rzp ids stay for the
   // payout and TDS rows, and the vendor objects are deactivated after commit.
   const payoutAccounts = await prisma.payoutAccount.findMany({
-    where: { consultantProfile: { userId } },
+    where: { expertProfile: { userId } },
     select: { id: true, razorpayContactId: true, razorpayFundAccId: true },
   });
   const hasRazorpayWork =

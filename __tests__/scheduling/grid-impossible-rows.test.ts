@@ -11,28 +11,12 @@
  * one of them: rows coalesce on save, so it is painted on every day it covers.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $queryRaw: jest.fn(),
-    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
-    mentorship: { findFirst: jest.fn() },
-    appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
-  },
-}));
-
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn(async () => null),
-}));
-
 jest.mock("../../lib/appointments/report-anomalies", () => ({
   __esModule: true,
   scheduleAnomalyReport: jest.fn(),
 }));
 
+import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";

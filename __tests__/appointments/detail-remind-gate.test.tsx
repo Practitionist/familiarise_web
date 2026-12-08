@@ -57,7 +57,7 @@ const row = (
     id: "c-1",
     status: "APPROVED_PENDING_PAYMENT",
     pendingPaymentUrl: "https://rzp.io/l/abc",
-    consultationPlan: { consultantProfile: { id: "cp-1", userId: "u-cp" } },
+    consultationPlan: { expertProfile: { id: "cp-1", userId: "u-cp" } },
     requestedBy: {
       id: "ce-1",
       userId: "u-payer",

@@ -54,19 +54,19 @@ beforeEach(() => {
   m.expertReview.count.mockResolvedValue(0);
   (requireApiAuth as jest.Mock).mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
+      user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
     },
   });
 });
 
 describe("one requests-to-answer number", () => {
   it("badge, Home strip and NeedsYou all answer countRequestsToAnswer", async () => {
-    const count = await countRequestsToAnswer({ consultantProfileId: "cp-1" });
+    const count = await countRequestsToAnswer({ expertProfileId: "cp-1" });
     expect(count).toBe(5);
 
     const badge = await getInbox(
       new NextRequest(
-        "http://localhost/api/bookings/inbox?consultantProfileId=cp-1&countsOnly=1",
+        "http://localhost/api/bookings/inbox?expertProfileId=cp-1&countsOnly=1",
       ),
     );
     expect((await badge.json()).toAnswer).toBe(count);
@@ -84,7 +84,7 @@ describe("one requests-to-answer number", () => {
     await readConsultantNeedsYou("cp-1");
     expect(m.collaborator.count).toHaveBeenCalledWith({
       where: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         status: "PENDING",
         OR: [
           { collaboratorType: "WEBINAR", webinarPlan: { archivedAt: null } },
@@ -120,7 +120,7 @@ const LAPSED =
 
 describe("a move past its deadline is not a request to answer", () => {
   it("both counts exclude it, with one statement each", async () => {
-    await countRequestsToAnswer({ consultantProfileId: "cp-1" });
+    await countRequestsToAnswer({ expertProfileId: "cp-1" });
     expect(m.consultation.count).toHaveBeenCalledTimes(1);
     expect(m.mentorship.count).toHaveBeenCalledTimes(1);
     for (const model of [m.consultation, m.mentorship]) {
@@ -189,7 +189,7 @@ describe("countOpenRequestsForCap", () => {
     expect(consultation).toEqual({
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
-      consultationPlan: { consultantProfileId: "cp-1" },
+      consultationPlan: { expertProfileId: "cp-1" },
       requestedAt: { gte: new Date("2026-10-25T12:00:00Z") },
       NOT: { appointment: BEING_MOVED },
     });

@@ -28,16 +28,16 @@ export async function GET(
   }
   const user = await prisma.user.findUnique({
     where: { id: guard.userId },
-    select: { consultantProfileId: true, learnerProfileId: true },
+    select: { expertProfileId: true, learnerProfileId: true },
   });
   const key = caseKeyOf({ kind: "booking", id: appointmentId });
   const tree =
-    guard.access.role === "host" && user?.consultantProfileId
-      ? `/dashboard/consultant/${user.consultantProfileId}`
+    guard.access.role === "host" && user?.expertProfileId
+      ? `/dashboard/consultant/${user.expertProfileId}`
       : user?.learnerProfileId
         ? `/dashboard/consultee/${user.learnerProfileId}`
-        : user?.consultantProfileId
-          ? `/dashboard/consultant/${user.consultantProfileId}`
+        : user?.expertProfileId
+          ? `/dashboard/consultant/${user.expertProfileId}`
           : null;
   if (!tree) {
     return NextResponse.json(

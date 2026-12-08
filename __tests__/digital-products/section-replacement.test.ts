@@ -10,7 +10,7 @@
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_owner", consultantProfileId: "cp_owner" } },
+    session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -53,7 +53,7 @@ jest.mock("../../lib/prisma", () => {
       digitalProduct: {
         findFirst: async () => ({
           id: "dp_1",
-          consultantProfileId: "cp_owner",
+          expertProfileId: "cp_owner",
           organizationId: null,
           organization: null,
           slug: "course-1",

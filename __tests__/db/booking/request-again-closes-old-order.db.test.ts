@@ -462,7 +462,7 @@ describe("Request again closes the old order first", () => {
       data: {
         title: "Request again trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
         sessionDurationInHours: 1,
@@ -481,11 +481,11 @@ describe("Request again closes the old order first", () => {
     const waiting = await seedConsultee();
     const interest = await prisma.windowBackupInterest.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         userId: waiting.userId,
         windowStart: startsAt,
         windowEnd: new Date(startsAt.getTime() + 30 * 60_000),
-        planKind: "SUBSCRIPTION",
+        planKind: "MENTORSHIP",
       },
     });
 

@@ -271,13 +271,13 @@ DB-level backstop (#440): the `occurrence_no_confirmed_overlap` exclusion
 constraint (applied automatically by `npm run db:push`, which now chains
 `db:constraints`) rejects two CONFIRMED overlapping occurrences for one
 consultant at the database. Verify after any reset: a direct duplicate-window
-insert with `isTentative=false`, a set `consultantProfileId` and a null
+insert with `isTentative=false`, a set `expertProfileId` and a null
 `deletedAt` must fail with an exclusion violation. Three cases must succeed,
 and each is load-bearing: tentative inserts (the predicate requires
 `NOT isTentative`), back-to-back inserts (a half-open range does not overlap its
 neighbour), and soft-deleted inserts (#1694 exempts tombstones via
 `deletedAt IS NULL` so a cancelled time can be re-booked). A row with a **null**
-`consultantProfileId` is also outside the constraint entirely — that is the
+`expertProfileId` is also outside the constraint entirely — that is the
 reason the plan owner's profile is denormalized onto every webinar and class
 occurrence, and the reason a NULL there is a silent loss of protection rather
 than a neutral state.

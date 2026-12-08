@@ -131,7 +131,7 @@ function payment() {
     originalAmountPaise: 100_000,
     createdAt: new Date("2026-07-30T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: EXPERT },
+      expertProfile: { id: EXPERT },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },

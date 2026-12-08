@@ -35,7 +35,7 @@ async function planListPricePaise(
           })
         )?.pricePaise ?? null
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return (
         (
           await prisma.mentorshipPlan.findFirst({

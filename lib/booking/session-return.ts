@@ -65,7 +65,7 @@ const RETURN_SELECT = {
   appointmentId: true,
   startsAt: true,
   endsAt: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   completionStatus: true,
   isTentative: true,
   deletedAt: true,
@@ -86,7 +86,7 @@ const RETURN_SELECT = {
             select: {
               title: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -208,10 +208,8 @@ export async function returnSessionToPlan(args: {
               "This session can no longer be returned — it was moved, cancelled or already returned.",
             );
           }
-          if (occ.consultantProfileId) {
-            await stageNoticesForFreedWindows(tx, occ.consultantProfileId, [
-              occ,
-            ]);
+          if (occ.expertProfileId) {
+            await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
           }
 
           // The counter and the extension move together, so a plan is extended
@@ -234,7 +232,7 @@ export async function returnSessionToPlan(args: {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
 
-          const expert = sub.mentorshipPlan.consultantProfile?.user;
+          const expert = sub.mentorshipPlan.expertProfile?.user;
           const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";

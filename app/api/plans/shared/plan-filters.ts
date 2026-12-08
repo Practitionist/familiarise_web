@@ -92,7 +92,7 @@ type InsensitiveContains = { contains: string; mode: "insensitive" };
 type PlanSearchMatch =
   | { title: InsensitiveContains }
   | { description: InsensitiveContains }
-  | { consultantProfile: { user: { name: InsensitiveContains } } }
+  | { expertProfile: { user: { name: InsensitiveContains } } }
   | { topics: { some: { name: InsensitiveContains } } };
 
 /**
@@ -100,14 +100,14 @@ type PlanSearchMatch =
  * Prisma.WebinarPlanWhereInput and Prisma.ClassPlanWhereInput.
  */
 export interface PlanWhereClause {
-  consultantProfileId?: string;
+  expertProfileId?: string;
   language?: string;
   level?: string;
   pricePaise?: { gte?: number; lte?: number };
   /** Free-text search: a plan matches when any one of these does. */
   OR?: PlanSearchMatch[];
   topics?: { some: { id: { in: string[] } } };
-  consultantProfile?: { domainId: string };
+  expertProfile?: { domainId: string };
   visibility?: { in: OrgPlanVisibility[] };
   /** #catalog-archive — `null` keeps withdrawn plans out of public lists. */
   archivedAt?: null;
@@ -117,8 +117,8 @@ export interface PlanWhereClause {
 /** A verified, live owner, or none: an org may own a webinar or class plan. */
 type ListedOwner = {
   OR: [
-    { consultantProfile: null },
-    { consultantProfile: typeof publicExpertProfileWhere },
+    { expertProfile: null },
+    { expertProfile: typeof publicExpertProfileWhere },
   ];
 };
 
@@ -150,8 +150,8 @@ export function buildPlanWhereClause(
           AND: [
             {
               OR: [
-                { consultantProfile: null },
-                { consultantProfile: publicExpertProfileWhere },
+                { expertProfile: null },
+                { expertProfile: publicExpertProfileWhere },
               ],
             },
           ],
@@ -159,7 +159,7 @@ export function buildPlanWhereClause(
   };
 
   if (filters.consultantId) {
-    where.consultantProfileId = filters.consultantId;
+    where.expertProfileId = filters.consultantId;
   }
   if (filters.language) {
     where.language = filters.language;
@@ -185,7 +185,7 @@ export function buildPlanWhereClause(
     where.OR = [
       { title: match },
       { description: match },
-      { consultantProfile: { user: { name: match } } },
+      { expertProfile: { user: { name: match } } },
       { topics: { some: { name: match } } },
     ];
   }
@@ -196,7 +196,7 @@ export function buildPlanWhereClause(
     }
   }
   if (filters.domainId) {
-    where.consultantProfile = { domainId: filters.domainId };
+    where.expertProfile = { domainId: filters.domainId };
   }
 
   return where;
@@ -238,7 +238,7 @@ export async function isOwnerListView(
     reportSentryError(error, { subsystem: "plans", expected: true });
     return null;
   });
-  return session?.user?.consultantProfileId === filters.consultantId;
+  return session?.user?.expertProfileId === filters.consultantId;
 }
 
 /** A list filtered to one expert may be that expert's own view, so it is never shared. */

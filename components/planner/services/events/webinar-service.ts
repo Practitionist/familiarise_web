@@ -25,7 +25,7 @@ export class WebinarService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -60,7 +60,7 @@ export class WebinarService {
   ): Promise<WebinarEvent[]> {
     try {
       const params = new URLSearchParams({
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
 
       if (startDate && endDate) {
@@ -243,7 +243,7 @@ export class WebinarService {
       learningOutcomes: plan?.learningOutcomes,
       ...positioningPayload(plan ?? {}),
       topics: topicNames,
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       scheduledAt: scheduledAtDate,
       // #1527 — Save draft must never publish: the route defaults to SCHEDULED.
       ...eventStatusPayload(webinarData.status),

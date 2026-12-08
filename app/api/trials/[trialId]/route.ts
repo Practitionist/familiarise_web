@@ -114,8 +114,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
@@ -133,7 +132,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
             },
           },
         },
-        consultantProfile: {
+        expertProfile: {
           select: {
             ...consultantPublicScalars,
             user: {
@@ -189,7 +188,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     const isParty =
       trial.learnerProfileId === session.user.learnerProfileId ||
-      trial.consultantProfileId === session.user.consultantProfileId;
+      trial.expertProfileId === session.user.expertProfileId;
     const data = isStaffNonParty(session.user.role, isParty)
       ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
       : trial;
@@ -250,8 +249,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
@@ -262,7 +260,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             user: { select: { id: true, name: true, image: true } },
           },
         },
-        consultantProfile: {
+        expertProfile: {
           select: { id: true, user: { select: { id: true, name: true } } },
         },
         mentorshipPlan: true,
@@ -332,7 +330,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
       // Role-based transition guards
       const isTrialConsultant =
-        session.user.consultantProfileId === existingTrial.consultantProfileId;
+        session.user.expertProfileId === existingTrial.expertProfileId;
       const isTrialConsultee =
         session.user.learnerProfileId === existingTrial.learnerProfileId;
       const isPrivilegedUser = isPrivileged(session.user.role);
@@ -435,10 +433,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         afterCommit.push(async () => {
           const staged = await stageTrialCompletedNotices({
             trialId,
-            consultantUserId: existingTrial.consultantProfile.user.id,
+            consultantUserId: existingTrial.expertProfile.user.id,
             consulteeUserId: existingTrial.learnerProfile.user.id,
             consultantName:
-              existingTrial.consultantProfile.user.name || "Consultant",
+              existingTrial.expertProfile.user.name || "Consultant",
             consulteeName: existingTrial.learnerProfile.user.name || "User",
             planTitle: existingTrial.mentorshipPlan.title,
             mentorshipPlanId: existingTrial.mentorshipPlan.id,
@@ -457,7 +455,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // Handle cancellation
       if (status === TrialStatus.CANCELLED) {
         const userIds = [
-          existingTrial.consultantProfile.user.id,
+          existingTrial.expertProfile.user.id,
           existingTrial.learnerProfile.user.id,
         ].filter((id) => id !== session.user.id);
         const notice: TrialCancelNotice = {
@@ -469,8 +467,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             isPrivilegedUser,
             userIds,
           ),
-          consultantName:
-            existingTrial.consultantProfile.user.name || "Consultant",
+          consultantName: existingTrial.expertProfile.user.name || "Consultant",
           consulteeName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
@@ -652,7 +649,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               },
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: {
@@ -790,14 +787,13 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
       },
       include: {
-        consultantProfile: PROFILE_WITH_USER_SELECT,
+        expertProfile: PROFILE_WITH_USER_SELECT,
         learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
@@ -817,7 +813,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       privileged: isPrivileged(session.user.role),
       party:
         session.user.learnerProfileId === existingTrial.learnerProfileId ||
-        session.user.consultantProfileId === existingTrial.consultantProfileId,
+        session.user.expertProfileId === existingTrial.expertProfileId,
     });
     if (doorRefusal) return doorRefusal;
 
@@ -858,7 +854,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const isConsultantInitiated =
       session.user.learnerProfileId !== existingTrial.learnerProfileId;
     const isTrialExpert =
-      session.user.consultantProfileId === existingTrial.consultantProfileId;
+      session.user.expertProfileId === existingTrial.expertProfileId;
     const isLearner = !isConsultantInitiated;
     const staffCancel =
       isPrivileged(session.user.role) && !isTrialExpert && !isLearner;
@@ -869,13 +865,13 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         : "consultee";
     const isExpertCancel =
       isConsultantInitiated &&
-      session.user.consultantProfileId === existingTrial.consultantProfileId &&
+      session.user.expertProfileId === existingTrial.expertProfileId &&
       existingTrial.status === TrialStatus.SCHEDULED;
     const read = await readCancelClick(request);
     if (!read.ok) return read.response;
     const { click } = read;
     const noticeUserIds = [
-      existingTrial.consultantProfile.user.id,
+      existingTrial.expertProfile.user.id,
       existingTrial.learnerProfile.user.id,
     ].filter((id) => id !== session.user.id);
     const notice: TrialCancelNotice = {
@@ -887,7 +883,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         isPrivileged(session.user.role),
         noticeUserIds,
       ),
-      consultantName: existingTrial.consultantProfile.user.name || "Consultant",
+      consultantName: existingTrial.expertProfile.user.name || "Consultant",
       consulteeName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.mentorshipPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
@@ -926,7 +922,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
             select: { id: true },
           });
           await recordExpertStrike(tx, {
-            consultantProfileId: existingTrial.consultantProfileId,
+            expertProfileId: existingTrial.expertProfileId,
             cause: "EXPERT_CANCEL",
             appointmentId: cancelled.appointmentId,
             occurrenceIds: cancelledSessions.map((o) => o.id),
@@ -997,7 +993,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         id: trialId,
         consulteeUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.mentorshipPlan.title,
-        consultantName: existingTrial.consultantProfile.user.name,
+        consultantName: existingTrial.expertProfile.user.name,
         required: staffCancel
           ? "REFUND_FROM_STAFF_CANCEL"
           : "REFUND_FROM_HOST_CANCEL",

@@ -48,7 +48,7 @@ async function seedPaid(
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };
@@ -242,7 +242,7 @@ describe("a voided session whose verdict is not yet confirmed", () => {
       id: host.userId,
       role: "CONSULTANT",
       learnerProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       name: "Host",
     };
     const expert = await cancelRequest(booking.appointmentId);
@@ -298,7 +298,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
     const verdictAt = new Date(Date.now() - HOUR_MS);
@@ -381,7 +381,7 @@ describe("discount use on an unpaid end", () => {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
     return { booking, code, payment: booking.payment! };

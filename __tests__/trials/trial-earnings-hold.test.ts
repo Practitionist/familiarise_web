@@ -16,7 +16,7 @@ it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
     `${process.cwd()}/lib/payments/payouts/earnings-service.ts`,
     "utf8",
   );
-  expect(src).toContain('TRIAL: "SUBSCRIPTION"');
+  expect(src).toContain('TRIAL: "MENTORSHIP"');
   expect(src).toContain("appointment.trial?.mentorshipPlan");
   expect(src).toMatch(
     /const holdUntil = payment\.appointment\?\.trial\s*\? null/,
@@ -30,7 +30,7 @@ it("completion stamps only the rows still waiting", async () => {
     {
       expertEarnings: {
         updateMany,
-        findMany: jest.fn().mockResolvedValue([{ consultantProfileId: "cp" }]),
+        findMany: jest.fn().mockResolvedValue([{ expertProfileId: "cp" }]),
         findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
         aggregate: jest.fn().mockResolvedValue({
           _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
@@ -47,7 +47,7 @@ it("completion stamps only the rows still waiting", async () => {
   expect(call[0].where).toEqual({
     paymentId: "pay_trial",
     holdUntil: null,
-    consultantProfileId: "cp",
+    expertProfileId: "cp",
   });
   expect(call[0].data.holdUntil.getTime()).toBeGreaterThan(
     completedAt.getTime(),

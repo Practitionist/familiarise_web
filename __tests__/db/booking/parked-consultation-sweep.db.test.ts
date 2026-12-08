@@ -106,7 +106,7 @@ describe("the parked-consultation sweep", () => {
     });
     expect(released.completionStatus).toBe("CANCELLED");
     expect(await refundedPaise(booking.payment?.id ?? "")).toBe(PRICE);
-    expect(await strikesFor(host.consultantProfileId)).toBe(1);
+    expect(await strikesFor(host.expertProfileId)).toBe(1);
   });
 
   it("cancels 7 days after the park with no strike on a consultee-started move", async () => {
@@ -124,7 +124,7 @@ describe("the parked-consultation sweep", () => {
     });
     expect(row.status).toBe("CANCELLED");
     expect(await refundedPaise(booking.payment?.id ?? "")).toBe(PRICE);
-    expect(await strikesFor(host.consultantProfileId)).toBe(0);
+    expect(await strikesFor(host.expertProfileId)).toBe(0);
   });
 
   it("leaves a park whose newest failed restore is recent, whatever older ones exist", async () => {
