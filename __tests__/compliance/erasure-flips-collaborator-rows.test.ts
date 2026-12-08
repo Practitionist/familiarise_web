@@ -218,7 +218,7 @@ describe("DPDP erasure flips collaborator rows", () => {
           },
         },
         data: expect.objectContaining({
-          status: "FAILED",
+          status: "RETRY",
           attempts: 1,
           nextRetryAt: expect.any(Date),
         }),

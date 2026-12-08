@@ -332,7 +332,7 @@ async function pruneSecondaryRetentionPages(
   // Erasure rows stay with their request; an owed row is never a candidate.
   const settledRevocationWhere: Prisma.StreamRevocationOutboxWhereInput = {
     erasureRequestId: null,
-    status: "SUCCEEDED",
+    status: "SENT",
     completedAt: { lt: sentOutboxRetentionCutoff(now) },
   };
   const exportJobs = await mutateRetentionPage(

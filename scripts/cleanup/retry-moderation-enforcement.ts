@@ -44,6 +44,7 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 import { nextRetryAt } from "@/lib/retry/backoff";
+import { OUTBOX_DRAINABLE, OUTBOX_OWED } from "@/lib/outbox/status";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadlineShare,
@@ -148,7 +149,7 @@ function streamRevocationDueWhere(
   now: Date,
 ): Prisma.StreamRevocationOutboxWhereInput {
   return {
-    status: { in: ["PENDING", "FAILED"] },
+    status: { in: [...OUTBOX_DRAINABLE] },
     AND: [
       {
         OR: [
@@ -165,7 +166,7 @@ function vendorErasureDueWhere(
   now: Date,
 ): Prisma.VendorErasureOutboxWhereInput {
   return {
-    status: { in: ["PENDING", "FAILED"] },
+    status: { in: [...OUTBOX_DRAINABLE] },
     attempts: { lt: MAX_ATTEMPTS },
     OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
   };
@@ -483,12 +484,12 @@ async function recordErasureOutboxOutcome(params: {
     : nextRetryAt(attempts, now);
   const data = error
     ? {
-        status: "FAILED" as const,
+        status: gaveUp ? ("DEAD_LETTER" as const) : ("RETRY" as const),
         attempts,
         lastError: error,
         nextRetryAt: gaveUp ? null : retryAt,
       }
-    : { status: "SUCCEEDED" as const, attempts, completedAt: now };
+    : { status: "SENT" as const, attempts, completedAt: now };
   if (params.generation) {
     const { count } = await prisma.streamRevocationOutbox.updateMany({
       where: {
@@ -603,8 +604,8 @@ async function drainErasureRevocations(
 ): Promise<void> {
   if (!prisma.streamRevocationOutbox?.findMany) return;
   const now = new Date();
-  // #1593 — the outbox `scrubUser` writes inside its own transaction; a row
-  // is owed until SUCCEEDED, and FAILED rows wait out their backoff slot.
+  // The outbox `scrubUser` writes inside its own transaction; a row is owed
+  // until SENT, and RETRY rows wait out their backoff slot.
   const rows = await prisma.streamRevocationOutbox.findMany({
     where: streamRevocationDueWhere(now),
     select: {
@@ -743,11 +744,9 @@ async function finalizeCompletedErasureRequests(
   if (settledRequestIds.size === 0 || !prisma.erasureRequest) return;
   const now = new Date();
   for (const erasureRequestId of settledRequestIds) {
+    // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
     const pendingFilter = {
-      where: {
-        erasureRequestId,
-        status: { in: ["PENDING" as const, "FAILED" as const] },
-      },
+      where: { erasureRequestId, status: { in: [...OUTBOX_OWED] } },
     };
     const pendingStream =
       (await prisma.streamRevocationOutbox?.count?.(pendingFilter)) ?? 0;

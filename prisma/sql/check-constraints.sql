@@ -1402,6 +1402,38 @@ CREATE INDEX IF NOT EXISTS "NotificationOutbox_active_outbox_idx"
   WHERE "status" IN ('PENDING', 'RETRY');
 
 -- SPLIT
+-- An outbox row waiting for a retry always says when; a drainer that gave up writes DEAD_LETTER instead.
+ALTER TABLE "FailedEmail" DROP CONSTRAINT IF EXISTS "failed_email_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmail" ADD CONSTRAINT "failed_email_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" DROP CONSTRAINT IF EXISTS "failed_email_batch_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "FailedEmailBatch" ADD CONSTRAINT "failed_email_batch_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "NotificationOutbox" DROP CONSTRAINT IF EXISTS "notification_outbox_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "notification_outbox_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" DROP CONSTRAINT IF EXISTS "outbound_webhook_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "OutboundWebhookDelivery" ADD CONSTRAINT "outbound_webhook_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" DROP CONSTRAINT IF EXISTS "vendor_erasure_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "VendorErasureRetry" ADD CONSTRAINT "vendor_erasure_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+
+-- SPLIT
 -- A stamped refund-owed amount is positive; NULL means the full remaining balance.
 ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_refund_owed_paise_positive";
 -- SPLIT
@@ -1684,7 +1716,7 @@ ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_owne
 -- One open retry per revocation target; a settled row frees the key for the next revocation.
 CREATE UNIQUE INDEX IF NOT EXISTS "stream_revocation_retry_open_key"
   ON "StreamRevocationRetry" ("kind", "planId", "userId")
-  WHERE "erasureRequestId" IS NULL AND "status" <> 'SUCCEEDED';
+  WHERE "erasureRequestId" IS NULL AND "status" <> 'SENT';
 -- SPLIT
 -- Meeting.endedReason holds only MEETING_END_REASONS (lib/meetings/end-reasons.ts); NOT VALID skips the scan, so VALIDATE separately.
 -- Before VALIDATE, confirm SELECT DISTINCT "endedReason" FROM "Meeting" returns only these values or NULL.

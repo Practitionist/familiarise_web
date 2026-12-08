@@ -22,6 +22,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { OUTBOX_DELIVERED, OUTBOX_PARKED } from "@/lib/outbox/status";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { carriesMemberData } from "@/lib/enterprise/outbound-webhooks/event-types";
@@ -89,7 +90,7 @@ export async function POST(
       const requeued = await tx.webhookOutbox.updateMany({
         where: {
           id: deliveryId,
-          status: { in: ["SUCCESS", "FAILED", "DEAD_LETTER"] },
+          status: { in: [...OUTBOX_DELIVERED, ...OUTBOX_PARKED] },
         },
         // Reset attempt counters + clear retry slot so the worker
         // treats this as a fresh PENDING row at the next tick.

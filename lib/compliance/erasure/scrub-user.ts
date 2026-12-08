@@ -771,13 +771,13 @@ async function settleVendorErasureOutbox(
       where: whereKey,
       data: error
         ? {
-            status: "FAILED",
+            status: "RETRY",
             attempts: { increment: 1 },
             lastError: error,
             nextRetryAt: nextRetryAt(nextAttempt, now),
           }
         : {
-            status: "SUCCEEDED",
+            status: "SENT",
             attempts: { increment: 1 },
             completedAt: new Date(),
           },
@@ -902,12 +902,12 @@ async function settlePrincipalStreamErasure(
         },
         data: principalError
           ? {
-              status: "FAILED",
+              status: "RETRY",
               attempts: 1,
               lastError: principalError,
               nextRetryAt: nextRetryAt(1, now),
             }
-          : { status: "SUCCEEDED", attempts: 1, completedAt: new Date() },
+          : { status: "SENT", attempts: 1, completedAt: new Date() },
       })
       .catch((error_) =>
         reportSentryError(error_, {
@@ -1448,12 +1448,12 @@ export async function scrubUser(
         },
         data: error
           ? {
-              status: "FAILED",
+              status: "RETRY",
               attempts: 1,
               lastError: error,
               nextRetryAt: nextRetryAt(1, now),
             }
-          : { status: "SUCCEEDED", attempts: 1, completedAt: new Date() },
+          : { status: "SENT", attempts: 1, completedAt: new Date() },
       })
       .catch((caught) =>
         reportSentryError(caught, {

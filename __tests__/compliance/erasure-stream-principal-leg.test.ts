@@ -135,7 +135,7 @@ describe("DPDP erasure Stream principal leg", () => {
         },
       },
       data: {
-        status: "SUCCEEDED",
+        status: "SENT",
         attempts: 1,
         completedAt: expect.any(Date),
       },
@@ -156,7 +156,7 @@ describe("DPDP erasure Stream principal leg", () => {
         },
       },
       data: {
-        status: "FAILED",
+        status: "RETRY",
         attempts: 1,
         lastError: "Stream 429 rate limit",
         nextRetryAt: expect.any(Date),

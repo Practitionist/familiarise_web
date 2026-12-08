@@ -61,6 +61,14 @@ writes real rows in a rolled-back transaction, never temporary stand-ins. A
 live database may still hold it. Record:
 `docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
 
+A sidecar predicate on an enum column names that enum's labels, so a value
+rename has to change the sidecar in the same commit: Postgres refuses
+`WHERE "status" <> 'SUCCEEDED'` on an `OutboxStatus` column with "invalid input
+value for enum", and a `CREATE ... IF NOT EXISTS` never rewrites an existing
+object's predicate. The six outbox tables also carry a
+`*_retry_has_due_time` CHECK, so a `RETRY` row always has a `nextRetryAt`.
+Record: `docs/decisions/2026-12-08-outbox-status-unification.md`.
+
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
 
