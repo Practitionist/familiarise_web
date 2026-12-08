@@ -133,7 +133,7 @@ export function isOccupiedByLiveAppointment(
     moves?.rescheduleRequests === 0 &&
     moves.occurrences === 0
   ) {
-    const kind = appointment.consultation ? "CONSULTATION" : "SUBSCRIPTION";
+    const kind = appointment.consultation ? "CONSULTATION" : "MENTORSHIP";
     return new Date(request.requestedAt) >= requestHoldCutoff(kind, now);
   }
   return true;

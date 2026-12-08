@@ -101,7 +101,7 @@ it.each([
 
 it.each<[CheckoutInput["appointmentType"], "REQUEST" | "INSTANT", object]>([
   ["CONSULTATION", "INSTANT", slot],
-  ["SUBSCRIPTION", "REQUEST", {}],
+  ["MENTORSHIP", "REQUEST", {}],
   ["WEBINAR", "REQUEST", { eventId: "event-1" }],
   ["CLASS", "REQUEST", { eventId: "event-1" }],
 ])(

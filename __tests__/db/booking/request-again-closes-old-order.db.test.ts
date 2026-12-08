@@ -485,7 +485,7 @@ describe("Request again closes the old order first", () => {
         userId: waiting.userId,
         windowStart: startsAt,
         windowEnd: new Date(startsAt.getTime() + 30 * 60_000),
-        planKind: "SUBSCRIPTION",
+        planKind: "MENTORSHIP",
       },
     });
 

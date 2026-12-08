@@ -134,7 +134,7 @@ describe("recordings timeline", () => {
 
   it("lists every past session, the next upcoming one, and counts the rest", () => {
     const rows = timelineRows(
-      view("SUBSCRIPTION", [
+      view("MENTORSHIP", [
         slot(3, "upcoming"),
         slot(1, "recorded"),
         slot(2, "not_recorded"),
@@ -157,7 +157,7 @@ describe("recordings timeline", () => {
       until: "2027-10-09T00:00:00.000Z",
     });
     expect(
-      header("SUBSCRIPTION", [slot(1, "recorded"), slot(2, "upcoming")]),
+      header("MENTORSHIP", [slot(1, "recorded"), slot(2, "upcoming")]),
     ).toEqual({ kind: "SUBSCRIPTION_ACTIVE" });
     expect(
       retentionText(
@@ -190,7 +190,7 @@ describe("recordings timeline", () => {
     expect(facts("CLASS", two)).toBe(
       "Your batch 2026-10-01 – 2026-10-04 · 2 sessions",
     );
-    expect(facts("SUBSCRIPTION", two)).toBe("Started 2026-10-01 · 2 sessions");
+    expect(facts("MENTORSHIP", two)).toBe("Started 2026-10-01 · 2 sessions");
     expect(facts("TRIAL", [slot(1, "recorded")])).toBe("2026-10-01");
   });
 

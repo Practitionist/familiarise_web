@@ -496,7 +496,7 @@ async function requestReschedule(
           const derivedType = appointment.consultation
             ? "CONSULTATION"
             : appointment.mentorship
-              ? "SUBSCRIPTION"
+              ? "MENTORSHIP"
               : appointment.webinar
                 ? "WEBINAR"
                 : appointment.class
@@ -556,7 +556,7 @@ async function requestReschedule(
             (releasableFrom as string[]).includes(s.completionStatus),
           );
           const isPerSessionReschedule =
-            derivedType === "SUBSCRIPTION" &&
+            derivedType === "MENTORSHIP" &&
             Boolean(slotIds && slotIds.length > 0);
           const slotsToReschedule = isPerSessionReschedule
             ? liveOccurrences.filter((s) => slotIds?.includes(s.id))
@@ -1270,10 +1270,10 @@ async function requestReschedule(
         );
 
         const appointmentType = consultation
-          ? "consultation"
+          ? "CONSULTATION"
           : trial
-            ? "trial"
-            : "subscription";
+            ? "TRIAL"
+            : "MENTORSHIP";
 
         // Earliest of the times asked for, while they are still on offer.
         const proposedAt =

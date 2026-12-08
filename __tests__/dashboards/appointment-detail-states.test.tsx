@@ -90,7 +90,7 @@ function subscriptionDetail(over: {
   return {
     appointment: {
       id: "appt-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       organizationId: null,
       organization: null,
       deletedAt: null,
@@ -274,7 +274,7 @@ describe("consultee · COMPLETED subscription", () => {
         consultantName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         title: "Comprehensive Subscription",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,

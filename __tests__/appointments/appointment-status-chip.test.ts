@@ -21,7 +21,7 @@ function chip(
 describe("appointmentStatusChip", () => {
   it.each([
     ["CONSULTATION", "APPROVED"],
-    ["SUBSCRIPTION", "APPROVED"],
+    ["MENTORSHIP", "APPROVED"],
     ["TRIAL", "SCHEDULED"],
   ] as const)("a booked %s (%s) reads Confirmed", (kind, status) => {
     expect(chip({ kind, status })).toBe("Confirmed");

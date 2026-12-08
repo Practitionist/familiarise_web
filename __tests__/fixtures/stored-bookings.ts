@@ -130,7 +130,7 @@ export function storedPaidPlanAwaitingTimes() {
     mentorshipPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
   };
   const appointment = wrapper({
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     mentorshipId: "s-1",
     occurrences: [],
     payment: [payment("paid")],

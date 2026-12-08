@@ -137,7 +137,7 @@ describe("only INR plans can reach a charge", () => {
   it("is called by the approval-payment path, not only by direct checkout", () => {
     // A behavioural test would need the whole booking graph; this asserts the
     // call site exists, which is the thing that regressed. Both branches of
-    // calculateAmount (CONSULTATION and SUBSCRIPTION) must be covered.
+    // calculateAmount (CONSULTATION and MENTORSHIP) must be covered.
     const src = readRepoFile("lib/payments/operations/approval-payment.ts");
     const calls = src.match(/validatePlanCurrency\(/g) ?? [];
     expect(calls.length).toBeGreaterThanOrEqual(2);

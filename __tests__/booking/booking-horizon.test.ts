@@ -91,7 +91,7 @@ describe("the buyer's doors", () => {
       checkoutSchema.safeParse(body("CONSULTATION", atHorizon)).success,
     ).toBe(true);
     expect(
-      checkoutSchema.safeParse(body("SUBSCRIPTION", pastHorizon)).success,
+      checkoutSchema.safeParse(body("MENTORSHIP", pastHorizon)).success,
     ).toBe(true);
   });
 

@@ -348,7 +348,7 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         disputes: [],
         user: { name: "Priya Shah" },
         appointment: {
-          appointmentType: "SUBSCRIPTION",
+          appointmentType: "MENTORSHIP",
           consultation: null,
           mentorship: { mentorshipPlan: { title: "Weekly coaching" } },
           webinar: null,

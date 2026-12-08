@@ -169,8 +169,7 @@ function headerRetention(
         r.shared === null &&
         r.keptUntil?.kind === "WHILE_ACTIVE",
     );
-  if (kind === "SUBSCRIPTION" && running)
-    return { kind: "SUBSCRIPTION_ACTIVE" };
+  if (kind === "MENTORSHIP" && running) return { kind: "SUBSCRIPTION_ACTIVE" };
   if (kind === "CLASS" && running) return { kind: "CLASS_RUNNING" };
   return dominantLabel(rows);
 }

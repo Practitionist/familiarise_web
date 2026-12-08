@@ -15,7 +15,7 @@ import { documentDates, type DocumentDates } from "./document-dates";
 
 export type DocumentPartyRole = "learner" | "expert";
 
-export type DocumentBookingKind = "CONSULTATION" | "SUBSCRIPTION" | "TRIAL";
+export type DocumentBookingKind = "CONSULTATION" | "MENTORSHIP" | "TRIAL";
 
 interface PartyPerson {
   userId: string;
@@ -174,7 +174,7 @@ export function toDocumentBooking(
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(s.status);
     core = {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       title: s.mentorshipPlan.title,
       terminal,
       terminalAt: terminal

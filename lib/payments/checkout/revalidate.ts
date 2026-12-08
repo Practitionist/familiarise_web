@@ -39,7 +39,7 @@ export interface OrgFundingContext {
   organizationId: string;
   callerMembershipId: string;
   programAssignmentId: string | null;
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   billingAccountId: string | null;
 }
 
@@ -378,7 +378,7 @@ export async function revalidateInsideLock(
         }
         break;
       }
-      case "SUBSCRIPTION": {
+      case "MENTORSHIP": {
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
           // FIX: Fetch plan to get consultant user ID for filtering

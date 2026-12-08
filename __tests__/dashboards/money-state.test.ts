@@ -49,8 +49,8 @@ const slot = (isTentative: boolean, startsAt = IN_4D) => ({
 const base = (
   over: Partial<BookingPresentationInput>,
 ): BookingPresentationInput => ({
-  appointmentType: "SUBSCRIPTION",
-  request: { status: "PENDING", kind: "SUBSCRIPTION", requestedAt: PAST },
+  appointmentType: "MENTORSHIP",
+  request: { status: "PENDING", kind: "MENTORSHIP", requestedAt: PAST },
   occurrences: [slot(true)],
   payments: [],
   refunds: [],
@@ -62,7 +62,7 @@ const base = (
   ...over,
 });
 
-const req = (status: string) => ({ status, kind: "SUBSCRIPTION" });
+const req = (status: string) => ({ status, kind: "MENTORSHIP" });
 const paid = [pay("SUCCEEDED", 708_000)];
 const confirmed = [slot(false)];
 

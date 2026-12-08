@@ -67,7 +67,7 @@ const orderMinted = {
   }),
 };
 const checkoutData = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
 } as CheckoutInput;
 

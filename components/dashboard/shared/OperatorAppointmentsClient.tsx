@@ -50,6 +50,11 @@ import {
 
 type Appointment = StaffAppointment;
 
+/** The row's lowercase wire label as the `AppointmentsType` value: "subscription" is MENTORSHIP. */
+export function appointmentTypeOf(type: string): string {
+  return type === "subscription" ? "MENTORSHIP" : type.toUpperCase();
+}
+
 const getTypeIcon = (type: string) => {
   switch (type.toLowerCase()) {
     case "consultation":
@@ -81,7 +86,7 @@ export function staffStatusLine(appointment: StaffAppointment): string {
 function staffBookingStatus(appointment: StaffAppointment) {
   return bookingStatus(
     {
-      kind: appointment.type.toUpperCase(),
+      kind: appointmentTypeOf(appointment.type),
       status: appointment.status.toUpperCase(),
       source: appointment.bookingSource,
       paid: appointment.payment?.status === "SUCCEEDED",
@@ -155,7 +160,7 @@ async function fetchAppointments(
 ): Promise<StaffAppointmentsPayload> {
   const params = new URLSearchParams();
   params.set("page", args.page.toString());
-  if (args.type !== "all") params.set("type", args.type.toUpperCase());
+  if (args.type !== "all") params.set("type", appointmentTypeOf(args.type));
   if (args.status !== "all") params.set("status", args.status);
   if (args.search) params.set("search", args.search);
   const response = await fetch(`/api/staff/appointments?${params}`);

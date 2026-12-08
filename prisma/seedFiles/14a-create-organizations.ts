@@ -601,7 +601,7 @@ async function seedIit(params: {
       type: ProgramType.CREDIT_POOL,
       name: "IIT Student Coaching Pool",
       status: ProgramStatus.ACTIVE,
-      coveredPlanTypes: ["CONSULTATION", "SUBSCRIPTION"],
+      coveredPlanTypes: ["CONSULTATION", "MENTORSHIP"],
       creditPoolConfig: {
         create: {
           cycle: "MONTHLY",

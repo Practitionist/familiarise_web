@@ -94,12 +94,15 @@ export async function fetchPendingPayments(
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
  */
 function rowPresentation(payment: PendingPayment, viewerZone: string) {
+  // The wire label "subscription" is the MENTORSHIP appointment type.
+  const appointmentType =
+    payment.type === "subscription" ? "MENTORSHIP" : payment.type.toUpperCase();
   return deriveBookingPresentation(
     {
-      appointmentType: payment.type.toUpperCase(),
+      appointmentType,
       request: {
         status: "APPROVED_PENDING_PAYMENT",
-        kind: payment.type.toUpperCase(),
+        kind: appointmentType,
         requestedAt: payment.approvedAt,
       },
       occurrences: [],

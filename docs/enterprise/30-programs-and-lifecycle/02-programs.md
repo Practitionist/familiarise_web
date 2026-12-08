@@ -53,7 +53,7 @@ erDiagram
 
 ## Counting model — engagements, not bookings, not slots
 
-The cap on a `LicensedSeatConfig` is denominated in engagements, where one engagement is one `Appointment` row, that is, one calendar occurrence regardless of its duration. Counting this way avoids two failure modes. Counting whole bookings would under-charge multi-session plans, because a 12-call SUBSCRIPTION purchased once at signup would burn a single cap unit and let the remaining eleven escape — the bug that issue #710 fixed. Counting slots, on the other hand, is commercially incoherent, because orgs do not sell "8 slots per cycle", they sell occurrences, and per-occurrence price is governed separately by `priceCapPerEngagementPaise`. The table below shows how each plan type maps onto cap units.
+The cap on a `LicensedSeatConfig` is denominated in engagements, where one engagement is one `Appointment` row, that is, one calendar occurrence regardless of its duration. Counting this way avoids two failure modes. Counting whole bookings would under-charge multi-session plans, because a 12-call MENTORSHIP purchased once at signup would burn a single cap unit and let the remaining eleven escape — the bug that issue #710 fixed. Counting slots, on the other hand, is commercially incoherent, because orgs do not sell "8 slots per cycle", they sell occurrences, and per-occurrence price is governed separately by `priceCapPerEngagementPaise`. The table below shows how each plan type maps onto cap units.
 
 | Plan type            | Cap units consumed                 | Debited at      |
 | -------------------- | ---------------------------------- | --------------- |
@@ -61,7 +61,7 @@ The cap on a `LicensedSeatConfig` is denominated in engagements, where one engag
 | 4-hour CONSULTATION  | 1 (price cap polices the duration) | checkout        |
 | WEBINAR (any length) | 1                                  | checkout        |
 | 8-week CLASS         | 8 (one per class day enrolment)    | checkout        |
-| 12-call SUBSCRIPTION | 1 per consultant allocation (lazy) | slot allocation |
+| 12-call MENTORSHIP   | 1 per consultant allocation (lazy) | slot allocation |
 
 The term **engagement** was picked to avoid collision with BetterAuth
 `Session` and Stream's `Meeting` (which is a video-call record,
@@ -87,7 +87,7 @@ flowchart TD
 
 The counter increment + ledger twin are written atomically in one transaction; see [concurrency & idempotency](01-concurrency-and-idempotency.md). `CREDIT_POOL` programs apply the same shape with the cap denominated in credits (1 credit = ₹1) — the meter is `consumedPaise` against `creditBudgetPerCycle × 100`. The pre-checkout preview (`lib/payments/billing/overage-preview.ts`, route `GET /api/organizations/[orgId]/checkout/overage-preview`) is **advisory only** — it reuses the same `computeOverageForBooking` mapper over the assignment's _current_ usage so preview and the checkout recorder can't drift, then the authoritative `OverageEvent` is persisted at checkout. The `base`/`surcharge` split lives on the `OverageEvent` (`marginalPaise == basePaise + surchargePaise + GST on the surcharge`); the CHARGE_MEMBER timeout wall (14 days → `FAILED`) is the [timeout cron](01-concurrency-and-idempotency.md).
 
-> **SUBSCRIPTION lazy debit.** SUBSCRIPTION engagements debit at slot-allocation time (`recordSubscriptionAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` subscription meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleSubscriptionAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
+> **MENTORSHIP lazy debit.** MENTORSHIP engagements debit at slot-allocation time (`recordSubscriptionAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` subscription meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleSubscriptionAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
 
 ### The `OverageEvent` charge-status machine
 
@@ -369,7 +369,7 @@ The rate-card snapshot columns mirror the ones on
 `OrganizationEarnings` (see `booking-to-earnings`). Settlement
 reconciliation compares these two snapshots to detect drift.
 
-`paymentId` is `@unique` — one row per Payment. For SUBSCRIPTION's
+`paymentId` is `@unique` — one row per Payment. For MENTORSHIP's
 lazy allocation pattern, `recordBookingUtilization()` upserts and
 _increments_ `engagementsConsumed` on subsequent allocations rather
 than inserting a new row. The append-only `UsageLedgerEntry` still

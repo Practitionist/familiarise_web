@@ -1,5 +1,6 @@
 "use client";
 
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { useMemo } from "react";
 import Link from "next/link";
 import { ChevronRight, CreditCard } from "lucide-react";
@@ -45,8 +46,7 @@ const dayFormat = (timeZone: string) =>
     timeZone,
   });
 
-const typeLabel = (type: string | null) =>
-  type ? type.charAt(0) + type.slice(1).toLowerCase() : null;
+const typeLabel = (type: string | null) => (type ? planTypeTitle(type) : null);
 
 interface Row {
   payment: ConsulteePaymentRow;

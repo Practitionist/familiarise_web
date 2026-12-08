@@ -1,3 +1,4 @@
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { TAppointment } from "@/types/appointment";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -123,7 +124,7 @@ export const getConsumeeName = (
       return (
         appointment.consultation?.requestedBy?.user?.name ?? "Unknown User"
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return appointment.mentorship?.requestedBy?.user?.name ?? "Unknown User";
     case "TRIAL":
       return appt.trial?.learnerProfile?.user?.name ?? "Unknown User";
@@ -167,7 +168,7 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
         appointment.consultation?.requestedBy?.user?.image ??
         "/placeholder-user.jpg"
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return (
         appointment.mentorship?.requestedBy?.user?.image ??
         "/placeholder-user.jpg"
@@ -198,9 +199,7 @@ export const getAppointmentTypeAndPlan = (
   if (!appointment?.appointmentType) return "Unknown Type";
   const appt = appointment as AppointmentWithTrial;
 
-  const type =
-    appointment.appointmentType.charAt(0) +
-    appointment.appointmentType.slice(1).toLowerCase();
+  const type = planTypeTitle(appointment.appointmentType);
   let plan = "Unknown Plan";
 
   switch (appointment.appointmentType) {
@@ -208,7 +207,7 @@ export const getAppointmentTypeAndPlan = (
       plan =
         appointment.consultation?.consultationPlan?.title ?? "Unknown Plan";
       break;
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       plan = appointment.mentorship?.mentorshipPlan?.title ?? "Unknown Plan";
       break;
     case "TRIAL":
@@ -473,7 +472,7 @@ export const getTodayAppointments = (
     // Only expand subscriptions and classes by slot
     // Consultations and webinars keep all slots together as one event
     if (
-      appointment.appointmentType === "SUBSCRIPTION" ||
+      appointment.appointmentType === "MENTORSHIP" ||
       appointment.appointmentType === "CLASS"
     ) {
       return liveSlots.map((slot) => ({
@@ -520,7 +519,7 @@ export const getUpcomingAppointments = (
   const filteredAppointments = withLiveSlots.filter((appointment) => {
     // For multi-slotted appointments (subscription and class)
     if (
-      (appointment.appointmentType === "SUBSCRIPTION" &&
+      (appointment.appointmentType === "MENTORSHIP" &&
         appointment.mentorship) ||
       (appointment.appointmentType === "CLASS" && appointment.class)
     ) {
@@ -558,7 +557,7 @@ export const groupRecurringAppointments = (
     let groupKey = "";
 
     if (
-      appointment.appointmentType === "SUBSCRIPTION" &&
+      appointment.appointmentType === "MENTORSHIP" &&
       appointment.mentorship
     ) {
       groupKey = `subscription-${appointment.mentorship.id}`;

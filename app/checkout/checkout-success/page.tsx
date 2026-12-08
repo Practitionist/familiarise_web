@@ -71,7 +71,7 @@ const CONFIRMED_COPY: Partial<
       "Your payment has been processed successfully and your trial session is confirmed.",
     nextSteps: "You can find the session and its join link on your dashboard.",
   },
-  SUBSCRIPTION: {
+  MENTORSHIP: {
     title: "Subscription Activated!",
     description:
       "Your payment has been processed successfully and your subscription is active.",

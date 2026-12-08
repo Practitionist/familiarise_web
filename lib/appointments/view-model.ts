@@ -10,7 +10,7 @@ import type { BookingStatusFacts, OpenRescheduleInput } from "./booking-status";
  */
 
 export type AppointmentKind =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS" | "TRIAL";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS" | "TRIAL";
 
 /**
  * `waiting` (consultee: awaiting the expert's approval) and `inRequests`

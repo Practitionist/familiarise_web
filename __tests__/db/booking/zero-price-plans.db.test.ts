@@ -74,7 +74,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
 
 /** A subscription checkout body starting the plan's window `days` out. */
 const subscriptionCheckout = (planId: string, days: number) => ({
-  appointmentType: "SUBSCRIPTION" as const,
+  appointmentType: "MENTORSHIP" as const,
   planId,
   schedulingPeriodStartsAt: futureAt(days, 0).toISOString(),
   paymentGateway: "RAZORPAY" as const,
