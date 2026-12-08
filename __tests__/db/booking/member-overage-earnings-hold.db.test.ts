@@ -49,8 +49,7 @@ jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { handleCheckout } from "../../../lib/payments/checkout";

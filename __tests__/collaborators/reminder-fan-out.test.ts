@@ -108,7 +108,11 @@ beforeEach(() => {
   // set inside one case is inherited by the next case in this file. The empty
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
 });
 
 it("reminds the attendee, the host and the accepted collaborator of a webinar", async () => {
@@ -187,7 +191,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
     .mockImplementation((name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
-        : fn(),
+        : fn({ signal: new AbortController().signal }),
     );
 
   const results = await Promise.allSettled([
@@ -202,7 +206,11 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(bell).not.toHaveBeenCalled();
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,
     reminders1h: 1,

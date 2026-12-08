@@ -43,6 +43,7 @@ import {
   startDeadline,
   startDeadlineShare,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
   type RunDeadline,
 } from "@/lib/cron/run-deadline";
 import {
@@ -1427,8 +1428,20 @@ export async function autoCompleteAppointments(opts?: {
   return withCronLock(
     "auto-complete-appointments",
     { failMode: "closed" },
-    () =>
-      autoCompleteAppointmentsUnlocked(maxParents, maxSlotOutcomes, deadlines),
+    ({ signal }) =>
+      autoCompleteAppointmentsUnlocked(maxParents, maxSlotOutcomes, {
+        ...deadlines,
+        pastDeadline: untilAborted(deadlines.pastDeadline, signal),
+        classesPastDeadline: untilAborted(
+          deadlines.classesPastDeadline,
+          signal,
+        ),
+        slotsPastDeadline: untilAborted(deadlines.slotsPastDeadline, signal),
+        confirmPastDeadline: untilAborted(
+          deadlines.confirmPastDeadline,
+          signal,
+        ),
+      }),
   );
 }
 

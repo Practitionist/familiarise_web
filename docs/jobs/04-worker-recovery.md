@@ -225,17 +225,25 @@ is the read boundary; no charge, capture or refund is initiated by inspection.
 
 ## Failure boundaries and review evidence
 
-| Interruption or race                          | Durable fact / recovery                                                       |
-| --------------------------------------------- | ----------------------------------------------------------------------------- |
-| Death after export claim                      | PROCESSING remains; the next eligible stale reclaim changes the attempt token |
-| Death after upload, before READY              | Exact artifact owner survives and eventually deletes the unpublished object   |
-| Old attempt finishes after reclaim            | Conditional finalization loses; separate upload path preserves the new bytes  |
-| Publication transaction fails                 | READY and its audit/outbox do not partially commit                            |
-| Notification provider fails after publication | READY remains; existing notification/email relays retry their rows            |
-| Delete times out or presence read fails       | Owner stays eligible; no assertion that remote bytes were removed             |
-| Organization/job is deleted                   | Artifact owner remains independently until confirmed deletion                 |
-| Expiry commits and process dies before refund | Owed marker survives; refund relay continues with the same identity           |
-| Another flow wins a booking transition        | Expiry CAS loses and creates no new refund obligation                         |
+| Interruption or race                          | Durable fact / recovery                                                                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Death after export claim                      | PROCESSING remains; the next eligible stale reclaim changes the attempt token                                                                              |
+| Death after upload, before READY              | Exact artifact owner survives and eventually deletes the unpublished object                                                                                |
+| Old attempt finishes after reclaim            | Conditional finalization loses; separate upload path preserves the new bytes                                                                               |
+| Publication transaction fails                 | READY and its audit/outbox do not partially commit                                                                                                         |
+| Notification provider fails after publication | READY remains; existing notification/email relays retry their rows                                                                                         |
+| Delete times out or presence read fails       | Owner stays eligible; no assertion that remote bytes were removed                                                                                          |
+| Organization/job is deleted                   | Artifact owner remains independently until confirmed deletion                                                                                              |
+| Expiry commits and process dies before refund | Owed marker survives; refund relay continues with the same identity                                                                                        |
+| Another flow wins a booking transition        | Expiry CAS loses and creates no new refund obligation                                                                                                      |
+| A sweep's lease is taken over mid-run         | Its lease signal aborts; it stops before the next row or gateway call, rows done stay done, and the taker resumes from its own due predicate or checkpoint |
+
+A lost lease is a fence on starting work, not on finishing it: the row in flight
+when the signal aborts still completes, and its own conditional write (the row
+claim, the attempt token or the owed marker) is what keeps the taker from
+repeating its effect. `withCronLock` records `aborted: "lease-lost"` on the swept
+run row; the [job machinery catalog](03-job-machinery-catalog.md#21-the-lease-time-to-live-renewal-and-takeover)
+lists the cores and the one single-item run that does not read the signal.
 
 Mocked tests must exercise these interruptions through the actual core functions,
 including losing ownership and error paths. They do not establish deployed

@@ -205,9 +205,14 @@ jest.mock("../../lib/redis", () => ({
   checkRedisHealth: async () => true,
 }));
 const mockReadCheckpoint = jest.fn();
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
@@ -484,6 +489,63 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
   expect(run.retriedCount).toBe(1);
 });
 
+it("a staged payout whose lease is lost during the reference lookup is not re-sent, and stays as it was", async () => {
+  const before = mockCopy(mockPayout);
+  mockLease.controller = new AbortController();
+  listPayouts.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { entity: "collection", items: [] };
+  });
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(mockPayout).toEqual(before);
+});
+
+/** A takeover found by the transport after its egress setup: it throws the lease's reason and sends nothing. */
+const refuseAtTransport = (onRefuse: () => void = () => {}) =>
+  createPayout.mockImplementationOnce(
+    async (body: { signal?: AbortSignal }) => {
+      onRefuse();
+      mockLease.controller.abort();
+      body.signal?.throwIfAborted();
+      return { id: "pout_late" };
+    },
+  );
+
+it("a retry the transport refuses after a takeover keeps its attempt: at the last attempt it is sent next run, not parked", async () => {
+  mockPayout.retryCount = 1;
+  mockLease.controller = new AbortController();
+  refuseAtTransport();
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(mockPayout).toMatchObject({ providerPayoutId: null, retryCount: 1 });
+  age();
+  createPayout.mockResolvedValueOnce({ id: "pout_retry" });
+  await handleStuckPayouts();
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_retry",
+    retryCount: 2,
+    needsReconciliationAt: null,
+  });
+});
+
+it("a refused retry hands back only its own attempt: a retry that took the next one keeps it", async () => {
+  mockLease.controller = new AbortController();
+  // Another retry took the next attempt while this one was at the transport.
+  refuseAtTransport(() => (mockPayout.retryCount = 2));
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(mockPayout).toMatchObject({ providerPayoutId: null, retryCount: 2 });
+});
+
 describe("the retry passes the send gate", () => {
   it.each<[string, () => void]>([
     ["live payouts switched off", () => (mockLive = false)],
@@ -758,6 +820,25 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       }),
       expect.anything(),
     );
+  });
+
+  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+    approvedUnsent();
+    const lease = new AbortController();
+    // The takeover lands while the run awaits the TDS plan, between the claim and the send.
+    mockPlanTds.mockImplementationOnce(async () => lease.abort());
+
+    const results = await processApprovedPayouts({ signal: lease.signal });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(results).toEqual([
+      { payoutId: "po_1", success: false, skipped: true },
+    ]);
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
   });
 
   it("a shortfall found at the first send fails the payout and notifies", async () => {

@@ -19,7 +19,7 @@ jest.mock("@/lib/payments/billing/consumer-invoice", () => ({
     mockMint(args.paymentId),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => mockCapture(...a),
