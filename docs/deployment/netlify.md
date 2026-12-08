@@ -1210,22 +1210,24 @@ Because `@vercel/nft` only follows static `import`/`require` statements:
 
 Unlike Vercel Fluid Compute or an always-on Node server (which share one process and one connection pool across many concurrent requests), Netlify Functions run on standard AWS Lambda semantics: **1 concurrent request per warm container instance**, and a traffic burst of $N$ concurrent requests spins up $N$ separate Lambda containers.
 
-1. **Why `PG_POOL_MAX=1` is mandatory per Lambda instance:**
-   If each Lambda instance defaulted to `max: 10` connections in `pg-pool`, a burst of 15 Lambda containers would open 150 connections and immediately exhaust Supabase's transaction/session pooler limit. Therefore `lib/prisma.ts` sets `max: 1` (`PG_POOL_MAX=1`) in serverless environments.
+1. **Why the pool is exactly 1 per Lambda instance:**
+   If each Lambda instance defaulted to `max: 10` connections in `pg-pool`, a burst of 15 Lambda containers would open 150 connections and immediately exhaust Supabase's transaction pooler client limit, while a second connection in a one-request instance serves nothing. `lib/db/pool-size.ts` therefore derives `max: 1` whenever `onNetlify()` is true, with no environment variable needed. A `PG_POOL_MAX` other than 1 on Netlify throws at module load (and fails the build when the build sees it), so a value copied from another host cannot boot. Other hosts get their own size from the same table; see `docs/decisions/2026-12-08-pg-pool-runtime-contract.md`.
 2. **The Interactive Transaction Deadlock (`#1270`, `#1435`):**
-   With `PG_POOL_MAX=1`, when your code enters an interactive transaction:
+   With a pool of 1, when your code enters an interactive transaction:
    ```typescript
    await prisma.$transaction(async (tx) => {
      await tx.appointment.update(...);
-     // ❌ FATAL DEADLOCK under PG_POOL_MAX=1:
-     // Calling the global `prisma` client inside `tx` tries to check out a 2nd
-     // connection from the 1-connection pool, waiting until the 30s pool timeout!
+     // ❌ Wrong on every host, and a stall on a pool of 1:
+     // the global `prisma` client runs outside the transaction (it cannot see the
+     // update above and is not rolled back with it), and it waits for a 2nd
+     // connection that the open transaction holds, failing after the 3 s connect
+     // timeout (PG_CONNECT_TIMEOUT_MS) with "timeout exceeded when trying to connect".
      await someHelperThatUsesGlobalPrisma();
    });
    ```
-   **Rule:** Every helper called inside `prisma.$transaction(async (tx) => ...)` **must** accept `tx: Prisma.TransactionClient = prisma` and run its queries on `tx`, never on the global `prisma` singleton.
+   **Rule:** Every helper called inside `prisma.$transaction(async (tx) => ...)` **must** accept `tx: Prisma.TransactionClient = prisma` and run its queries on `tx`, never on the global `prisma` singleton. The rule is first about correctness, then about the pool: a larger pool on another host only moves the stall to the moment that many transactions do it at once.
 3. **Avoid Unbounded `Promise.all` Query Fan-Out (`#1117`, `#1540`):**
-   With `PG_POOL_MAX=1`, firing `await Promise.all([q1, q2, ..., q12])` on the same Lambda instance executes all 12 queries **serially** over the single connection (12 × 65 ms Singapore-to-Mumbai RTT = ~780 ms). Combine independent reads into a single SQL query / Prisma `include` or cap concurrency.
+   With a pool of 1, firing `await Promise.all([q1, q2, ..., q12])` on the same Lambda instance executes all 12 queries **serially** over the single connection (12 × 65 ms Singapore-to-Mumbai RTT = ~780 ms). Combine independent reads into a single SQL query / Prisma `include` or cap concurrency.
 4. **Sequence Additive Schema Migrations Before Branch Builds (`#1724`):**
    Because one Supabase database serves `dev` and `prod` and static/ISR routes prerender against the live database during `next build`, any PR that adds a new Prisma column (`ConsultantProfile.bookingMode`) will fail its Netlify deploy preview build with `P2022: The column does not exist` unless the additive `ALTER TABLE ... ADD COLUMN` migration is applied to the database first.
 
@@ -1470,6 +1472,7 @@ The following approaches were previously tested or deployed on Netlify and have 
 
 - **Default `preloadEntriesOnStart: true` & `appDocumentPreloading: true` on Serverless (`#1124`, `#1972`)**: Next.js 15 defaults both flags to `true`, which caused `NextNodeServer` (running with `minimalMode: false` under `@netlify/plugin-nextjs` v5) to eagerly `webpackRequire` all 606 routes on every cold Lambda start — stalling the event loop for 20–34s and eventually crossing Node 22's 512 MB V8 old-space heap cap (`504 Inactivity Timeout`). Permanently disabled in `next.config.mjs` and guarded by `__tests__/lib/next-config-preload.test.ts`.
 - **Scheduled Keep-Warm Pinger (`netlify/functions/keep-warm.mts` & `KEEP_WARM_CONCURRENCY`)**: Previously ran every 4 minutes (3 parallel pings = 32,400 invocations/month against `/api/perf/probe-bare`) to keep 3 Next.js Lambda containers warm while `#1124`'s cold-start stall was misattributed to AWS Lambda `ap-southeast-1` container provisioning. Both `netlify/functions/keep-warm.mts` and `__tests__/maintenance/keep-warm.test.ts` were permanently deleted in PR `#1972` once disabling `preloadEntriesOnStart` reduced cold starts across 12-way bursts to `0.97–1.90s` (guarded by `__tests__/lib/next-config-preload.test.ts`).
+- **`PG_POOL_MAX` as a Required Netlify Variable**: `lib/prisma.ts` used to require `PG_POOL_MAX` on Netlify but accepted any integer of 1 or more, and every other host silently fell back to pg's default of 10. Superseded by the runtime-derived pool size in `lib/db/pool-size.ts` (exactly 1 on Netlify, a bounded range elsewhere, throw rather than clamp).
 - **2048 MB Per-Function Memory Overrides in `netlify.toml`**: Tested via A/B deployment to mitigate cold-instance stalls; raising Lambda memory to 2048 MB doubled GB-hour billing without preventing `NextNodeServer`'s 606-route preload stall.
 - **Standalone Background Function for Ledger Reconciliation (`netlify/functions/reconcile-ledgers-background.mts`)**: Previously used a 15-minute Netlify Background Function with multi-step database cursors (`advanceReconcileRun`, `ReconcileCursorState`) because row-by-row JS reconciliation timed out at the ~26 s edge cap (and Background Functions silently do not run on deploy previews). Superseded by rewriting `runLedgerReconciliation` (`scripts/reconcile/reconcile-ledgers.ts`) into 5 set-based SQL `GROUP BY` queries that complete in milliseconds inside standard Route Handlers (`/api/cleanup/reconcile-ledgers` and `/api/admin/reconcile-ledgers`).
 - **41 Standalone Per-Job GitHub Actions Cron YAML Files & 50 `/api/cleanup/<job>/route.ts` Route Wrappers**: Previously each scheduled sweep had its own `.github/workflows/<job>.yml` file, `jobs/<domain>/<job>.ts` wrapper, and individual `/api/cleanup/<job>/route.ts` folder. Consolidated into a single dynamic route (`app/api/cleanup/[job]/route.ts` backed by `lib/cron/cleanup-registry.ts`), and `netlify/functions/cron-tick.mts` for every schedule. (The three tiered GitHub Actions workflows that followed `cron-intra-day.yml`, `cron-daily.yml` and `cron-weekly.yml` were later deleted.)
