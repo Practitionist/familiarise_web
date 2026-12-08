@@ -87,7 +87,7 @@ async function pausedSince(
 ): Promise<Date | null> {
   const last = await tx.bookingStatusHistory.findFirst({
     where: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: subscriptionId,
       reason: { in: Object.values(PLAN_FREEZE_MARK) },
     },
@@ -105,7 +105,7 @@ async function markPlan(
 ): Promise<void> {
   await tx.bookingStatusHistory.create({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: plan.id,
       appointmentId: plan.appointmentId,
       organizationId: plan.organizationId,

@@ -120,7 +120,7 @@ export function orgStatusLabel(status: string): string {
 
 export const SESSION_TYPE_LABEL: Record<AppointmentsType, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription session",
+  MENTORSHIP: "Subscription session",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial session",
@@ -130,7 +130,7 @@ export const COVERED_PLAN_TYPE_LABEL: Record<CoveredPlanType, string> = {
   CONSULTATION: "Consultation",
   CLASS: "Class",
   WEBINAR: "Webinar",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
 };
 
 export const ORG_AUDIT_CATEGORY_LABEL: Record<OrgAuditCategory, string> = {

@@ -324,7 +324,7 @@ async function freezeSubscription(
     buildCancellationNotification({
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
       participantIds: subscription.requestedBy?.user?.id
         ? [subscription.requestedBy.user.id]

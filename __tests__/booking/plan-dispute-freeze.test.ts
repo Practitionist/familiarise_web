@@ -214,7 +214,7 @@ describe("the plan's half of a dispute verdict", () => {
     });
     expect(writeMark).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        entity: "SUBSCRIPTION",
+        entity: "MENTORSHIP",
         entityId: "sub-1",
         reason: "PAYMENT_DISPUTE_RESUMED",
         createdAt: NOW,

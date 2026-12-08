@@ -126,7 +126,7 @@ export interface CheckoutErrorRecovery {
  * state, the totals and the payment controls.
  */
 export interface CheckoutPlanAdapter {
-  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "SUBSCRIPTION";
+  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION" | "MENTORSHIP";
   isLoading: boolean;
   /** A load or staleness error shown in place of the page. */
   error: string | null;

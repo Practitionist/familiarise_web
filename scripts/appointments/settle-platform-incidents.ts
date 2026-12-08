@@ -361,7 +361,7 @@ async function stepFor(remedy: DueRemedy): Promise<Step> {
     case "CLASS_EXISTING":
       return { kind: "done" };
     case "TRIAL_REOFFER":
-    case "SUBSCRIPTION_EXTEND":
+    case "MENTORSHIP_EXTEND":
       return { kind: "applied", count: await applyInTx(remedy) };
     case "REFUND_AT_DUE":
     case "REFUND_NOW":
@@ -382,7 +382,7 @@ function applyInTx(remedy: DueRemedy): Promise<number> {
     if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
       await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
     }
-    if (remedy.kind === "SUBSCRIPTION_EXTEND" && appt.mentorshipId) {
+    if (remedy.kind === "MENTORSHIP_EXTEND" && appt.mentorshipId) {
       await extendPlanForIncident(tx, appt.mentorshipId, now);
     }
     return count;

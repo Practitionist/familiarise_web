@@ -646,7 +646,7 @@ async function cleanupUserRecordingsOnErasure(
           occurrence: {
             appointment: {
               appointmentType: {
-                in: ["CONSULTATION", "SUBSCRIPTION", "TRIAL"],
+                in: ["CONSULTATION", "MENTORSHIP", "TRIAL"],
               },
               OR: [
                 { participants: { some: liveParticipant(userId) } },

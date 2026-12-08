@@ -41,7 +41,7 @@ export function extractOverlapTitleAndParticipant(
         title: appt.consultation?.consultationPlan?.title || "Consultation",
         with: appt.consultation?.requestedBy?.user?.name || undefined,
       };
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return {
         title: appt.mentorship?.mentorshipPlan?.title || "Subscription",
         with: appt.mentorship?.requestedBy?.user?.name || undefined,

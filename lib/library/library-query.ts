@@ -19,7 +19,7 @@ export type LibraryScope = "mine" | "everyone";
 
 export const LIBRARY_KINDS = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",
@@ -28,7 +28,7 @@ export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   TRIAL: "Trial",
   WEBINAR: "Webinar",
   CLASS: "Class",

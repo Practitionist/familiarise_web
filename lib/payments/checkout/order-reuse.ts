@@ -93,7 +93,7 @@ export function slotRunWindow(
 /** The buyer's checkout target: the same item is the same buyer, scope, gateway and booking. */
 export interface OpenOrderTarget {
   userId: string;
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   planId: string;
   eventId?: string;
   organizationId: string | null;
@@ -211,7 +211,7 @@ export function openOrderTargetOf(
           },
         }
       : {}),
-    ...(appointmentType === "SUBSCRIPTION"
+    ...(appointmentType === "MENTORSHIP"
       ? {
           schedulingPeriod: resolvedSchedulingPeriod ?? requestedPeriod,
           // No start, or one already past, is clamped by resolvePlanStart to the request's clock.
@@ -264,7 +264,7 @@ async function classifyOpenOrders(
     case "CONSULTATION":
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       planScope = { mentorship: { mentorshipPlanId: params.planId } };
       break;
     case "WEBINAR":
@@ -380,7 +380,7 @@ async function classifyOpenOrders(
         continue;
       }
     }
-    if (params.appointmentType === "SUBSCRIPTION") {
+    if (params.appointmentType === "MENTORSHIP") {
       const reqPeriod = params.schedulingPeriod ?? null;
       // Subscription windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted

@@ -88,7 +88,7 @@ import {
 
 const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
   trial: "TRIAL",

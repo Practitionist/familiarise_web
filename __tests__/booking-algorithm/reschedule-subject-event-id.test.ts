@@ -65,7 +65,7 @@ function subscriptionDetail(): TAppointmentDetail {
   return {
     appointment: {
       id: "appt-sub-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [
         {
           id: "slot-s1",

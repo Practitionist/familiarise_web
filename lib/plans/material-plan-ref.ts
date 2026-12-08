@@ -9,7 +9,7 @@ import { batchLabel, scopeLabel, scopeOf } from "./material-scope";
  */
 
 export type MaterialPlanType =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export interface MaterialPlanRefInput {
   consultationPlan?: { id: string; title: string } | null;
@@ -38,7 +38,7 @@ export function resolveMaterialPlanRef(
     return {
       planId: material.mentorshipPlan.id,
       title: material.mentorshipPlan.title,
-      planType: "SUBSCRIPTION",
+      planType: "MENTORSHIP",
     };
   }
   if (material.webinarPlan) {

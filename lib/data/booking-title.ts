@@ -40,7 +40,7 @@ export interface BookingRef {
 
 const REMOVED_TITLE: Record<AppointmentsType, string> = {
   CONSULTATION: "Consultation (record removed)",
-  SUBSCRIPTION: "Subscription (record removed)",
+  MENTORSHIP: "Subscription (record removed)",
   WEBINAR: "Webinar (record removed)",
   CLASS: "Class (record removed)",
   TRIAL: "Trial (record removed)",

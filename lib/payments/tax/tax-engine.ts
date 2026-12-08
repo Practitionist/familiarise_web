@@ -146,7 +146,7 @@ export function appointmentTypeToServiceType(
 ): ServiceType {
   switch (appointmentType) {
     case "CONSULTATION":
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return "CONSULTING";
     case "WEBINAR":
     case "CLASS":

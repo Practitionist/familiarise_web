@@ -33,7 +33,7 @@ function subscriptionDetail(
   return {
     appointment: {
       id: "appt-sub-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences,
       consultation: null,
       mentorship: {

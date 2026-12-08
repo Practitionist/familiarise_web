@@ -12,7 +12,7 @@ export type ConsulteeDestructiveAction =
 
 /** Reschedule is 1:1 only — group events are organiser-managed. A trial moves once per side. */
 export function consulteeMayReschedule(kind: AppointmentKind): boolean {
-  return kind === "CONSULTATION" || kind === "SUBSCRIPTION" || kind === "TRIAL";
+  return kind === "CONSULTATION" || kind === "MENTORSHIP" || kind === "TRIAL";
 }
 
 /** The booking state a move starts from: a confirmed trial, or an approved request. */
@@ -31,7 +31,7 @@ export function consulteeDestructiveAction(
 ): ConsulteeDestructiveAction {
   switch (kind) {
     case "CONSULTATION":
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return "cancel-booking";
     case "TRIAL":
       return "cancel-trial";

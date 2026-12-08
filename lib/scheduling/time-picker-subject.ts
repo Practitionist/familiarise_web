@@ -145,7 +145,7 @@ export function buildRescheduleSubject(
           eventId: appointment.consultation?.id ?? undefined,
         };
       }
-      case "SUBSCRIPTION": {
+      case "MENTORSHIP": {
         const plan = appointment.mentorship?.mentorshipPlan;
         const subscription = appointment.mentorship;
         return {
@@ -195,7 +195,7 @@ export function buildRescheduleSubject(
           sessionDurationInHours: plan?.sessionDurationInHours ?? undefined,
           eventType: "class",
           eventId: classEvent?.id ?? undefined,
-          // Same clamp as SUBSCRIPTION; a class is the other recurring shape.
+          // Same clamp as MENTORSHIP; a class is the other recurring shape.
           allowedStart: classEvent?.schedulingPeriodStartsAt
             ? new Date(classEvent.schedulingPeriodStartsAt)
             : undefined,

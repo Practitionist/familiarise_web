@@ -242,7 +242,7 @@ export const LIVE_OCCUPANCY_READ = {
  * (`holdingSince`), from the same window.
  */
 export function requestHoldCutoff(
-  kind: "CONSULTATION" | "SUBSCRIPTION",
+  kind: "CONSULTATION" | "MENTORSHIP",
   now: Date,
 ): Date {
   const releasesAt = requestHoldDeadline(kind, now) ?? now;
@@ -277,7 +277,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
     },
   };
-  const unanswered = (kind: "CONSULTATION" | "SUBSCRIPTION") => ({
+  const unanswered = (kind: "CONSULTATION" | "MENTORSHIP") => ({
     status: AppointmentStatus.PENDING,
     bookingSource: BookingSource.REQUEST_SUBMITTED,
     requestedAt: { lt: requestHoldCutoff(kind, now) },
@@ -321,7 +321,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
-      { mentorship: unanswered("SUBSCRIPTION"), ...notBeingMoved },
+      { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
     ],
   };
 }

@@ -83,7 +83,7 @@ const SESSION_ROWS = [
 function subscriptionAppointment() {
   return {
     id: APPOINTMENT_ID,
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     occurrences: SESSION_ROWS,
     consultation: null,
@@ -157,7 +157,7 @@ function makeMockTx() {
 
 function post(body: Record<string, unknown>) {
   return new Request(
-    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=SUBSCRIPTION`,
+    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=MENTORSHIP`,
     {
       method: "POST",
       body: JSON.stringify(body),

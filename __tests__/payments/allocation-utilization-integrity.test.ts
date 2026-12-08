@@ -1,7 +1,7 @@
 /**
  * Allocation-time org metering must resolve the same assignment checkout does.
  *
- * SUBSCRIPTION is the only event type whose engagements are debited lazily, at
+ * MENTORSHIP is the only event type whose engagements are debited lazily, at
  * allocation rather than at checkout, so `recordSubscriptionAllocationCap`
  * re-resolves the ProgramAssignment itself. It re-implemented checkout's
  * resolver but dropped `status: "ACTIVE"` (#1132), so a ROLLED / CLOSED /

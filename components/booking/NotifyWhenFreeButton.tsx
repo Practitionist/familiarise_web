@@ -21,7 +21,7 @@ export interface BackupWindowRequest {
   consultantProfileId: string;
   windowStart: string;
   windowEnd: string;
-  planKind: "CONSULTATION" | "SUBSCRIPTION";
+  planKind: "CONSULTATION" | "MENTORSHIP";
   planId?: string | null;
 }
 

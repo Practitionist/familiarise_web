@@ -244,7 +244,7 @@ const COVERED_PLAN_TYPE_OPTIONS = [
   { value: "CLASS", label: "Class", description: "Group classes" },
   { value: "WEBINAR", label: "Webinar", description: "Live webinars" },
   {
-    value: "SUBSCRIPTION",
+    value: "MENTORSHIP",
     label: "Subscription",
     description: "Recurring plans",
   },

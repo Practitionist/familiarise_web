@@ -166,7 +166,7 @@ describe("buildCallSettingsOverride & isAwaitingHostGoLive", () => {
       },
       ...qualitySettings,
     };
-    for (const appointmentType of ["CONSULTATION", "SUBSCRIPTION", "TRIAL"]) {
+    for (const appointmentType of ["CONSULTATION", "MENTORSHIP", "TRIAL"]) {
       expect(build(appointmentType, 4500)).toEqual({
         ...pairSettings,
         limits: { max_duration_seconds: 4500 },

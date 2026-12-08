@@ -252,7 +252,7 @@ async function resolveSubscriptionTranches(
 const RATE_CARD_PLAN_TYPE: Record<AppointmentType, CoveredPlanType | null> = {
   CONSULTATION: "CONSULTATION",
   WEBINAR: "WEBINAR",
-  SUBSCRIPTION: "SUBSCRIPTION",
+  MENTORSHIP: "MENTORSHIP",
   CLASS: "CLASS",
   // No plan-typed rate card covers a file sale; it settles on the org default.
   DIGITAL_PRODUCT: null,
@@ -264,7 +264,7 @@ const RATE_CARD_PLAN_TYPE: Record<AppointmentType, CoveredPlanType | null> = {
  * The only link a settling payment has to a `Contract` is the org-funded one:
  * `BookingUtilization` (unique on `paymentId`) → `ProgramAssignment` →
  * `Program` → `Contract`. A marketplace or self-funded booking has no contract
- * at all, and a SUBSCRIPTION meters its utilization at slot-allocation time,
+ * at all, and a MENTORSHIP meters its utilization at slot-allocation time,
  * which is after settlement, so it has none yet either. Both cases resolve
  * null and fall through to org scope.
  *
@@ -479,18 +479,18 @@ async function resolveOrgSplit(
 // ============================================
 
 const APPOINTMENT_TYPE_NORMALIZE: Record<
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS" | "TRIAL",
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS" | "TRIAL",
   AppointmentType
 > = {
   CONSULTATION: "CONSULTATION",
-  SUBSCRIPTION: "SUBSCRIPTION",
+  MENTORSHIP: "MENTORSHIP",
   WEBINAR: "WEBINAR",
   CLASS: "CLASS",
-  TRIAL: "SUBSCRIPTION",
+  TRIAL: "MENTORSHIP",
 };
 
 const rawEarningsAppointmentTypeSchema = z
-  .enum(["CONSULTATION", "SUBSCRIPTION", "WEBINAR", "CLASS", "TRIAL"])
+  .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"])
   .transform((t): AppointmentType => APPOINTMENT_TYPE_NORMALIZE[t])
   .catch("CONSULTATION");
 
@@ -1266,7 +1266,7 @@ export async function planEarningsForPayment(
         };
 
   const tranches =
-    splits.length === 0 && appointmentType === "SUBSCRIPTION"
+    splits.length === 0 && appointmentType === "MENTORSHIP"
       ? await resolveSubscriptionTranches(db, payment.appointmentId)
       : null;
 
@@ -1391,7 +1391,7 @@ async function resolveEffectiveTranches(
   if (preplanned !== null && preplanned !== undefined) {
     return preplanned.tranches;
   }
-  if (appointmentType === "SUBSCRIPTION") {
+  if (appointmentType === "MENTORSHIP") {
     return resolveSubscriptionTranches(tx, appointmentId);
   }
   return null;

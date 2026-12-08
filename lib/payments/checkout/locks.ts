@@ -79,12 +79,12 @@ export async function lockExpertPlanSales(
   try {
     return await lockRequestCap(
       consultantProfileId,
-      CHECKOUT_LOCK_TTL_MS.SUBSCRIPTION,
+      CHECKOUT_LOCK_TTL_MS.MENTORSHIP,
       lockBudget,
     );
   } catch (error) {
     if (error instanceof RequestCapBusyError) {
-      throw new EventCheckoutBusyError("SUBSCRIPTION");
+      throw new EventCheckoutBusyError("MENTORSHIP");
     }
     throw error;
   }
@@ -101,7 +101,7 @@ export async function lockExpertPlanSales(
 export async function getPlanDataForLock(
   data: CheckoutInput,
 ): Promise<{ expertProfile?: { id: string } }> {
-  // For CONSULTATION and SUBSCRIPTION, we need consultant profile ID for slot locking
+  // For CONSULTATION and MENTORSHIP, we need consultant profile ID for slot locking
   if (data.appointmentType === "CONSULTATION") {
     const plan = await prisma.consultationPlan.findUnique({
       where: { id: data.planId },
@@ -115,7 +115,7 @@ export async function getPlanDataForLock(
     return plan;
   }
 
-  if (data.appointmentType === "SUBSCRIPTION") {
+  if (data.appointmentType === "MENTORSHIP") {
     const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: data.planId },
       select: {
@@ -207,14 +207,14 @@ export async function acquireCheckoutLock(
 ): Promise<ApprovalLock | ApprovalLock[] | null> {
   const appointmentType = data.appointmentType;
 
-  // Strategy A: Slot-based locking (CONSULTATION + direct SUBSCRIPTION)
+  // Strategy A: Slot-based locking (CONSULTATION + direct MENTORSHIP)
   // FIX Bug #04: Use consultantProfileId (not userId) to match request-for-approval lock key
   if (data.startsAt && data.endsAt) {
     let consultantProfileId: string;
 
     if (
       appointmentType === "CONSULTATION" ||
-      appointmentType === "SUBSCRIPTION"
+      appointmentType === "MENTORSHIP"
     ) {
       consultantProfileId = planData.expertProfile!.id;
     } else {
@@ -255,7 +255,7 @@ export async function acquireCheckoutLock(
     );
   }
 
-  // Strategy B: Event-based locking (WEBINAR, CLASS, scheduling-period SUBSCRIPTION)
+  // Strategy B: Event-based locking (WEBINAR, CLASS, scheduling-period MENTORSHIP)
   if (appointmentType === "WEBINAR" || appointmentType === "CLASS") {
     if (!data.eventId) {
       throw new Error(`${appointmentType} checkout requires event ID`);
@@ -291,13 +291,13 @@ export async function acquireCheckoutLock(
     );
   }
 
-  // Scheduling period SUBSCRIPTION (no slots during checkout)
-  if (appointmentType === "SUBSCRIPTION" && data.schedulingPeriodStartsAt) {
+  // Scheduling period MENTORSHIP (no slots during checkout)
+  if (appointmentType === "MENTORSHIP" && data.schedulingPeriodStartsAt) {
     console.log(
       JSON.stringify({
         event: "checkout_lock_acquiring",
         type: "event-based",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: data.planId,
         timestamp: new Date().toISOString(),
       }),
@@ -399,7 +399,7 @@ export async function verifyPlanExistsInsideLock(
         select,
       });
       break;
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       plan = await tx.mentorshipPlan.findUnique({
         where: { id: planId },
         select,

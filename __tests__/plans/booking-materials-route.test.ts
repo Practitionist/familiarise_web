@@ -58,7 +58,7 @@ const classBooking = {
 const oneToOneBooking = {
   appointment: {
     id: "appt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     consultation: null,
     mentorship: {
