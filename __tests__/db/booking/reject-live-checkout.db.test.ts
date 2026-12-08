@@ -66,7 +66,7 @@ describe.each(["consultation", "subscription"] as const)(
         id: host.userId,
         role: "CONSULTANT",
         consultantProfileId: host.consultantProfileId,
-        consulteeProfileId: null,
+        learnerProfileId: null,
         name: "Host",
       };
 

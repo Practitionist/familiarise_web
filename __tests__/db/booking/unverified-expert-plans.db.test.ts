@@ -290,13 +290,13 @@ describe("an unverified expert's plans", () => {
     viewAs(null);
     mockSession.current = {
       id: learner.userId,
-      consulteeProfileId: learner.consulteeProfileId,
+      learnerProfileId: learner.learnerProfileId,
       consultantProfileId: null,
       role: "CONSULTEE",
     };
     const check = async (withPlan: boolean, expert = rejected) => {
       const query = new URLSearchParams({
-        consulteeProfileId: learner.consulteeProfileId,
+        learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
         ...(withPlan ? { subscriptionPlanId: plan.id } : {}),
       });
@@ -362,18 +362,18 @@ describe("an unverified expert's plans", () => {
         userId: member.userId,
         organizationId: org.id,
         role: "LEARNER",
-        consulteeProfileId: member.consulteeProfileId,
+        learnerProfileId: member.learnerProfileId,
       },
     });
     const checkAs = async (learner: typeof member) => {
       mockSession.current = {
         id: learner.userId,
-        consulteeProfileId: learner.consulteeProfileId,
+        learnerProfileId: learner.learnerProfileId,
         consultantProfileId: null,
         role: "CONSULTEE",
       };
       const query = new URLSearchParams({
-        consulteeProfileId: learner.consulteeProfileId,
+        learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
         subscriptionPlanId: plan.id,
       });

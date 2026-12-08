@@ -12,7 +12,7 @@ const session = {
   user: {
     id: "u-dual",
     role: "CONSULTANT",
-    consulteeProfileId: "cee-dual",
+    learnerProfileId: "cee-dual",
     consultantProfileId: "cp-dual",
   },
 };
@@ -181,7 +181,7 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cee-dual",
+        learnerProfileId: "cee-dual",
         consultantProfileId: state.planOwner,
         subscriptionPlanId: "plan-1",
         slot: pickedSlot,
@@ -215,7 +215,7 @@ it("an ORG_WORKSPACE-role user is gated on the learner profile too", async () =>
 });
 
 it("naming someone else's learner profile is still forbidden", async () => {
-  const res = await post({ consulteeProfileId: "cee-someone-else" });
+  const res = await post({ learnerProfileId: "cee-someone-else" });
   expect(res.status).toBe(403);
   expect(trialCreate).not.toHaveBeenCalled();
 });

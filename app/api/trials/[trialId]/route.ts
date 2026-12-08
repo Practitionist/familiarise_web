@@ -111,8 +111,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
                   consultantProfileId:
@@ -189,7 +188,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     }
 
     const isParty =
-      trial.consulteeProfileId === session.user.consulteeProfileId ||
+      trial.learnerProfileId === session.user.learnerProfileId ||
       trial.consultantProfileId === session.user.consultantProfileId;
     const data = isStaffNonParty(session.user.role, isParty)
       ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
@@ -248,8 +247,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
                   consultantProfileId:
@@ -336,7 +334,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       const isTrialConsultant =
         session.user.consultantProfileId === existingTrial.consultantProfileId;
       const isTrialConsultee =
-        session.user.consulteeProfileId === existingTrial.consulteeProfileId;
+        session.user.learnerProfileId === existingTrial.learnerProfileId;
       const isPrivilegedUser = isPrivileged(session.user.role);
 
       if (!isTrialConsultant && !isTrialConsultee && !isPrivilegedUser) {
@@ -540,7 +538,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           );
         }
 
-        if (subscription.requestedById !== existingTrial.consulteeProfileId) {
+        if (subscription.requestedById !== existingTrial.learnerProfileId) {
           return NextResponse.json(
             {
               error:
@@ -791,8 +789,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
                   consultantProfileId:
@@ -821,7 +818,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
       party:
-        session.user.consulteeProfileId === existingTrial.consulteeProfileId ||
+        session.user.learnerProfileId === existingTrial.learnerProfileId ||
         session.user.consultantProfileId === existingTrial.consultantProfileId,
     });
     if (doorRefusal) return doorRefusal;
@@ -861,7 +858,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     // is refunded in full (`consultantInitiatedPct`). Only the trial's own
     // expert cancelling a confirmed trial earns a strike; an operator does not.
     const isConsultantInitiated =
-      session.user.consulteeProfileId !== existingTrial.consulteeProfileId;
+      session.user.learnerProfileId !== existingTrial.learnerProfileId;
     const isTrialExpert =
       session.user.consultantProfileId === existingTrial.consultantProfileId;
     const isLearner = !isConsultantInitiated;

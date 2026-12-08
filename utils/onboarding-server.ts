@@ -292,7 +292,7 @@ async function upsertConsulteeProfile(
     create: { userId, ...scalarData },
     update: scalarData,
   });
-  return { consulteeProfileId: profile.id };
+  return { learnerProfileId: profile.id };
 }
 
 /**
@@ -423,7 +423,7 @@ async function upsertProfileByRole(
   tx: Tx,
 ): Promise<{
   consultantProfileId?: string;
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
 }> {
   switch (validatedBody.role) {
     case UserRole.CONSULTANT:
@@ -675,7 +675,7 @@ type OnboardingResult = {
   user?: {
     id: string;
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   };
   error?: string;
   verificationWarning?: string;
@@ -692,7 +692,7 @@ function onboardingResultUser(
   return {
     id: user.id,
     consultantProfileId: user.consultantProfileId,
-    consulteeProfileId: user.consulteeProfileId,
+    learnerProfileId: user.learnerProfileId,
   };
 }
 

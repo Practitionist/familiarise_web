@@ -82,7 +82,7 @@ const operator = {
   name: "Maria Brown",
   image: null,
   role: "STAFF",
-  consulteeProfileId: "cp_operator",
+  learnerProfileId: "cp_operator",
   consultantProfileId: null,
 } as unknown as User;
 const learnerUser = {
@@ -90,7 +90,7 @@ const learnerUser = {
   id: "u_learner",
   name: "Patrick Anderson",
   role: "CONSULTEE",
-  consulteeProfileId: "cp_learner",
+  learnerProfileId: "cp_learner",
 } as unknown as User;
 const learner = viewedPerson(staffRead);
 

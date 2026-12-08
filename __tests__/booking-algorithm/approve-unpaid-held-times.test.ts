@@ -86,7 +86,7 @@ jest.mock("../../lib/auth-helpers", () =>
     id: "u-expert",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   })),
 );
 jest.mock("../../lib/rate-limit", () => ({

@@ -31,7 +31,7 @@ export type CancelActorUser = {
   id: string;
   role?: string | null;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
 };
 
 /** Who is cancelling and on which side of the refund tiers they sit. */
@@ -111,8 +111,8 @@ export async function resolveCancelActor(
   // is the organiser's whole-event cancel.
   const isLearner =
     !!request &&
-    !!user.consulteeProfileId &&
-    user.consulteeProfileId === request.requestedById;
+    !!user.learnerProfileId &&
+    user.learnerProfileId === request.requestedById;
   const isParticipant = isPlanConsultant || isLearner || isHostOrgOperator;
 
   const isPrivilegedUser = isPrivileged(user.role);

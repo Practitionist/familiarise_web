@@ -40,7 +40,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own payment history");
     }

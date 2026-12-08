@@ -336,7 +336,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
   const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      requestedById: buyer.learnerProfileId,
       status: "CANCELLED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 3,

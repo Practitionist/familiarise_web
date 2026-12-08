@@ -52,7 +52,7 @@ describe("unverifiedUserPurgeWhere", () => {
     expect(where).toMatchObject({
       accounts: { every: { providerId: "credential" } },
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,
       orgWorkspaceProfileId: null,

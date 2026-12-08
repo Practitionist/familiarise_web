@@ -91,7 +91,7 @@ describe("unique violations by constraint (real Postgres)", () => {
     const consultation = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: (await seedConsultee()).consulteeProfileId,
+        requestedById: (await seedConsultee()).learnerProfileId,
         status: "PENDING",
       },
     });

@@ -108,13 +108,12 @@ export async function GET(
     // Check authorization: must be a participant or privileged
     const consultantProfileId =
       consultationData.consultationPlan?.consultantProfile?.id;
-    const consulteeProfileId = consultationData.requestedBy?.id;
+    const learnerProfileId = consultationData.requestedBy?.id;
     const isConsultant =
       !!consultantProfileId &&
       consultantProfileId === session.user.consultantProfileId;
     const isConsultee =
-      !!consulteeProfileId &&
-      consulteeProfileId === session.user.consulteeProfileId;
+      !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
@@ -271,7 +270,7 @@ export async function PATCH(
         session.user.consultantProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
-      existingConsultation.requestedById === session.user.consulteeProfileId;
+      existingConsultation.requestedById === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
