@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: {
@@ -73,7 +73,7 @@ import { SOLD_TERMS_DEFAULTS } from "../fixtures/booking.mockData";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: {
     findMany: jest.Mock;
     findUnique: jest.Mock;
@@ -150,7 +150,7 @@ const subscription = {
 const mockTx = {
   // The expert-standing read under a share lock; no row reads as standing.
   $queryRaw: jest.fn(async () => []),
-  subscription: {
+  mentorship: {
     findUnique: jest.fn().mockResolvedValue(subscription),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
@@ -207,7 +207,7 @@ beforeEach(() => {
   mockPrisma.$transaction.mockImplementation(
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
-  mockPrisma.subscription.findUnique.mockResolvedValue(subscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(subscription);
   mockPrisma.appointment.findMany.mockResolvedValue([wrapper]);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);

@@ -128,7 +128,7 @@ function planTx(
         },
       })),
     },
-    subscription: { updateMany },
+    mentorship: { updateMany },
     bookingStatusHistory: {
       findFirst: jest.fn(async () => world.mark ?? null),
       create: writeMark,

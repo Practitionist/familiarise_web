@@ -29,7 +29,7 @@ export default async function RequestRedirectPage({
   if (consultation?.consultationPlan.consultantProfileId === consultantId) {
     type = "consultation";
   } else {
-    const subscription = await prisma.subscription.findUnique({
+    const subscription = await prisma.mentorship.findUnique({
       where: { id: requestId },
       select: { subscriptionPlan: { select: { consultantProfileId: true } } },
     });

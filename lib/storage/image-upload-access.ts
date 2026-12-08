@@ -64,8 +64,8 @@ export async function canManagePlanImage(
       );
     case "subscription-plans":
       return (
-        (await prisma.subscriptionPlan.findUnique(ownerSelect))
-          ?.consultantProfile?.userId === userId
+        (await prisma.mentorshipPlan.findUnique(ownerSelect))?.consultantProfile
+          ?.userId === userId
       );
     case "digital-products": {
       const product = await prisma.digitalProduct.findUnique({

@@ -55,7 +55,7 @@ const refusal = (code: string) =>
 /** The rows a subscription checkout reads on the in-memory double. */
 const rows = {
   "user.findUnique": () => buyerRow(),
-  "subscriptionPlan.findUnique": () => plan,
+  "mentorshipPlan.findUnique": () => plan,
   "cancellationPolicy.findUnique": () => ({ id: "platform-policy" }),
 };
 const checkout = (userId = "buyer") =>
@@ -126,7 +126,7 @@ it("a second buyer of the same expert is checked only after the first commits", 
   });
   resetDouble({
     ...rows,
-    "subscription.create": async (args) => {
+    "mentorship.create": async (args) => {
       order.push("commit");
       if (committedHolds === 0) await firstCommitPaused;
       committedHolds += 1;
@@ -156,7 +156,7 @@ it("a pause flipped while the order is minted is refused by the commit, which to
   let paused = false;
   resetDouble({
     ...rows,
-    "subscriptionPlan.findUnique": () =>
+    "mentorshipPlan.findUnique": () =>
       paused
         ? {
             ...plan,
@@ -176,7 +176,7 @@ it("a pause flipped while the order is minted is refused by the commit, which to
     code: "NOT_ACCEPTING_BOOKINGS",
   });
   expect(createPaymentIntent).toHaveBeenCalledTimes(1);
-  expect(calls.some((c) => c.path === "subscription.create")).toBe(false);
+  expect(calls.some((c) => c.path === "mentorship.create")).toBe(false);
   expect(calls.find((c) => c.path === "payment.create")?.args).toMatchObject({
     data: { paymentIntent: "order_paused", paymentStatus: "EXPIRED" },
   });

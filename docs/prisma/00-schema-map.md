@@ -66,13 +66,13 @@ flowchart TD
     end
     subgraph Plans["Service Plans"]
         ConsultationPlan
-        SubscriptionPlan
+        MentorshipPlan
         WebinarPlan
         ClassPlan
     end
     subgraph Bookings["Bookings"]
         Consultation
-        Subscription
+        Mentorship
         Webinar
         Class
         Trial
@@ -335,7 +335,7 @@ erDiagram
     ConsultantProfile }o--o{ Tag : "tagged"
     ConsultantProfile ||--o{ ConsultantReview : "receives"
     Topic }o--o{ ConsultationPlan : "on plan"
-    Topic }o--o{ SubscriptionPlan : "on plan"
+    Topic }o--o{ MentorshipPlan : "on plan"
     Topic }o--o{ WebinarPlan : "on plan"
     Topic }o--o{ ClassPlan : "on plan"
 ```
@@ -430,7 +430,7 @@ erDiagram
         OrgPlanVisibility visibility
         datetime archivedAt
     }
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
         string consultantProfileId
         string organizationId
@@ -505,19 +505,19 @@ erDiagram
     }
 
     ConsultantProfile ||--o{ ConsultationPlan : "offers"
-    ConsultantProfile ||--o{ SubscriptionPlan : "offers"
+    ConsultantProfile ||--o{ MentorshipPlan : "offers"
     ConsultantProfile ||--o{ WebinarPlan : "offers"
     ConsultantProfile ||--o{ ClassPlan : "offers"
     Organization ||--o{ ConsultationPlan : "owns (optional)"
-    Organization ||--o{ SubscriptionPlan : "owns (optional)"
+    Organization ||--o{ MentorshipPlan : "owns (optional)"
     Organization ||--o{ WebinarPlan : "owns (optional)"
     Organization ||--o{ ClassPlan : "owns (optional)"
     ConsultationPlan ||--o{ PlanMaterial : "materials"
-    SubscriptionPlan ||--o{ PlanMaterial : "materials"
+    MentorshipPlan ||--o{ PlanMaterial : "materials"
     WebinarPlan ||--o{ PlanMaterial : "materials"
     ClassPlan ||--o{ PlanMaterial : "materials"
     ConsultationPlan ||--o{ PlanFaq : "faqs"
-    SubscriptionPlan ||--o{ PlanFaq : "faqs"
+    MentorshipPlan ||--o{ PlanFaq : "faqs"
     WebinarPlan ||--o{ PlanFaq : "faqs"
     ClassPlan ||--o{ PlanFaq : "faqs"
 ```
@@ -532,14 +532,14 @@ The two tables are deliberately kept separate rather than collapsed into one pol
 
 ```mermaid
 erDiagram
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
         string title
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
     }
-    SubscriptionContent {
+    MentorshipContent {
         string id
         string subscriptionPlanId
         string title
@@ -569,7 +569,7 @@ erDiagram
         float hoursAllotted
     }
 
-    SubscriptionPlan ||--o{ SubscriptionContent : "session outline"
+    MentorshipPlan ||--o{ MentorshipContent : "session outline"
     ClassPlan ||--o{ ClassContent : "session outline"
 ```
 
@@ -666,7 +666,7 @@ erDiagram
         CancellationReason cancellationReason
         datetime cancelledAt
     }
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
         string consultantProfileId
         int pricePaise
@@ -675,7 +675,7 @@ erDiagram
         int sessionsPerWeek
         int durationInMonths
     }
-    Subscription {
+    Mentorship {
         string id
         string subscriptionPlanId
         string requestedById
@@ -711,11 +711,11 @@ erDiagram
 
     LearnerProfile ||--o{ Consultation : "requests"
     ConsultationPlan ||--o{ Consultation : "booked under"
-    LearnerProfile ||--o{ Subscription : "requests"
-    SubscriptionPlan ||--o{ Subscription : "booked under"
+    LearnerProfile ||--o{ Mentorship : "requests"
+    MentorshipPlan ||--o{ Mentorship : "booked under"
     LearnerProfile ||--o{ Trial : "trial"
-    SubscriptionPlan ||--o{ Trial : "trialled"
-    Trial ||--o| Subscription : "converts to"
+    MentorshipPlan ||--o{ Trial : "trialled"
+    Trial ||--o| Mentorship : "converts to"
 ```
 
 `Consultation.agreedPricePaise` and `Trial.agreedPricePaise` hold the price (paise, `BigInt`) the request was made at. They are nullable: a null row predates the column and reads the plan. The sidecar CHECKs `consultation_agreed_price_valid` and `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql` require a price of at least 0 when set. The length is not stored; it is read from the session the booking holds. The rules and readers are in [Booking schema reference](../booking/21-schema-reference.md).
@@ -806,7 +806,7 @@ erDiagram
         string id
         AppointmentStatus status
     }
-    Subscription {
+    Mentorship {
         string id
         AppointmentStatus status
     }
@@ -846,7 +846,7 @@ erDiagram
     }
 
     Consultation ||--o| Appointment : "1-to-1"
-    Subscription ||--o{ Appointment : "1-to-many sessions"
+    Mentorship ||--o{ Appointment : "1-to-many sessions"
     Webinar ||--o| Appointment : "shared by all registrants"
     Class ||--o{ Appointment : "one per session"
     Trial ||--o| Appointment : "free session"

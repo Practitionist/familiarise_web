@@ -219,7 +219,7 @@ export async function returnSessionToPlan(args: {
           const endsAt = new Date(
             subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS,
           );
-          const spent = await tx.subscription.updateMany({
+          const spent = await tx.mentorship.updateMany({
             where: {
               id: sub.id,
               status: AppointmentStatus.APPROVED,

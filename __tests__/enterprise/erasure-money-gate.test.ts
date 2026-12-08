@@ -69,7 +69,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
     count: jest.fn(async () => 0),
   },
-  subscription: { count: jest.fn(async () => 0) },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -111,7 +111,7 @@ jest.mock("../../lib/prisma", () => ({
     // The user hosts and holds no live booking; that gate has its own suite.
     consultantProfile: { findFirst: jest.fn(async () => null) },
     consultation: { count: jest.fn(async () => 0) },
-    subscription: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
     trial: { count: jest.fn(async () => 0) },
     appointment: { count: jest.fn(async () => 0) },
     $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
@@ -185,7 +185,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
   });
 
   it("a plan that committed after the door's check is caught inside the scrub's transaction: 409, nothing scrubbed, request back to PENDING", async () => {
-    tx.subscription.count.mockResolvedValueOnce(1);
+    tx.mentorship.count.mockResolvedValueOnce(1);
 
     const res = await post();
     const body = await res.json();

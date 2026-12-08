@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -100,7 +100,7 @@ type Occurrence = {
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findFirst: jest.Mock };
   appointmentOccurrence: { count: jest.Mock; findFirst: jest.Mock };
 };
@@ -157,7 +157,7 @@ const subscriptionRow = {
 };
 
 const mockTx = {
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     // `updateEventStatus` ends a subscription's allocation through this CAS, and
     // a count-less `updateMany` returns undefined, so `res.count` throws and the
@@ -204,7 +204,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
 
   existingAppointments = [];
-  mockPrisma.subscription.findUnique.mockResolvedValue(subscriptionRow);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(subscriptionRow);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockImplementation(
     async () => existingAppointments,

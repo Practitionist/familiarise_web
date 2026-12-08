@@ -55,7 +55,7 @@ async function eventParties(
       : null;
   }
   if (ids.subscriptionId) {
-    const row = await prisma.subscription.findUnique({
+    const row = await prisma.mentorship.findUnique({
       where: { id: ids.subscriptionId },
       select: {
         requestedById: true,

@@ -41,7 +41,7 @@ async function seedPlanCase() {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Weekly mentoring",
       pricePaise: BigInt(PRICE),
@@ -51,7 +51,7 @@ async function seedPlanCase() {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
       requestedById: buyer.consulteeProfileId,
@@ -150,10 +150,10 @@ async function bindRefund(
 }
 
 const subscriptionOf = (id: string) =>
-  prisma.subscription.findUniqueOrThrow({ where: { id } });
+  prisma.mentorship.findUniqueOrThrow({ where: { id } });
 
 const endPlan = (subscriptionId: string) =>
-  prisma.subscription.update({
+  prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
   });
@@ -330,7 +330,7 @@ describe("cancel vs a session-count remedy", () => {
       refundablePaise: ctx.paidPayment?.refundablePaise ?? 0,
     });
     expect(quote.refundPaise).toBe(25_000);
-    await prisma.subscription.update({
+    await prisma.mentorship.update({
       where: { id: plan.subscriptionId },
       data: { status: "CANCELLED" },
     });

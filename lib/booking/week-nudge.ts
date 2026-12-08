@@ -126,7 +126,7 @@ interface DuePlan {
 }
 
 /** Plans a consultant may be reminded about: live, scheduled, nothing moving. */
-const nudgeablePlans = (now: Date): Prisma.SubscriptionWhereInput => ({
+const nudgeablePlans = (now: Date): Prisma.MentorshipWhereInput => ({
   status: AppointmentStatus.APPROVED,
   deletedAt: null,
   OR: [{ planEndsAt: null }, { planEndsAt: { gt: now } }],
@@ -186,9 +186,9 @@ const NUDGE_PLAN_SELECT = {
       },
     },
   },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type NudgePlan = Prisma.SubscriptionGetPayload<{
+type NudgePlan = Prisma.MentorshipGetPayload<{
   select: typeof NUDGE_PLAN_SELECT;
 }>;
 
@@ -242,7 +242,7 @@ async function readNudgeablePlans(
     }
   }
   if (consultantIds.length === 0) return [];
-  return prisma.subscription.findMany({
+  return prisma.mentorship.findMany({
     where: {
       AND: [
         plans,
