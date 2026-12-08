@@ -73,7 +73,7 @@ function orgProduct() {
     takenDownAt: null,
     consultantProfileId: null,
     organizationId: "org_1",
-    consultantProfile: null,
+    expertProfile: null,
     organization: ORGANIZATION,
     assets: [],
     reviews: [],

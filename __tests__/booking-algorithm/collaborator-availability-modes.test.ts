@@ -174,7 +174,7 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -192,7 +192,7 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
       id: "webinar-plan-1",
       consultantProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     ...overrides,
   };
@@ -203,7 +203,7 @@ function busyCoHost(mockTx: ReturnType<typeof makeMockTx>) {
   mockTx.collaborator.findMany.mockResolvedValue([
     {
       consultantProfileId: "co-host-profile-1",
-      consultantProfile: { user: { name: "Priya" } },
+      expertProfile: { user: { name: "Priya" } },
     },
   ]);
   mockTx.appointmentOccurrence.findFirst.mockResolvedValue({
@@ -316,7 +316,7 @@ describe("AE-2 (#784) — a busy co-host blocks a class in every mode", () => {
     mockTx.collaborator.findMany.mockResolvedValue([
       {
         consultantProfileId: "co-host-profile-1",
-        consultantProfile: { user: { name: "Priya" } },
+        expertProfile: { user: { name: "Priya" } },
       },
     ]);
 
@@ -384,7 +384,7 @@ describe("AE-2 — non-collaborative event types skip the guard", () => {
       consultationPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInHours: 1,
-        consultantProfile: makeConsultantProfile(),
+        expertProfile: makeConsultantProfile(),
       },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: null,

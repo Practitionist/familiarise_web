@@ -98,7 +98,7 @@ function vm(
       rawOccurrences: rows,
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
     ...overrides,
@@ -160,7 +160,7 @@ describe("newTimeDoor", () => {
       newTimeDoor({
         consultantId: "ca-expert",
         status: "APPROVED",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
       }).href,
     ).toBe(
       "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=subscription",

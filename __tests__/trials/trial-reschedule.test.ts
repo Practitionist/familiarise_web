@@ -126,7 +126,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
       occurrences: [releasedSession(30)],
       trial: {
         consultantProfileId: "cp-1",
-        consultantProfile: { userId: "u-expert" },
+        expertProfile: { userId: "u-expert" },
         learnerProfile: { userId: "u-learner" },
         mentorshipPlan: { trialDurationMinutes: 30 },
       },

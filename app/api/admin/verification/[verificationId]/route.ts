@@ -30,7 +30,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     const verification = await prisma.expertProfileVerification.findUnique({
       where: { id: verificationId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             ...consultantPublicScalars,
             user: {

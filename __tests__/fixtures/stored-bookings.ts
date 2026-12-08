@@ -55,7 +55,7 @@ export const wrapper = (over: Row) => ({
   id: "appt-1",
   organizationId: null,
   consultationId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   webinarId: null,
   classId: null,
   deletedAt: null,
@@ -76,7 +76,7 @@ export const plan = {
   priceCurrency: "INR",
   durationInHours: 1,
   consultantProfileId: "cp-1",
-  consultantProfile: expert,
+  expertProfile: expert,
 };
 export const request = (status: string) => ({
   status,
@@ -126,12 +126,12 @@ export function storedPaidPlanAwaitingTimes() {
     id: "s-1",
     ...request("PENDING"),
     deletedAt: null,
-    subscriptionPlanId: "plan-1",
+    mentorshipPlanId: "plan-1",
     mentorshipPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
   };
   const appointment = wrapper({
     appointmentType: "SUBSCRIPTION",
-    subscriptionId: "s-1",
+    mentorshipId: "s-1",
     occurrences: [],
     payment: [payment("paid")],
   });
@@ -179,7 +179,7 @@ export function storedTrial(open: boolean) {
       title: "Mentorship",
       trialDurationMinutes: 30,
       trialPricePaise: 10_000,
-      consultantProfile: expert,
+      expertProfile: expert,
     },
     learnerProfile: learner,
     appointment: wrapper({

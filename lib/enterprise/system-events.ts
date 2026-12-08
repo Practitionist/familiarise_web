@@ -173,13 +173,23 @@ function emitEventTelemetry(params: RecordSystemEventParams): void {
   });
 }
 
+/** One event for {@link insertSystemEventsTx}. */
+export type SystemEventTxRow = Omit<
+  RecordSystemEventParams,
+  "db" | "strict"
+> & {
+  /** Set by a caller that later compare-and-sets on the row's `createdAt`. */
+  createdAt?: Date;
+};
+
 /**
- * {@link recordSystemEvent} for several events on the caller's transaction, in
- * one insert, each with its telemetry line; a failed insert is rethrown.
+ * Inserts several events on the caller's transaction in one statement, with no
+ * telemetry; a failed insert is rethrown. Emit {@link emitSystemEventsTelemetry}
+ * after the commit, so no vendor request starts inside the transaction.
  */
-export async function recordSystemEventsTx(
+export async function insertSystemEventsTx(
   tx: Tx,
-  events: readonly Omit<RecordSystemEventParams, "db" | "strict">[],
+  events: readonly SystemEventTxRow[],
 ): Promise<void> {
   if (events.length === 0) return;
   await tx.systemEvent.createMany({
@@ -190,9 +200,28 @@ export async function recordSystemEventsTx(
       message: e.message,
       context: withJobRunId(e.context) as Prisma.InputJsonValue,
       correlationId: e.correlationId ?? null,
+      ...(e.createdAt ? { createdAt: e.createdAt } : {}),
     })),
   });
+}
+
+/** The telemetry line of each event, for events whose insert has committed. */
+export function emitSystemEventsTelemetry(
+  events: readonly SystemEventTxRow[],
+): void {
   for (const e of events) emitEventTelemetry(e);
+}
+
+/**
+ * {@link recordSystemEvent} for several events on the caller's transaction, in
+ * one insert, each with its telemetry line; a failed insert is rethrown.
+ */
+export async function recordSystemEventsTx(
+  tx: Tx,
+  events: readonly SystemEventTxRow[],
+): Promise<void> {
+  await insertSystemEventsTx(tx, events);
+  emitSystemEventsTelemetry(events);
 }
 
 /**

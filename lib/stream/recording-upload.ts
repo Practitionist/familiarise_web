@@ -5,8 +5,6 @@
  * PLATFORM `Recording` the existing player, retention and erasure handle.
  */
 
-import { randomUUID } from "node:crypto";
-
 import {
   MultipartUploadStatus,
   type OccurrenceOutcome,
@@ -65,6 +63,7 @@ import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
 } from "@/lib/stream/recording-utils";
+import { newId } from "@/lib/ids/new-id";
 
 /** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
 const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
@@ -98,7 +97,7 @@ const planSelect = {
   recordingEnabled: true,
   title: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 const groupPlanSelect = {
@@ -106,7 +105,7 @@ const groupPlanSelect = {
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: { consultantProfileId: true, role: true },
   },
@@ -400,8 +399,8 @@ export async function openRecordingUpload(
   }
   if (refusal) return { kind: "refused", code: refusal };
 
-  const sessionId = randomUUID();
-  const recordingId = randomUUID();
+  const sessionId = newId();
+  const recordingId = newId();
   const storageKey = recordingUploadKey(recordingId, sessionId);
   let r2UploadId: string;
   try {

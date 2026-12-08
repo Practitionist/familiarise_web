@@ -82,7 +82,7 @@ const REMEDY_SELECT = {
       appointmentId: true,
       completionStatus: true,
       appointment: {
-        select: { subscriptionId: true, trial: { select: { id: true } } },
+        select: { mentorshipId: true, trial: { select: { id: true } } },
       },
     },
   },
@@ -382,8 +382,8 @@ function applyInTx(remedy: DueRemedy): Promise<number> {
     if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
       await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
     }
-    if (remedy.kind === "SUBSCRIPTION_EXTEND" && appt.subscriptionId) {
-      await extendPlanForIncident(tx, appt.subscriptionId, now);
+    if (remedy.kind === "SUBSCRIPTION_EXTEND" && appt.mentorshipId) {
+      await extendPlanForIncident(tx, appt.mentorshipId, now);
     }
     return count;
   });

@@ -17,7 +17,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
     select: {
       requestedBy: PARTY_USER,
       consultationPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
@@ -25,7 +25,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
     select: {
       requestedBy: PARTY_USER,
       mentorshipPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
@@ -33,7 +33,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
     select: {
       learnerProfile: PARTY_USER,
       mentorshipPlan: {
-        select: { title: true, consultantProfile: PARTY_USER },
+        select: { title: true, expertProfile: PARTY_USER },
       },
     },
   },
@@ -42,7 +42,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
 type PartyUser = { id: string; name: string | null };
 type PlanSide = {
   title: string;
-  consultantProfile: { user: PartyUser };
+  expertProfile: { user: PartyUser };
 };
 
 export interface RescheduleParties {
@@ -68,7 +68,7 @@ export function rescheduleParties(appointment: {
 }): RescheduleParties | null {
   const pick = (consultee: PartyUser, plan: PlanSide): RescheduleParties => ({
     planTitle: plan.title,
-    consultantUser: plan.consultantProfile.user,
+    consultantUser: plan.expertProfile.user,
     consulteeUser: consultee,
   });
   if (appointment.consultation) {

@@ -28,7 +28,7 @@ const prismaMock = jest.requireMock<{
 }>("../../lib/prisma").default;
 const membership = prismaMock.membership;
 const appointment = prismaMock.appointment;
-const consultantProfile = prismaMock.expertProfile;
+const expertProfile = prismaMock.expertProfile;
 const personal = {
   ownershipScope: "PERSONAL" as const,
   organizationId: "org",
@@ -41,7 +41,7 @@ beforeEach(() => {
   membership.findMany.mockResolvedValue([]);
   membership.findUnique.mockResolvedValue(null);
   appointment.findMany.mockResolvedValue([]);
-  consultantProfile.findMany.mockResolvedValue([]);
+  expertProfile.findMany.mockResolvedValue([]);
 });
 it("organization tagging does not grant access to a member's personal correspondence", async () => {
   expect(
@@ -244,7 +244,7 @@ it("resolves presenters from the booking's accepted collaborators only", async (
       payment: [],
     },
   ]);
-  consultantProfile.findMany.mockResolvedValue([
+  expertProfile.findMany.mockResolvedValue([
     { id: "host-profile", user: { id: "host" } },
     { id: "presenter-profile", user: { id: "presenter" } },
   ]);

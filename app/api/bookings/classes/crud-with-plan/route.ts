@@ -88,7 +88,7 @@ const ClassContentInputSchema = ClassContentSchema.omit({
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   planType: true,
-  consultantProfile: true,
+  expertProfile: true,
   // The form's Date-valued field; this endpoint takes an ISO `startDate`
   // string, re-declared below.
   schedulingStartDate: true,
@@ -236,7 +236,7 @@ export async function POST(request: NextRequest) {
     } = validatedData;
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.expertProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
@@ -245,7 +245,7 @@ export async function POST(request: NextRequest) {
       include: { user: { select: { timezone: true } } },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         {
           error:
@@ -298,7 +298,7 @@ export async function POST(request: NextRequest) {
           start,
           sessionsPerWeek,
           totalSessions,
-          resolveSchedulingTimezone(consultantProfile.user.timezone),
+          resolveSchedulingTimezone(expertProfile.user.timezone),
         )
       : [];
 
@@ -374,14 +374,14 @@ export async function POST(request: NextRequest) {
                   totalSessions,
                   totalHours,
                   emailSupport,
-                  consultantProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: consultantProfileId } },
                   topics: topicIds // Use validated topics here
                     ? { connect: topicIds.map((id: string) => ({ id })) }
                     : undefined,
                   classContents: curriculumCreateNested(classContents),
                 },
                 include: {
-                  consultantProfile: PROFILE_OWNER_SELECT,
+                  expertProfile: PROFILE_OWNER_SELECT,
                   topics: true,
                   classContents: true,
                   faqs: { orderBy: { order: "asc" } },
@@ -425,7 +425,7 @@ export async function POST(request: NextRequest) {
                   schedulingPeriodStartsAt: start, // Will be undefined if not provided
                   schedulingPeriodEndsAt: end, // Will be undefined if start is not provided
                   schedulingTimezone: resolveSchedulingTimezone(
-                    consultantProfile.user.timezone,
+                    expertProfile.user.timezone,
                   ),
                   classPlan: { connect: { id: classPlan.id } },
                   // #1554 / #2010 — one wrapper with one occurrence per session;
@@ -455,7 +455,7 @@ export async function POST(request: NextRequest) {
                 include: {
                   classPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                       topics: true,
                       classContents: true,
                     },
@@ -671,7 +671,7 @@ export async function PATCH(request: NextRequest) {
     const existingPlan = await prisma.classPlan.findUnique({
       where: { id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         classContents: true,
         classes: true,
@@ -687,8 +687,8 @@ export async function PATCH(request: NextRequest) {
 
     // Verify ownership - user must own this class plan
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this class" },
@@ -699,7 +699,7 @@ export async function PATCH(request: NextRequest) {
     const orgRefusal = await orgPlanEditRefusal(
       prisma,
       existingPlan,
-      existingPlan.consultantProfile.id,
+      existingPlan.expertProfile.id,
     );
     if (orgRefusal) return NextResponse.json(orgRefusal, { status: 403 });
 
@@ -945,7 +945,7 @@ export async function PATCH(request: NextRequest) {
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
                   if (consultantProfileId !== undefined)
-                    updateData.consultantProfile = {
+                    updateData.expertProfile = {
                       connect: { id: consultantProfileId },
                     };
 
@@ -980,7 +980,7 @@ export async function PATCH(request: NextRequest) {
                       where: { id }, // Use validated id
                       data: updateData,
                       include: {
-                        consultantProfile: PROFILE_OWNER_SELECT,
+                        expertProfile: PROFILE_OWNER_SELECT,
                         topics: true,
                         classContents: true,
                         classes: true, // Keep included to match existingPlan type
@@ -1042,7 +1042,7 @@ export async function PATCH(request: NextRequest) {
                         },
                       });
                       const consultantUserId =
-                        existingPlan.consultantProfile?.userId;
+                        existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         classAppointment,
                         consultantUserId ? [consultantUserId] : [],
@@ -1166,17 +1166,15 @@ export async function PATCH(request: NextRequest) {
                     const effectiveClassStatus = status ?? updatedClass.status;
                     const ownerProfileId =
                       consultantProfileId ??
-                      updatedClassPlan.consultantProfile?.id ??
-                      existingPlan.consultantProfile?.id;
+                      updatedClassPlan.expertProfile?.id ??
+                      existingPlan.expertProfile?.id;
                     let ownerUserId: string | undefined;
-                    if (
-                      updatedClassPlan.consultantProfile?.id === ownerProfileId
-                    ) {
-                      ownerUserId = updatedClassPlan.consultantProfile?.userId;
+                    if (updatedClassPlan.expertProfile?.id === ownerProfileId) {
+                      ownerUserId = updatedClassPlan.expertProfile?.userId;
                     } else if (
-                      existingPlan.consultantProfile?.id === ownerProfileId
+                      existingPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId = existingPlan.consultantProfile?.userId;
+                      ownerUserId = existingPlan.expertProfile?.userId;
                     }
                     const ownerChanged = Boolean(
                       consultantProfileId &&
@@ -1253,7 +1251,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           classPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                               classContents: true,
                             },
@@ -1273,7 +1271,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           classPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                               classContents: true,
                             },

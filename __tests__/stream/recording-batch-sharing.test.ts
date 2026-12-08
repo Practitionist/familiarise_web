@@ -275,9 +275,9 @@ function answerQueries() {
   (prisma.user.findUnique as jest.Mock).mockImplementation(
     async (args: { where: { id: string } }) =>
       userIdOf(args) === "u-host"
-        ? { consultantProfile: { id: "host" }, learnerProfile: null }
+        ? { expertProfile: { id: "host" }, learnerProfile: null }
         : {
-            consultantProfile: null,
+            expertProfile: null,
             learnerProfile: { id: `cp-${userIdOf(args)}` },
           },
   );

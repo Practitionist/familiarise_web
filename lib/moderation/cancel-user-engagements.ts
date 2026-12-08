@@ -384,7 +384,7 @@ async function loadExclusiveEngagement(
   const planSelect = {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -414,7 +414,7 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.consultantProfile?.user,
+      consultantUser: row.consultationPlan?.expertProfile?.user,
       consulteeUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
@@ -431,7 +431,7 @@ async function loadExclusiveEngagement(
   if (!row) return null;
   return {
     planTitle: row.mentorshipPlan?.title,
-    consultantUser: row.mentorshipPlan?.consultantProfile?.user,
+    consultantUser: row.mentorshipPlan?.expertProfile?.user,
     consulteeUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
@@ -451,7 +451,7 @@ async function quoteModerationRefund(
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }
-      : { appointmentId, subscriptionId: engagementId },
+      : { appointmentId, mentorshipId: engagementId },
     undefined,
     tx,
   );
@@ -608,7 +608,7 @@ async function casCancelExclusiveEngagement(
         tx,
         kind === "consultation"
           ? { appointment: { consultationId: engagementId } }
-          : { appointment: { subscriptionId: engagementId } },
+          : { appointment: { mentorshipId: engagementId } },
         now,
         audit,
       );

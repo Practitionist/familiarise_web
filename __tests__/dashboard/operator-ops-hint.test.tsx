@@ -134,7 +134,7 @@ function vm(): AppointmentVM {
       ],
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
   };
@@ -298,7 +298,7 @@ describe("consultee reschedule page", () => {
       participants: [],
       consultation: {
         requestedBy: { id: "ce-learner", userId: "u-learner" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
     },
   };

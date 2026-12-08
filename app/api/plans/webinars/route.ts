@@ -35,17 +35,17 @@ export async function GET(request: NextRequest) {
 
     // The list never carries who holds a seat: that is the viewer's own business.
     const include: Record<string, unknown> = {
-      consultantProfile: { select: planConsultantSelect },
+      expertProfile: { select: planConsultantSelect },
       topics: true,
       collaborators: {
         // The owner's own list keeps the whole team; anyone else sees public profiles only.
         where: {
           status: "ACCEPTED",
-          ...(!ownerView && { consultantProfile: publicExpertProfileWhere }),
+          ...(!ownerView && { expertProfile: publicExpertProfileWhere }),
         },
         select: {
           ...planCollaboratorScalars,
-          consultantProfile: { select: planCollaboratorConsultantSelect },
+          expertProfile: { select: planCollaboratorConsultantSelect },
         },
       },
     };

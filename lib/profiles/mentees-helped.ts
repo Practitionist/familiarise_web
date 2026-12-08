@@ -141,7 +141,7 @@ function attendeeSeat(
 
 const ACCEPTED_COLLABORATORS = {
   where: { status: "ACCEPTED" as const },
-  select: { consultantProfile: { select: { userId: true } } },
+  select: { expertProfile: { select: { userId: true } } },
 };
 
 type MenteesDb = Pick<
@@ -186,10 +186,10 @@ export async function recomputeMenteesHelped(
     ...new Set([
       profile.userId,
       ...profile.webinarPlans.flatMap((p) =>
-        p.collaborators.map((c) => c.consultantProfile.userId),
+        p.collaborators.map((c) => c.expertProfile.userId),
       ),
       ...profile.classPlans.flatMap((p) =>
-        p.collaborators.map((c) => c.consultantProfile.userId),
+        p.collaborators.map((c) => c.expertProfile.userId),
       ),
     ]),
   ];

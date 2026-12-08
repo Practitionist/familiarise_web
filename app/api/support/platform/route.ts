@@ -157,7 +157,7 @@ function extractTerminalNodeId(
 async function buildPlatformContext(
   userId: string,
 ): Promise<PlatformSupportContext> {
-  const [memberships, consultantProfile] = await Promise.all([
+  const [memberships, expertProfile] = await Promise.all([
     prisma.membership.findMany({
       where: { userId, status: "ACTIVE" },
       select: { organizationId: true, role: true },
@@ -175,7 +175,7 @@ async function buildPlatformContext(
     isBillingReader: memberships.some((m) =>
       hasOrgPermission(m.role, "billing.read"),
     ),
-    isExpert: consultantProfile !== null,
+    isExpert: expertProfile !== null,
     organizationIds: memberships.map((m) => m.organizationId),
     billingOrgIds: memberships
       .filter((m) => hasOrgPermission(m.role, "supportCases.billing.manage"))

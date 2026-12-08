@@ -73,7 +73,7 @@ const ListIdsSchema = z.object({ data: z.array(z.object({ id: z.string() })) });
 /** A plan's team as a plan payload carries it. */
 const TeamSchema = z.object({
   collaborators: z.array(
-    z.object({ consultantProfile: z.object({ id: z.string() }) }),
+    z.object({ expertProfile: z.object({ id: z.string() }) }),
   ),
 });
 
@@ -262,7 +262,7 @@ describe("an unverified expert's plans", () => {
     );
 
     const verifiedBy = Object.fromEntries(
-      roster.members.map((m) => [m.user.id, m.consultantProfile?.isVerified]),
+      roster.members.map((m) => [m.user.id, m.expertProfile?.isVerified]),
     );
     expect(verifiedBy).toEqual({
       [hosts[0].userId]: false,
@@ -298,7 +298,7 @@ describe("an unverified expert's plans", () => {
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
-        ...(withPlan ? { subscriptionPlanId: plan.id } : {}),
+        ...(withPlan ? { mentorshipPlanId: plan.id } : {}),
       });
       const res = await checkTrialEligibility(
         new NextRequest(`https://x.test/api/trials/check-eligibility?${query}`),
@@ -375,7 +375,7 @@ describe("an unverified expert's plans", () => {
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
       });
       return checkTrialEligibility(
         new NextRequest(`https://x.test/api/trials/check-eligibility?${query}`),
@@ -580,7 +580,7 @@ describe("an unverified expert's plans", () => {
     }
     const team = (body: unknown) =>
       TeamSchema.parse(body)
-        .collaborators.map((c) => c.consultantProfile.id)
+        .collaborators.map((c) => c.expertProfile.id)
         .sort();
     const both = [shown.consultantProfileId, hidden.consultantProfileId].sort();
 

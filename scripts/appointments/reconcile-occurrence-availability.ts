@@ -99,7 +99,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           // `tentativeReason` column would let us reconcile all event types.
           OR: [
             { consultationId: { not: null } },
-            { subscriptionId: { not: null } },
+            { mentorshipId: { not: null } },
           ],
           NOT: {
             OR: [
@@ -239,7 +239,7 @@ function readDoubleBookingPage(
             include: {
               consultationPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -252,7 +252,7 @@ function readDoubleBookingPage(
             include: {
               mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -265,7 +265,7 @@ function readDoubleBookingPage(
             include: {
               webinarPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -278,7 +278,7 @@ function readDoubleBookingPage(
             include: {
               classPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     include: {
                       user: { select: { id: true, name: true, email: true } },
                     },
@@ -289,7 +289,7 @@ function readDoubleBookingPage(
           },
           trial: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: {
                   user: { select: { id: true, name: true, email: true } },
                 },
@@ -391,17 +391,17 @@ async function detectDoubleBookings(): Promise<{
         trial,
       } = slot.appointment;
 
-      const consultantProfile =
-        consultation?.consultationPlan.consultantProfile ||
-        subscription?.mentorshipPlan.consultantProfile ||
-        webinar?.webinarPlan.consultantProfile ||
-        classEvent?.classPlan.consultantProfile ||
-        trial?.consultantProfile;
+      const expertProfile =
+        consultation?.consultationPlan.expertProfile ||
+        subscription?.mentorshipPlan.expertProfile ||
+        webinar?.webinarPlan.expertProfile ||
+        classEvent?.classPlan.expertProfile ||
+        trial?.expertProfile;
 
-      if (!consultantProfile) continue;
+      if (!expertProfile) continue;
 
-      const consultantId = consultantProfile.user.id;
-      const consultantName = consultantProfile.user.name || "Unknown";
+      const consultantId = expertProfile.user.id;
+      const consultantName = expertProfile.user.name || "Unknown";
 
       if (!slotsByConsultant.has(consultantId)) {
         slotsByConsultant.set(consultantId, []);
@@ -409,7 +409,7 @@ async function detectDoubleBookings(): Promise<{
       slotsByConsultant.get(consultantId)!.push({
         slot,
         consultantId,
-        consultantProfileId: consultantProfile.id,
+        consultantProfileId: expertProfile.id,
         consultantName,
       });
     }

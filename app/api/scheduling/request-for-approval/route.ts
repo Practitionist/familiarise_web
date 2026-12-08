@@ -83,7 +83,7 @@ const SUBMITTED_MESSAGE = "Request for approval submitted successfully";
 const REQUEST_RESPONSE_INCLUDE = {
   consultationPlan: {
     include: {
-      consultantProfile: PROFILE_WITH_USER_SELECT,
+      expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
   requestedBy: {
@@ -335,7 +335,7 @@ export async function POST(req: NextRequest) {
         consultantProfileId: consultantProfileId,
       },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             acceptingRequests: true,
@@ -351,7 +351,7 @@ export async function POST(req: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!consultationPlan || consultationPlan.consultantProfile.deletedAt) {
+    if (!consultationPlan || consultationPlan.expertProfile.deletedAt) {
       return NextResponse.json(
         { error: "Consultation plan not found" },
         { status: 404 },
@@ -377,10 +377,7 @@ export async function POST(req: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(
-        consultationPlan.consultantProfile,
-        "This consultation",
-      );
+      assertExpertVerified(consultationPlan.expertProfile, "This consultation");
       assertPlanOnSale(consultationPlan, "This consultation", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
@@ -392,7 +389,7 @@ export async function POST(req: NextRequest) {
 
     // #1703 D4 — the pause is a profile switch, so it is answered before any
     // lock is taken; the cap needs a count and runs inside the slot lock.
-    const paused = pausedRefusal(consultationPlan.consultantProfile);
+    const paused = pausedRefusal(consultationPlan.expertProfile);
     if (paused) {
       return NextResponse.json(
         { error: paused.message, code: paused.code },
@@ -401,7 +398,7 @@ export async function POST(req: NextRequest) {
     }
 
     // An instant-booking expert sells a free time at checkout; a held one is taken.
-    if (consultationPlan.consultantProfile.bookingMode !== "REQUEST") {
+    if (consultationPlan.expertProfile.bookingMode !== "REQUEST") {
       return bookingRuleResponse(
         new BookingRuleError(
           "REQUEST_NOT_OFFERED",
@@ -594,9 +591,9 @@ export async function POST(req: NextRequest) {
           Date.now() + PENDING_CONSULTATION_EXPIRATION_HOURS * 60 * 60 * 1000,
         );
         const preparedNotices = await prepareNewRequestNotices({
-          consultantUserId: consultationPlan.consultantProfile.user.id,
+          consultantUserId: consultationPlan.expertProfile.user.id,
           consultantName:
-            consultationPlan.consultantProfile.user.name || "Consultant",
+            consultationPlan.expertProfile.user.name || "Consultant",
           consulteeName: learnerProfile.user.name || "A consultee",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
@@ -632,7 +629,7 @@ export async function POST(req: NextRequest) {
             await lockRequestParentsInTx(tx, {
               userIds: [
                 session.user.id,
-                consultationPlan.consultantProfile.user.id,
+                consultationPlan.expertProfile.user.id,
               ],
               learnerProfileId: learnerProfile.id,
               organizationId: organizationId ?? null,
@@ -647,7 +644,7 @@ export async function POST(req: NextRequest) {
             );
             // The pause, the mode and the cap are the locked row's: a change
             // committed while this request waited for its locks decides.
-            const settings = standing ?? consultationPlan.consultantProfile;
+            const settings = standing ?? consultationPlan.expertProfile;
             const pausedNow = pausedRefusal(settings);
             if (pausedNow) {
               throw new RequestRefusal(409, {
@@ -718,7 +715,7 @@ export async function POST(req: NextRequest) {
               tx,
             ).checkSlotAvailability(
               slotChunkStarts,
-              consultationPlan.consultantProfile.user.id,
+              consultationPlan.expertProfile.user.id,
               consultantProfileId,
               session.user.id,
             );
@@ -779,7 +776,7 @@ export async function POST(req: NextRequest) {
                 created.appointment.id,
                 [
                   {
-                    userId: consultationPlan.consultantProfile.user.id,
+                    userId: consultationPlan.expertProfile.user.id,
                     role: "CONSULTANT",
                   },
                   { userId: session.user.id, role: "LEARNER" },

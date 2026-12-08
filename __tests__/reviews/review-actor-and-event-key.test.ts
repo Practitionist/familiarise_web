@@ -103,7 +103,7 @@ describe("reply takedown attribution (#1562)", () => {
     replyDeletedAt: null,
     replyRemovedBy: null,
     consultantProfileId: "cp-1",
-    consultantProfile: { userId: "consultant-user" },
+    expertProfile: { userId: "consultant-user" },
   };
   const call = () =>
     DELETE(new NextRequest("http://x/api/user/reviews/rev-1/reply"), {

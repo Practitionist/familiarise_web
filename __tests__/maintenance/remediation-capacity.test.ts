@@ -128,7 +128,7 @@ it("stages a payment present in the cancellation snapshot through the same trans
           id: "consultation",
           consultationPlan: {
             title: "Consultation",
-            consultantProfile: { user: { id: "host", name: "Host" } },
+            expertProfile: { user: { id: "host", name: "Host" } },
           },
           requestedBy: { user: { id: "client", name: "Client" } },
         },
@@ -179,7 +179,7 @@ it("skips a confirmed booking rescheduled outside the maintenance interval befor
           id: "moved-consultation",
           consultationPlan: {
             title: "Consultation",
-            consultantProfile: { user: { id: "host", name: "Host" } },
+            expertProfile: { user: { id: "host", name: "Host" } },
           },
           requestedBy: { user: { id: "client", name: "Client" } },
         },

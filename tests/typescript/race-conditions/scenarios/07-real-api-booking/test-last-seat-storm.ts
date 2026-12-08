@@ -41,7 +41,7 @@ async function run() {
     where: { appointment: { isNot: null }, status: "SCHEDULED" },
     include: {
       webinarPlan: {
-        include: { consultantProfile: { select: { userId: true } } },
+        include: { expertProfile: { select: { userId: true } } },
       },
       appointment: {
         include: {
@@ -60,7 +60,7 @@ async function run() {
     process.exit(0);
   }
 
-  const consultantUserId = webinar.webinarPlan.consultantProfile?.userId;
+  const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
   const enrolledUserIds = new Set<string>(
     webinar.appointment.participants.map((seat) => seat.userId),
   );

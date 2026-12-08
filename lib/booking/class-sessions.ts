@@ -186,7 +186,7 @@ const HOSTED_CLASS_SELECT = {
           id: true,
           title: true,
           consultantProfileId: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -340,7 +340,7 @@ export async function cancelClassSession(
       });
       const seatUserIds = seats.map((s) => s.userId);
       const hostName =
-        hosted.cls.classPlan.consultantProfile?.user.name ?? "Your host";
+        hosted.cls.classPlan.expertProfile?.user.name ?? "Your host";
       const dashboardUrl = goHref("client", "appointments");
       const bells: StagedTrigger[] = [];
       let cancelEmailArgs: AppointmentCancelledEmailArgs | null = null;
@@ -595,7 +595,7 @@ export async function onClassSessionVoided(
       windowStart: (voided && makeUpWindowStart(voided)) ?? args.voidedAt,
       seatUserIds,
       planTitle: cls.classPlan.title,
-      hostName: cls.classPlan.consultantProfile?.user.name ?? "Your host",
+      hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
     });
     bells.push(...notice.bells);
     cancelEmailArgs = notice.cancelEmailArgs;
@@ -706,7 +706,7 @@ export async function onClassVoidConfirmed(
         windowStart: args.confirmedAt,
         seatUserIds,
         planTitle: cls.classPlan.title,
-        hostName: cls.classPlan.consultantProfile?.user.name ?? "Your host",
+        hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
       })
     : { bells: [], cancelEmailArgs: null };
   const exit = await exitRightAfterMiss(
@@ -994,7 +994,7 @@ export async function scheduleClassMakeUp(
             if (consultantProfileId) {
               await verifyHostFreeForMove(tx, {
                 consultantProfileId,
-                consultantUserId: plan.consultantProfile?.user.id ?? "",
+                consultantUserId: plan.expertProfile?.user.id ?? "",
                 startsAt,
                 endsAt,
                 appointmentId,
@@ -1078,8 +1078,7 @@ export async function scheduleClassMakeUp(
                 leaveBy,
                 clash: group.clash,
                 proposedBy:
-                  hosted.cls.classPlan.consultantProfile?.user.name ??
-                  "Your host",
+                  hosted.cls.classPlan.expertProfile?.user.name ?? "Your host",
                 dashboardUrl,
               }));
             return {
@@ -1172,7 +1171,7 @@ export async function cancelUnstartedMakeUp(
     select: { userId: true },
   });
   const seatUserIds = seats.map((x) => x.userId);
-  const hostUserId = cls.classPlan.consultantProfile?.user.id ?? null;
+  const hostUserId = cls.classPlan.expertProfile?.user.id ?? null;
   const team = await teamToTell(tx, cls.classPlan.id, [
     ...seatUserIds,
     hostUserId,

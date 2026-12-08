@@ -39,7 +39,7 @@ export async function GET() {
           include: {
             consultationPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -82,7 +82,7 @@ export async function GET() {
           include: {
             mentorshipPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -125,7 +125,7 @@ export async function GET() {
           include: {
             mentorshipPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             learnerProfile: {
@@ -159,10 +159,10 @@ export async function GET() {
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
           consultantName:
-            consultation.consultationPlan?.consultantProfile?.user?.name ||
+            consultation.consultationPlan?.expertProfile?.user?.name ||
             "Unknown Consultant",
           consultantEmail:
-            consultation.consultationPlan?.consultantProfile?.user?.email || "",
+            consultation.consultationPlan?.expertProfile?.user?.email || "",
           consulteeName:
             consultation.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: consultation.requestedBy?.user?.email || "",
@@ -195,10 +195,10 @@ export async function GET() {
           type: "subscription" as const,
           title: subscription.mentorshipPlan?.title || "Subscription",
           consultantName:
-            subscription.mentorshipPlan?.consultantProfile?.user?.name ||
+            subscription.mentorshipPlan?.expertProfile?.user?.name ||
             "Unknown Consultant",
           consultantEmail:
-            subscription.mentorshipPlan?.consultantProfile?.user?.email || "",
+            subscription.mentorshipPlan?.expertProfile?.user?.email || "",
           consulteeName:
             subscription.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: subscription.requestedBy?.user?.email || "",
@@ -226,10 +226,10 @@ export async function GET() {
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.mentorshipPlan?.consultantProfile?.user?.name ||
+            trial.mentorshipPlan?.expertProfile?.user?.name ||
             "Unknown Consultant",
           consultantEmail:
-            trial.mentorshipPlan?.consultantProfile?.user?.email || "",
+            trial.mentorshipPlan?.expertProfile?.user?.email || "",
           consulteeName:
             trial.learnerProfile?.user?.name || "Unknown Consultee",
           consulteeEmail: trial.learnerProfile?.user?.email || "",

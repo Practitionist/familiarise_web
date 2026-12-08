@@ -63,7 +63,7 @@ const REMIND_PLAN_SELECT = {
   select: {
     title: true,
     consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -160,7 +160,7 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.consultantProfile?.user?.name ?? "Consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(

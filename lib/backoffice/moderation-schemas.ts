@@ -79,7 +79,7 @@ const reviewSubjectSchema = z.object({
   rating: z.number(),
   reviewDescription: z.string().nullable(),
   appointmentId: z.string().nullable(),
-  consultantProfile: z.object({
+  expertProfile: z.object({
     user: z.object({ name: z.string().nullable() }),
   }),
 });

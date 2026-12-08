@@ -32,7 +32,7 @@ export const backupInterestEntrySchema = z.object({
   planKind: z.string().nullable().optional(),
   planId: z.string().nullable().optional(),
   consultantProfileId: z.string(),
-  consultantProfile: z
+  expertProfile: z
     .object({ user: z.object({ name: z.string().nullable().optional() }) })
     .optional(),
 });

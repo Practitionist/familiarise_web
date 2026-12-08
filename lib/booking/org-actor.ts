@@ -40,7 +40,7 @@ const ACTION_GRANT: Record<OrgActorAction, OrgSurface> = {
 export interface OrgActorTarget {
   organizationId: string | null | undefined;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
 }
 
 /** The ACTIVE membership acting for the org, as recorded in the audit row. */
@@ -77,7 +77,7 @@ export function canActForOrg(
 export function isActForOrgBooking(target: OrgActorTarget): boolean {
   return (
     !!target.organizationId &&
-    (!!target.consultationId || !!target.subscriptionId)
+    (!!target.consultationId || !!target.mentorshipId)
   );
 }
 
@@ -126,8 +126,8 @@ export async function isOrgFundedByOrg(
   // rather than build a filter that matches an arbitrary appointment.
   const appointment = target.consultationId
     ? { consultationId: target.consultationId }
-    : target.subscriptionId
-      ? { subscriptionId: target.subscriptionId }
+    : target.mentorshipId
+      ? { mentorshipId: target.mentorshipId }
       : null;
   if (!appointment) return false;
   const payment = await prisma.payment.findFirst({

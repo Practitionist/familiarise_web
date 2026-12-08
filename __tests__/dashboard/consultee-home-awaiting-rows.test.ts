@@ -13,7 +13,7 @@ import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 
 const plan = {
   title: "Career review",
-  consultantProfile: { user: { name: "Ethan", image: null } },
+  expertProfile: { user: { name: "Ethan", image: null } },
 };
 
 function events(

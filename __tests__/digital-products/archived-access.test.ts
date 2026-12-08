@@ -54,7 +54,7 @@ const row = {
   coverImagePath: null,
   publishedAt: null,
   priceChanges: [],
-  consultantProfile: {
+  expertProfile: {
     id: "cp_owner",
     headline: null,
     user: { name: "Hannah", image: null },
@@ -97,7 +97,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         slug: product.slug,
         title: product.title,
-        consultantProfile: { user: { name: "Hannah" } },
+        expertProfile: { user: { name: "Hannah" } },
       }),
     },
     user: {

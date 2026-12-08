@@ -22,12 +22,12 @@ export async function createWorkExperiences(
   );
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
     try {
       // Get domain for this consultant
       const profile = await prisma.expertProfile.findUnique({
-        where: { id: consultant.consultantProfile.id },
+        where: { id: consultant.expertProfile.id },
         include: { domain: true },
       });
 

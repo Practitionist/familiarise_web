@@ -75,7 +75,7 @@ it.each(["WEEKLY", "CUSTOM"] as const)(
       trialCreateBody({
         learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
-        subscriptionPlanId: "sp-1",
+        mentorshipPlanId: "sp-1",
         pick,
       }),
     );

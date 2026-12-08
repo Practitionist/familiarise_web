@@ -25,7 +25,7 @@ export async function GET() {
     prisma.expertFeeWaiver.findMany({
       where: { reason: "FOUNDING_EXPERT" },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,

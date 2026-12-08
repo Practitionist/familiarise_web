@@ -34,7 +34,7 @@ export async function readBookingOps(
       id: true,
       appointmentType: true,
       classId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       _count: { select: PARKED_SESSIONS_COUNT },
       webinar: { select: { webinarPlan: { select: { pricePaise: true } } } },
       class: { select: { classPlan: { select: { pricePaise: true } } } },
@@ -110,7 +110,7 @@ export async function readBookingOps(
     appointmentId: appt.id,
     type: appt.appointmentType,
     classId: appt.classId,
-    subscriptionId: appt.subscriptionId,
+    mentorshipId: appt.mentorshipId,
     sessions: appt.occurrences.map((o) => ({
       id: o.id,
       ordinal: o.ordinal,

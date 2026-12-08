@@ -317,7 +317,7 @@ function webinarRow() {
       // production, so the fixture carries them too.
       archivedAt: null,
       visibility: "PUBLIC",
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "consultant-u1",
         verificationStatus: "VERIFIED",
@@ -447,7 +447,7 @@ function userRow() {
   return {
     id: "user-1",
     learnerProfile: { id: "cprof-1", billingStateCode: "29" },
-    consultantProfile: null,
+    expertProfile: null,
   };
 }
 
@@ -779,13 +779,13 @@ describe("#1220-triage — reuse gates", () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [SLOT],
       },
     });
     const withoutPeriod = openSibling({
       id: "pay-noperiod",
-      appointment: { subscriptionId: "sub_2", occurrences: [] },
+      appointment: { mentorshipId: "sub_2", occurrences: [] },
     });
 
     // Request WITH a period must not resume a period-less hold.

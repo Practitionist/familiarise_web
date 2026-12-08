@@ -35,7 +35,7 @@ const consultation = (
     consultationPlan: {
       title: "Career consultation",
       consultantProfileId: `cp_${id}`,
-      consultantProfile: {
+      expertProfile: {
         verificationStatus,
         deletedAt,
         user: { name: `Expert ${id}` },
@@ -68,11 +68,11 @@ it("marks only a VERIFIED, live profile as public, and ships no status", async (
   );
   const select = findMany.mock.calls[0][0].select;
   for (const profile of [
-    select.consultation.select.consultationPlan.select.consultantProfile,
-    select.mentorship.select.mentorshipPlan.select.consultantProfile,
-    select.trial.select.consultantProfile,
-    select.webinar.select.webinarPlan.select.consultantProfile,
-    select.class.select.classPlan.select.consultantProfile,
+    select.consultation.select.consultationPlan.select.expertProfile,
+    select.mentorship.select.mentorshipPlan.select.expertProfile,
+    select.trial.select.expertProfile,
+    select.webinar.select.webinarPlan.select.expertProfile,
+    select.class.select.classPlan.select.expertProfile,
   ]) {
     expect(profile.select).toMatchObject({
       verificationStatus: true,

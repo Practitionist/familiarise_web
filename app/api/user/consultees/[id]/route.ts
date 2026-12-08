@@ -136,7 +136,7 @@ export async function PATCH(
         budgetPreference: body.budgetPreference,
       },
       include: {
-        consultantReviews: { where: { deletedAt: null } },
+        expertReviews: { where: { deletedAt: null } },
         user: PARTY_USER_SELECT,
       },
     });

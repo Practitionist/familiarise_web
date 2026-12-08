@@ -52,7 +52,7 @@ import {
 // pricePaise arrives as number: extended client + JSON serialization
 type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile: ExpertProfile & {
+  expertProfile: ExpertProfile & {
     user: {
       id: string;
       name: string;
@@ -198,7 +198,7 @@ export function useConsultationCheckout(
         throw planLoadError(planRes.status);
       }
       const data = await planRes.json();
-      if (!data.data.consultantProfile?.user) {
+      if (!data.data.expertProfile?.user) {
         throw new Error("Consultant details not found");
       }
 
@@ -220,9 +220,9 @@ export function useConsultationCheckout(
     },
   });
   const eventData = checkoutPlanQuery.data?.plan ?? null;
-  const consultantDetails = eventData?.data.consultantProfile;
+  const consultantDetails = eventData?.data.expertProfile;
   const userDetails = consultantDetails?.user;
-  const consultantProfileId = eventData?.data?.consultantProfile?.id;
+  const consultantProfileId = eventData?.data?.expertProfile?.id;
   // Undefined until the plan loads; the live checks below run only for a bookable time.
   const slotTooSoon = checkoutPlanQuery.data?.slotTooSoon;
 

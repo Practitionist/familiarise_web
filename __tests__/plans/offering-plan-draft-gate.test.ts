@@ -39,7 +39,7 @@ describe("#1527 Q4 — offering plan drafts", () => {
       archivedAt: null,
       consultantProfileId: "cp1",
       status: "DRAFT" as const,
-      consultantProfile: {
+      expertProfile: {
         verificationStatus: "VERIFIED" as const,
         deletedAt: null,
       },

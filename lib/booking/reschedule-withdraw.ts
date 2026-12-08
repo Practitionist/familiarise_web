@@ -24,7 +24,7 @@ import {
 } from "@/lib/booking/reschedule-side";
 
 const EXPERT_USER = {
-  select: { consultantProfile: { select: { userId: true } } },
+  select: { expertProfile: { select: { userId: true } } },
 } as const;
 
 /** The side check's fields, plus the plan's expert, the consultant side's own party. */
@@ -51,14 +51,14 @@ export const WITHDRAW_AUTHORITY_SELECT = {
   appointment: { select: WITHDRAW_APPOINTMENT_SELECT },
 } as const;
 
-type ExpertUser = { consultantProfile: { userId: string } };
+type ExpertUser = { expertProfile: { userId: string } };
 
 export type WithdrawableRequest = {
   initiatedById: string;
   initiatorRole: RescheduleInitiatorRole;
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     organizationId: string | null;
     consultation: {
       requestedBy: { userId: string };
@@ -104,9 +104,8 @@ export async function rescheduleWithdrawAuthority(
   const sidePartyUserId =
     open.initiatorRole === "LEARNER"
       ? consulteeUserIdOf(open.appointment)
-      : (open.appointment.consultation?.consultationPlan.consultantProfile
-          .userId ??
-        open.appointment.mentorship?.mentorshipPlan.consultantProfile.userId);
+      : (open.appointment.consultation?.consultationPlan.expertProfile.userId ??
+        open.appointment.mentorship?.mentorshipPlan.expertProfile.userId);
   const sameSideActor =
     !isInitiator && actsForSide && open.initiatedById !== sidePartyUserId;
   if (!isInitiator && !sameSideActor) {
@@ -156,7 +155,7 @@ export async function withdrawRescheduleRequest(args: {
       appointment: {
         select: {
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
         },
       },
     },

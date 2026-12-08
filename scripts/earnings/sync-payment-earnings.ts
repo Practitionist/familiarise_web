@@ -523,7 +523,7 @@ async function syncPaymentEarningsUnlocked(
             ...payment,
             appointment: {
               ...(consultantProfileId
-                ? { consultantProfile: { id: consultantProfileId } }
+                ? { expertProfile: { id: consultantProfileId } }
                 : {}),
               organizationId: ownerOrganizationId,
               webinar: appointment.webinar

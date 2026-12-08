@@ -718,7 +718,7 @@ const PLAN_SETTLE_SELECT = {
       title: true,
       totalSessions: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -1324,7 +1324,7 @@ async function settlePlanPayments(
         message: `Credit seat ${payment.id} needs a partial credit return`,
         context: {
           paymentId: payment.id,
-          subscriptionId: args.planId,
+          mentorshipId: args.planId,
           sessionsTotal: args.total,
           sessionsUnused: args.unused,
         },
@@ -1358,7 +1358,7 @@ async function driveMarkers(
     } else if (outcome.kind === "failed") {
       // The marker stays; the retry-auto-refunds sweep re-drives it.
       runFailures.add("settle-cancelled-sessions-plan-end", outcome.error, {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: marker.paymentId,
       });
     }
@@ -1371,7 +1371,7 @@ async function stagePlanEndedBell(
   subscriptionId: string,
   sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
-  const expert = sub.mentorshipPlan.consultantProfile.user;
+  const expert = sub.mentorshipPlan.expertProfile.user;
   const learner = sub.requestedBy.user;
   const organizationId = sub.appointment?.organizationId ?? null;
   return stageBell(tx, {

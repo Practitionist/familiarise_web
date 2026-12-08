@@ -52,7 +52,7 @@ const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
-  consultantProfile?: ExpertProfile | null;
+  expertProfile?: ExpertProfile | null;
   learnerProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;
@@ -671,7 +671,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         const consultantData = await createConsultantProfileData();
         // Remove the domainName property before passing to Prisma
         const { domainName, ...consultantProfileData } = consultantData;
-        userData.consultantProfile = {
+        userData.expertProfile = {
           create: consultantProfileData,
         };
       } else if (userRole === "LEARNER") {
@@ -693,7 +693,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       const user = await prisma.user.create({
         data: userData,
         include: {
-          consultantProfile: true,
+          expertProfile: true,
           learnerProfile: true,
           staffProfile: true,
           adminProfile: true,
@@ -709,7 +709,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       await prisma.user.update({
         where: { id: user.id },
         data: {
-          consultantProfileId: user.consultantProfile?.id ?? null,
+          consultantProfileId: user.expertProfile?.id ?? null,
           learnerProfileId: user.learnerProfile?.id ?? null,
           staffProfileId: user.staffProfile?.id ?? null,
           adminProfileId: user.adminProfile?.id ?? null,
@@ -717,7 +717,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       });
       // Keep the in-memory object consistent with the row — downstream seed
       // files receive this `user` and would otherwise read stale nulls.
-      user.consultantProfileId = user.consultantProfile?.id ?? null;
+      user.consultantProfileId = user.expertProfile?.id ?? null;
       user.learnerProfileId = user.learnerProfile?.id ?? null;
       user.staffProfileId = user.staffProfile?.id ?? null;
       user.adminProfileId = user.adminProfile?.id ?? null;

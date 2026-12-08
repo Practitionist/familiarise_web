@@ -31,7 +31,7 @@ export async function settleLapsedProposal(
       createdAt: true,
       originStatus: true,
       releasedOccurrenceIds: true,
-      appointment: { select: { consultationId: true, subscriptionId: true } },
+      appointment: { select: { consultationId: true, mentorshipId: true } },
     },
   });
   if (!row) return false;

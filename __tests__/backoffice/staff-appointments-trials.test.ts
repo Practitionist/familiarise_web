@@ -76,9 +76,9 @@ const pricedTrial = {
       title: "Guitar basics",
       trialPricePaise: 0,
       trialDurationMinutes: 30,
-      consultantProfile: { userId: "u-expert" },
+      expertProfile: { userId: "u-expert" },
     },
-    consultantProfile: { userId: "u-host" },
+    expertProfile: { userId: "u-host" },
     learnerProfile: { userId: "u-learner" },
   },
 };
@@ -150,13 +150,13 @@ it("searches a trial's plan, expert and learner", async () => {
           },
         },
       },
-      { trial: { consultantProfile: { user: people } } },
+      { trial: { expertProfile: { user: people } } },
       { trial: { learnerProfile: { user: people } } },
     ]),
   );
   // The plan's author is not the trial's expert.
   expect(JSON.stringify(where.OR)).not.toContain(
-    '"subscriptionPlan":{"consultantProfile"',
+    '"subscriptionPlan":{"expertProfile"',
   );
 });
 

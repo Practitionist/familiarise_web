@@ -89,7 +89,7 @@ const SESSION = {
 const PLAN = {
   id: "plan-1",
   consultantProfileId: "cp-1",
-  consultantProfile: { id: "cp-1", userId: "user-1" },
+  expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,
   sessionsPerWeek: 1,
   durationInMonths: 1,

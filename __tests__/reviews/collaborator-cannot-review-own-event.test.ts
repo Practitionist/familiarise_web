@@ -32,7 +32,7 @@ type Arm = Record<string, unknown> & {
 
 const collaboratorExclusion = {
   collaborators: {
-    some: { status: "ACCEPTED", consultantProfile: { userId: "user-1" } },
+    some: { status: "ACCEPTED", expertProfile: { userId: "user-1" } },
   },
 };
 

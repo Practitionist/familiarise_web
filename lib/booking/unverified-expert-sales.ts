@@ -124,7 +124,7 @@ const PARTIES = {
 const PLAN = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -144,7 +144,7 @@ type Booking = {
 } | null;
 type PlanNames = {
   title: string;
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 };
 
 interface EndingContext {
@@ -180,7 +180,7 @@ function saleOf(
     organizationId: booking?.organizationId ?? null,
     learnerUserId: party.user.id,
     learnerName: party.user.name || "User",
-    expertName: plan.consultantProfile?.user.name || "Consultant",
+    expertName: plan.expertProfile?.user.name || "Consultant",
     planTitle: plan.title,
     startsAt: booking?.occurrences[0]?.startsAt ?? null,
     orderExisted,
@@ -349,7 +349,7 @@ async function declineOpenRequests(
         ctx.tx,
         kind === "consultation"
           ? { consultationId: row.id }
-          : { subscriptionId: row.id },
+          : { mentorshipId: row.id },
         ctx.actorUserId,
       ),
     );

@@ -20,7 +20,7 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
         webinarPlanId: "wp-1",
         webinarPlan: {
           title: "W",
-          consultantProfile: { userId: "u-host", user: { name: "Host" } },
+          expertProfile: { userId: "u-host", user: { name: "Host" } },
         },
       },
     },
@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     collaborator: {
       findMany: jest.fn(async () => [
-        { consultantProfile: { userId: "u-cohost" } },
+        { expertProfile: { userId: "u-cohost" } },
       ]),
     },
     // The staged-email set the sweep reads back before it sends anything. It is

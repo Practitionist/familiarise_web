@@ -43,7 +43,7 @@ export async function GET() {
     }
 
     // Get consultant profile
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
         payoutAccounts: {
@@ -52,7 +52,7 @@ export async function GET() {
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
@@ -60,7 +60,7 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      accounts: consultantProfile.payoutAccounts,
+      accounts: expertProfile.payoutAccounts,
     });
   } catch (error) {
     console.error("Error fetching payout accounts:", error);
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
     const data = createBankAccountSchema.parse(body);
 
     // Get consultant profile with user info
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
         user: { select: { name: true, email: true } },
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
@@ -147,7 +147,7 @@ export async function POST(req: NextRequest) {
     const razorpayPayouts = getRazorpayPayoutsService();
 
     // Check if contact already exists
-    const existingAccount = consultantProfile.payoutAccounts.find(
+    const existingAccount = expertProfile.payoutAccounts.find(
       (acc) => acc.razorpayContactId,
     );
 
@@ -156,11 +156,10 @@ export async function POST(req: NextRequest) {
     } else {
       // Create new contact
       const contact = await razorpayPayouts.createContact({
-        name:
-          data.accountHolderName || consultantProfile.user.name || "Unknown",
-        email: consultantProfile.user.email || "",
+        name: data.accountHolderName || expertProfile.user.name || "Unknown",
+        email: expertProfile.user.email || "",
         type: "vendor",
-        referenceId: consultantProfile.id,
+        referenceId: expertProfile.id,
       });
       razorpayContactId = contact.id;
     }
@@ -205,15 +204,15 @@ export async function POST(req: NextRequest) {
     }
 
     // Set as default if first account
-    const isFirst = consultantProfile.payoutAccounts.length === 0;
+    const isFirst = expertProfile.payoutAccounts.length === 0;
     const stamp = isFirst
-      ? await consultantDefaultSwitchStamp(prisma, consultantProfile.id, null)
+      ? await consultantDefaultSwitchStamp(prisma, expertProfile.id, null)
       : {};
 
     // Create payout account record
     const payoutAccount = await prisma.payoutAccount.create({
       data: {
-        consultantProfileId: consultantProfile.id,
+        consultantProfileId: expertProfile.id,
         provider: PaymentGateway.RAZORPAY,
         accountType: data.accountType,
         accountHolderName: data.accountHolderName,

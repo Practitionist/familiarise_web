@@ -44,7 +44,7 @@ const detail = {
       pendingPaymentUrl: null,
       mentorshipPlan: {
         title: "Weekly coaching",
-        consultantProfile: { id: "cp-1", user: { name: "Coach", image: null } },
+        expertProfile: { id: "cp-1", user: { name: "Coach", image: null } },
       },
       requestedBy: { user: { name: "Buyer", image: null } },
     },

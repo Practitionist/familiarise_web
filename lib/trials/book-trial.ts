@@ -74,7 +74,7 @@ export const TRIAL_CREATED_INCLUDE = {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  consultantProfile: {
+  expertProfile: {
     select: {
       ...consultantPublicScalars,
       user: { select: { id: true, name: true, email: true, image: true } },
@@ -86,7 +86,7 @@ export const TRIAL_CREATED_INCLUDE = {
 export interface BookTrialArgs {
   learnerProfileId: string;
   consultantProfileId: string;
-  subscriptionPlanId: string;
+  mentorshipPlanId: string;
   notes?: string | null;
   organizationId: string | null;
   consulteeUserId: string;
@@ -178,7 +178,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     data: {
       learnerProfileId: args.learnerProfileId,
       consultantProfileId: args.consultantProfileId,
-      subscriptionPlanId: args.subscriptionPlanId,
+      mentorshipPlanId: args.mentorshipPlanId,
       agreedPricePaise: args.agreedPricePaise,
       notes: args.notes ?? null,
       status: to,

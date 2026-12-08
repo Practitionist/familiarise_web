@@ -113,7 +113,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
     } as unknown as Tx;
 
     const ctx = await resolveBookingRefundContext(
-      { subscriptionId: "sub-1" },
+      { mentorshipId: "sub-1" },
       undefined,
       db,
     );

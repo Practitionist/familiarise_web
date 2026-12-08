@@ -102,7 +102,7 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
     });
   const joined = toPlain(await earningsRead("join"));
   expect(joined).toEqual(toPlain(await earningsRead("query")));
-  expect(joined.appointment?.webinar?.webinarPlan.consultantProfile?.id).toBe(
+  expect(joined.appointment?.webinar?.webinarPlan.expertProfile?.id).toBe(
     webinar.host.consultantProfileId,
   );
 });
@@ -213,7 +213,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
       body: JSON.stringify({
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         slot: {
           startsAt: startsAt.toISOString(),
           endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),

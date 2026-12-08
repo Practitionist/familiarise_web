@@ -44,7 +44,7 @@ beforeEach(() => {
       visibility: "PUBLIC",
       status: "PUBLISHED",
       consultantProfileId: "cons-profile",
-      consultantProfile: {
+      expertProfile: {
         id: "cons-profile",
         userId: "cons-user",
         deletedAt: null,
@@ -53,7 +53,7 @@ beforeEach(() => {
       },
     }),
     "availabilityWindowWeekly.findUnique": () => ({
-      consultantProfile: {
+      expertProfile: {
         id: "cons-profile",
         userId: "cons-user",
         deletedAt: null,

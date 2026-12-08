@@ -39,7 +39,7 @@ export async function DELETE(request: NextRequest) {
         verification: {
           select: {
             status: true,
-            consultantProfile: { select: { userId: true } },
+            expertProfile: { select: { userId: true } },
           },
         },
       },
@@ -56,7 +56,7 @@ export async function DELETE(request: NextRequest) {
     // profile that owns its request.
     const ownerUserId =
       document.uploadedByUserId ??
-      document.verification?.consultantProfile.userId ??
+      document.verification?.expertProfile.userId ??
       null;
     if (ownerUserId !== session.user.id) {
       return NextResponse.json(

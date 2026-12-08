@@ -486,7 +486,7 @@ erDiagram
     PlanMaterial {
         string id
         string consultationPlanId
-        string subscriptionPlanId
+        string mentorshipPlanId
         string webinarPlanId
         string classPlanId
         string fileName
@@ -496,7 +496,7 @@ erDiagram
     PlanFaq {
         string id
         string consultationPlanId
-        string subscriptionPlanId
+        string mentorshipPlanId
         string webinarPlanId
         string classPlanId
         string question
@@ -541,7 +541,7 @@ erDiagram
     }
     MentorshipContent {
         string id
-        string subscriptionPlanId
+        string mentorshipPlanId
         string title
         string sectionLabel
         string[] outcomes
@@ -677,7 +677,7 @@ erDiagram
     }
     Mentorship {
         string id
-        string subscriptionPlanId
+        string mentorshipPlanId
         string requestedById
         AppointmentStatus status
         BookingSource bookingSource
@@ -689,9 +689,9 @@ erDiagram
         string id
         string learnerProfileId
         string consultantProfileId
-        string subscriptionPlanId
+        string mentorshipPlanId
         string appointmentId
-        string convertedToSubscriptionId
+        string convertedToMentorshipId
         string organizationId
         string pendingPaymentUrl
         string paymentId
@@ -797,7 +797,7 @@ erDiagram
         string id
         AppointmentsType appointmentType
         string consultationId
-        string subscriptionId
+        string mentorshipId
         string webinarId
         string classId
         string organizationId
@@ -1429,7 +1429,7 @@ erDiagram
         datetime configLockedAt
         datetime archivedAt
     }
-    ProgramConsultantAllowlist {
+    ProgramExpertAllowlist {
         string id
         string programId
         string consultantProfileId

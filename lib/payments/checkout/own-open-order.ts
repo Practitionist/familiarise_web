@@ -30,7 +30,7 @@ export async function ownOpenOrderHoldsForCheckout(
           id: true,
           sessionsPerWeek: true,
           durationInMonths: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { timezone: true } } },
           },
         },
@@ -47,7 +47,7 @@ export async function ownOpenOrderHoldsForCheckout(
           learnerProfileId: consultee.id,
           plan,
           schedulingTimezone: resolveSchedulingTimezone(
-            plan.consultantProfile?.user?.timezone,
+            plan.expertProfile?.user?.timezone,
           ),
         });
       } catch (error) {

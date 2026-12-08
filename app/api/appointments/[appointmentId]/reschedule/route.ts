@@ -284,7 +284,7 @@ async function requestReschedule(
       select: {
         organizationId: true,
         consultationId: true,
-        subscriptionId: true,
+        mentorshipId: true,
         consultation: {
           select: { consultationPlan: { select: { organizationId: true } } },
         },
@@ -351,7 +351,7 @@ async function requestReschedule(
                 include: {
                   consultationPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -361,7 +361,7 @@ async function requestReschedule(
                 include: {
                   mentorshipPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -599,7 +599,7 @@ async function requestReschedule(
             !proposedSlots?.length ||
             (await bookingSettled(tx, {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.mentorship?.id,
+              mentorshipId: appointment.mentorship?.id,
             }));
           if (
             proposedSlots?.some((s) =>
@@ -1019,7 +1019,7 @@ async function requestReschedule(
             // The parent ids the post-commit proposal read needs; appointment is only in scope here.
             logContext: {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.mentorship?.id,
+              mentorshipId: appointment.mentorship?.id,
               trialId: appointment.trial?.id,
             },
             rescheduleRequestId,
@@ -1092,10 +1092,10 @@ async function requestReschedule(
         : null;
       const proposalTarget =
         proposal ??
-        (result.logContext.subscriptionId
+        (result.logContext.mentorshipId
           ? {
               type: "subscription" as const,
-              id: result.logContext.subscriptionId,
+              id: result.logContext.mentorshipId,
             }
           : null);
 
@@ -1196,7 +1196,7 @@ async function requestReschedule(
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1211,7 +1211,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1226,7 +1226,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1256,8 +1256,8 @@ async function requestReschedule(
           null;
 
         const userIds: string[] = [];
-        if (plan?.consultantProfile?.userId) {
-          userIds.push(plan.consultantProfile.userId);
+        if (plan?.expertProfile?.userId) {
+          userIds.push(plan.expertProfile.userId);
         }
         if (requestedBy?.userId) {
           userIds.push(requestedBy.userId);
@@ -1315,8 +1315,7 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName:
-                  plan?.consultantProfile?.user?.name ?? "Consultant",
+                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
                 consulteeName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,

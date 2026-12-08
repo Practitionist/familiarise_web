@@ -180,7 +180,7 @@ export const COLLABORATOR_VIEW_SELECT = {
   createdAt: true,
   updatedAt: true,
   acceptedAt: true,
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       userId: true,

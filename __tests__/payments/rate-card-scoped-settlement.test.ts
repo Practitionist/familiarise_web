@@ -146,7 +146,7 @@ function payment() {
     billingAccountId: null,
     createdAt: new Date("2026-09-03T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: EXPERT },
+      expertProfile: { id: EXPERT },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },

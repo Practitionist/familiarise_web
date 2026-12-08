@@ -74,7 +74,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
           expiresAt: open.expiresAt,
         }
       : null,
-    expertName: plan?.consultantProfile?.user?.name ?? null,
+    expertName: plan?.expertProfile?.user?.name ?? null,
     consultantProfileId: plan?.consultantProfileId ?? null,
     sessionMinutes: allocateSessionMinutes(appointment),
     learnerUserId:
@@ -131,7 +131,7 @@ export default async function OrgAppointmentDetailPage({
 
   const userId = access.session.user.id;
 
-  const [detail, profile, consultantProfile, viewerZone] = await Promise.all([
+  const [detail, profile, expertProfile, viewerZone] = await Promise.all([
     readAppointmentDetail(appointmentId),
     prisma.learnerProfile.findUnique({
       where: { userId },
@@ -178,16 +178,13 @@ export default async function OrgAppointmentDetailPage({
   }
 
   // 2. The caller delivers it (plan consultant or accepted collaborator).
-  if (
-    consultantProfile &&
-    appointmentViewerSides(userId, detail).asConsultant
-  ) {
+  if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
     return (
       <DisplayZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consultantId={consultantProfile.id}
+          consultantId={expertProfile.id}
           readOnly={suspended}
         />
       </DisplayZoneProvider>
@@ -220,7 +217,7 @@ export default async function OrgAppointmentDetailPage({
           {
             organizationId: appointment.organizationId,
             consultationId: appointment.consultation?.id ?? null,
-            subscriptionId: appointment.mentorship?.id ?? null,
+            mentorshipId: appointment.mentorship?.id ?? null,
           },
           orgId,
         )

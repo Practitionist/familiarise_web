@@ -98,7 +98,7 @@ describe("GET /api/staff/moderation/reviews reviewer identity", () => {
         id: "rev-1",
         rating: 5,
         reviewDescription: "Great",
-        consultantProfile: {
+        expertProfile: {
           id: "cp-1",
           user: { name: "Hannah", email: "h@x.test", image: null },
         },

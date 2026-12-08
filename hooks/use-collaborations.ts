@@ -171,7 +171,7 @@ const teamMemberSchema: z.ZodType<TeamMember, z.ZodTypeDef, unknown> = z.object(
     status: z.enum(["PENDING", "ACCEPTED"]),
     revenueShareBps: z.number().int().nullable(),
     expiresAt: z.string().nullable().optional(),
-    consultantProfile: z.object({ id: z.string(), user: personSchema }),
+    expertProfile: z.object({ id: z.string(), user: personSchema }),
   },
 );
 

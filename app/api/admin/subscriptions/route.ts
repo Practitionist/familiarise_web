@@ -216,7 +216,7 @@ export async function GET(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                   },
@@ -242,7 +242,7 @@ export async function GET(req: NextRequest) {
     const formattedSubscriptions = subscriptions.map((s) => {
       const subscription = s.appointment?.mentorship;
       const plan = subscription?.mentorshipPlan;
-      const consultantUser = plan?.consultantProfile?.user;
+      const consultantUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
         (o) => o.completionStatus === "COMPLETED",
@@ -270,7 +270,7 @@ export async function GET(req: NextRequest) {
         id: s.id,
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
-        subscriptionId: subscription?.id ?? null,
+        mentorshipId: subscription?.id ?? null,
         amountPaise: s.amountPaise,
         currency: s.currency,
         gateway: s.paymentGateway,
@@ -328,7 +328,7 @@ export async function GET(req: NextRequest) {
 }
 
 const MutateSubscriptionShape = {
-  subscriptionId: z.string().trim().min(1),
+  mentorshipId: z.string().trim().min(1),
   action: z.literal("CANCEL"),
 };
 
@@ -338,10 +338,10 @@ export const POST = withOpsAction(
   MutateSubscriptionShape,
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
+    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
       const existing = await prisma.mentorship.findUnique({
-        where: { id: body.subscriptionId },
+        where: { id: body.mentorshipId },
         select: {
           id: true,
           status: true,
@@ -400,7 +400,7 @@ export const POST = withOpsAction(
         target: { kind: "Subscription", id: existing.id },
         status: 200,
         response: {
-          subscriptionId: existing.id,
+          mentorshipId: existing.id,
           previousStatus: existing.status,
           status: "CANCELLED",
         },

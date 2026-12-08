@@ -91,7 +91,7 @@ async function seedDeliveredPlanSession(
   });
   const boughtAt = new Date(window.startsAt.getTime() - 10 * DAY_MS);
   await prisma.mentorship.update({
-    where: { id: booking.subscriptionId! },
+    where: { id: booking.mentorshipId! },
     data: { sessionsTotal: 4 },
   });
   await prisma.payment.update({

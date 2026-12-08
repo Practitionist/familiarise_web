@@ -300,7 +300,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -389,7 +389,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -457,7 +457,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -518,7 +518,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -597,7 +597,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           mentorshipPlan: {
             title: "Trial Session",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Dr. Host" },
@@ -686,7 +686,7 @@ describe("provisionAppointmentMeeting", () => {
             status: "SCHEDULED",
             mentorshipPlan: {
               title: "Trial Session",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-host",
                 userId: "host-1",
                 user: { name: "Dr. Host" },
@@ -763,7 +763,7 @@ describe("provisionAppointmentMeeting", () => {
             maxParticipants: 100,
             title: "Launch webinar",
             collaborators: [],
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },
@@ -831,7 +831,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "CANCELLED",
           consultationPlan: {
             title: "1:1 Consultation",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },
@@ -898,7 +898,7 @@ describe("provisionAppointmentMeeting", () => {
           status: "SCHEDULED",
           webinarPlan: {
             title: "Webinar",
-            consultantProfile: {
+            expertProfile: {
               id: "cp-host",
               userId: "host-1",
               user: { name: "Host" },

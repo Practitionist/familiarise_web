@@ -153,7 +153,7 @@ jest.mock("../../lib/prisma", () => ({
           priceCurrency: Currency.INR,
           trialEnabled: true,
           trialPricePaise: 250_000,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             verificationStatus: "VERIFIED",
             deletedAt: null,
@@ -255,7 +255,7 @@ function freshState(): State {
       title: "Career Clarity",
       pricePaise: 500_000,
       priceCurrency: Currency.INR,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
@@ -537,7 +537,7 @@ describe("the approval mint is durable before the gateway call", () => {
   it("still mints for a paused expert: an approved request stays payable", async () => {
     state.consultationPlan = {
       ...state.consultationPlan,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         acceptingRequests: false,
         verificationStatus: "VERIFIED",
@@ -888,7 +888,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
       title: "Career Clarity",
       pricePaise: 100_000,
       priceCurrency: Currency.INR,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
@@ -981,7 +981,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
       title: "Career Clarity",
       pricePaise: BigInt("9007199254740993"),
       priceCurrency: Currency.INR,
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         verificationStatus: "VERIFIED",
         deletedAt: null,
