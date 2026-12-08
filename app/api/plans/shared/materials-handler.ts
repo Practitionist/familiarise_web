@@ -404,7 +404,7 @@ const PLAN_MODEL: Record<
     planModel: "consultationPlan",
   },
   subscription: {
-    planIdField: "subscriptionPlanId",
+    planIdField: "mentorshipPlanId",
     planModel: "mentorshipPlan",
   },
   webinar: { planIdField: "webinarPlanId", planModel: "webinarPlan" },

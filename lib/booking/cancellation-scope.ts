@@ -150,7 +150,7 @@ export type BookingRef = {
   /** Only used when no parent link is given (trials, unlinked appointments). */
   appointmentId?: string;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   classId?: string | null;
   webinarId?: string | null;
 };
@@ -164,7 +164,7 @@ export function bookingAppointmentFilter(
   ref: BookingRef,
 ): Prisma.AppointmentWhereInput {
   if (ref.appointmentId) return { id: ref.appointmentId };
-  if (ref.subscriptionId) return { subscriptionId: ref.subscriptionId };
+  if (ref.mentorshipId) return { mentorshipId: ref.mentorshipId };
   if (ref.classId) return { classId: ref.classId };
   if (ref.consultationId) return { consultationId: ref.consultationId };
   if (ref.webinarId) return { webinarId: ref.webinarId };

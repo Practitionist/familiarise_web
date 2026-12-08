@@ -56,11 +56,12 @@ const postCancel = (appointmentId: string, body: unknown) =>
 it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   const host = await seedHost();
   const buyer = await seedConsultee();
-  const { subscriptionId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
-    new Date(Date.now() + 2 * 86_400_000),
-  );
+  const { mentorshipId: subscriptionId, appointmentId } =
+    await seedPaidSubscription(
+      host,
+      buyer,
+      new Date(Date.now() + 2 * 86_400_000),
+    );
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
   });

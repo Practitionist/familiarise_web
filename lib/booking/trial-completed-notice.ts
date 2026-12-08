@@ -13,7 +13,7 @@ export interface TrialCompletedParties {
   consultantName: string;
   consulteeName: string;
   planTitle: string;
-  subscriptionPlanId: string;
+  mentorshipPlanId: string;
   startsAt?: Date | null;
   /** Where the expert's bell opens. */
   dashboardUrl: string;
@@ -37,7 +37,7 @@ export async function stageTrialCompletedNotices(
   bells: Array<StagedTrigger | undefined>;
   emails: StagedRecipientEmail[];
 }> {
-  const continueUrl = trialContinueUrl(args.subscriptionPlanId);
+  const continueUrl = trialContinueUrl(args.mentorshipPlanId);
   // One key for the route and the sweep, so a trial completed by both rings once.
   const completedKey = `trial-completed:${args.trialId}`;
   const dateTime = args.startsAt?.toISOString();

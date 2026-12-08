@@ -54,14 +54,14 @@ export function requestForApprovalBody(args: {
 export function trialCreateBody(args: {
   learnerProfileId: string;
   consultantProfileId: string;
-  subscriptionPlanId: string;
+  mentorshipPlanId: string;
   notes?: string;
   pick: PickedTime;
 }) {
   return {
     learnerProfileId: args.learnerProfileId,
     consultantProfileId: args.consultantProfileId,
-    subscriptionPlanId: args.subscriptionPlanId,
+    mentorshipPlanId: args.mentorshipPlanId,
     notes: args.notes,
     slot: { startsAt: args.pick.startsAt, endsAt: args.pick.endsAt },
   };

@@ -519,7 +519,7 @@ export function TimePicker({
           className="min-h-0 flex-1"
           consultantId={subject.consultantProfileId}
           consulteeUserId={subject.counterpartUserId}
-          subscriptionId={
+          mentorshipId={
             subject.eventType === "subscription" ? subject.eventId : undefined
           }
           releasingIds={releasingIds}

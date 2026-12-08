@@ -120,7 +120,7 @@ const PAY_PAGE_SELECT = {
           paymentId: true,
           pendingPaymentUrl: true,
           paymentDueAt: true,
-          subscriptionPlanId: true,
+          mentorshipPlanId: true,
           mentorshipPlan: EXPERT_FACTS,
           learnerProfile: { select: { userId: true } },
           appointment: {

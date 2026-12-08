@@ -640,13 +640,13 @@ export async function restoreSessionCredits(input: {
       paymentIntent: true,
       createdAt: true,
       appointmentId: true,
-      appointment: { select: { classId: true, subscriptionId: true } },
+      appointment: { select: { classId: true, mentorshipId: true } },
       refundOwedKey: true,
     },
   });
   if (
     !payment?.appointmentId ||
-    (!payment.appointment?.classId && !payment.appointment?.subscriptionId)
+    (!payment.appointment?.classId && !payment.appointment?.mentorshipId)
   ) {
     throw new RefundValidationError(
       "This payment is not for a class seat or a subscription, so it has no session credits to restore.",

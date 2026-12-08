@@ -27,7 +27,7 @@ describe("subscription misses do not hold earnings", () => {
   it("the earnings-holding miss is an unsettled miss off a subscription", () => {
     expect(EARNINGS_HOLDING_MISS).toEqual({
       ...UNSETTLED_MISS,
-      appointment: { subscriptionId: null },
+      appointment: { mentorshipId: null },
     });
   });
 

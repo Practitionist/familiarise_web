@@ -5,7 +5,7 @@ import {
 
 const CONFIG: PlanMaterialsConfig = {
   planType: "subscription",
-  planIdField: "subscriptionPlanId",
+  planIdField: "mentorshipPlanId",
   planModel: "mentorshipPlan",
 };
 

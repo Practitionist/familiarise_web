@@ -118,7 +118,7 @@ jest.mock("../../lib/prisma", () => {
     appointment: {
       findUnique: async () => ({
         consultationId: "consultation-1",
-        subscriptionId: null,
+        mentorshipId: null,
         webinarId: null,
         classId: null,
       }),

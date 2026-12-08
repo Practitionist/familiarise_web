@@ -99,7 +99,7 @@ function sourceId(vm: AppointmentVM): string | null {
         webinarId?: string | null;
         classId?: string | null;
         consultationId?: string | null;
-        subscriptionId?: string | null;
+        mentorshipId?: string | null;
         trial?: { id?: string } | null;
       }
     | undefined;
@@ -115,7 +115,7 @@ function sourceId(vm: AppointmentVM): string | null {
     case "CONSULTATION":
       return appt.consultationId ?? null;
     case "SUBSCRIPTION":
-      return appt.subscriptionId ?? null;
+      return appt.mentorshipId ?? null;
     default:
       return null;
   }

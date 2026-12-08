@@ -129,7 +129,7 @@ async function lapsedPaidTrial() {
   const { res, buyer } = await postTrial(host, plan.id);
   expect(res.status).toBe(201);
   const trial = await prisma.trial.findFirstOrThrow({
-    where: { subscriptionPlanId: plan.id },
+    where: { mentorshipPlanId: plan.id },
     select: { id: true, appointmentId: true },
   });
   await prisma.payment.updateMany({
@@ -208,7 +208,7 @@ async function postTrial(host: SeededHost, planId: string) {
       body: JSON.stringify({
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: planId,
+        mentorshipPlanId: planId,
         slot: {
           startsAt: startsAt.toISOString(),
           endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -282,7 +282,7 @@ describe("an expert who is not verified takes no new booking", () => {
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ code: "EXPERT_NOT_VERIFIED" });
       expect(
-        await prisma.trial.count({ where: { subscriptionPlanId: plan.id } }),
+        await prisma.trial.count({ where: { mentorshipPlanId: plan.id } }),
       ).toBe(0);
       expect(
         await prisma.payment.count({ where: { userId: buyer.userId } }),
@@ -300,7 +300,7 @@ describe("an expert who is not verified takes no new booking", () => {
 
     expect(res.status).toBe(201);
     const trial = await prisma.trial.findFirstOrThrow({
-      where: { subscriptionPlanId: plan.id },
+      where: { mentorshipPlanId: plan.id },
       select: { status: true },
     });
     expect(trial.status).toBe("AWAITING_PAYMENT");
@@ -400,11 +400,11 @@ describe("a reject that lands mid-sale is seen by the write", () => {
       expect(status).toBe(409);
       expect(body).toMatchObject({ code: "EXPERT_NOT_VERIFIED" });
       expect(
-        await prisma.trial.count({ where: { subscriptionPlanId: plan.id } }),
+        await prisma.trial.count({ where: { mentorshipPlanId: plan.id } }),
       ).toBe(0);
       expect(
         await prisma.appointment.count({
-          where: { trial: { subscriptionPlanId: plan.id } },
+          where: { trial: { mentorshipPlanId: plan.id } },
         }),
       ).toBe(0);
     },
@@ -623,14 +623,14 @@ describe("an approval refused for an unverified expert", () => {
 
     const res = await patchSubscription(
       new NextRequest(
-        `https://x.test/api/bookings/subscriptions/${request.subscriptionId}`,
+        `https://x.test/api/bookings/subscriptions/${request.mentorshipId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "APPROVED" }),
         },
       ),
-      { params: Promise.resolve({ subscriptionId: request.subscriptionId! }) },
+      { params: Promise.resolve({ subscriptionId: request.mentorshipId! }) },
     );
 
     expect(res.status).toBe(409);

@@ -143,7 +143,7 @@ function request() {
     body: JSON.stringify({
       learnerProfileId: LEARNER,
       consultantProfileId: CONSULTANT,
-      subscriptionPlanId: PLAN,
+      mentorshipPlanId: PLAN,
       slot: pickedSlot,
     }),
   }) as never;

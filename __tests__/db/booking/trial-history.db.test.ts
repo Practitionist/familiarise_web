@@ -49,7 +49,7 @@ function book({ host, buyer, plan }: Pair, startsAt: Date) {
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -132,7 +132,7 @@ describe("trial history per pair (real Postgres)", () => {
         data: {
           learnerProfileId: buyer.learnerProfileId,
           consultantProfileId: host.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          mentorshipPlanId: plan.id,
           status: TrialStatus.SCHEDULED,
         },
       });
@@ -154,7 +154,7 @@ describe("trial history per pair (real Postgres)", () => {
         await bookTrialInTx(tx, {
           learnerProfileId: pair.buyer.learnerProfileId,
           consultantProfileId: pair.host.consultantProfileId,
-          subscriptionPlanId: pair.plan.id,
+          mentorshipPlanId: pair.plan.id,
           organizationId: null,
           consulteeUserId: pair.buyer.userId,
           consultantUserId: pair.host.userId,
@@ -181,7 +181,7 @@ describe("trial history per pair (real Postgres)", () => {
           data: {
             learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: host.consultantProfileId,
-            subscriptionPlanId: plan.id,
+            mentorshipPlanId: plan.id,
             status: s,
           },
         });

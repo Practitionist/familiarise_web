@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   const webinarId = searchParams.get("webinarId");
   const classId = searchParams.get("classId");
   const consultationId = searchParams.get("consultationId");
-  const subscriptionId = searchParams.get("subscriptionId");
+  const subscriptionId = searchParams.get("mentorshipId");
 
   // Get status for each appointment type
   const consultationStatus = searchParams
@@ -58,7 +58,12 @@ export async function GET(request: NextRequest) {
       (await canReadEventSlots({
         userId: session.user.id,
         filter: { consultantProfileId, learnerProfileId },
-        eventIds: { webinarId, classId, consultationId, subscriptionId },
+        eventIds: {
+          webinarId,
+          classId,
+          consultationId,
+          mentorshipId: subscriptionId,
+        },
       }));
     if (!allowed) {
       return NextResponse.json(
@@ -182,7 +187,7 @@ export async function GET(request: NextRequest) {
         webinarId,
         classId,
         consultationId,
-        subscriptionId,
+        mentorshipId: subscriptionId,
       },
       // #674 defect 13 / B2B gap 9 — the Scope goes down whole. The
       // hand-rolled projection this replaces tested only `kind === "org"`, so

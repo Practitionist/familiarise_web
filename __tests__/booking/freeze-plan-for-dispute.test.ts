@@ -113,7 +113,7 @@ const proposal = {
   createdAt: at(1),
   originStatus: "APPROVED",
   releasedOccurrenceIds: ["occ-released"],
-  appointment: { consultationId: null, subscriptionId: "sub-1" },
+  appointment: { consultationId: null, mentorshipId: "sub-1" },
 };
 const session = (id: string, day: number) => ({
   id,
