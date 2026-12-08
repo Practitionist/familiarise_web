@@ -89,7 +89,7 @@ export default async function ConsultantReschedulePage({
   // A trial is one session: the trial picker proposes its one new window.
   const trial = appointment.trial;
   if (appointment.appointmentType === "TRIAL" && trial) {
-    const consulteeName = trial.consulteeProfile?.user?.name ?? undefined;
+    const consulteeName = trial.learnerProfile?.user?.name ?? undefined;
     return (
       <DashboardViewportFill className="gap-4">
         <div className="shrink-0">
@@ -107,7 +107,7 @@ export default async function ConsultantReschedulePage({
           <TrialRescheduleClient
             consultantId={consultantId}
             appointmentId={appointmentId}
-            consulteeUserId={trial.consulteeProfile.userId}
+            consulteeUserId={trial.learnerProfile.userId}
             consulteeName={consulteeName}
             trialDurationMinutes={
               bookedSessionMinutes(appointment.occurrences) ??

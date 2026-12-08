@@ -70,7 +70,7 @@ export type WithdrawableRequest = {
     } | null;
     trial: {
       consultantProfileId: string;
-      consulteeProfile: { userId: string };
+      learnerProfile: { userId: string };
     } | null;
   };
 };

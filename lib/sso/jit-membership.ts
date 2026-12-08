@@ -156,7 +156,7 @@ export async function provisionSsoMembership(
               organizationId,
               role: joinRole,
               status: "ACTIVE",
-              consulteeProfileId: roleEffects.consulteeProfileId,
+              learnerProfileId: roleEffects.learnerProfileId,
               consultantProfileId: roleEffects.consultantProfileId,
               payoutRecipient: roleEffects.payoutRecipient,
             },

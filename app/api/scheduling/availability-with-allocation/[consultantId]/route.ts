@@ -437,7 +437,7 @@ export async function GET(
       fold: string;
     } | null = null;
     if (requestedSubscriptionId) {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
@@ -822,7 +822,7 @@ export async function GET(
     //
     // A consultee who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
-    const consulteeProfile = consulteeUserId
+    const learnerProfile = consulteeUserId
       ? await prisma.consultantProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
@@ -833,7 +833,7 @@ export async function GET(
           where: {
             AND: [
               buildConsultantOccupancyWhere(
-                consulteeProfile?.id,
+                learnerProfile?.id,
                 consulteeUserId,
                 now,
               ),
@@ -899,7 +899,7 @@ export async function GET(
             class: { select: { classPlan: { select: { title: true } } } },
             trial: {
               select: {
-                consulteeProfile: {
+                learnerProfile: {
                   select: { user: { select: { name: true } } },
                 },
               },

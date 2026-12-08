@@ -127,7 +127,7 @@ export async function GET(
       user: {
         select: { id: true, name: true, email: true, image: true },
       },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
       consultantProfile: { select: { id: true } },
     },
   });
@@ -183,7 +183,7 @@ function memberUpdateData(
       departmentLabel: patch.departmentLabel,
     }),
     ...(roleEffects && {
-      consulteeProfileId: roleEffects.consulteeProfileId,
+      learnerProfileId: roleEffects.learnerProfileId,
       consultantProfileId: roleEffects.consultantProfileId,
       payoutRecipient: roleEffects.payoutRecipient,
     }),

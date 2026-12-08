@@ -58,7 +58,7 @@ import {
 export interface GetConsultantAppointmentsArgs {
   type?: AppointmentsType;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
   userId?: string | null;
   statuses?: {
     consultation?: string;
@@ -147,7 +147,7 @@ export function withPublicRequesterForStaff(
   row: ConsultantListAppointment,
   viewer: {
     role?: string | null;
-    consulteeProfileId?: string | null;
+    learnerProfileId?: string | null;
     consultantProfileId?: string | null;
   },
 ) {
@@ -156,7 +156,7 @@ export function withPublicRequesterForStaff(
     row.consultation?.consultationPlan.consultantProfile.id ??
     row.subscription?.subscriptionPlan.consultantProfile.id;
   const isParty =
-    (!!request && request.requestedBy.id === viewer.consulteeProfileId) ||
+    (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
     (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
   if (!isStaffNonParty(viewer.role, isParty)) return row;
   return {
@@ -184,7 +184,7 @@ export async function readConsultantAppointmentsPage(
   const {
     type,
     consultantProfileId,
-    consulteeProfileId,
+    learnerProfileId,
     userId,
     statuses,
     startDate,
@@ -295,17 +295,17 @@ export async function readConsultantAppointmentsPage(
     });
   }
 
-  if (consulteeProfileId) {
+  if (learnerProfileId) {
     userFilterClauses.push({
       OR: [
         {
           consultation: {
-            requestedBy: { id: consulteeProfileId },
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
           subscription: {
-            requestedBy: { id: consulteeProfileId },
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
@@ -313,7 +313,7 @@ export async function readConsultantAppointmentsPage(
             some: {
               ...liveParticipant(),
               ...NOT_COLLABORATOR_ROW,
-              user: { consulteeProfileId },
+              user: { learnerProfileId },
             },
           },
         },
@@ -413,8 +413,8 @@ export async function readConsultantAppointmentsPage(
   // payments of the buyer this read is filtered to, never another attendee's.
   const groupEventPayer: Prisma.PaymentWhereInput[] = [
     ...(userId ? [{ userId }] : []),
-    ...(consulteeProfileId
-      ? [{ user: { consulteeProfile: { id: consulteeProfileId } } }]
+    ...(learnerProfileId
+      ? [{ user: { learnerProfile: { id: learnerProfileId } } }]
       : []),
   ];
 

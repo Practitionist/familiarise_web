@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
           { cursor: consultantCursor },
         )
       : null;
-    const consultee = session.user.consulteeProfileId
+    const consultee = session.user.learnerProfileId
       ? await RecordingService.syncRecordingsForConsultee(session.user.id, {
           cursor: consulteeCursor,
         })

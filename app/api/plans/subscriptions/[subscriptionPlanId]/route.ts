@@ -73,7 +73,7 @@ export async function GET(
     const { subscriptionPlanId } = await params;
     // #1527 Q4 — no booking rows: this GET is open to any caller, and neither
     // the editor nor checkout reads them.
-    const subscriptionPlan = await prisma.subscriptionPlan.findUniqueOrThrow({
+    const subscriptionPlan = await prisma.mentorshipPlan.findUniqueOrThrow({
       relationLoadStrategy: "join",
       where: { id: subscriptionPlanId },
       include: {
@@ -156,7 +156,7 @@ export async function PUT(
     const { subscriptionPlanId } = await params;
 
     // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
+    const existingPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: { consultantProfile: PROFILE_OWNER_SELECT },
     });
@@ -339,7 +339,7 @@ export async function PUT(
     const subscriptionPlan = await prisma.$transaction(async (tx) => {
       // Save only against the price and terms this edit was validated on.
       await claimPlanTerms(
-        tx.subscriptionPlan.updateMany({
+        tx.mentorshipPlan.updateMany({
           where: {
             id: subscriptionPlanId,
             ...storedTerms,
@@ -351,20 +351,20 @@ export async function PUT(
       );
       // If subscriptionContents is provided, delete existing and create new ones
       if (subscriptionContents !== undefined) {
-        await tx.subscriptionContent.deleteMany({
+        await tx.mentorshipContent.deleteMany({
           where: { subscriptionPlanId },
         });
       }
       // A sold plan keeps the unit it was sold in; a new unit is a new plan.
       if (
         unitSwitch &&
-        (await tx.subscription.count({ where: { subscriptionPlanId } })) > 0
+        (await tx.mentorship.count({ where: { subscriptionPlanId } })) > 0
       )
         throw new PlanLengthUnitLockedError();
       if (derived) await freezeSoldTerms(tx, subscriptionPlanId);
       if (trialPriceChange) await freezeTrialPrice(tx, subscriptionPlanId);
 
-      return tx.subscriptionPlan.update({
+      return tx.mentorshipPlan.update({
         where: { id: subscriptionPlanId },
         data: {
           title: validatedData.title,
@@ -502,7 +502,7 @@ export async function PATCH(
     }
     const { archived } = parsedBody;
 
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
+    const existingPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: { consultantProfile: PROFILE_OWNER_SELECT },
     });
@@ -527,7 +527,7 @@ export async function PATCH(
       return NextResponse.json(PLAN_ORG_GOVERNED_RESPONSE, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.subscriptionPlan.update({
+    const subscriptionPlan = await prisma.mentorshipPlan.update({
       where: { id: subscriptionPlanId },
       data: {
         archivedAt: archived
@@ -585,7 +585,7 @@ export async function DELETE(
     const { subscriptionPlanId } = await params;
 
     // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.subscriptionPlan.findUnique({
+    const existingPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: { consultantProfile: PROFILE_OWNER_SELECT },
     });
@@ -617,7 +617,7 @@ export async function DELETE(
       "SUBSCRIPTION",
       subscriptionPlanId,
       async (tx) => {
-        const plan = await tx.subscriptionPlan.findFirst({
+        const plan = await tx.mentorshipPlan.findFirst({
           where: ownedPlan,
           include: {
             consultantProfile: PARTY_PROFILE_SELECT,
@@ -625,7 +625,7 @@ export async function DELETE(
           },
         });
         if (!plan) return null;
-        const { count } = await tx.subscriptionPlan.deleteMany({
+        const { count } = await tx.mentorshipPlan.deleteMany({
           where: { ...ownedPlan, ...UNTOUCHED_SUBSCRIPTION_PLAN },
         });
         if (count === 0) throw new OfferingInUseError("SUBSCRIPTION");

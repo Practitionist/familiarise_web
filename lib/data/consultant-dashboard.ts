@@ -340,7 +340,7 @@ const appointmentSelect = {
           trialPricePaise: true,
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         select: { id: true, user: { select: userSelectFields } },
       },
     },
@@ -417,7 +417,7 @@ export async function getConsultantDashboard(
       user: {
         select: {
           timezone: true,
-          consulteeProfileId: true,
+          learnerProfileId: true,
           ...FIRST_RUN_USER_SELECT,
         },
       },
@@ -518,7 +518,7 @@ export async function getConsultantDashboard(
   const homeAppointmentIds = [
     ...new Set(soonestSlots.map((s) => s.appointmentId)),
   ].slice(0, HOME_APPOINTMENTS_TAKE);
-  const learnerId = profile?.user.consulteeProfileId ?? null;
+  const learnerId = profile?.user.learnerProfileId ?? null;
   const clientBookings = clientRows.map((row) => ({
     occurrenceId: row.id,
     appointmentId: row.appointmentId,
@@ -660,11 +660,11 @@ export async function getConsultantDashboard(
             id: appointment.trial.id,
             status: appointment.trial.status,
             subscriptionPlan: appointment.trial.subscriptionPlan,
-            consulteeProfile: {
-              id: appointment.trial.consulteeProfile?.id ?? "",
+            learnerProfile: {
+              id: appointment.trial.learnerProfile?.id ?? "",
               user: {
-                name: appointment.trial.consulteeProfile?.user?.name ?? null,
-                image: appointment.trial.consulteeProfile?.user?.image ?? null,
+                name: appointment.trial.learnerProfile?.user?.name ?? null,
+                image: appointment.trial.learnerProfile?.user?.image ?? null,
               },
             },
           }

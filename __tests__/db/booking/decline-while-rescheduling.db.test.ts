@@ -68,7 +68,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -85,7 +85,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
     id: host.userId,
     role: "CONSULTANT",
     consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     name: "Host",
   };
   return booking;
@@ -136,7 +136,7 @@ describe.each([
             })
           ).status
         : (
-            await prisma.subscription.findUniqueOrThrow({
+            await prisma.mentorship.findUniqueOrThrow({
               where: { id },
               select: { status: true },
             })
@@ -256,7 +256,7 @@ describe("a booking being moved is not a new request", () => {
         ? {
             id: buyer.userId,
             role: "CONSULTEE",
-            consulteeProfileId: buyer.consulteeProfileId,
+            learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: null,
             name: "Buyer",
           }
@@ -264,7 +264,7 @@ describe("a booking being moved is not a new request", () => {
             id: host.userId,
             role: "CONSULTANT",
             consultantProfileId: host.consultantProfileId,
-            consulteeProfileId: null,
+            learnerProfileId: null,
             name: "Host",
           };
     // The consultant names times (a proposal the client must accept); the
@@ -315,7 +315,7 @@ describe("a booking being moved is not a new request", () => {
     const { host, buyer } = await released("CONSULTEE");
     expect(await countOpenRequestsForCap(host.consultantProfileId)).toBe(0);
     expect(
-      await countActiveConsultationRequests(prisma, buyer.consulteeProfileId),
+      await countActiveConsultationRequests(prisma, buyer.learnerProfileId),
     ).toBe(0);
   });
 });

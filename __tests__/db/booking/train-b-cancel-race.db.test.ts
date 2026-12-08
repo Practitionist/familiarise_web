@@ -67,7 +67,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -94,7 +94,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   expect(raced.status).toBe(409);
   expect(await raced.json()).toMatchObject({ code: "REFUND_QUOTE_CHANGED" });
   expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
-  const still = await prisma.subscription.findUniqueOrThrow({
+  const still = await prisma.mentorship.findUniqueOrThrow({
     where: { id: subscriptionId },
   });
   expect(still.status).not.toBe("CANCELLED");

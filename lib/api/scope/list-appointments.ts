@@ -186,7 +186,7 @@ export function buildWhere(
         { organizationId: null, OR: attendedArms(uid) },
         // A trial is always personal for the learner; delivery splits on the
         // subscription plan's host org like every request.
-        { trial: { consulteeProfile: { userId: uid } } },
+        { trial: { learnerProfile: { userId: uid } } },
         {
           trial: {
             consultantProfile: { userId: uid },
@@ -372,7 +372,7 @@ export async function listAppointmentsScoped(
         trial: {
           select: {
             status: true,
-            consulteeProfile: {
+            learnerProfile: {
               select: {
                 user: { select: { id: true, name: true, email: true } },
               },

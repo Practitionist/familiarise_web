@@ -52,7 +52,7 @@ const txStub = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
   },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
   },
@@ -401,7 +401,7 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
         id: OPERATOR_USER,
         name: "Ops",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -412,13 +412,13 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
             id: CONSULTANT_USER,
             name: "Dr Who",
             consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
             consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -613,7 +613,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
-  txStub.subscription.updateMany.mockResolvedValue({ count: 1 });
+  txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
   txStub.appointmentOccurrence.findMany.mockResolvedValue([]);
   txStub.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
     { id: "slot-1" },
@@ -837,7 +837,7 @@ async function staffQuoteThenCancel(c: Case) {
       role: "ADMIN",
       twoFactorEnabled: true,
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     },
   });
   mockAppointmentFindUnique.mockResolvedValue(appointmentRow(c.kind));
@@ -890,7 +890,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
       expect(cancelled.error).toContain(
         "You can cancel this plan once that's confirmed, so the refund counts that session correctly",
       );
-      expect(txStub.subscription.updateMany).not.toHaveBeenCalled();
+      expect(txStub.mentorship.updateMany).not.toHaveBeenCalled();
       expect(mockRefundBookingPayment).not.toHaveBeenCalled();
     },
   );
@@ -905,7 +905,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
     expect((await previewRes.json()).code).toBe("CANCEL_WAITS_FOR_VERDICT");
     expect(cancelRes.status).toBe(409);
     expect((await cancelRes.json()).code).toBe("CANCEL_WAITS_FOR_VERDICT");
-    expect(txStub.subscription.updateMany).not.toHaveBeenCalled();
+    expect(txStub.mentorship.updateMany).not.toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 

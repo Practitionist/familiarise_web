@@ -120,7 +120,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                         recordingEnabled: true,
                       },
                     },
-                    consulteeProfile: {
+                    learnerProfile: {
                       select: { userId: true },
                     },
                   },
@@ -192,7 +192,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       const consulteeUserId =
         appointment?.consultation?.requestedBy?.userId ||
         appointment?.subscription?.requestedBy?.userId ||
-        appointment?.trial?.consulteeProfile?.userId;
+        appointment?.trial?.learnerProfile?.userId;
       hasAccess = consulteeUserId === session.user.id;
     }
 

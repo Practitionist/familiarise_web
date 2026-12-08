@@ -31,7 +31,7 @@ export const RESCHEDULE_PARTIES_SELECT = {
   },
   trial: {
     select: {
-      consulteeProfile: PARTY_USER,
+      learnerProfile: PARTY_USER,
       subscriptionPlan: {
         select: { title: true, consultantProfile: PARTY_USER },
       },
@@ -62,7 +62,7 @@ export function rescheduleParties(appointment: {
     subscriptionPlan: PlanSide;
   } | null;
   trial?: {
-    consulteeProfile: { user: PartyUser };
+    learnerProfile: { user: PartyUser };
     subscriptionPlan: PlanSide;
   } | null;
 }): RescheduleParties | null {
@@ -85,7 +85,7 @@ export function rescheduleParties(appointment: {
   }
   if (appointment.trial) {
     return pick(
-      appointment.trial.consulteeProfile.user,
+      appointment.trial.learnerProfile.user,
       appointment.trial.subscriptionPlan,
     );
   }

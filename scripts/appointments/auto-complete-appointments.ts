@@ -197,7 +197,7 @@ function completableSubscriptionWhere(settled: SettledAnd) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: { AND: settled },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 function completableTrialWhere(bufferTime: Date) {
@@ -287,7 +287,7 @@ export async function hasAutoCompleteWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  const subscription = await db.mentorship.findFirst({
     where: completableSubscriptionWhere(settled),
     select: { id: true },
   });
@@ -801,7 +801,7 @@ async function completeSubscriptions(
   );
 
   // Find APPROVED or SCHEDULED subscriptions where all slots have ended
-  const subscriptionsToComplete = await prisma.subscription.findMany({
+  const subscriptionsToComplete = await prisma.mentorship.findMany({
     orderBy: { updatedAt: "asc" },
     take: maxParents,
     where: {
@@ -1003,7 +1003,7 @@ async function completeTrials(
           },
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         include: {
           user: {
             select: { id: true, name: true },
@@ -1029,7 +1029,7 @@ async function completeTrials(
       const lastSlot = trial.appointment?.occurrences[0];
       console.log(`\nCompleting trial ${trial.id}`);
       console.log(`   Plan: ${trial.subscriptionPlan.title}`);
-      console.log(`   Consultee: ${trial.consulteeProfile.user.name}`);
+      console.log(`   Consultee: ${trial.learnerProfile.user.name}`);
       console.log(`   Previous status: ${trial.status}`);
       console.log(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
@@ -1059,7 +1059,7 @@ async function completeTrials(
 
       const consultantUserId =
         trial.subscriptionPlan?.consultantProfile?.userId;
-      const consulteeUserId = trial.consulteeProfile?.user?.id;
+      const consulteeUserId = trial.learnerProfile?.user?.id;
       if (consultantUserId || consulteeUserId) {
         const staged = await stageTrialCompletedNotices({
           trialId: trial.id,
@@ -1068,7 +1068,7 @@ async function completeTrials(
           consultantName:
             trial.subscriptionPlan?.consultantProfile?.user?.name ??
             "Consultant",
-          consulteeName: trial.consulteeProfile?.user?.name ?? "Consultee",
+          consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
           planTitle: trial.subscriptionPlan.title,
           subscriptionPlanId: trial.subscriptionPlanId,
           startsAt: lastSlot?.startsAt ?? null,

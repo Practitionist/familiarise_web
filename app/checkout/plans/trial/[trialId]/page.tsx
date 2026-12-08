@@ -66,7 +66,7 @@ export default async function TrialCheckoutPage({
         paymentDueAt: true,
         pendingPaymentUrl: true,
         subscriptionPlanId: true,
-        consulteeProfile: { select: { userId: true } },
+        learnerProfile: { select: { userId: true } },
         subscriptionPlan: {
           select: {
             title: true,
@@ -108,7 +108,7 @@ export default async function TrialCheckoutPage({
 
   // 404 rather than 403 for someone else's trial — an existence oracle on a
   // guessable id would leak who is trialling whom.
-  if (!trial || trial.consulteeProfile.userId !== session.user.id) notFound();
+  if (!trial || trial.learnerProfile.userId !== session.user.id) notFound();
 
   // #1589 T-P1-02 — the accept path's mint can fail or its persist can be
   // lost; while the pay window is open this read re-mints (reusing a live

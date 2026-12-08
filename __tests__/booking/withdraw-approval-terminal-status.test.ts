@@ -32,7 +32,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -75,14 +75,14 @@ const session: {
     id: string;
     role: string;
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -135,7 +135,7 @@ beforeEach(() => {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
 });
@@ -151,7 +151,7 @@ describe("CANCELLABLE_FROM permits the withdrawal edge", () => {
 
 describe("lapseApprovedRequest — one body, two terminal words", () => {
   it("a lapsed window is EXPIRED", async () => {
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
       kind: "subscription",
@@ -161,7 +161,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     });
 
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    expect(db.subscription.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
       "EXPIRED",
     );
   });
@@ -193,7 +193,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       reason: "WITHDRAWN_BY_CONSULTANT",
       actorUserId: "u-consultant",
     });
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
       kind: "subscription",
       id: "s-1",
@@ -203,7 +203,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
 
     for (const call of [
       db.consultation.updateMany.mock.calls[0][0],
-      db.subscription.updateMany.mock.calls[0][0],
+      db.mentorship.updateMany.mock.calls[0][0],
     ]) {
       expect(call.where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
       expect(JSON.stringify(call.where)).toContain(

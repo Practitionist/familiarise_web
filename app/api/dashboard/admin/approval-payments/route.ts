@@ -75,7 +75,7 @@ export async function GET() {
         }),
 
         // Subscriptions with APPROVED_PENDING_PAYMENT status
-        prisma.subscription.findMany({
+        prisma.mentorship.findMany({
           where: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
@@ -128,7 +128,7 @@ export async function GET() {
                 consultantProfile: PARTY_PROFILE_SELECT,
               },
             },
-            consulteeProfile: {
+            learnerProfile: {
               include: { user: { select: { name: true, email: true } } },
             },
           },
@@ -231,8 +231,8 @@ export async function GET() {
           consultantEmail:
             trial.subscriptionPlan?.consultantProfile?.user?.email || "",
           consulteeName:
-            trial.consulteeProfile?.user?.name || "Unknown Consultee",
-          consulteeEmail: trial.consulteeProfile?.user?.email || "",
+            trial.learnerProfile?.user?.name || "Unknown Consultee",
+          consulteeEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
           currency: trial.subscriptionPlan?.priceCurrency || "INR",
           paymentUrl: trial.pendingPaymentUrl || "",

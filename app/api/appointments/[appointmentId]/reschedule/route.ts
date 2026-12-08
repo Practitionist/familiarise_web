@@ -382,7 +382,7 @@ async function requestReschedule(
                   id: true,
                   status: true,
                   consultantProfileId: true,
-                  consulteeProfileId: true,
+                  learnerProfileId: true,
                 },
               },
             },
@@ -393,7 +393,7 @@ async function requestReschedule(
           }
 
           const consultantProfileId = session.user.consultantProfileId;
-          const consulteeProfileId = session.user.consulteeProfileId;
+          const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
@@ -406,8 +406,8 @@ async function requestReschedule(
                 consultantProfileId === consultationConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.consultation.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.subscription) {
@@ -418,8 +418,8 @@ async function requestReschedule(
                 consultantProfileId === subscriptionConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.subscription.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.subscription.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.webinar) {
@@ -443,8 +443,8 @@ async function requestReschedule(
               Boolean(consultantProfileId) &&
               consultantProfileId === appointment.trial.consultantProfileId;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.trial.consulteeProfileId;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.trial.learnerProfileId;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
             if (!initiatorRole) {
@@ -872,7 +872,7 @@ async function requestReschedule(
                 // #1583 A-P0-03 — a locking touch, not a count: the UPDATE
                 // holds the parent row lock until commit, so a lockless sweep
                 // cannot terminalise it between this check and the commit.
-                const live = await tx.subscription.updateMany({
+                const live = await tx.mentorship.updateMany({
                   where: {
                     id: appointment.subscription.id,
                     status: appointment.subscription.status,
@@ -1231,7 +1231,7 @@ async function requestReschedule(
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -1252,7 +1252,7 @@ async function requestReschedule(
         const requestedBy =
           consultation?.requestedBy ??
           subscription?.requestedBy ??
-          trial?.consulteeProfile ??
+          trial?.learnerProfile ??
           null;
 
         const userIds: string[] = [];

@@ -39,7 +39,7 @@ You have:
 role UserRole? @default(CONSULTEE)
 
 consultantProfile ConsultantProfile?
-consulteeProfile LearnerProfile?
+learnerProfile LearnerProfile?
 staffProfile StaffProfile?
 adminProfile AdminProfile?
 ```
@@ -50,7 +50,7 @@ adminProfile AdminProfile?
 - A user could have:
 
   - role = CONSULTANT
-  - but only `consulteeProfile` filled
+  - but only `learnerProfile` filled
 
 **Suggestion**
 Either:
@@ -75,7 +75,7 @@ You already note it:
 
 ```prisma
 // Application logic must ensure exactly one of consultantProfileId or
-// consulteeProfileId is set
+// learnerProfileId is set
 ```
 
 **Risk**

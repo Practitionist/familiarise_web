@@ -275,11 +275,11 @@ sequenceDiagram
 
 #### Database Records Created at Checkout
 
-| Record                  | Key Fields                                                                                                     | Notes                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `Consultation`          | `status=PENDING` (or `APPROVED` for mock), `bookingSource=DIRECT_CHECKOUT`, `requestedById=consulteeProfileId` | The source record for the event                                |
-| `Appointment`           | `appointmentType=CONSULTATION`, `consultationId`                                                               | Container for time slots                                       |
-| `AppointmentOccurrence` | `startsAt`, `endsAt`, `isTentative=true` (or `false` for mock)                                                 | The actual time reservation. Tentative until payment confirmed |
+| Record                  | Key Fields                                                                                                   | Notes                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `Consultation`          | `status=PENDING` (or `APPROVED` for mock), `bookingSource=DIRECT_CHECKOUT`, `requestedById=learnerProfileId` | The source record for the event                                |
+| `Appointment`           | `appointmentType=CONSULTATION`, `consultationId`                                                             | Container for time slots                                       |
+| `AppointmentOccurrence` | `startsAt`, `endsAt`, `isTentative=true` (or `false` for mock)                                               | The actual time reservation. Tentative until payment confirmed |
 
 #### Status Transitions
 
@@ -404,7 +404,7 @@ A common mistake is assuming that after payment, the subscription is "active." I
 At checkout, the system looks for a completed trial from the same consultee for the same consultant:
 
 ```
-WHERE consulteeProfileId = current consultee
+WHERE learnerProfileId = current consultee
   AND consultantProfileId = plan's consultant
   AND status = COMPLETED
   AND convertedToSubscriptionId IS NULL

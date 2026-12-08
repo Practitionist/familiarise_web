@@ -234,7 +234,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       trial: {
         include: {
-          consulteeProfile: consulteeProfileSelect,
+          learnerProfile: consulteeProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
           consultantProfile: consultantProfileSelect,
           subscriptionPlan: {
@@ -325,7 +325,7 @@ async function loadAppointmentDetail(appointmentId: string) {
     requester:
       appointment.consultation?.requestedBy.userId ??
       appointment.subscription?.requestedBy.userId ??
-      appointment.trial?.consulteeProfile.userId ??
+      appointment.trial?.learnerProfile.userId ??
       null,
     hosts: [
       appointment.consultation?.consultationPlan.consultantProfile.userId,
@@ -628,7 +628,7 @@ function participantUserIds(detail: TAppointmentDetail) {
   const consulteeUserIds = [
     appointment.consultation?.requestedBy?.userId,
     appointment.subscription?.requestedBy?.userId,
-    appointment.trial?.consulteeProfile?.userId,
+    appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
   const consultantUserIds = [

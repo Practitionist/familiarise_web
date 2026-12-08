@@ -45,7 +45,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own events");
     }
@@ -58,19 +58,19 @@ export async function GET(
     }
 
     // Get the userId from the consultee profile to match slot membership
-    const consulteeProfile = await prisma.learnerProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
       );
     }
 
-    const userId = consulteeProfile.userId;
+    const userId = learnerProfile.userId;
 
     // B1-personal-retrofit: parse + authorize ?orgScope=. Default
     // `personal` keeps every existing caller working without changes.
@@ -90,7 +90,7 @@ export async function GET(
       userRole: session.user.role,
       userId: session.user.id,
       // Self-scoped: route already rejects requests for someone else's
-      // consulteeProfileId, so `?orgScope=all` here means "my personal
+      // learnerProfileId, so `?orgScope=all` here means "my personal
       // + every org I belong to" — safe for any role.
       allowAllForOwner: true,
     });

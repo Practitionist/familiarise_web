@@ -101,8 +101,8 @@ export function PendingCheckoutClient({
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [lapsed, router]);
 
-  const detailsHref = pending.consulteeProfileId
-    ? `/dashboard/consultee/${pending.consulteeProfileId}/payments`
+  const detailsHref = pending.learnerProfileId
+    ? `/dashboard/consultee/${pending.learnerProfileId}/payments`
     : "/dashboard";
 
   async function cancelBooking() {

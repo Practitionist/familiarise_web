@@ -113,7 +113,7 @@ export async function returnSessionToPlan(args: {
   appointmentId: string;
   occurrenceId: string;
   actorUserId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }): Promise<SessionReturnResult> {
   const committed = await withAppointmentLock(args.appointmentId, () =>
     withSerializableRetry(() =>
@@ -128,8 +128,8 @@ export async function returnSessionToPlan(args: {
             throw new SessionReturnNotFoundError();
           }
           if (
-            !args.consulteeProfileId ||
-            sub.requestedById !== args.consulteeProfileId
+            !args.learnerProfileId ||
+            sub.requestedById !== args.learnerProfileId
           ) {
             throw new SessionReturnForbiddenError();
           }
@@ -219,7 +219,7 @@ export async function returnSessionToPlan(args: {
           const endsAt = new Date(
             subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS,
           );
-          const spent = await tx.subscription.updateMany({
+          const spent = await tx.mentorship.updateMany({
             where: {
               id: sub.id,
               status: AppointmentStatus.APPROVED,

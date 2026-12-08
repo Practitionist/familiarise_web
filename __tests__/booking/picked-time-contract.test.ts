@@ -73,7 +73,7 @@ it.each(["WEEKLY", "CUSTOM"] as const)(
 
     const trial = CreateTrialSchema.safeParse(
       trialCreateBody({
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
         subscriptionPlanId: "sp-1",
         pick,

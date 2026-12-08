@@ -96,11 +96,11 @@ export async function calculateAmountAndValidate(
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
-        consulteeProfile: true,
+        learnerProfile: true,
       },
     });
 
-    if (!user?.consulteeProfile) {
+    if (!user?.learnerProfile) {
       throw new Error("User profile not found");
     }
 
@@ -196,7 +196,7 @@ export async function calculateAmountAndValidate(
         break;
 
       case "SUBSCRIPTION":
-        plan = await tx.subscriptionPlan.findUnique({
+        plan = await tx.mentorshipPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
             consultantProfile: {
@@ -230,7 +230,7 @@ export async function calculateAmountAndValidate(
           {
             schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
             renewsSubscriptionId: validatedData.renewsSubscriptionId,
-            consulteeProfileId: user.consulteeProfile.id,
+            learnerProfileId: user.learnerProfile.id,
             plan,
             schedulingTimezone: resolveSchedulingTimezone(
               plan.consultantProfile?.user?.timezone,
@@ -544,10 +544,10 @@ export async function calculateAmountAndValidate(
       taxAmount,
       currency,
       discountCodeId,
-      consulteeProfileId: user.consulteeProfile.id,
+      learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
-      consulteeBillingStateCode: user.consulteeProfile.billingStateCode,
+      consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       buyerCountry,
       isInternational,

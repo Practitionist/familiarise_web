@@ -138,7 +138,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
     ],
     [
       "subscription list",
-      "subscriptionPlan",
+      "mentorshipPlan",
       "findMany",
       () => subscriptionList(req("/api/plans/subscriptions")),
     ],
@@ -152,11 +152,11 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
     ],
     [
       "subscription detail",
-      "subscriptionPlan",
+      "mentorshipPlan",
       "findUniqueOrThrow",
       () => subscriptionDetail(req("/x"), planParams("subscriptionPlanId")),
       () =>
-        (rows["subscriptionPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
+        (rows["mentorshipPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
     ],
     [
       "consultant detail",

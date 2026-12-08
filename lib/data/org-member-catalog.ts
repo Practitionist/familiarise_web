@@ -67,7 +67,7 @@ export async function getOrgMemberCatalog(
       where: { ...where, ...verifiedExpertWhere, status: "PUBLISHED" },
       select: CARD_SELECT,
     }),
-    prisma.subscriptionPlan.findMany({
+    prisma.mentorshipPlan.findMany({
       where: { ...where, ...verifiedExpertWhere, status: "PUBLISHED" },
       select: CARD_SELECT,
     }),

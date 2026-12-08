@@ -42,7 +42,7 @@ const txStub = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
@@ -360,7 +360,7 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         role: "ADMIN",
         twoFactorEnabled: true,
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -371,13 +371,13 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
             id: CONSULTANT_USER,
             name: "Dr Who",
             consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
             consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -386,7 +386,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
-  txStub.subscription.updateMany.mockResolvedValue({ count: 1 });
+  txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
   txStub.appointmentOccurrence.findMany.mockResolvedValue([]);
   txStub.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
     { id: "slot-1" },
@@ -878,7 +878,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         id: "org-owner-1",
         name: "Org Owner",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -916,7 +916,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         id: "org-expert-1",
         name: "Org Expert",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -943,7 +943,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         id: "org-owner-3",
         name: "Org Owner",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -969,7 +969,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         id: "org-owner-2",
         name: "Pending Owner",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());

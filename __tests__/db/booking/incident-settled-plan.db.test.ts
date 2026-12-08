@@ -90,7 +90,7 @@ async function seedDeliveredPlanSession(
     payment: { status: "SUCCEEDED", expiresAt: null },
   });
   const boughtAt = new Date(window.startsAt.getTime() - 10 * DAY_MS);
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: booking.subscriptionId! },
     data: { sessionsTotal: 4 },
   });

@@ -143,7 +143,7 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Get consultees from active subscriptions
-    const subscriptions = await prisma.subscription.findMany({
+    const subscriptions = await prisma.mentorship.findMany({
       where: {
         subscriptionPlan: {
           consultantProfileId: consultantProfileId,

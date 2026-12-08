@@ -84,7 +84,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 0),
   },
-  subscription: { count: jest.fn(async () => 0) },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -305,7 +305,7 @@ describe("erasure purges the public caches after commit", () => {
     expect(reviewCount).toHaveBeenCalledWith({
       where: {
         OR: [
-          { consulteeProfile: { userId: "u-erased-1" } },
+          { learnerProfile: { userId: "u-erased-1" } },
           { consultantProfile: { userId: "u-erased-1" } },
         ],
       },

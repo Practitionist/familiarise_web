@@ -19,7 +19,7 @@ const state = {
     id: "u-expert",
     role: "CONSULTANT",
     consultantProfileId: "cp-1" as string | null,
-    consulteeProfileId: null as string | null,
+    learnerProfileId: null as string | null,
   },
   trialStatus: "SCHEDULED",
   paid: true,
@@ -136,14 +136,14 @@ jest.mock("../../utils/appointmentlock", () => ({
 const trialRow = () => ({
   id: "trial-1",
   status: state.trialStatus,
-  consulteeProfileId: "cee-1",
+  learnerProfileId: "cee-1",
   consultantProfileId: "cp-1",
   appointmentId: "apt-1",
   paymentId: state.paid ? "pay-1" : null,
   organizationId: null,
   subscriptionPlanId: "plan-1",
   consultantProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
-  consulteeProfile: { user: { id: "u-learner", name: "Learner" } },
+  learnerProfile: { user: { id: "u-learner", name: "Learner" } },
   subscriptionPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,
 });
@@ -208,7 +208,7 @@ const asExpert = () => {
     id: "u-expert",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   };
 };
 
@@ -371,7 +371,7 @@ describe("cancels that record no strike", () => {
       id: "u-learner",
       role: "CONSULTEE",
       consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
     const res = await del({ confirmedRefundPaise: 50_000 });
@@ -384,7 +384,7 @@ describe("cancels that record no strike", () => {
       id: "u-learner",
       role: "STAFF",
       consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      learnerProfileId: "cee-1",
     };
     state.hoursAhead = 48;
     const res = await del({ confirmedRefundPaise: 50_000 });
@@ -429,7 +429,7 @@ describe("an operator who is not a party", () => {
       id: "u-ops",
       role,
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     };
   };
 
@@ -471,7 +471,7 @@ describe("the learner's click binds the paid state the dialog showed", () => {
       id: "u-learner",
       role: "CONSULTEE",
       consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      learnerProfileId: "cee-1",
     };
   };
 

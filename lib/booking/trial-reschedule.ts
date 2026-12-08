@@ -149,7 +149,7 @@ export async function confirmTrialProposal(args: {
             select: {
               consultantProfileId: true,
               consultantProfile: { select: { userId: true } },
-              consulteeProfile: { select: { userId: true } },
+              learnerProfile: { select: { userId: true } },
               subscriptionPlan: { select: { trialDurationMinutes: true } },
             },
           },
@@ -196,7 +196,7 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "TOO_CLOSE_TO_START" };
   }
 
-  const consulteeUserId = trial.consulteeProfile.userId;
+  const consulteeUserId = trial.learnerProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
     const buyerProfile = await prisma.consultantProfile.findUnique({
       where: { userId: consulteeUserId },

@@ -191,7 +191,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 status: "SCHEDULED",
                 paymentId: "pay-1",
                 consultantProfileId: "cp-1",
-                consulteeProfile: person("learner", "Ravi"),
+                learnerProfile: person("learner", "Ravi"),
                 consultantProfile: person("expert-user", "Asha"),
                 subscriptionPlan: { title: "Trial" },
               }

@@ -249,7 +249,7 @@ describe("whole-event cancel × seat checkout", () => {
       id: webinar.host.userId,
       role: "CONSULTANT",
       consultantProfileId: webinar.host.consultantProfileId,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       name: "Host",
     };
     return webinar;

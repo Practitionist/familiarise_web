@@ -61,7 +61,7 @@ async function seedPlan(opts: {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Weekly mentoring",
       pricePaise: BigInt(PRICE),
@@ -71,10 +71,10 @@ async function seedPlan(opts: {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      requestedById: buyer.learnerProfileId,
       status: opts.status,
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,
@@ -133,7 +133,7 @@ async function seedPlan(opts: {
 
 const statusOf = async (subscriptionId: string) =>
   (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     })
   ).status;
@@ -154,7 +154,7 @@ const refundsFor = (paymentId: string) =>
     .map((args) => ({ key: args.dedupeKey, amount: args.amountPaise }));
 
 const endPlan = (subscriptionId: string) =>
-  prisma.subscription.update({
+  prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
   });

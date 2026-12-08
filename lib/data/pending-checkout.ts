@@ -43,7 +43,7 @@ export interface PendingCheckout {
   expiresAt: Date | null;
   /** The booking the abandon door keys on; null for a charge with no booking. */
   appointmentId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 const planTitleSelect = { select: { title: true } } as const;
@@ -216,7 +216,7 @@ export async function readPendingCheckout(args: {
         take: 1,
       },
       user: {
-        select: { id: true, consulteeProfile: { select: { id: true } } },
+        select: { id: true, learnerProfile: { select: { id: true } } },
       },
       appointment: {
         select: {
@@ -292,6 +292,6 @@ export async function readPendingCheckout(args: {
     quoteStaleReason,
     expiresAt: payment.expiresAt,
     appointmentId: payment.appointmentId,
-    consulteeProfileId: payment.user.consulteeProfile?.id ?? null,
+    learnerProfileId: payment.user.learnerProfile?.id ?? null,
   });
 }

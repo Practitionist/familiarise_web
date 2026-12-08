@@ -92,7 +92,7 @@ const PAY_PAGE_SELECT = {
   appointmentId: true,
   user: {
     select: {
-      consulteeProfile: { select: { id: true, billingStateCode: true } },
+      learnerProfile: { select: { id: true, billingStateCode: true } },
     },
   },
   appointment: {
@@ -122,7 +122,7 @@ const PAY_PAGE_SELECT = {
           paymentDueAt: true,
           subscriptionPlanId: true,
           subscriptionPlan: EXPERT_FACTS,
-          consulteeProfile: { select: { userId: true } },
+          learnerProfile: { select: { userId: true } },
           appointment: {
             select: {
               id: true,
@@ -163,7 +163,7 @@ function readPayPageRow(paymentId: string) {
 }
 
 function detailHref(row: PayPageRow): string {
-  const consulteeId = row.user.consulteeProfile?.id;
+  const consulteeId = row.user.learnerProfile?.id;
   // #1527 — a payer without a consultee profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return consulteeId && row.appointmentId
@@ -282,7 +282,7 @@ async function findLiveOrder(row: PayPageRow, now: Date) {
 
 function openState(row: PayPageRow): PayPageState {
   const savedState = consumerStateCodeSchema.safeParse(
-    row.user.consulteeProfile?.billingStateCode,
+    row.user.learnerProfile?.billingStateCode,
   );
   return {
     kind: "open",

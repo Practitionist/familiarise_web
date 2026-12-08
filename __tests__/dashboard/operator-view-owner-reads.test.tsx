@@ -12,7 +12,7 @@ const mockSessionUser: Record<string, unknown> = {
   id: "u_operator",
   role: "STAFF",
   timezone: "Pacific/Tarawa",
-  consulteeProfileId: null,
+  learnerProfileId: null,
   consultantProfileId: null,
   organizationMemberships: [],
 };
@@ -213,9 +213,9 @@ describe("times in operator view", () => {
     expect(formatForViewer(at, inspecting, "EEE, d MMM · h:mm a")).toMatch(
       /^Mon, 23 Nov · 3:30 PM \S+$/,
     );
-    mockSessionUser.consulteeProfileId = "cp_learner";
+    mockSessionUser.learnerProfileId = "cp_learner";
     const owner = await getPersonalViewerZone("consultee", "cp_learner");
     expect(owner.own).toBe(true);
-    mockSessionUser.consulteeProfileId = null;
+    mockSessionUser.learnerProfileId = null;
   });
 });

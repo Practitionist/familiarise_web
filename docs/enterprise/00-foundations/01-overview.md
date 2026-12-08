@@ -488,7 +488,7 @@ erDiagram
         string       userId             FK
         OrgRole   role
         MemberStatus status
-        string       consulteeProfileId FK
+        string       learnerProfileId FK
         string       consultantProfileId FK
         string       rateCardOverrideId FK
         PayoutRecipient payoutRecipient
@@ -728,7 +728,7 @@ Every doc below defers to the following files when the prose drifts:
 - `lib/enterprise/role-transitions.ts` — `isBlockedRoleTransition`, the
   single source of truth for the disjoint LEARNER ↔ EXPERT rule.
 - `lib/labels/personal-dashboard.ts` — `resolvePersonalDashboardHref`
-  (priority: `orgWorkspaceProfile → consultantProfile → consulteeProfile`).
+  (priority: `orgWorkspaceProfile → consultantProfile → learnerProfile`).
 - `lib/labels/org-errors.ts` — humanized copy for `ORG_NOT_VERIFIED`
   and `ROLE_TRANSITION_BLOCKED` (surfaced via `humanizeOrgError`).
 - `lib/profiles/ensure-consultee-profile.ts` — lazy
@@ -795,7 +795,7 @@ directly — labels come from `lib/labels/org-labels.ts`.
 
 At the user level (outside the `organizationMemberships[]` list) the
 session also carries the four profile-id FKs — `consultantProfileId`,
-`consulteeProfileId`, `staffProfileId`, `adminProfileId`,
+`learnerProfileId`, `staffProfileId`, `adminProfileId`,
 `orgWorkspaceProfileId` — surfaced from `lib/auth.ts` so client code can
 resolve the "Personal Dashboard" href via
 `resolvePersonalDashboardHref` without re-querying the DB.

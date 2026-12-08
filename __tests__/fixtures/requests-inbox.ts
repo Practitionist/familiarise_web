@@ -193,7 +193,7 @@ const awaitingTrial = {
   notes: null,
   requestedAt: hoursAgo(10),
   paymentDueAt: hoursAhead(20),
-  consulteeProfile: profile("ce-3", "Meera Iyer"),
+  learnerProfile: profile("ce-3", "Meera Iyer"),
   subscriptionPlan: {
     id: "plan-s",
     title: "Weekly coaching",
@@ -288,7 +288,7 @@ type MockModel = { findMany: jest.Mock; count: jest.Mock };
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
-  subscription: MockModel;
+  mentorship: MockModel;
   trial: MockModel;
   membership: { findMany: jest.Mock };
 }) {
@@ -297,8 +297,8 @@ export function serveInboxFixture(prisma: {
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);
-  prisma.subscription.findMany.mockImplementation(s.findMany);
-  prisma.subscription.count.mockImplementation(s.count);
+  prisma.mentorship.findMany.mockImplementation(s.findMany);
+  prisma.mentorship.count.mockImplementation(s.count);
   prisma.trial.findMany.mockImplementation(t.findMany);
   prisma.trial.count.mockImplementation(t.count);
   prisma.membership.findMany.mockResolvedValue([]);

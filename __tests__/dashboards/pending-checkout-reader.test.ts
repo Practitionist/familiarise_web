@@ -33,7 +33,7 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   discountCode: null,
   creditUsages: [],
   legs: [],
-  user: { id: "user-owner", consulteeProfile: { id: "ce-owner" } },
+  user: { id: "user-owner", learnerProfile: { id: "ce-owner" } },
   appointment: null,
   ...overrides,
 });
@@ -125,7 +125,7 @@ it("returns the viewer's own charge with a derived breakdown", async () => {
     creditsPaise: 0,
     currentTotalPaise: 11800,
     quoteStaleReason: null,
-    consulteeProfileId: "ce-owner",
+    learnerProfileId: "ce-owner",
   });
 });
 

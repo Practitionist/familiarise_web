@@ -30,10 +30,10 @@ export type SubscriptionPurchase = Awaited<
 export async function resolveSubscriptionPurchase(
   db: Tx,
   data: CheckoutInput,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
 ) {
-  const plan = await db.subscriptionPlan.findUnique({
+  const plan = await db.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
       consultantProfile: {
@@ -49,7 +49,7 @@ export async function resolveSubscriptionPurchase(
   const priorSubscription = await resolvePriorSubscriptionForRenewal(
     db,
     data.renewsSubscriptionId,
-    consulteeProfileId,
+    learnerProfileId,
     plan.id,
   );
 
@@ -99,12 +99,12 @@ export async function resolveSubscriptionPurchase(
 export async function assertSubscriptionDemandRoom(
   db: Tx,
   purchase: SubscriptionPurchase,
-  consulteeProfileId: string,
+  learnerProfileId: string,
 ): Promise<void> {
   const { plan, priorSubscription, terms } = purchase;
   await assertPlanClientRoom(db, {
     consultantProfileId: plan.consultantProfileId,
-    consulteeProfileId,
+    learnerProfileId,
   });
 
   // A thin first week still sells: the buyer was shown the room-for-N notice.

@@ -581,7 +581,7 @@ export const FullUserSchema = z.object({
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
   consultantProfile: ConsultantProfileSchema.optional().nullable(),
-  consulteeProfile: ConsulteeProfileSchema.optional().nullable(),
+  learnerProfile: ConsulteeProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),
   notificationPreferences: NotificationPreferenceSchema.optional().nullable(),

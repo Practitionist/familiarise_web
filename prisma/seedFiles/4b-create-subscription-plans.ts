@@ -28,7 +28,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
     const extendedTrialPriceInPaise =
       faker.number.int({ min: 150, max: 200 }) * 100;
     try {
-      await prisma.subscriptionPlan.createMany({
+      await prisma.mentorshipPlan.createMany({
         data: [
           {
             consultantProfileId: consultant.consultantProfile.id,
@@ -146,7 +146,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
       // createMany cannot write nested relations, so the roadmap and FAQ are
       // attached in a second pass. Without this the week-by-week outline the
       // profile page already renders is empty in every local database.
-      const created = await prisma.subscriptionPlan.findMany({
+      const created = await prisma.mentorshipPlan.findMany({
         where: { consultantProfileId: consultant.consultantProfile.id },
         select: { id: true, durationInMonths: true },
       });
@@ -156,7 +156,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
           plan.durationInMonths * 4,
           SUBSCRIPTION_ROADMAP.length,
         );
-        await prisma.subscriptionPlan.update({
+        await prisma.mentorshipPlan.update({
           where: { id: plan.id },
           data: {
             subscriptionContents: {

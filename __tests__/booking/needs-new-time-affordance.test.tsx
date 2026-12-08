@@ -183,7 +183,7 @@ describe("consultee overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
   });
 

@@ -44,7 +44,7 @@ type HeldSlot = {
   ratingUnitId: string | null;
   consultantProfileId: string;
   userId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 };
 
 // Every past, uncancelled slot with the consultee who held it — the same shape
@@ -121,7 +121,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },
         select: {
           userId: true,
-          user: { select: { consulteeProfile: { select: { id: true } } } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },
@@ -163,7 +163,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           ratingUnitId,
           consultantProfileId,
           userId: seat.userId,
-          consulteeProfileId: seat.user.consulteeProfile?.id ?? null,
+          learnerProfileId: seat.user.learnerProfile?.id ?? null,
         });
       }
     }
@@ -174,10 +174,10 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
 async function createReviews(held: HeldSlot[]): Promise<number> {
   const latestByPair = new Map<string, HeldSlot>();
   for (const h of held) {
-    if (!h.consulteeProfileId) continue;
+    if (!h.learnerProfileId) continue;
     const key = h.ratingUnitId
-      ? `${h.consultantProfileId}:${h.consulteeProfileId}:${h.track}:${h.ratingUnitId}`
-      : `${h.consultantProfileId}:${h.consulteeProfileId}:${h.track}`;
+      ? `${h.consultantProfileId}:${h.learnerProfileId}:${h.track}:${h.ratingUnitId}`
+      : `${h.consultantProfileId}:${h.learnerProfileId}:${h.track}`;
     const prev = latestByPair.get(key);
     if (!prev || h.endsAt > prev.endsAt) latestByPair.set(key, h);
   }
@@ -197,7 +197,7 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
         rating,
         reviewDescription: faker.lorem.paragraph(),
         consultantProfileId: h.consultantProfileId,
-        consulteeProfileId: h.consulteeProfileId!,
+        learnerProfileId: h.learnerProfileId!,
         appointmentId: h.appointmentId,
         track: h.track,
         ratingUnitId: h.ratingUnitId,

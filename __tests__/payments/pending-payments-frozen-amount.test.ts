@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     learnerProfile: { findUnique: jest.fn() },
     consultation: { findMany: jest.fn() },
-    subscription: { findMany: jest.fn() },
+    mentorship: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
     trial: { findMany: jest.fn() },
   },
@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as jest.Mock;
 const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.subscription.findMany as jest.Mock;
+const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
 const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
 const mockedTrials = prisma.trial.findMany as jest.Mock;
 
@@ -62,7 +62,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", consulteeProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);

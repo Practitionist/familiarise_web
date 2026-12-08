@@ -74,7 +74,7 @@ describe("an expert's hosted bookings and erasure", () => {
   it("counts a scheduled free trial the expert hosts", async () => {
     const host = await seedHost();
     const buyer = await seedConsultee();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Free trial plan",
         pricePaise: BigInt(100_000),
@@ -83,7 +83,7 @@ describe("an expert's hosted bookings and erasure", () => {
     });
     await prisma.trial.create({
       data: {
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
         subscriptionPlanId: plan.id,
         status: "SCHEDULED",

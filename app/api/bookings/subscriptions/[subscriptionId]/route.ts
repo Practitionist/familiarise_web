@@ -77,7 +77,7 @@ export async function GET(
     const { subscriptionId } = await params;
     const malformedId = refuseMalformedEventId(subscriptionId);
     if (malformedId) return malformedId;
-    const subscriptionData = await prisma.subscription.findUniqueOrThrow({
+    const subscriptionData = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       include: {
         subscriptionPlan: {
@@ -112,7 +112,7 @@ export async function GET(
         session.user.consultantProfileId;
     const isConsultee =
       !!subscriptionData.requestedById &&
-      subscriptionData.requestedById === session.user.consulteeProfileId;
+      subscriptionData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only view subscriptions you are a participant in",
@@ -210,7 +210,7 @@ export async function PATCH(
     if (malformedId) return malformedId;
 
     // First fetch the subscription to validate it exists and get all necessary data
-    const existingSubscription = await prisma.subscription.findUnique({
+    const existingSubscription = await prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {
         subscriptionPlan: {
@@ -240,7 +240,7 @@ export async function PATCH(
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.consulteeProfileId;
+      existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only modify subscriptions you are a participant in",
@@ -310,7 +310,7 @@ export async function PATCH(
         return prisma.$transaction(
           async (tx) => {
             // Fetch current state inside transaction
-            const currentSubscription = await tx.subscription.findUnique({
+            const currentSubscription = await tx.mentorship.findUnique({
               where: { id: subscriptionId },
               include: {
                 subscriptionPlan: {
@@ -396,7 +396,7 @@ export async function PATCH(
                     actor: isConsultant ? "CONSULTANT" : "PLATFORM",
                   })
                 : null;
-            const subscription = await tx.subscription.findUniqueOrThrow({
+            const subscription = await tx.mentorship.findUniqueOrThrow({
               where: { id: subscriptionId },
               include: {
                 subscriptionPlan: {
@@ -425,7 +425,7 @@ export async function PATCH(
                 "subscription",
                 subscriptionId,
               );
-              const settled = await tx.subscription.count({
+              const settled = await tx.mentorship.count({
                 where: { id: subscriptionId, ...SETTLED_SUBSCRIPTION },
               });
               if (settled === 0) {

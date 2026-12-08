@@ -92,7 +92,7 @@ const REMEDY_SELECT = {
               status: true,
               paymentId: true,
               consultantProfileId: true,
-              consulteeProfile: { select: { user: PERSON } },
+              learnerProfile: { select: { user: PERSON } },
               consultantProfile: { select: { user: PERSON } },
               subscriptionPlan: { select: { title: true } },
             },
@@ -128,7 +128,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       status: trial.status,
       consultantProfileId: trial.consultantProfileId,
       expert: trial.consultantProfile.user,
-      learnerName: trial.consulteeProfile.user.name,
+      learnerName: trial.learnerProfile.user.name,
       title: trial.subscriptionPlan.title,
       trialPaymentId: trial.paymentId,
     };

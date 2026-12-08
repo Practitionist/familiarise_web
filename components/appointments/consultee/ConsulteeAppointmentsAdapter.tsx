@@ -163,14 +163,14 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         requestedBy?: { user?: UserRef };
-        consulteeProfile?: { user?: UserRef };
+        learnerProfile?: { user?: UserRef };
       }
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
     appt?.subscription?.requestedBy?.user,
     src?.requestedBy?.user,
-    src?.consulteeProfile?.user,
+    src?.learnerProfile?.user,
   );
 }
 
@@ -329,7 +329,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const consulteeId =
     options?.consulteeId ||
     params?.consulteeId ||
-    session?.user?.consulteeProfileId ||
+    session?.user?.learnerProfileId ||
     undefined;
 
   // ONE set of dialogs, keyed off the row that opened them.
@@ -399,8 +399,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consulteeProfileId &&
-        viewer.consulteeProfileId === consulteeId) ||
+      ((viewer.learnerProfileId && viewer.learnerProfileId === consulteeId) ||
         [consulteeUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
     );
 

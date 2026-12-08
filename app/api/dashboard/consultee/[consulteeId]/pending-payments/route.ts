@@ -39,18 +39,18 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own pending payments");
     }
 
     // Fetch consultee profile to get their userId
-    const consulteeProfile = await prisma.learnerProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { id: true, userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -138,7 +138,7 @@ export async function GET(
       }),
 
       // Source 2: Subscriptions with APPROVED_PENDING_PAYMENT status
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         relationLoadStrategy: "join",
         where: {
           requestedById: consulteeId,
@@ -175,7 +175,7 @@ export async function GET(
       prisma.payment.findMany({
         relationLoadStrategy: "join",
         where: {
-          userId: consulteeProfile.userId,
+          userId: learnerProfile.userId,
           paymentStatus: "PENDING",
           ...personalOrgPin,
           OR: [
@@ -231,7 +231,7 @@ export async function GET(
       prisma.trial.findMany({
         relationLoadStrategy: "join",
         where: {
-          consulteeProfileId: consulteeId,
+          learnerProfileId: consulteeId,
           status: TrialStatus.AWAITING_PAYMENT,
         },
         select: {
@@ -266,7 +266,7 @@ export async function GET(
         return [];
       }),
       // Same posture as the lapsed rows: informational, never blocking.
-      readConsulteeFailedRefunds(consulteeProfile.userId).catch(
+      readConsulteeFailedRefunds(learnerProfile.userId).catch(
         (err: unknown) => {
           Sentry.captureException(err, {
             tags: { subsystem: "dashboard", op: "failed-refunds" },

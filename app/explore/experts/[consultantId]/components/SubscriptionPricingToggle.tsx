@@ -173,16 +173,16 @@ export default function SubscriptionPricingToggle({
           });
           return;
         }
-        const { data: consulteeProfile } = await profileResponse.json();
+        const { data: learnerProfile } = await profileResponse.json();
 
-        if (!consulteeProfile?.id) {
+        if (!learnerProfile?.id) {
           setTrialEligibility({ isEligible: true, isLoading: false }); // No profile yet, eligible
           return;
         }
 
         // Check eligibility
         const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?consulteeProfileId=${consulteeProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
+          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
         );
 
         if (eligibilityResponse.ok) {

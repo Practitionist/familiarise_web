@@ -215,7 +215,7 @@ const bookingSelect = {
   },
   trial: {
     select: {
-      consulteeProfileId: true,
+      learnerProfileId: true,
       consultantProfileId: true,
       subscriptionPlan: { select: { title: true } },
     },
@@ -329,11 +329,11 @@ function ownerProfileId(row: BookingRow): string | null {
 }
 
 /** The booking's 1:1 learner profile, if any. */
-export function learnerProfileId(row: BookingRow): string | null {
+export function bookingLearnerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.requestedById ??
     row.subscription?.requestedById ??
-    row.trial?.consulteeProfileId ??
+    row.trial?.learnerProfileId ??
     null
   );
 }
@@ -369,7 +369,7 @@ export interface RecordingViewer {
 /** The viewer's profiles, which parties are matched on. */
 export interface RecordingIdentity {
   consultantProfileId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 /**
@@ -384,7 +384,7 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { consultantProfileId, consulteeProfileId } = identity;
+  const { consultantProfileId, learnerProfileId } = identity;
   if (
     consultantProfileId &&
     hostProfileIds(booking).includes(consultantProfileId)
@@ -392,8 +392,8 @@ export function recordingViewerOf(
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =
-    consulteeProfileId !== null &&
-    learnerProfileId(booking) === consulteeProfileId;
+    learnerProfileId !== null &&
+    bookingLearnerProfileId(booking) === learnerProfileId;
   if (oneToOneLearner) {
     return paymentRevoked ? null : { role: "learner", booking, groupPlan };
   }
@@ -1185,12 +1185,12 @@ async function readIdentity(userId: string): Promise<RecordingIdentity> {
     where: { id: userId },
     select: {
       consultantProfile: { select: { id: true } },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
     },
   });
   return {
     consultantProfileId: user?.consultantProfile?.id ?? null,
-    consulteeProfileId: user?.consulteeProfile?.id ?? null,
+    learnerProfileId: user?.learnerProfile?.id ?? null,
   };
 }
 
@@ -1205,7 +1205,7 @@ async function readPeople(
   declinerIds: string[],
 ): Promise<People> {
   const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
-  const learners = bookings.flatMap((b) => learnerProfileId(b) ?? []);
+  const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
   const people: People = { names: new Map(), userByProfile: new Map() };
   if (experts.length + learners.length + declinerIds.length === 0) {
     return people;
@@ -1216,19 +1216,19 @@ async function readPeople(
       OR: [
         { id: { in: declinerIds } },
         { consultantProfile: { id: { in: experts } } },
-        { consulteeProfile: { id: { in: learners } } },
+        { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
       consultantProfile: { select: { id: true } },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
-    for (const profile of [user.consultantProfile, user.consulteeProfile]) {
+    for (const profile of [user.consultantProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
   }
@@ -1397,7 +1397,7 @@ export async function loadRecordingViews(
     const starts = d.sessions.map((s) => s.startsAt.getTime());
     const parties = {
       expert: userOf(ownerProfileId(d.viewer.booking)),
-      learner: userOf(learnerProfileId(d.viewer.booking)),
+      learner: userOf(bookingLearnerProfileId(d.viewer.booking)),
     };
     loaded.set(d.viewer.booking.id, {
       view: buildRecordingView(

@@ -34,7 +34,7 @@ const pending: PendingCheckout = {
   quoteStaleReason: null,
   expiresAt: null,
   appointmentId: "appt-1",
-  consulteeProfileId: "cp-1",
+  learnerProfileId: "cp-1",
 };
 
 it("keeps the buyer on the page and says the payment went through on ALREADY_PAID", async () => {

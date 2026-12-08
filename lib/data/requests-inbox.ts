@@ -208,7 +208,7 @@ const SUBSCRIPTION_SELECT = {
   },
   requestedBy: CONSULTATION_SELECT.requestedBy,
   appointment: INBOX_APPOINTMENT_SELECT,
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 const TRIAL_SELECT = {
   id: true,
@@ -216,7 +216,7 @@ const TRIAL_SELECT = {
   notes: true,
   requestedAt: true,
   paymentDueAt: true,
-  consulteeProfile: PROFILE_WITH_USER_SELECT,
+  learnerProfile: PROFILE_WITH_USER_SELECT,
   subscriptionPlan: {
     select: {
       id: true,
@@ -304,10 +304,10 @@ const findConsultations = async (
     take: w.take,
   });
 const findSubscriptions = async (
-  where: Prisma.SubscriptionWhereInput,
+  where: Prisma.MentorshipWhereInput,
   w: ReadWindow,
 ) =>
-  prisma.subscription.findMany({
+  prisma.mentorship.findMany({
     where: {
       AND: [where, await keysetWhere("Subscription", w.dir, w.after)],
       deletedAt: null,
@@ -606,9 +606,9 @@ const ENTITLEMENT_SELECT = {
       },
     },
   },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type EntitlementRow = Prisma.SubscriptionGetPayload<{
+type EntitlementRow = Prisma.MentorshipGetPayload<{
   select: typeof ENTITLEMENT_SELECT;
 }>;
 
@@ -736,7 +736,7 @@ function trialRow(
     request,
     holdExpiresAt: deadline,
     plan: planOf({ trial: t }),
-    names: namesOf(t.consulteeProfile, t.subscriptionPlan.consultantProfile),
+    names: namesOf(t.learnerProfile, t.subscriptionPlan.consultantProfile),
   };
   const price = money(t.subscriptionPlan.trialPricePaise);
   return finish(
@@ -747,8 +747,8 @@ function trialRow(
       reminderExpiresAt: null,
       planTitle: t.subscriptionPlan.title,
       requester: {
-        name: t.consulteeProfile.user.name ?? "Learner",
-        image: t.consulteeProfile.user.image ?? null,
+        name: t.learnerProfile.user.name ?? "Learner",
+        image: t.learnerProfile.user.image ?? null,
       },
       requestedAt: t.requestedAt,
       deadline,
@@ -774,7 +774,7 @@ function trialRow(
       entitlement: null,
       trial: {
         durationMinutes: t.subscriptionPlan.trialDurationMinutes,
-        consulteeUserId: t.consulteeProfile.user.id,
+        consulteeUserId: t.learnerProfile.user.id,
       },
       checkoutHold: null,
       requestedStartPassed: false,
@@ -879,14 +879,14 @@ function consultationSource(
 
 function subscriptionSource(
   cp: string,
-  where: Prisma.SubscriptionWhereInput,
+  where: Prisma.MentorshipWhereInput,
   now: Date,
   onTab = true,
 ): InboxSource {
   return {
     onTab,
     count: () =>
-      prisma.subscription.count({ where: { ...where, deletedAt: null } }),
+      prisma.mentorship.count({ where: { ...where, deletedAt: null } }),
     read: async (w) =>
       (await findSubscriptions(where, w)).map((s) =>
         subscriptionRow(s, cp, now, "subscription"),
@@ -918,7 +918,7 @@ function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
         read < NEXT_CYCLE_COUNT_CAP;
         read += NEXT_CYCLE_BATCH
       ) {
-        const batch: EntitlementRow[] = await prisma.subscription.findMany({
+        const batch: EntitlementRow[] = await prisma.mentorship.findMany({
           where: {
             AND: [where, await keysetWhere("Subscription", "asc", after)],
           },

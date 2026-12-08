@@ -16,7 +16,7 @@ jest.mock("../../lib/prisma", () => ({
     consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
-    subscription: { findFirst: jest.fn() },
+    mentorship: { findFirst: jest.fn() },
     appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
     class: { findFirst: jest.fn() },
   },
@@ -40,7 +40,7 @@ const HALF_HOUR = 30 * 60 * 1000;
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
 const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
-const mockedSubscription = prisma.subscription.findFirst as jest.Mock;
+const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
 const mockedMembership = prisma.membership.findFirst as jest.Mock;
 const mockedOccurrenceStats = prisma.appointmentOccurrence
   .aggregate as jest.Mock;
@@ -713,7 +713,7 @@ describe("a trial on the host's detail grid", () => {
         consultation: null,
         subscription: null,
         payment: [],
-        trial: { consulteeProfile: { user: { name: "Charlotte Reid" } } },
+        trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [
           {
             id: "occ-trial",
@@ -745,7 +745,7 @@ describe("a trial on the host's detail grid", () => {
     const detailQuery = mockedAppointments.mock.calls[0][0];
     expect(detailQuery.include.trial).toEqual({
       select: {
-        consulteeProfile: { select: { user: { select: { name: true } } } },
+        learnerProfile: { select: { user: { select: { name: true } } } },
       },
     });
 

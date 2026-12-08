@@ -69,7 +69,7 @@ export class TrialPairHeldError extends Error {
 }
 
 export const TRIAL_CREATED_INCLUDE = {
-  consulteeProfile: {
+  learnerProfile: {
     include: {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
@@ -84,7 +84,7 @@ export const TRIAL_CREATED_INCLUDE = {
 } satisfies Prisma.TrialInclude;
 
 export interface BookTrialArgs {
-  consulteeProfileId: string;
+  learnerProfileId: string;
   consultantProfileId: string;
   subscriptionPlanId: string;
   notes?: string | null;
@@ -108,7 +108,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   // inserts, so two requests cannot both take the day's last trial.
   const requestedToday = await tx.trial.findMany({
     where: {
-      consulteeProfileId: args.consulteeProfileId,
+      learnerProfileId: args.learnerProfileId,
       requestedAt: { gt: new Date(now.getTime() - TRIAL_DAY_MS) },
     },
     orderBy: { requestedAt: "desc" },
@@ -123,7 +123,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   // Re-read under the caller's consultee lock, so a rival request for the pair has committed.
   const held = await tx.trial.findFirst({
     where: blockingTrialWhere({
-      consulteeProfileId: args.consulteeProfileId,
+      learnerProfileId: args.learnerProfileId,
       consultantProfileId: args.consultantProfileId,
     }),
     select: { id: true },
@@ -176,7 +176,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const to = args.paid ? TrialStatus.AWAITING_PAYMENT : TrialStatus.SCHEDULED;
   const created = await tx.trial.create({
     data: {
-      consulteeProfileId: args.consulteeProfileId,
+      learnerProfileId: args.learnerProfileId,
       consultantProfileId: args.consultantProfileId,
       subscriptionPlanId: args.subscriptionPlanId,
       agreedPricePaise: args.agreedPricePaise,

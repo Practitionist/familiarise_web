@@ -79,7 +79,7 @@ export async function revalidateInsideLock(
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
-        consulteeProfile: true,
+        learnerProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
         // ConsultantProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
@@ -88,7 +88,7 @@ export async function revalidateInsideLock(
       },
     });
 
-    if (!user?.consulteeProfile) {
+    if (!user?.learnerProfile) {
       throw new Error("User profile not found");
     }
 
@@ -382,7 +382,7 @@ export async function revalidateInsideLock(
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
           // FIX: Fetch plan to get consultant user ID for filtering
-          const subscriptionPlan = await tx.subscriptionPlan.findUnique({
+          const subscriptionPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
             include: { consultantProfile: { include: { user: true } } },
           });

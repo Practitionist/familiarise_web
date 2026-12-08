@@ -3,7 +3,7 @@ import { TrialSessionStatusEnum } from "./enums";
 import { MAX_TEXT_LENGTH } from "@/lib/validation/input-limits";
 
 export const CreateTrialSchema = z.object({
-  consulteeProfileId: z.string().min(1, "Consultee profile ID is required"),
+  learnerProfileId: z.string().min(1, "Consultee profile ID is required"),
   consultantProfileId: z.string().min(1, "Consultant profile ID is required"),
   subscriptionPlanId: z.string().min(1, "Subscription plan ID is required"),
   notes: z.string().max(MAX_TEXT_LENGTH).optional(), // #831

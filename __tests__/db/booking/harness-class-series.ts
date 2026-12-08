@@ -105,7 +105,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
     id: host.userId,
     role: "CONSULTANT",
     consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     name: "Host",
   };
   const res = await cancel(

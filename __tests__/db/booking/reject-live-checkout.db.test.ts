@@ -66,7 +66,7 @@ describe.each(["consultation", "subscription"] as const)(
         id: host.userId,
         role: "CONSULTANT",
         consultantProfileId: host.consultantProfileId,
-        consulteeProfileId: null,
+        learnerProfileId: null,
         name: "Host",
       };
 
@@ -104,7 +104,7 @@ describe.each(["consultation", "subscription"] as const)(
               })
             ).status
           : (
-              await prisma.subscription.findUniqueOrThrow({
+              await prisma.mentorship.findUniqueOrThrow({
                 where: { id: booking.subscriptionId ?? "" },
                 select: { status: true },
               })
