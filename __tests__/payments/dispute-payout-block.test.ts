@@ -36,36 +36,13 @@ jest.mock("../../lib/prisma", () => ({
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
-}));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
-  getFYDateRange: jest.fn().mockReturnValue({
-    start: new Date("2026-04-01T00:00:00+05:30"),
-    end: new Date("2027-04-01T00:00:00+05:30"),
-  }),
-  getIndianFinancialYear: jest.fn().mockReturnValue("2026-27"),
-  recordTDSDeduction: jest.fn(),
-  TDS_THRESHOLD_PAISE: 5_000_000,
-}));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
 import { readFileSync } from "fs";
 import path from "path";
+import "../fixtures/payout-tds-stub";
+import {
+  APPROVED,
+  stubRazorpayXGateway,
+} from "../fixtures/payout-service-edges";
 import prisma from "../../lib/prisma";
 import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
 
@@ -86,49 +63,11 @@ interface PayoutPrismaMock {
 // downstream reads the fully-typed PayoutPrismaMock.
 const mocks = prisma as unknown as PayoutPrismaMock;
 
-/** Swap the global fetch for a mock WITHOUT any-casting through globals. */
-function stubGlobalFetch(mock: jest.Mock): void {
-  Object.defineProperty(globalThis, "fetch", {
-    value: mock,
-    configurable: true,
-    writable: true,
-  });
-}
-
-const APPROVED = {
-  id: "po_1",
-  consultantProfileId: "cprof_1",
-  amount: 500000,
-  currency: "INR",
-  provider: "RAZORPAY",
-  method: "BANK_TRANSFER",
-  idempotencyKey: null,
-  retryCount: 0,
-  payoutAccount: {
-    razorpayFundAccId: "fa_x",
-    accountType: "BANK_ACCOUNT",
-    isVerified: true,
-    payoutsFrozenAt: null,
-  },
-  consultantProfile: {
-    user: { name: "Priya", email: "p@x.com" },
-  },
-};
-
 let gatewayFetch: jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.RAZORPAY_KEY_ID = "k";
-  process.env.RAZORPAY_SECRET = "s";
-  process.env.RAZORPAYX_KEY_SECRET = "x";
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
-  // Same env + fetch stub as process-payouts-false-failed.test.ts: the
-  // RazorpayX client goes through global fetch.
-  gatewayFetch = jest
-    .fn()
-    .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
-  stubGlobalFetch(gatewayFetch);
+  gatewayFetch = stubRazorpayXGateway();
   mocks.expertTaxInfo.findUnique.mockResolvedValue(null);
   mocks.expertPayout.findUnique.mockResolvedValue(APPROVED);
   mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
