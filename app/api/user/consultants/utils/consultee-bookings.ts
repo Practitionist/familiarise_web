@@ -72,14 +72,14 @@ export async function checkConsulteeActiveBookings(
         status: { in: RESCHEDULE_OPEN_STATUSES },
         appointment: {
           deletedAt: null,
-          participants: { some: { userId, role: "CONSULTEE" } },
+          participants: { some: { userId, role: "LEARNER" } },
         },
       },
     }),
     db.appointmentParticipant.count({
       where: {
         userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: { in: LIVE_PARTICIPANT_STATUSES },
         appointment: {
           deletedAt: null,

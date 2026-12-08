@@ -20,7 +20,7 @@ const tx = {
     findUnique: async () => ({
       participants: [
         { userId: "u-host", role: "CONSULTANT" },
-        { userId: "u-buyer", role: "CONSULTEE" },
+        { userId: "u-buyer", role: "LEARNER" },
       ],
       occurrences: [
         {

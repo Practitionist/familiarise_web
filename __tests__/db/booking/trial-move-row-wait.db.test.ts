@@ -85,7 +85,7 @@ async function trialWithOpenProposal(newStart: Date) {
   });
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Learner",

@@ -253,7 +253,7 @@ export function RescheduleProposalCard({
         ? "Your consultant proposed new times"
         : "New times were proposed for this booking";
   } else {
-    // CONSULTEE-role proposals include org admins acting on the payer side
+    // LEARNER-role proposals include org admins acting on the payer side
     // (#1166), so a consultee counterparty must not be told "you asked".
     heading =
       role === "consultant"

@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
     const { consultantCursor, consulteeCursor } =
       (await parseJsonBody(req, syncBodySchema)) ?? {};
 
-    // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is CONSULTEE still owns recordings they delivered.
+    // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
     const consultant = session.user.consultantProfileId
       ? await RecordingService.syncRecordingsForConsultant(
           session.user.consultantProfileId,

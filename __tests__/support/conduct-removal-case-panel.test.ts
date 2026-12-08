@@ -18,8 +18,8 @@ const mockAppointment = {
     },
   },
   participants: [
-    { userId: "u-learner", role: "CONSULTEE", status: "CANCELLED" },
-    { userId: "u-other", role: "CONSULTEE", status: "CONFIRMED" },
+    { userId: "u-learner", role: "LEARNER", status: "CANCELLED" },
+    { userId: "u-other", role: "LEARNER", status: "CONFIRMED" },
   ],
 };
 jest.mock("@/lib/prisma", () => ({

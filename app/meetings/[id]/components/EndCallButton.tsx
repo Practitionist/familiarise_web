@@ -58,7 +58,7 @@ export function CallExitButton({
     if (role === "CONSULTANT" && consultantProfileId) {
       return `/dashboard/consultant/${consultantProfileId}/home`;
     }
-    if (role === "CONSULTEE" && learnerProfileId) {
+    if (role === "LEARNER" && learnerProfileId) {
       return `/dashboard/consultee/${learnerProfileId}/home`;
     }
     if (role === "STAFF" && staffProfileId) {

@@ -51,7 +51,7 @@ async function heldSeatOn(startsAt?: Date) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },
@@ -136,7 +136,7 @@ async function heldSeatOnClassUnderWay() {
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },

@@ -119,7 +119,7 @@ const isMiss = (o: {
   (o.completionStatus === OccurrenceCompletionStatus.VOIDED && !!o.voidedAt);
 
 const SEATED: Prisma.AppointmentParticipantWhereInput = {
-  role: "CONSULTEE",
+  role: "LEARNER",
   status: { in: ["CONFIRMED", "ATTENDED"] },
 };
 

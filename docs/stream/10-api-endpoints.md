@@ -506,7 +506,7 @@ console.log(result);
       "name": "Johnny Smith",
       "email": "johnny@example.com",
       "image": null,
-      "role": "CONSULTEE"
+      "role": "LEARNER"
     }
   ]
 }
@@ -541,7 +541,7 @@ const result = await response.json();
       "name": "Janet Brown",
       "email": "janet@example.com",
       "image": null,
-      "role": "CONSULTEE",
+      "role": "LEARNER",
       "hasRelationship": false
     }
   ]

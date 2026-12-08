@@ -62,7 +62,7 @@ export async function actsForRescheduleSide(
   session: Session,
 ): Promise<boolean> {
   if (!appointment) return false;
-  if (side === "CONSULTEE") {
+  if (side === "LEARNER") {
     if (session.user.id === consulteeUserIdOf(appointment)) return true;
     return isOrgAdminOfAppointment(session.user.id, appointment, "reschedule");
   }

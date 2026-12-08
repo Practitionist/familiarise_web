@@ -29,7 +29,7 @@ Three manually-created test accounts (`owner-test`, `learner-test`, `a@gmail.com
 | `ADMIN`         | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, everything STAFF can do                 |
 | `STAFF`         | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets, system jobs |
 | `CONSULTANT`    | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                         |
-| `CONSULTEE`     | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                               |
+| `LEARNER`       | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                               |
 | `ORG_WORKSPACE` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                     |
 
 ---
@@ -85,41 +85,41 @@ All passwords: the seed default password
 | Michael Anderson   | michael.anderson@yahoo.com        | Independent marketplace consultant                             |
 | Natalie Anderson   | natalie.anderson@hotmail.com      | Independent marketplace consultant                             |
 | Nathan Anderson    | nathan.anderson@protonmail.com    | Independent marketplace consultant                             |
-| Olivia Anderson    | olivia.anderson@gmail.com         | LEARNER in Wipro (also a CONSULTEE platform role)              |
+| Olivia Anderson    | olivia.anderson@gmail.com         | LEARNER in Wipro (also a LEARNER platform role)                |
 
 ---
 
-### CONSULTEE accounts (marketplace + org-linked)
+### LEARNER accounts (marketplace + org-linked)
 
 All passwords: the seed default password
 
-| Name              | Email                          | Enterprise context                                        |
-| ----------------- | ------------------------------ | --------------------------------------------------------- |
-| Samantha Anderson | samantha.anderson@yahoo.com    | OWNER of Wipro SPONSOR org (unusual — CONSULTEE as OWNER) |
-| Olivia Anderson   | olivia.anderson@gmail.com      | LEARNER in Wipro (SPONSOR)                                |
-| Patrick Anderson  | patrick.anderson@outlook.com   | LEARNER in Wipro (SPONSOR)                                |
-| Priya Anderson    | priya.anderson@yahoo.com       | LEARNER in Wipro (SPONSOR)                                |
-| Rachel Anderson   | rachel.anderson@hotmail.com    | LEARNER in IIT Madras (HYBRID)                            |
-| Raj Anderson      | raj.anderson@protonmail.com    | LEARNER in IIT Madras (HYBRID)                            |
-| Rebecca Anderson  | rebecca.anderson@gmail.com     | LEARNER in IIT Madras (HYBRID)                            |
-| Robert Anderson   | robert.anderson@outlook.com    | LEARNER in IIT Madras (HYBRID)                            |
-| Charlotte Brown   | charlotte.brown@protonmail.com | Independent marketplace consultee                         |
-| Daniel Brown      | daniel.brown@gmail.com         | Independent marketplace consultee                         |
-| David Brown       | david.brown@outlook.com        | Independent marketplace consultee                         |
-| Elena Brown       | elena.brown@yahoo.com          | Independent marketplace consultee                         |
-| Emily Brown       | emily.brown@hotmail.com        | Independent marketplace consultee                         |
-| Ethan Brown       | ethan.brown@protonmail.com     | Independent marketplace consultee                         |
-| Grace Brown       | grace.brown@gmail.com          | Independent marketplace consultee                         |
-| Hannah Brown      | hannah.brown@outlook.com       | Independent marketplace consultee                         |
-| Isabella Brown    | isabella.brown@yahoo.com       | Independent marketplace consultee                         |
-| James Brown       | james.brown@hotmail.com        | Independent marketplace consultee                         |
-| Jessica Brown     | jessica.brown@protonmail.com   | Independent marketplace consultee                         |
-| John Brown        | john.brown@gmail.com           | Independent marketplace consultee                         |
-| Karen Brown       | karen.brown@outlook.com        | Independent marketplace consultee                         |
-| Kevin Brown       | kevin.brown@yahoo.com          | Independent marketplace consultee                         |
-| Lauren Brown      | lauren.brown@hotmail.com       | Independent marketplace consultee                         |
-| Liam Brown        | liam.brown@protonmail.com      | Independent marketplace consultee                         |
-| learner-test      | learner-test@example.com       | LEARNER in Wipro test — **password unknown**              |
+| Name              | Email                          | Enterprise context                                      |
+| ----------------- | ------------------------------ | ------------------------------------------------------- |
+| Samantha Anderson | samantha.anderson@yahoo.com    | OWNER of Wipro SPONSOR org (unusual — LEARNER as OWNER) |
+| Olivia Anderson   | olivia.anderson@gmail.com      | LEARNER in Wipro (SPONSOR)                              |
+| Patrick Anderson  | patrick.anderson@outlook.com   | LEARNER in Wipro (SPONSOR)                              |
+| Priya Anderson    | priya.anderson@yahoo.com       | LEARNER in Wipro (SPONSOR)                              |
+| Rachel Anderson   | rachel.anderson@hotmail.com    | LEARNER in IIT Madras (HYBRID)                          |
+| Raj Anderson      | raj.anderson@protonmail.com    | LEARNER in IIT Madras (HYBRID)                          |
+| Rebecca Anderson  | rebecca.anderson@gmail.com     | LEARNER in IIT Madras (HYBRID)                          |
+| Robert Anderson   | robert.anderson@outlook.com    | LEARNER in IIT Madras (HYBRID)                          |
+| Charlotte Brown   | charlotte.brown@protonmail.com | Independent marketplace consultee                       |
+| Daniel Brown      | daniel.brown@gmail.com         | Independent marketplace consultee                       |
+| David Brown       | david.brown@outlook.com        | Independent marketplace consultee                       |
+| Elena Brown       | elena.brown@yahoo.com          | Independent marketplace consultee                       |
+| Emily Brown       | emily.brown@hotmail.com        | Independent marketplace consultee                       |
+| Ethan Brown       | ethan.brown@protonmail.com     | Independent marketplace consultee                       |
+| Grace Brown       | grace.brown@gmail.com          | Independent marketplace consultee                       |
+| Hannah Brown      | hannah.brown@outlook.com       | Independent marketplace consultee                       |
+| Isabella Brown    | isabella.brown@yahoo.com       | Independent marketplace consultee                       |
+| James Brown       | james.brown@hotmail.com        | Independent marketplace consultee                       |
+| Jessica Brown     | jessica.brown@protonmail.com   | Independent marketplace consultee                       |
+| John Brown        | john.brown@gmail.com           | Independent marketplace consultee                       |
+| Karen Brown       | karen.brown@outlook.com        | Independent marketplace consultee                       |
+| Kevin Brown       | kevin.brown@yahoo.com          | Independent marketplace consultee                       |
+| Lauren Brown      | lauren.brown@hotmail.com       | Independent marketplace consultee                       |
+| Liam Brown        | liam.brown@protonmail.com      | Independent marketplace consultee                       |
+| learner-test      | learner-test@example.com       | LEARNER in Wipro test — **password unknown**            |
 
 ---
 
@@ -172,10 +172,10 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 
 | Member            | Email                        | Password     | OrgRole   | PlatformRole | PayoutRecipient |
 | ----------------- | ---------------------------- | ------------ | --------- | ------------ | --------------- |
-| Samantha Anderson | samantha.anderson@yahoo.com  | seed default | **OWNER** | CONSULTEE    | SELF            |
-| Olivia Anderson   | olivia.anderson@gmail.com    | seed default | LEARNER   | CONSULTEE    | SELF            |
-| Patrick Anderson  | patrick.anderson@outlook.com | seed default | LEARNER   | CONSULTEE    | SELF            |
-| Priya Anderson    | priya.anderson@yahoo.com     | seed default | LEARNER   | CONSULTEE    | SELF            |
+| Samantha Anderson | samantha.anderson@yahoo.com  | seed default | **OWNER** | LEARNER      | SELF            |
+| Olivia Anderson   | olivia.anderson@gmail.com    | seed default | LEARNER   | LEARNER      | SELF            |
+| Patrick Anderson  | patrick.anderson@outlook.com | seed default | LEARNER   | LEARNER      | SELF            |
+| Priya Anderson    | priya.anderson@yahoo.com     | seed default | LEARNER   | LEARNER      | SELF            |
 
 ---
 
@@ -206,10 +206,10 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 | Arjun Anderson     | arjun.anderson@yahoo.com          | seed default | EXPERT    | CONSULTANT    | SELF (marketplace share)    |
 | Benjamin Anderson  | benjamin.anderson@hotmail.com     | seed default | EXPERT    | CONSULTANT    | SELF                        |
 | Catherine Anderson | catherine.anderson@protonmail.com | seed default | EXPERT    | CONSULTANT    | SELF                        |
-| Rachel Anderson    | rachel.anderson@hotmail.com       | seed default | LEARNER   | CONSULTEE     | SELF                        |
-| Raj Anderson       | raj.anderson@protonmail.com       | seed default | LEARNER   | CONSULTEE     | SELF                        |
-| Rebecca Anderson   | rebecca.anderson@gmail.com        | seed default | LEARNER   | CONSULTEE     | SELF                        |
-| Robert Anderson    | robert.anderson@outlook.com       | seed default | LEARNER   | CONSULTEE     | SELF                        |
+| Rachel Anderson    | rachel.anderson@hotmail.com       | seed default | LEARNER   | LEARNER       | SELF                        |
+| Raj Anderson       | raj.anderson@protonmail.com       | seed default | LEARNER   | LEARNER       | SELF                        |
+| Rebecca Anderson   | rebecca.anderson@gmail.com        | seed default | LEARNER   | LEARNER       | SELF                        |
+| Robert Anderson    | robert.anderson@outlook.com       | seed default | LEARNER   | LEARNER       | SELF                        |
 
 ---
 
@@ -228,7 +228,7 @@ Single-consultant convenience org.
 | Member       | Email                    | Password    | OrgRole   | PlatformRole  | PayoutRecipient |
 | ------------ | ------------------------ | ----------- | --------- | ------------- | --------------- |
 | owner-test   | owner-test@example.com   | **Unknown** | **OWNER** | ORG_WORKSPACE | SELF            |
-| learner-test | learner-test@example.com | **Unknown** | LEARNER   | CONSULTEE     | SELF            |
+| learner-test | learner-test@example.com | **Unknown** | LEARNER   | LEARNER       | SELF            |
 
 ---
 
@@ -251,7 +251,7 @@ Single-consultant convenience org.
 
 ## Tour / Named Test Accounts (no org memberships assigned)
 
-These accounts exist in the DB but have no `Membership` rows linked to any organization. Their platform role is `CONSULTEE`. Passwords are unknown.
+These accounts exist in the DB but have no `Membership` rows linked to any organization. Their platform role is `LEARNER`. Passwords are unknown.
 
 | Name            | Email                                  | Notes                                  |
 | --------------- | -------------------------------------- | -------------------------------------- |
@@ -272,9 +272,9 @@ Every valid combination of `PlatformRole × org capability kind × OrgRole`.
 | ORG_WORKSPACE | SPONSOR  | OWNER                 | owner-test@example.com (Wipro test)                                                      |
 | ORG_WORKSPACE | HYBRID   | OWNER                 | charlotte.anderson@gmail.com (IIT Madras); owner-test@example.com (GitHub India Test)    |
 | ORG_WORKSPACE | HOST     | OWNER                 | a@gmail.com (LearnPro Test)                                                              |
-| CONSULTEE     | SPONSOR  | OWNER                 | samantha.anderson@yahoo.com (Wipro) — unusual but valid                                  |
-| CONSULTEE     | SPONSOR  | LEARNER               | olivia/patrick/priya.anderson (Wipro); learner-test (Wipro test)                         |
-| CONSULTEE     | HYBRID   | LEARNER               | rachel/raj/rebecca/robert.anderson (IIT Madras)                                          |
+| LEARNER       | SPONSOR  | OWNER                 | samantha.anderson@yahoo.com (Wipro) — unusual but valid                                  |
+| LEARNER       | SPONSOR  | LEARNER               | olivia/patrick/priya.anderson (Wipro); learner-test (Wipro test)                         |
+| LEARNER       | HYBRID   | LEARNER               | rachel/raj/rebecca/robert.anderson (IIT Madras)                                          |
 | CONSULTANT    | HOST     | OWNER                 | daniel.anderson@outlook.com (LearnPro Academy); arjun.anderson@yahoo.com (own org)       |
 | CONSULTANT    | HOST     | EXPERT (SELF)         | aarav/aditi/alex/amit/ananya.anderson (LearnPro Academy); aditi.anderson (LearnPro Test) |
 | CONSULTANT    | HYBRID   | EXPERT (SELF)         | arjun/benjamin/catherine.anderson (IIT Madras)                                           |

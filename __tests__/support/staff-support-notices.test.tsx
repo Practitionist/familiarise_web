@@ -141,7 +141,7 @@ describe("case workspace deadline", () => {
         name: "Patrick",
         email: "p@example.com",
         phone: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
         createdAt: new Date(),
       },
       organization: null,

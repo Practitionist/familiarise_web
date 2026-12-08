@@ -46,7 +46,7 @@ async function dualRoleSeatOn(expiresAt: Date) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
     },
@@ -150,7 +150,7 @@ async function consulteeWithSeat(shape: SeatShape) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: consultee.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: shape.status,
       paymentId: payment.id,
     },

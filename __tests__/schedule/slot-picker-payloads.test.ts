@@ -94,7 +94,7 @@ describe("readManageTimingsTarget slot payload", () => {
         participants: [
           {
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
             user: { name: ATTENDEE_NAME },
           },
         ],

@@ -11,7 +11,7 @@ jest.mock("../../../lib/booking/allocation", () => ({
 const resolveEventHostActor = jest.fn();
 jest.mock("../../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-consultee", role: "CONSULTEE" } },
+    session: { user: { id: "u-consultee", role: "LEARNER" } },
   }),
   authorizeEventAccess: async () => null,
   resolveEventHostActor: (...a: unknown[]) => resolveEventHostActor(...a),

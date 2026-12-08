@@ -89,7 +89,7 @@ import { POST } from "../../app/api/trials/route";
 import { bookTrialInTx, TrialPairHeldError } from "../../lib/trials/book-trial";
 import { TRIAL_REQUEST_BLOCKING_STATUSES } from "../../lib/trials/eligibility";
 
-const CONSULTEE = "consultee-1";
+const LEARNER = "consultee-1";
 const CONSULTANT = "consultant-1";
 const PLAN = "plan-1";
 
@@ -130,7 +130,7 @@ function storedTrial(status: TrialStatus): TrialRow {
   return {
     id: `trial-${status.toLowerCase()}`,
     status,
-    learnerProfileId: CONSULTEE,
+    learnerProfileId: LEARNER,
     consultantProfileId: CONSULTANT,
     appointmentId: `apt-${status.toLowerCase()}`,
     requestedAt: new Date("2026-11-01T10:00:00.000Z"),
@@ -141,7 +141,7 @@ function request() {
   return new Request("http://localhost/api/trials", {
     method: "POST",
     body: JSON.stringify({
-      learnerProfileId: CONSULTEE,
+      learnerProfileId: LEARNER,
       consultantProfileId: CONSULTANT,
       subscriptionPlanId: PLAN,
       slot: pickedSlot,
@@ -155,8 +155,8 @@ beforeEach(() => {
   mockedSession.mockResolvedValue({
     user: {
       id: "user-1",
-      role: "CONSULTEE",
-      learnerProfileId: CONSULTEE,
+      role: "LEARNER",
+      learnerProfileId: LEARNER,
     },
   });
   (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue({
@@ -177,7 +177,7 @@ beforeEach(() => {
     },
   });
   (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
-    id: CONSULTEE,
+    id: LEARNER,
     user: { id: "user-1", name: "Learner", email: "l@x.com", image: null },
   });
   mockedCreate.mockResolvedValue({

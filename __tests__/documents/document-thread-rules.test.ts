@@ -18,7 +18,7 @@ function row(partial: Partial<ThreadRow> & { id: string }): ThreadRow {
   return {
     rootDocumentId: null,
     versionNo: 1,
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     originalName: `${partial.id}.pdf`,
     mimeType: "application/pdf",
     fileSize: 1000,
@@ -215,7 +215,7 @@ describe("server-built document threads", () => {
 
 describe("learner version slot under the booking lock", () => {
   async function learnerSlot(
-    rootRole: "CONSULTEE" | "CONSULTANT",
+    rootRole: "LEARNER" | "CONSULTANT",
     live: { uploadedByRole: string; reviewStatus: string; versionNo: number }[],
   ) {
     const tx = {
@@ -223,7 +223,7 @@ describe("learner version slot under the booking lock", () => {
         findFirst: jest.fn().mockResolvedValue({
           id: "v-latest",
           rootDocumentId: "root-1",
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           rootDocument: { uploadedByRole: rootRole },
         }),
         findMany: jest.fn().mockResolvedValue(live),
@@ -236,11 +236,11 @@ describe("learner version slot under the booking lock", () => {
     return resolveDocumentThreadSlot(tx as never, {
       appointmentId: "apt-1",
       parentDocumentId: "v-latest",
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
   }
   const learner = (versionNo: number, reviewStatus = "NEEDS_REVISION") => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus,
     versionNo,
   });
@@ -258,7 +258,7 @@ describe("learner version slot under the booking lock", () => {
     "refuses a version while the latest learner row is %s",
     async (s, code) => {
       await expect(
-        learnerSlot("CONSULTEE", [learner(1), reply(2), learner(3, s)]),
+        learnerSlot("LEARNER", [learner(1), reply(2), learner(3, s)]),
       ).rejects.toMatchObject({ code });
     },
   );
@@ -269,12 +269,12 @@ describe("learner version slot under the booking lock", () => {
     });
     const ten = Array.from({ length: 10 }, (_, i) => learner(i * 2 + 1));
     await expect(
-      learnerSlot("CONSULTEE", [...ten, reply(2)]),
+      learnerSlot("LEARNER", [...ten, reply(2)]),
     ).rejects.toMatchObject({ code: "VERSION_LIMIT_REACHED" });
     const nine = Array.from({ length: 9 }, (_, i) => learner(i * 2 + 1));
     const replies = Array.from({ length: 8 }, (_, i) => reply(i * 2 + 2));
     await expect(
-      learnerSlot("CONSULTEE", [...nine, ...replies]),
+      learnerSlot("LEARNER", [...nine, ...replies]),
     ).resolves.toEqual({ rootDocumentId: "root-1", versionNo: 18 });
   });
 });

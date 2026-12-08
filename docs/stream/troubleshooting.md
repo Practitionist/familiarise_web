@@ -926,7 +926,7 @@ async function verifyChannelMembership(
 // Verify user has correct Stream role
 import { mapRoleToStream } from "@/lib/user";
 
-const userRole = userDetails.role; // "CONSULTANT", "CONSULTEE", etc.
+const userRole = userDetails.role; // "CONSULTANT", "LEARNER", etc.
 const streamRole = mapRoleToStream(userRole);
 
 console.log("User role:", userRole);

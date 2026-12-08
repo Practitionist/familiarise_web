@@ -232,7 +232,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       await prisma.rescheduleRequest.create({
         data: {
           appointmentId,
-          initiatorRole: "CONSULTEE",
+          initiatorRole: "LEARNER",
           initiatedById: learner.userId,
           expiresAt: new Date(Date.now() + 24 * HOUR_MS),
         },

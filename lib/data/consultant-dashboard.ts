@@ -497,7 +497,7 @@ export async function getConsultantDashboard(
                   participants: {
                     some: {
                       ...liveParticipant(profile.userId),
-                      role: "CONSULTEE",
+                      role: "LEARNER",
                     },
                   },
                 },

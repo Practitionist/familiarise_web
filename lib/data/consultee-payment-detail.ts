@@ -127,7 +127,7 @@ export async function readConsulteePaymentDetail(args: {
   const row = toRow(payment);
   const presentation = deriveBookingPresentation(
     { ...row.presentation, refunds, occurrences: [] },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   // A CHARGE_ORG overage child is the organisation's charge, never the member's share.

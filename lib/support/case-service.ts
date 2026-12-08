@@ -2007,7 +2007,7 @@ export async function readSupportCaseForViewer(
     viewer.isStaff ||
     (await canCorrespondOnCase(supportCase, {
       userId: viewer.userId,
-      role: viewer.role ?? "CONSULTEE",
+      role: viewer.role ?? "LEARNER",
     }));
   const isPresenter =
     !canCorrespond && (await isPresenterOnCase(supportCase, viewer.userId));
@@ -2134,7 +2134,7 @@ async function executeSubmitCsatTx(
   if (
     !(await canCorrespondOnCase(
       existing,
-      { userId: input.userId, role: "CONSULTEE" },
+      { userId: input.userId, role: "LEARNER" },
       tx,
     ))
   ) {

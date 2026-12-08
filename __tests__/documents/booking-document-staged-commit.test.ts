@@ -184,7 +184,7 @@ async function uploadReply(): Promise<string> {
     id: "doc-l",
     appointmentId: "apt-1",
     storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: "PENDING",
     versionNo: 1,
     rootDocumentId: null,

@@ -271,7 +271,7 @@ const requestParticipants = (
       : ParticipantStatus.CONFIRMED;
   return {
     create: [
-      { userId: consultee.id, role: "CONSULTEE", status: consulteeStatus },
+      { userId: consultee.id, role: "LEARNER", status: consulteeStatus },
       ...(consultantUserId
         ? [
             {
@@ -318,10 +318,10 @@ const eventParticipants = (
             },
           ]
         : []),
-      { userId: consultee.id, role: "CONSULTEE", status: seat },
+      { userId: consultee.id, role: "LEARNER", status: seat },
       ...additionalParticipants.map((c) => ({
         userId: c.id,
-        role: "CONSULTEE" as const,
+        role: "LEARNER" as const,
         status: seat,
       })),
     ],

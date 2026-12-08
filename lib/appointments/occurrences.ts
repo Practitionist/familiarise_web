@@ -650,7 +650,7 @@ function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
       sessions:
         vm.occurrences && live ? listSessions(vm.occurrences, live) : undefined,
     },
-    role === "consultant" ? "CONSULTANT" : "CONSULTEE",
+    role === "consultant" ? "CONSULTANT" : "LEARNER",
   );
 }
 

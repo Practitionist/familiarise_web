@@ -102,7 +102,7 @@ export async function rescheduleWithdrawAuthority(
     session,
   );
   const sidePartyUserId =
-    open.initiatorRole === "CONSULTEE"
+    open.initiatorRole === "LEARNER"
       ? consulteeUserIdOf(open.appointment)
       : (open.appointment.consultation?.consultationPlan.consultantProfile
           .userId ??

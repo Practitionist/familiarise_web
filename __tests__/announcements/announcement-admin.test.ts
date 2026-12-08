@@ -159,7 +159,7 @@ describe("GET /api/announcements/manage", () => {
     });
   });
 
-  it.each(["STAFF", "CONSULTEE"])(
+  it.each(["STAFF", "LEARNER"])(
     "refuses %s on announcements.manage",
     async (role) => {
       mockManageRole.current = role;

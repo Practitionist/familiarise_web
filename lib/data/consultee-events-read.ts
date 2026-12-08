@@ -277,7 +277,7 @@ export async function readConsulteeEvents(
         where: {
           appointment: {
             // TTFB bound: the user held a seat (live or released) AND a call is in-window.
-            participants: { some: { userId, role: "CONSULTEE" } },
+            participants: { some: { userId, role: "LEARNER" } },
             occurrences: { some: { startsAt: { gte: since } } },
             ...(oneApptOrgWhere ?? {}),
           },
@@ -347,7 +347,7 @@ export async function readConsulteeEvents(
         where: {
           appointment: {
             // TTFB bound: the user held a seat (live or released) AND a call is in-window.
-            participants: { some: { userId, role: "CONSULTEE" } },
+            participants: { some: { userId, role: "LEARNER" } },
             occurrences: { some: { startsAt: { gte: since } } },
             ...(manyApptOrgWhere ?? {}),
           },

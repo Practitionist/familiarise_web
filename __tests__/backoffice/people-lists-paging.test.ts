@@ -35,7 +35,7 @@ const ROWS: Record<string, unknown[]> = {
     {
       ...person,
       image: null,
-      role: "CONSULTEE",
+      role: "LEARNER",
       onboardingCompleted: true,
       createdAt: AT,
     },
@@ -109,7 +109,7 @@ const ROWS: Record<string, unknown[]> = {
       streamMessageId: null,
       streamChannelCid: null,
       reportCount: 1,
-      reportedBy: { ...person, image: null, role: "CONSULTEE" },
+      reportedBy: { ...person, image: null, role: "LEARNER" },
       targetUser: {
         id: "u-2",
         name: "Aarav Anderson",

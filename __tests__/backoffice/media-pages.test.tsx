@@ -132,7 +132,7 @@ const learner = {
   session: { id: "s2", userId: "u-l" },
   user: {
     id: "u-l",
-    role: "CONSULTEE",
+    role: "LEARNER",
     banned: false,
     onboardingCompleted: true,
   },

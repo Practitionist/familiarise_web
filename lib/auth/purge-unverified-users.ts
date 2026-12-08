@@ -20,7 +20,7 @@ export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
   );
   return {
     emailVerified: false,
-    role: "CONSULTEE",
+    role: "LEARNER",
     createdAt: { lt: cutoff },
     erasedAt: null,
     consultantProfileId: null,

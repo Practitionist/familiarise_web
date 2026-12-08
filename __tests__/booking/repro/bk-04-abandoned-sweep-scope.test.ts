@@ -131,7 +131,7 @@ const payment = (id: string, userId: string, expiresAt: Date): Row => ({
 const seat = (userId: string, status: string): Row => ({
   appointmentId: "apt-w",
   userId,
-  role: "CONSULTEE",
+  role: "LEARNER",
   status,
 });
 const seatOf = (userId: string) =>

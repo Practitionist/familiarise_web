@@ -151,7 +151,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       appointment?.trial?.consultantProfileId ||
       appointment?.trial?.subscriptionPlan?.consultantProfileId;
 
-    // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is CONSULTEE still owns recordings they delivered.
+    // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
     // Access is granted if ANY independent path passes; each path is an
     // ownership/participation check, never a role gate.
     let hasAccess = false;

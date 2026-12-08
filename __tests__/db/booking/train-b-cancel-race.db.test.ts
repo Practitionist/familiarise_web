@@ -66,7 +66,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   });
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",

@@ -23,7 +23,7 @@ function arrange(seatStatus: string) {
       id: "part-1",
       appointmentId: APPT,
       userId: BUYER,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: seatStatus,
       paymentId: "pay-lapsed",
       removedByUserId: null,
