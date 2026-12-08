@@ -158,6 +158,7 @@ function PlatformDoneView({
   feedback,
   feedbackPending,
   requestHref,
+  onTalkToPerson,
   onFeedbackChange,
   onSubmitFeedback,
 }: Readonly<{
@@ -165,6 +166,7 @@ function PlatformDoneView({
   feedback: string;
   feedbackPending: boolean;
   requestHref?: (ticketId: string) => string;
+  onTalkToPerson: () => void;
   onFeedbackChange: (value: string) => void;
   onSubmitFeedback: () => void;
 }>) {
@@ -175,6 +177,17 @@ function PlatformDoneView({
         <Badge variant="secondary" className="mt-1">
           <CheckCircle2 className="mr-1 h-3 w-3" /> Resolved
         </Badge>
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={onTalkToPerson}
+          >
+            {HUMAN_EXIT_LABEL}
+          </Button>
+        </div>
       </div>
     );
   }
@@ -725,6 +738,10 @@ export function PlatformSupportSheet({
                 feedback={feedback}
                 feedbackPending={sendFeedback.isPending}
                 requestHref={requestHref}
+                onTalkToPerson={() => {
+                  setDone(null);
+                  setBareHumanLabel(HUMAN_EXIT_LABEL);
+                }}
                 onFeedbackChange={setFeedback}
                 onSubmitFeedback={() => sendFeedback.mutate(feedback.trim())}
               />
