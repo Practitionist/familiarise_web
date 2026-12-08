@@ -2094,7 +2094,7 @@ export async function settleLostDispute(
     },
     select: {
       id: true,
-      consultantSharePaise: true,
+      expertSharePaise: true,
       refundedShareAmount: true,
       expertProfileId: true,
       payoutId: true,
@@ -2124,7 +2124,7 @@ export async function settleLostDispute(
     const { reversedPaise: reversalNow } = await applyCappedEarningReversal(
       tx,
       earning,
-      lostShareOf(earning.consultantSharePaise),
+      lostShareOf(earning.expertSharePaise),
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;

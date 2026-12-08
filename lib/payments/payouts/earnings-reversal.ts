@@ -20,7 +20,7 @@
 export interface ClawbackRow {
   id: string;
   cycleOrdinal: number | null;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
   status: string;
   holdUntil: Date | null;
@@ -53,7 +53,7 @@ export function allocateCycleClawback(
     if (left <= 0) break;
     const capacity = Math.max(
       0,
-      row.consultantSharePaise - row.refundedShareAmount,
+      row.expertSharePaise - row.refundedShareAmount,
     );
     const absorbPaise = Math.min(left, capacity);
     if (absorbPaise <= 0) continue;

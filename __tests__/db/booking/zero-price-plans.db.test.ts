@@ -110,7 +110,7 @@ async function expectFreeSettledPayment(userId: string) {
   for (const row of earnings) {
     expect(Number(row.grossAmount)).toBe(0);
     expect(Number(row.platformFeePaise)).toBe(0);
-    expect(Number(row.consultantSharePaise)).toBe(0);
+    expect(Number(row.expertSharePaise)).toBe(0);
   }
   expect(reported).not.toHaveBeenCalled();
   return payment;
@@ -279,7 +279,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
       paymentId: payment.id,
       grossAmount: BigInt(0),
       platformFeePaise: BigInt(0),
-      consultantSharePaise: BigInt(0),
+      expertSharePaise: BigInt(0),
     },
   });
 

@@ -46,8 +46,7 @@ const owedRevocations = (ref: PlanRef, userId: string) =>
     where: { kind: "COLLAB_REVOKE", planId: ref.planId, userId },
   });
 
-// Postgres stamps the period to the microsecond and a Date keeps the
-// millisecond, so each probe sits a whole millisecond clear of the stamp.
+// Each probe sits a whole millisecond clear of the stored stamp.
 const msBefore = (at: Date) => new Date(at.getTime() - 1);
 const msAfter = (at: Date) => new Date(at.getTime() + 1);
 

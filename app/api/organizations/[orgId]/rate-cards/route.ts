@@ -56,14 +56,14 @@ const CreateBodySchema = z
     planId: z.string().min(1).nullable().optional(),
     platformBps: z.coerce.number().int().min(0).max(10_000),
     orgBps: z.coerce.number().int().min(0).max(10_000),
-    consultantBps: z.coerce.number().int().min(0).max(10_000),
+    expertBps: z.coerce.number().int().min(0).max(10_000),
     effectiveAt: z.coerce.date().optional(),
     minGrossPaise: z.coerce.number().int().min(0).nullable().optional(),
     maxGrossPaise: z.coerce.number().int().min(0).nullable().optional(),
     reason: z.string().max(500).optional(),
   })
-  .refine((v) => v.platformBps + v.orgBps + v.consultantBps === 10_000, {
-    message: "platformBps + orgBps + consultantBps must equal 10000",
+  .refine((v) => v.platformBps + v.orgBps + v.expertBps === 10_000, {
+    message: "platformBps + orgBps + expertBps must equal 10000",
   })
   // The platform fee never drops below the default card's share.
   .refine((v) => v.platformBps >= DEFAULT_RATE_CARD.platformBps, {
@@ -196,7 +196,7 @@ export async function POST(
             next: {
               platformBps: body.platformBps,
               orgBps: body.orgBps,
-              consultantBps: body.consultantBps,
+              expertBps: body.expertBps,
             },
             minGrossPaise: body.minGrossPaise,
             maxGrossPaise: body.maxGrossPaise,
@@ -220,7 +220,8 @@ export async function POST(
                 planId: body.planId ?? null,
                 platformBps: body.platformBps,
                 orgBps: body.orgBps,
-                consultantBps: body.consultantBps,
+                // Stored audit key: rows written before the rename carry it.
+                consultantBps: body.expertBps,
                 effectiveFrom: created.effectiveFrom,
                 reason: body.reason ?? null,
               },

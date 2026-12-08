@@ -130,7 +130,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       status: "PENDING",
       cycleOrdinal,
       holdUntil,
-      consultantSharePaise: 80_000,
+      expertSharePaise: 80_000,
       expertProfile: { user: { name: "C", email: "c@x" } },
       payment,
     });

@@ -161,7 +161,7 @@ describe("Y2-1 payoutEligibilityReason", () => {
     const findUnique = prisma.expertTaxInfo.findUnique as jest.Mock;
     aggregate.mockResolvedValue({
       _sum: {
-        consultantSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),
+        expertSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),
         refundedShareAmount: BigInt(0),
       },
     });

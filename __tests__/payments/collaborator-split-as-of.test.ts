@@ -228,10 +228,7 @@ async function settleSeat(
 /** Net paise each expert was credited, by profile. */
 function netByExpert(db: Db): Record<string, number> {
   return Object.fromEntries(
-    db.expertEarnings.rows.map((r) => [
-      r.expertProfileId,
-      r.consultantSharePaise,
-    ]),
+    db.expertEarnings.rows.map((r) => [r.expertProfileId, r.expertSharePaise]),
   );
 }
 
@@ -468,7 +465,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         id: "rc-1",
         platformBps: 1000,
         orgBps: 9000,
-        consultantBps: 0,
+        expertBps: 0,
       },
     });
     useAsGlobalClient(db);

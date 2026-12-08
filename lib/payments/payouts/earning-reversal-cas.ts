@@ -237,7 +237,7 @@ export async function applyCappedEarningReversal(
   db: PrismaLike,
   row: {
     id: string;
-    consultantSharePaise: number;
+    expertSharePaise: number;
     refundedShareAmount: number;
     status: EarningStatus;
   },
@@ -249,7 +249,7 @@ export async function applyCappedEarningReversal(
     {
       id: row.id,
       status: row.status,
-      total: row.consultantSharePaise,
+      total: row.expertSharePaise,
       reversed: row.refundedShareAmount,
     },
     requestPaise,

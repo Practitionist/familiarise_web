@@ -87,7 +87,7 @@ function groupEarningsByConsultant(
   earnings: Array<{
     id: string;
     expertProfileId: string;
-    consultantSharePaise: number;
+    expertSharePaise: number;
   }>,
 ): Map<string, typeof earnings> {
   const grouped = new Map<string, typeof earnings>();
@@ -113,7 +113,7 @@ export async function createPayouts(): Promise<void> {
     select: {
       id: true,
       expertProfileId: true,
-      consultantSharePaise: true,
+      expertSharePaise: true,
     },
   });
 
@@ -148,7 +148,7 @@ export async function createPayouts(): Promise<void> {
     try {
       // Calculate total amount for this payout
       const totalAmount = earnings.reduce(
-        (sum, e) => sum + e.consultantSharePaise,
+        (sum, e) => sum + e.expertSharePaise,
         0,
       );
 

@@ -492,7 +492,7 @@ async function seedLearnPro(
       ownerOrgId: org.id,
       platformBps: 1000, // 10%
       orgBps: 1000, // 10%
-      consultantBps: 8000, // 80%
+      expertBps: 8000, // 80%
     },
   });
 
