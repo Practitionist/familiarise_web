@@ -161,10 +161,10 @@ describe("occupiedIntervalsIn", () => {
 
 describe("sessionGapOf", () => {
   it("separates a plan awaiting its first session from a booking that lost them", () => {
-    expect(sessionGapOf({ kind: "SUBSCRIPTION", rows: 0, liveRows: 0 })).toBe(
+    expect(sessionGapOf({ kind: "MENTORSHIP", rows: 0, liveRows: 0 })).toBe(
       "AWAITING_SCHEDULING",
     );
-    expect(sessionGapOf({ kind: "SUBSCRIPTION", rows: 3, liveRows: 0 })).toBe(
+    expect(sessionGapOf({ kind: "MENTORSHIP", rows: 3, liveRows: 0 })).toBe(
       "NEEDS_RESCHEDULING",
     );
     expect(sessionGapOf({ kind: "CONSULTATION", rows: 0, liveRows: 0 })).toBe(

@@ -140,7 +140,7 @@ beforeEach(() => {
   db.tx.supportCaseEvent.findMany.mockResolvedValue([holdApplied]);
   db.tx.supportCaseEvent.create.mockResolvedValue({});
   db.tx.earningsHold.findMany.mockResolvedValue([
-    { consultantEarningsId: "ce1", organizationEarningsId: null },
+    { expertEarningsId: "ce1", organizationEarningsId: null },
   ]);
   db.tx.supportCaseChatAccess.findMany.mockResolvedValue([
     { id: "g1", kind: "READ", streamJoinedAt: null, streamLeftAt: null },

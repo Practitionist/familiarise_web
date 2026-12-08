@@ -35,7 +35,7 @@ export async function seedHost() {
       verificationStatus: "VERIFIED",
     },
   });
-  return { userId, consultantProfileId: profile.id };
+  return { userId, expertProfileId: profile.id };
 }
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
@@ -85,7 +85,7 @@ export async function seedOneToOne(
       data: {
         title: "Database tier consultation",
         pricePaise: price,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     planId = plan.id;
@@ -103,7 +103,7 @@ export async function seedOneToOne(
       data: {
         title: "Database tier subscription",
         pricePaise: price,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     planId = plan.id;
@@ -123,8 +123,7 @@ export async function seedOneToOne(
   }
   const appointment = await prisma.appointment.create({
     data: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       consultationId,
       mentorshipId: subscriptionId,
     },
@@ -136,7 +135,7 @@ export async function seedOneToOne(
       startsAt: window.startsAt,
       endsAt: window.endsAt,
       isTentative: shape.isTentative,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: shape.completionStatus ?? "SCHEDULED",
       deletedAt: shape.deletedAt ?? null,
     },
@@ -196,8 +195,7 @@ export async function seedOneToOne(
     payment,
     /** The metadata the gateway order carries, as the capture reads it. */
     captureMetadata: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       userId: consultee.userId,
       planId,
       startsAt: window.startsAt.toISOString(),
@@ -227,7 +225,7 @@ export async function seedPaidSubscription(
     data: {
       title: "Database tier subscription",
       pricePaise: price,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -250,7 +248,7 @@ export async function seedPaidSubscription(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   await prisma.appointmentParticipant.createMany({
     data: [

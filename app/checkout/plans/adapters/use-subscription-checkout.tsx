@@ -238,7 +238,7 @@ export function useSubscriptionCheckout(
     () =>
       effectiveSearchParams?.schedulingPeriodStartsAt
         ? {
-            appointmentType: "SUBSCRIPTION" as const,
+            appointmentType: "MENTORSHIP" as const,
             planId: plan?.id || "",
             schedulingPeriodStartsAt:
               effectiveSearchParams.schedulingPeriodStartsAt,
@@ -254,11 +254,11 @@ export function useSubscriptionCheckout(
   const computedSessions = sessionsPerWeek * durationInMonths * 4;
 
   return {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     isLoading: checkoutPlanQuery.isPending,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: null,
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: consultantDetails?.user,
       headline: consultantDetails?.headline || "Consultant",

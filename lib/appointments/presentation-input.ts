@@ -60,7 +60,7 @@ export function detailEntitlement(
   const sub = a.mentorship;
   const plan = sub?.mentorshipPlan;
   if (
-    a.appointmentType !== "SUBSCRIPTION" ||
+    a.appointmentType !== "MENTORSHIP" ||
     !sub ||
     !plan ||
     typeof plan.sessionsPerWeek !== "number" ||
@@ -133,7 +133,7 @@ export function lifecycleOf(
   if (request) {
     return {
       status: request.status,
-      kind: a.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+      kind: a.consultation ? "CONSULTATION" : "MENTORSHIP",
       requestedAt: request.requestedAt,
       bookedAt: request.createdAt,
     };

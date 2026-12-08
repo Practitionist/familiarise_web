@@ -44,7 +44,7 @@ async function seedPlan(
     data: {
       title: "Train B plan",
       pricePaise: BigInt(1_560_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       ...data,
     },
   });
@@ -223,7 +223,7 @@ describe("frozen purchase terms", () => {
     const start = new Date(Date.now() + 2 * 86_400_000);
     // Checkout refuses a plan whose first week holds no free time, so the host publishes some.
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: {
         scheduleType: "CUSTOM",
         availabilityWindowsCustom: {
@@ -235,7 +235,7 @@ describe("frozen purchase terms", () => {
       },
     });
     const input = checkoutSchema.parse({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: plan.id,
       schedulingPeriodStartsAt: start.toISOString(),
     });

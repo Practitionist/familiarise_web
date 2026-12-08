@@ -31,7 +31,7 @@ const oneToOne = {
   ...none,
   consultation: {
     requestedById: "learner-p",
-    consultationPlan: { title: "1:1", consultantProfileId: "host-p" },
+    consultationPlan: { title: "1:1", expertProfileId: "host-p" },
   },
 };
 const orgClass = {
@@ -45,9 +45,9 @@ const orgClass = {
       id: "plan",
       title: "Class",
       lateJoinersGetPastRecordings: true,
-      consultantProfileId: "host-p",
+      expertProfileId: "host-p",
       organizationId: "org-1",
-      collaborators: [{ consultantProfileId: "cohost-p" }],
+      collaborators: [{ expertProfileId: "cohost-p" }],
       classContents: [],
     },
   },

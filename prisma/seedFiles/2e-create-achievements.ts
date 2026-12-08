@@ -78,7 +78,7 @@ export async function createAchievements(
       for (const template of selectedTemplates) {
         await prisma.achievement.create({
           data: {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: template.title,
             description: faker.lorem.sentence(),
             url: template.urlTemplate

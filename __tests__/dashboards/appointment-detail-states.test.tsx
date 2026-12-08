@@ -90,7 +90,7 @@ function subscriptionDetail(over: {
   return {
     appointment: {
       id: "appt-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       organizationId: null,
       organization: null,
       deletedAt: null,
@@ -270,11 +270,11 @@ describe("consultee · COMPLETED subscription", () => {
     currentReviewable = [
       {
         appointmentId: "appt-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         title: "Comprehensive Subscription",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,
@@ -404,7 +404,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
           title: "Expert Workshop Webinar",
           pricePaise: 0,
           priceCurrency: "INR",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           expertProfile: {
             id: "cp-1",
             userId: "u-ethan",

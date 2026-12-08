@@ -34,7 +34,7 @@ async function applyCustomSlotEdit(
         const overlappingSlot = await tx.availabilityWindowCustom.findFirst({
           where: {
             id: { not: id },
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             OR: [
               {
                 startsAt: { lte: next.startsAt },
@@ -68,12 +68,12 @@ async function applyCustomSlotEdit(
 
         const covering = await coalesceAndResolveCustom(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
           { startsAt: updatedSlot.startsAt, endsAt: updatedSlot.endsAt },
         );
         const { uncoveredUpcoming } = await settleAvailabilityWrite(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
         );
         return NextResponse.json(
           { data: covering, uncoveredUpcoming },
@@ -213,8 +213,8 @@ export async function PUT(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -223,7 +223,7 @@ export async function PUT(
     }
 
     // Uses the authoritative consultantProfileId from the existing row.
-    return await applyCustomSlotEdit(id, currentSlot.consultantProfileId, {
+    return await applyCustomSlotEdit(id, currentSlot.expertProfileId, {
       startsAt: startTime,
       endsAt: endTime,
     });
@@ -290,8 +290,8 @@ export async function PATCH(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -335,7 +335,7 @@ export async function PATCH(
     }
 
     // Uses the authoritative consultantProfileId from the existing row.
-    return await applyCustomSlotEdit(id, currentSlot.consultantProfileId, {
+    return await applyCustomSlotEdit(id, currentSlot.expertProfileId, {
       startsAt: startTime,
       endsAt: endTime,
     });
@@ -401,7 +401,7 @@ export async function DELETE(
     // Shrink notice + completion recompute (allowed, reported — see contract doc).
     const { uncoveredUpcoming } = await settleAvailabilityWrite(
       prisma,
-      deletedSlot.consultantProfileId,
+      deletedSlot.expertProfileId,
     );
 
     return NextResponse.json(

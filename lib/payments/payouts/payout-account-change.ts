@@ -35,16 +35,21 @@ export async function consultantDefaultSwitchStamp(
 ): Promise<DefaultSwitchStamp> {
   const others = await db.payoutAccount.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...(accountId ? { id: { not: accountId } } : {}),
     },
     select: { payoutsFrozenAt: true },
   });
   const firstEver =
     others.length === 0 &&
-    (await db.expertPayout.count({ where: { consultantProfileId } })) === 0 &&
+    (await db.expertPayout.count({
+      where: { expertProfileId: consultantProfileId },
+    })) === 0 &&
     (await db.expertEarnings.count({
-      where: { consultantProfileId, status: { in: ACCRUED_EARNING_STATUSES } },
+      where: {
+        expertProfileId: consultantProfileId,
+        status: { in: ACCRUED_EARNING_STATUSES },
+      },
     })) === 0;
   const frozenAt = others.find((o) => o.payoutsFrozenAt)?.payoutsFrozenAt;
   return {

@@ -14,12 +14,12 @@ import {
 /** One custom row covering the next 30 days, so coverage checks pass for any future hour. */
 export async function publishEveryHour(host: SeededHost) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       startsAt: new Date(Date.now() - HOUR_MS),
       endsAt: new Date(Date.now() + 30 * 24 * HOUR_MS),
     },
@@ -32,14 +32,14 @@ export async function publishOnly(
   window: { startsAt: Date; endsAt: Date },
 ) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.deleteMany({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
   });
   await prisma.availabilityWindowCustom.create({
-    data: { consultantProfileId: host.consultantProfileId, ...window },
+    data: { expertProfileId: host.expertProfileId, ...window },
   });
 }
 
@@ -48,7 +48,7 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
     data: {
       title,
       pricePaise: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -77,7 +77,7 @@ export async function seedPaidTrialHold(
   const trial = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: subscriptionPlanId,
       organizationId: null,
       consulteeUserId: buyer.userId,
@@ -144,7 +144,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
     data: {
       title: planTitle,
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -157,7 +157,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
   const trial = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,

@@ -534,7 +534,7 @@ describe("managesGroupPlanAsNamedExpert", () => {
     expect(count).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         status: "ACTIVE",
         role: "EXPERT",
       },

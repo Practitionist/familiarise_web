@@ -40,7 +40,7 @@ const plan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: {
     id: "cons-profile",
     userId: "cons-user",
@@ -61,7 +61,7 @@ const rows = {
 const checkout = (userId = "buyer") =>
   handleCheckout(
     buildCheckoutInput({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       schedulingPeriodStartsAt: START.toISOString(),
     }),
     userId,

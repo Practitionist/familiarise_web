@@ -26,7 +26,7 @@ async function seedInvite() {
   const member = await seedHost();
   const row = await prisma.collaborator.create({
     data: {
-      consultantProfileId: member.consultantProfileId,
+      expertProfileId: member.expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role: "GUEST_SPEAKER",

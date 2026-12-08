@@ -45,7 +45,7 @@ export interface CheckoutAttribution {
 
 export interface AttributionInput {
   buyerUserId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultantUserId: string | null;
   /** The `fam_via` cookie value, verified here. */
   viaToken: string | null;
@@ -63,14 +63,17 @@ export async function resolveExpertSource(
   db: PrismaLike,
   input: {
     buyerUserId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     viaToken: string | null;
   },
 ): Promise<PaymentAttributionSource | null> {
-  const { buyerUserId, consultantProfileId } = input;
+  const { buyerUserId, expertProfileId: consultantProfileId } = input;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
-      consultantProfileId_buyerUserId: { consultantProfileId, buyerUserId },
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
+        buyerUserId,
+      },
     },
     select: { source: true },
   });
@@ -87,14 +90,18 @@ async function resolveSource(
   now: Date,
 ): Promise<{ source: PaymentAttributionSource; referralId: string | null }> {
   const marketplace = { source: "MARKETPLACE" as const, referralId: null };
-  const { buyerUserId, consultantProfileId, consultantUserId } = input;
+  const {
+    buyerUserId,
+    expertProfileId: consultantProfileId,
+    consultantUserId,
+  } = input;
   if (!consultantProfileId || consultantUserId === buyerUserId) {
     return marketplace;
   }
 
   const expertSource = await resolveExpertSource(db, {
     buyerUserId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     viaToken: input.viaToken,
   });
   if (expertSource) return { source: expertSource, referralId: null };
@@ -142,7 +149,7 @@ async function takeCannotFundPromo(
   if (!ENABLE_HOST_ORGS) return false;
   const hostMembership = await db.membership.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       role: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },
@@ -172,7 +179,7 @@ export async function resolveCheckoutAttribution(
     now,
   );
   const platformFeeBps = feeBpsForSource(schedule, source);
-  if (await takeCannotFundPromo(db, input.consultantProfileId, now)) {
+  if (await takeCannotFundPromo(db, input.expertProfileId, now)) {
     return {
       source,
       referralId,

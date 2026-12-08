@@ -1006,7 +1006,7 @@ async function releaseStaleRescheduledSlots(
         appointmentId: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
       orderBy: { updatedAt: "asc" },
       take: limits.maxSlotReleases,
@@ -1043,9 +1043,9 @@ async function releaseStaleRescheduledSlots(
           const freedIds = new Set(freed.map((r) => r.id));
           const byHost = new Map<string, typeof rows>();
           for (const row of rows) {
-            if (!row.consultantProfileId || !freedIds.has(row.id)) continue;
-            byHost.set(row.consultantProfileId, [
-              ...(byHost.get(row.consultantProfileId) ?? []),
+            if (!row.expertProfileId || !freedIds.has(row.id)) continue;
+            byHost.set(row.expertProfileId, [
+              ...(byHost.get(row.expertProfileId) ?? []),
               row,
             ]);
           }
@@ -1195,7 +1195,7 @@ function expiryNoticeFor(
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,
   };
@@ -1693,7 +1693,7 @@ export async function expireUnallocatedPaidSubscriptionForOne(
                 mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
-                    entity: "SUBSCRIPTION",
+                    entity: "MENTORSHIP",
                     entityId: subscriptionId,
                     reason: "UNALLOCATED_48H",
                     toStatus: AppointmentStatus.EXPIRED,
@@ -2014,7 +2014,7 @@ async function nudgeUnscheduledSubscriptions(
                 ...notificationScope(appointment.organizationId),
                 consulteeName,
                 planTitle,
-                appointmentType: "SUBSCRIPTION",
+                appointmentType: "MENTORSHIP",
                 dashboardUrl: timingsUrl,
                 nudgeHours: stage,
                 refundAt: refundAt.toISOString(),

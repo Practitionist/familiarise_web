@@ -58,5 +58,5 @@ export async function introVideoCaller(
   if (!profile) {
     return { ok: false, response: introVideoError({ code: "NOT_FOUND" }) };
   }
-  return { ok: true, owner: { consultantProfileId: profile.id, userId } };
+  return { ok: true, owner: { expertProfileId: profile.id, userId } };
 }

@@ -172,7 +172,7 @@ async function teamToTell(
 
 export interface ClassActor {
   userId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 }
 
 const HOSTED_CLASS_SELECT = {
@@ -185,7 +185,7 @@ const HOSTED_CLASS_SELECT = {
         select: {
           id: true,
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
@@ -255,7 +255,7 @@ async function onExitRightTripped(
         summary: `Class ${hosted.cls.id} reached the learner exit right`,
         err: new Error("CLASS_RELIABILITY"),
         context: {
-          consultantProfileId: hosted.cls.classPlan.consultantProfileId,
+          consultantProfileId: hosted.cls.classPlan.expertProfileId,
           misses: ledger.hostMisses,
           N: ledger.N,
         },
@@ -764,7 +764,7 @@ export async function verifyCohostsFreeForMove(
 export async function verifyHostFreeForMove(
   tx: Tx,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId: string;
     startsAt: Date;
     endsAt: Date;
@@ -785,7 +785,7 @@ export async function verifyHostFreeForMove(
     [args.appointmentId],
     undefined,
     undefined,
-    args.consultantProfileId,
+    args.expertProfileId,
   );
   if (!check.isValid) {
     throw new BookingRuleError(
@@ -807,7 +807,7 @@ export async function createMakeUpOccurrence(
     ordinal: number;
     startsAt: Date;
     endsAt: Date;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     movedAt: Date | null;
   },
 ): Promise<{ id: string }> {
@@ -920,7 +920,7 @@ export async function scheduleClassMakeUp(
       withAppointmentLock(appointmentId, async () => {
         const span = await prisma.appointmentOccurrence.findFirst({
           where: { id: sourceOccurrenceId, appointmentId },
-          select: { startsAt: true, endsAt: true, consultantProfileId: true },
+          select: { startsAt: true, endsAt: true, expertProfileId: true },
         });
         const lockWindows = span
           ? [
@@ -934,8 +934,7 @@ export async function scheduleClassMakeUp(
             ]
           : [];
         // The host the make-up is written under: the source row's, else the plan's.
-        const hostProfileId =
-          span?.consultantProfileId ?? plan.consultantProfileId;
+        const hostProfileId = span?.expertProfileId ?? plan.expertProfileId;
         const profiles = [
           ...(hostProfileId ? [hostProfileId] : []),
           ...(await acceptedCohostProfileIds("CLASS", plan.id)),
@@ -960,7 +959,7 @@ export async function scheduleClassMakeUp(
                 outcome: true,
                 outcomeConfirmedAt: true,
                 seatsSettledAt: true,
-                consultantProfileId: true,
+                expertProfileId: true,
               },
             });
             const refusal = makeUpWindowRefusal({
@@ -981,8 +980,7 @@ export async function scheduleClassMakeUp(
                 (source.endsAt.getTime() - source.startsAt.getTime()),
             );
             const consultantProfileId =
-              source.consultantProfileId ??
-              hosted.cls.classPlan.consultantProfileId;
+              source.expertProfileId ?? hosted.cls.classPlan.expertProfileId;
             await verifyCohostsFreeForMove(
               tx,
               "CLASS",
@@ -993,7 +991,7 @@ export async function scheduleClassMakeUp(
             );
             if (consultantProfileId) {
               await verifyHostFreeForMove(tx, {
-                consultantProfileId,
+                expertProfileId: consultantProfileId,
                 consultantUserId: plan.expertProfile?.user.id ?? "",
                 startsAt,
                 endsAt,
@@ -1005,7 +1003,7 @@ export async function scheduleClassMakeUp(
               ordinal: source.ordinal,
               startsAt,
               endsAt,
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               movedAt: now,
             });
             // #1569 — the hold anchors on the last live session's end.

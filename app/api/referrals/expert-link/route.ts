@@ -21,7 +21,7 @@ export async function GET() {
     return NextResponse.json({ error: "Not an expert" }, { status: 404 });
   }
   return NextResponse.json({
-    consultantProfileId: profile.id,
+    expertProfileId: profile.id,
     href: expertShareHref(profile.id),
   });
 }

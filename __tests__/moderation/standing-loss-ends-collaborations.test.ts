@@ -100,7 +100,7 @@ import {
 
 type Row = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string | null;
   classPlanId: string | null;
   status: string;
@@ -120,7 +120,7 @@ const live = (where: Where) =>
 const tx = {
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
+    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
     findMany: jest.fn(async () => []),
   },
   $queryRaw: jest.fn(async () => [{ ready: false }]),
@@ -172,7 +172,7 @@ beforeEach(() => {
   rows = [
     {
       id: "c-team",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       webinarPlanId: "wp-1",
       classPlanId: null,
       status: "ACCEPTED",
@@ -181,7 +181,7 @@ beforeEach(() => {
     },
     {
       id: "c-invited",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       webinarPlanId: null,
       classPlanId: "cp-9",
       status: "PENDING",

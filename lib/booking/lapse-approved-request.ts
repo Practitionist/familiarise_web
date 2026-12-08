@@ -209,7 +209,7 @@ const WITHDRAW_SELECT = {
 const WITHDRAW_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
+    expertProfileId: true,
     expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
@@ -217,7 +217,7 @@ const WITHDRAW_PLAN_SELECT = {
 /** Who is asking: the routes build it from the session (auth stays theirs). */
 export interface WithdrawActor {
   userId: string;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
   privileged: boolean;
 }
 
@@ -277,8 +277,7 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
     });
   const plan = row.consultationPlan;
   const owns =
-    !!actor.consultantProfileId &&
-    plan?.consultantProfileId === actor.consultantProfileId;
+    !!actor.expertProfileId && plan?.expertProfileId === actor.expertProfileId;
   if (!owns && !actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",
@@ -414,7 +413,7 @@ export async function lapseTooCloseApproval(args: {
       consultantName: args.consultantName ?? "Consultant",
       planTitle: args.planTitle,
       appointmentType:
-        args.kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+        args.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       startsAt: args.startsAt,
       reason: TOO_CLOSE_TO_PAY_REASON,
     });

@@ -48,7 +48,7 @@ export const collaborationParamsSchema = z.object({ id: idSchema });
 type PlanKind = "webinar" | "class";
 
 export type InviteCollaboratorBody = {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: CollaboratorRole;
   sharePercent: number;
 };
@@ -59,7 +59,7 @@ export type UpdatePendingTermsBody = {
 };
 
 const inviteBody = {
-  consultantProfileId: idSchema,
+  expertProfileId: idSchema,
   sharePercent: sharePercentSchema,
 };
 

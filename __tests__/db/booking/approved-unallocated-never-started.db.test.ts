@@ -62,7 +62,7 @@ async function addRow(
       ordinal: 1,
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...data,
     },
   });
@@ -95,7 +95,7 @@ describe("the 30-day APPROVED-unallocated arm", () => {
 
   it("leaves a plan whose confirmed session was returned or cancelled", async () => {
     const plan = await seedStaleApproved();
-    await addRow(plan.appointmentId, plan.host.consultantProfileId, {
+    await addRow(plan.appointmentId, plan.host.expertProfileId, {
       isTentative: false,
       completionStatus: "CANCELLED",
       deletedAt: new Date(Date.now() - 10 * DAY_MS),
@@ -110,15 +110,11 @@ describe("the 30-day APPROVED-unallocated arm", () => {
 
   it("leaves a plan whose released session went back to the plan", async () => {
     const plan = await seedStaleApproved();
-    const row = await addRow(
-      plan.appointmentId,
-      plan.host.consultantProfileId,
-      {
-        isTentative: true,
-        completionStatus: "CANCELLED",
-        deletedAt: new Date(Date.now() - 2 * DAY_MS),
-      },
-    );
+    const row = await addRow(plan.appointmentId, plan.host.expertProfileId, {
+      isTentative: true,
+      completionStatus: "CANCELLED",
+      deletedAt: new Date(Date.now() - 2 * DAY_MS),
+    });
     await prisma.rescheduleRequest.create({
       data: {
         appointmentId: plan.appointmentId,

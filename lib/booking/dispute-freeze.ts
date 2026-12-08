@@ -87,7 +87,7 @@ async function pausedSince(
 ): Promise<Date | null> {
   const last = await tx.bookingStatusHistory.findFirst({
     where: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: subscriptionId,
       reason: { in: Object.values(PLAN_FREEZE_MARK) },
     },
@@ -105,7 +105,7 @@ async function markPlan(
 ): Promise<void> {
   await tx.bookingStatusHistory.create({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: plan.id,
       appointmentId: plan.appointmentId,
       organizationId: plan.organizationId,
@@ -205,7 +205,7 @@ async function returnPlacedSessions(
       id: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (released.length > 0) {
@@ -231,9 +231,9 @@ async function returnPlacedSessions(
   const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
   const byHost = new Map<string, typeof released>();
   for (const row of released) {
-    if (!row.consultantProfileId) continue;
-    byHost.set(row.consultantProfileId, [
-      ...(byHost.get(row.consultantProfileId) ?? []),
+    if (!row.expertProfileId) continue;
+    byHost.set(row.expertProfileId, [
+      ...(byHost.get(row.expertProfileId) ?? []),
       row,
     ]);
   }

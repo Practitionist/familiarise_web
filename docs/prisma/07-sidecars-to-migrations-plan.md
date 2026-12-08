@@ -5,7 +5,7 @@
 stays switched off (`.claude/skills/schema/references/ci-migrations.md`). The
 plan is code, so CI keeps it true while the sidecars keep changing until the
 cutover. `0_baseline` is still generated last, after the renames, with the
-owner's go-ahead (`02-schema-freeze-and-migration-cutover.md`, step 4).
+owner's go-ahead (`02-schema-freeze-and-migration-cutover.md`, step 3).
 
 ## 1. The plan in four sentences
 
@@ -47,7 +47,7 @@ the cutover (a `2027…` folder sorts after `0_…`).
 `ALTER DATABASE`, which runs as the database owner and is dynamic SQL inside a
 `DO` block, which the gate allows only in a `_contract` folder. It stays the
 owner's cutover-day statement with its three read-only checks
-(`.claude/skills/schema/references/runbook-cutover.md`, step 9). The CI and
+(`.claude/skills/schema/references/runbook-cutover.md`, step 6). The CI and
 local database tiers replay it today; once they build with `migrate deploy`,
 their containers start with `-c timezone=UTC` instead.
 
@@ -145,7 +145,7 @@ node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations
 ```
 
 Then make the five hand edits below, write `migration_lock.toml`
-(`02-schema-freeze-and-migration-cutover.md`, step 4), and run
+(`02-schema-freeze-and-migration-cutover.md`, step 3), and run
 `scripts/ci/check-migrations.ts`, which is no longer inert.
 
 1. **Wrap `0_baseline`** in `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`.
@@ -289,7 +289,7 @@ holds a relation, so a project with data in it is never touched.
      back-to-back rows, other hosts or members, tentative holds and closed
      assignments are accepted. The clone avoids every foreign key and trigger.
    - **`search_path`.** Every function in `public` pins it.
-   - **Time zone.** The three readings of runbook step 9: the database setting,
+   - **Time zone.** The three readings of runbook step 6: the database setting,
      the connecting role's setting and a session. A missing database setting
      fails the run with the owner's statement in the message; the script never
      runs it.

@@ -79,10 +79,10 @@ const REMOVED = new Date("2026-03-20T09:00:00Z");
 
 function collaborator(over: Row): Row {
   const endedAt = (over.endedAt as Date | undefined) ?? null;
-  const consultantProfileId = String(over.consultantProfileId ?? "cp-collab");
+  const consultantProfileId = String(over.expertProfileId ?? "cp-collab");
   return {
     id: `collab-${consultantProfileId}`,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     classPlanId: "plan-1",
     webinarPlanId: null,
     role: "CO_INSTRUCTOR",
@@ -132,7 +132,7 @@ function seatPayment(over: Row = {}): Row {
         classPlanId: "plan-1",
         classPlan: {
           id: "plan-1",
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
           organizationId: null,
           expertProfile: { id: "cp-host" },
         },
@@ -152,7 +152,7 @@ function makeDb(
 ) {
   const plans = memTable(
     seed.plans ?? [
-      { id: "plan-1", consultantProfileId: "cp-host", organizationId: null },
+      { id: "plan-1", expertProfileId: "cp-host", organizationId: null },
     ],
   );
   const payments = memTable(seed.payments ?? [], "pay");
@@ -229,7 +229,7 @@ async function settleSeat(
 function netByExpert(db: Db): Record<string, number> {
   return Object.fromEntries(
     db.expertEarnings.rows.map((r) => [
-      r.consultantProfileId,
+      r.expertProfileId,
       r.consultantSharePaise,
     ]),
   );
@@ -438,7 +438,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
 
   const ORG_PLAN = {
     id: "plan-org",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org-1",
   };
   const orgSeat = (over: Row = {}) =>

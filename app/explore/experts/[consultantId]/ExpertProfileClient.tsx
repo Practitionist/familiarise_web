@@ -356,7 +356,7 @@ export function ExpertProfileClient({
               // cache entry.
               composer={
                 <ProfileReviewComposer
-                  consultantProfileId={consultantDetails.id}
+                  expertProfileId={consultantDetails.id}
                   consultantName={consultantDetails.user?.name ?? null}
                 />
               }

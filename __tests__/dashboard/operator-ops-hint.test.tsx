@@ -109,7 +109,7 @@ function vm(): AppointmentVM {
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Expert", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -193,7 +193,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -220,7 +220,7 @@ describe("consultant appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -259,7 +259,7 @@ describe("OrgActorDetail", () => {
       expertName: "Expert",
       learnerName: "Learner",
       learnerUserId: "u-learner",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       sessionMinutes: 60,
       sessions: [],
     },

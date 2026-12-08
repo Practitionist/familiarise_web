@@ -186,7 +186,7 @@ function findNoShowCandidates(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },

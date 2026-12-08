@@ -63,11 +63,11 @@ async function readRequirementInputs(
   known: { earningsCount?: number } = {},
 ) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: TAX_INFO_SELECT,
   });
   const defaultAccount = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       isVerified: true,
       payoutsAllowedAfter: true,
@@ -76,7 +76,9 @@ async function readRequirementInputs(
   });
   const earningsCount =
     known.earningsCount ??
-    (await prisma.expertEarnings.count({ where: { consultantProfileId } }));
+    (await prisma.expertEarnings.count({
+      where: { expertProfileId: consultantProfileId },
+    }));
   return { taxInfo, defaultAccount, earningsCount };
 }
 
@@ -86,7 +88,7 @@ export async function readPayoutRequirements(
 ): Promise<PayoutRequirements> {
   const inputs = await readRequirementInputs(consultantProfileId, known);
   return payoutRequirements({
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     ...inputs,
     isIndianResident: inputs.taxInfo?.isIndianResident ?? true,
     livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
@@ -109,7 +111,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
   });
   const readyAgg = await prisma.expertEarnings.aggregate({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: EarningStatus.READY,
       payoutId: null,
     },
@@ -123,7 +125,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     sumPaise(readyAgg._sum.refundedShareAmount);
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
   const eligibilityReason: PayoutEligibilityReason | null =
     payoutEligibilityReason({
@@ -152,7 +154,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       msmeWrittenAgreement: profile?.writtenAgreementWithFamiliarise ?? false,
     },
     requirements: payoutRequirements({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       taxInfo,
       defaultAccount,
       earningsCount,

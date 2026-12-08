@@ -402,7 +402,7 @@ export function AppointmentDetailClient({
   const classActions = useClassSessionActions({
     appointmentId,
     classId: detail?.appointment.classId ?? null,
-    consultantProfileId: mapped?.vm.consultantProfileId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
     // A seat's unit depends on when it was bought; the copy says "one
@@ -484,7 +484,7 @@ export function AppointmentDetailClient({
     vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
-      vm.consultantProfileId === consultantId);
+      vm.expertProfileId === consultantId);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -562,7 +562,7 @@ export function AppointmentDetailClient({
   // total. SonarCloud (PR #1767) flagged the inline nested ternary this
   // replaced.
   const usesSessionProgress =
-    (vm.kind === "SUBSCRIPTION" || vm.kind === "CLASS") &&
+    (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
   const groupCountLine = usesSessionProgress
     ? presentation.sessionProgress
@@ -577,7 +577,7 @@ export function AppointmentDetailClient({
     detail.appointment.consultation ?? detail.appointment.mentorship;
   const requestKind = detail.appointment.consultation
     ? AppointmentsType.CONSULTATION
-    : AppointmentsType.SUBSCRIPTION;
+    : AppointmentsType.MENTORSHIP;
   const decision =
     role === "consultant" && request && consultantId
       ? {
@@ -592,7 +592,7 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${requestKind.toLowerCase()}`,
+          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
           requestsHref: `/dashboard/consultant/${consultantId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
@@ -862,11 +862,11 @@ export function AppointmentDetailClient({
     classControls &&
     vm.kind === "CLASS" &&
     detail.appointment.class &&
-    vm.consultantProfileId ? (
+    vm.expertProfileId ? (
       <ClassSeriesRetimeButton
         appointmentId={appointmentId}
         classId={detail.appointment.class.id}
-        consultantProfileId={vm.consultantProfileId}
+        expertProfileId={vm.expertProfileId}
         schedulingTimezone={detail.appointment.class.schedulingTimezone}
         sessionsPerWeek={
           detail.appointment.class.classPlan?.sessionsPerWeek ?? 1

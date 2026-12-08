@@ -68,7 +68,7 @@ type RestoreTx = Tx;
  */
 async function readRescheduleOrigin(
   tx: Pick<Tx, "bookingStatusHistory">,
-  entity: "CONSULTATION" | "SUBSCRIPTION",
+  entity: "CONSULTATION" | "MENTORSHIP",
   entityId: string,
   request: Pick<RestorableRequest, "createdAt" | "originStatus">,
 ): Promise<string | undefined> {
@@ -139,7 +139,7 @@ export async function settleParentAfterReschedule(
     appointmentId: request.appointmentId,
     reason: meta.reason,
   };
-  const reportMissingOrigin = (entity: "CONSULTATION" | "SUBSCRIPTION") =>
+  const reportMissingOrigin = (entity: "CONSULTATION" | "MENTORSHIP") =>
     reportSentryMessage("Reschedule restore found no origin history row", {
       subsystem: "bookings",
       op: `${meta.op}-origin`,
@@ -198,11 +198,11 @@ export async function settleParentAfterReschedule(
     if (sub?.status === "PENDING") {
       const origin = await readRescheduleOrigin(
         tx,
-        "SUBSCRIPTION",
+        "MENTORSHIP",
         subscriptionId,
         request,
       );
-      if (origin === undefined) reportMissingOrigin("SUBSCRIPTION");
+      if (origin === undefined) reportMissingOrigin("MENTORSHIP");
       // No origin row and the parent sits in PENDING: the request row cannot
       // tell a whole-booking flip from a PARTIAL proposal on a never-approved
       // subscription (#448 leaves that parent untouched), so the safe

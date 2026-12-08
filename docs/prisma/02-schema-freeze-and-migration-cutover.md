@@ -15,7 +15,7 @@ The plan is labelled **(planned)** wherever it describes behaviour that is not o
 ## 1. The decision in four sentences
 
 1. Before launch, every change that is cheap now and expensive later is made once: drops, renames, `NOT NULL` tightening, type changes and enum value removals. After the freeze, the schema has the shape it will have for years.
-2. At the freeze, the live database is **baselined**: a `0_baseline` migration is generated from `prisma/schema.prisma`, and the live database is told it has already been applied, without running it.
+2. At the freeze, a `0_baseline` migration is generated from `prisma/schema.prisma`, and it is **run for real**, not marked applied: production is a new company-owned Mumbai Pro project built by `migrate deploy`, and today's project is rebuilt from the same history and reseeded as dev and previews (owner decision, 8 December 2026).
 3. The hand-applied SQL in `prisma/sql/` (CHECK constraints, partial unique indexes, the exclusion constraint and the triggers) is folded into hand-written migrations, so a database rebuilt from the migration history comes up with every money invariant.
 4. After launch, `db push` never runs again. Every change is a reviewed migration, destructive changes are split over several deploys, and no speculative columns are added (additive columns may deploy before compatible code).
 
@@ -41,7 +41,7 @@ Second, the database is **shared**, so a push from a worktree whose schema is be
 
 ### 2.2 What `migrate diff` cannot see
 
-`migrate diff`, and therefore both the baseline and the drift check, compares what the Prisma schema can describe: tables, columns, enums, ordinary indexes and foreign keys. It is blind to `CHECK` constraints, exclusion constraints, partial unique indexes, functions and triggers. A live `CHECK` can therefore lag the sidecar file with `migrate diff` reporting nothing; the only comparison that catches it is `pg_get_constraintdef` against a freshly built database (step 6 below). The pieces `migrate diff` is blind to are exactly the ones that carry the money invariants: `occurrence_no_confirmed_overlap`, `ledger_txn_balanced`, `payment_legs_sum_to_amount` and the `ledger_*_immutable` triggers.
+`migrate diff`, and therefore both the baseline and the drift check, compares what the Prisma schema can describe: tables, columns, enums, ordinary indexes and foreign keys. It is blind to `CHECK` constraints, exclusion constraints, partial unique indexes, functions and triggers. A live `CHECK` can therefore lag the sidecar file with `migrate diff` reporting nothing; the only comparison that catches it is `pg_get_constraintdef` against a freshly built database (step 5 below). The pieces `migrate diff` is blind to are exactly the ones that carry the money invariants: `occurrence_no_confirmed_overlap`, `ledger_txn_balanced`, `payment_legs_sum_to_amount` and the `ledger_*_immutable` triggers.
 
 ## 3. What the clean-slate schema issue proposes, and when
 
@@ -66,45 +66,35 @@ The uuid change in the first row is a reseed plus a `text` to `uuid` retype. App
 - **400 before the read.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (`P2023`) where a `text` column returns no row.
 - **Uncast raw SQL.** Id parameters are not cast to `text`; Postgres types them from the column. New ids minted in SQL come from `uuidv7()`, uncast, which fills a `text` or a `uuid` column alike; every other minted id comes from `newId()` (`lib/ids/new-id.ts`).
 
-For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline". The three SQL inserts that mint ids (review, parked capture, session end) already call `uuidv7()` and need no edit (step 5). Decided on 8 December: the baseline gives `Invitation` a separate random `token` column, which the accept link and the invitation preview read, so `Invitation.id` (today the link's token, kept random v4) becomes a v7 like every other id. Record: [every application row id is a UUIDv7](../decisions/2026-12-08-uuidv7-row-ids.md), decision 5.
+For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline". The three SQL inserts that mint ids (review, parked capture, session end) already call `uuidv7()` and need no edit (step 4). Decided on 8 December: the baseline gives `Invitation` a separate random `token` column, which the accept link and the invitation preview read, so `Invitation.id` (today the link's token, kept random v4) becomes a v7 like every other id. Record: [every application row id is a UUIDv7](../decisions/2026-12-08-uuidv7-row-ids.md), decision 5.
 
 ## 4. The cutover sequence (planned)
 
 ```mermaid
 flowchart TD
-  A["1. Owner signs the freeze table"] --> B["2. Land shape changes with the last guarded db push"]
-  B --> C["3. Prove zero drift, then stop all pushes"]
-  C --> D["4. Generate 0_baseline from schema.prisma"]
-  D --> E["5. Fold prisma/sql into a hand-written migration"]
-  E --> F["6. Build a scratch database from the history and diff catalogs against live"]
-  F --> G["7. Mark nothing applied: production starts empty"]
-  G --> H["8. Create the production project, set UTC, migrate deploy"]
-  H --> I["9. Point previews, local and CI at today's project, now dev"]
+  A["1. Owner signs the baseline calls"] --> B["2. Land shape changes on feat/cutover-baseline"]
+  B --> C["3. Generate 0_baseline from schema.prisma"]
+  C --> D["4. Fold prisma/sql into a hand-written migration"]
+  D --> E["5. Prove the history against a schema-built scratch database"]
+  E --> F["6. Create production, run migrate deploy"]
+  E --> G["7. Rebuild today's project as dev and reseed"]
+  G --> H["8. Regenerate the mobile backend schema"]
+  F --> I["9. Merge feat/cutover-baseline into dev, flip environments"]
+  H --> I
   I --> J["10. Delete db push, rewrite the guards, update the docs"]
 ```
 
-Run the steps in order. A human runs every command that touches a database; no agent runs `db push`, `migrate dev`, `migrate deploy` or `migrate resolve`.
+Run the steps in order. A human runs every command that touches a database; no agent runs `db push`, `migrate dev`, `migrate deploy` or `migrate resolve`. The data on today's project is seed and QA data, so nothing is carried across: production starts empty and dev is rebuilt, which is why no step marks a migration as applied.
 
-### Step 1. Sign the freeze table
+### Step 1. Sign the baseline calls
 
-The owner marks each row in section 9 KEEP or DROP. Rows with a reader stay unless the owner explicitly chooses a coupled change that removes the reader in the same PR.
+The owner signs the entries in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md) to [`06-baseline-accepted-items.md`](./06-baseline-accepted-items.md), which supersede the table in section 9 where they differ. The owner marks each remaining row in section 9 KEEP or DROP. Rows with a reader stay unless the owner explicitly chooses a coupled change that removes the reader in the same PR.
 
-### Step 2. Land the shape changes (the last `db push` window)
+### Step 2. Land the shape changes on the integration branch
 
-Each approved drop, rename or type change goes through the existing guarded flow: the exact destructive statements from `npm run db:preflight -- --print` are added to `destructiveStatementsAllowed` in `prisma/sql/known-drift.json` with an owner and an expiry, the push is run once by a person, and the list is emptied again. Before that push the owner takes a manual `pg_dump` and restores it into a scratch container to prove it is usable, because the Free plan takes no automatic backups and an approved drop has no other way back. Code that reads the old shape is changed in the same PR. This is the last time the repository uses `db push` against a database that holds data.
+Every baseline pull request (timestamptz and `@db.Date`, uuid 7, the audit drops and adds, the role split, the discount-code split, `creditBudgetPaise`, and the removal of the rename C and rename B `@map`s) squash-merges, after review and CI, into the long-lived `feat/cutover-baseline` branch. This is the same sub-pull-request pattern as `feature/enterprise`. The branch's previews and tests point at a throwaway or local Postgres 17, never at a shared project, because a pull request that adds, renames or retypes a column cannot run against a database that does not have it (the "deploy preview runs against the live database" hazard in [the schema README](./README.md)). There is no `db push` window and no `known-drift.json` allowlist entry: nothing is pushed to any project before the cutover.
 
-### Step 3. Prove zero drift and stop the pushes
-
-Announce a push freeze across all worktrees, then run, read-only:
-
-```sh
-npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script
-npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts
-```
-
-The diff must list only the three sidecar-owned index drops, and the sidecar assertion must report nothing missing. Anything else is drift that has to be fixed before a baseline can be trusted. If the schema is ahead of the database, the baseline would claim objects the live database does not have.
-
-### Step 4. Generate `0_baseline`
+### Step 3. Generate `0_baseline`
 
 ```sh
 mkdir -p prisma/migrations/0_baseline
@@ -124,7 +114,7 @@ git add prisma/migrations && git ls-files --error-unmatch prisma/migrations/migr
 
 This needs no database connection. Run against `dev` at the time of writing, it produces about 6,400 lines: 170 `CREATE TABLE` statements and 150 `CREATE TYPE` statements, and nothing else of interest. It contains no `CHECK`, no exclusion constraint, no trigger and no `CONCURRENTLY`, which is exactly the blind spot described in section 2.2. Review the file by eye for any `DROP`; a baseline from empty should have none. The `0_` prefix sorts before every timestamped migration that follows.
 
-### Step 5. Fold the sidecars into the guard migrations
+### Step 4. Fold the sidecars into the guard migrations
 
 The sidecars become twelve migrations straight after `0_baseline`, named
 `0_baseline_01_data_api_lockdown` through `0_baseline_12_analytics_views` and
@@ -144,7 +134,7 @@ gate accepts every rendered file with no exception; a unit test re-checks that
 on every CI run. The per-migration table, the placement rules, the five hand edits
 (among them wrapping the baseline and `btree_gist` in `extensions`), the owner's
 2026-12-08 decisions and what is still unproven are in
-`03-sidecars-to-migrations-plan.md`.
+`07-sidecars-to-migrations-plan.md`.
 
 `prisma/sql/uuidv7.sql` becomes `0_baseline_03_uuidv7`, ahead of every guard migration and of any statement that could insert a row. Postgres 17 ships no `uuidv7()`, and three raw SQL inserts mint their row ids with it: the review insert (`lib/digital-products/reviews.ts`), the parked-capture insert (`lib/payments/webhooks/unapplied-capture.ts`) and the session-end stamp (`lib/auth/session-access-log.ts`). They call it uncast, so the `text` to `uuid` retype needs no edit to them. Every other id the application mints comes from `newId()` (`lib/ids/new-id.ts`), and the baseline's schema gives every primary key `@default(uuid(7)) @db.Uuid`, including `DigitalProductAsset.lineageId`, which still defaults to `gen_random_uuid()` until then. After a move to Postgres 18, drop the function: the built-in `pg_catalog.uuidv7()` serves the same calls. Record: `docs/decisions/2026-12-08-uuidv7-row-ids.md`, section "For the cutover baseline".
 
@@ -153,11 +143,11 @@ sidecars. `prisma/sql/reconciliation-cursors.sql` and
 `prisma/sql/support-auto-close-progress.sql` add nullable columns and ordinary
 indexes declared in `prisma/schema.prisma`, so `0_baseline` already holds them
 and the files are deleted at cutover. `prisma/sql/database-settings.sql` stays
-the owner's statement in step 8.
+the owner's statement in step 6.
 
-### Step 6. Prove the history reproduces the live database
+### Step 5. Prove the history reproduces the schema
 
-Build a scratch Postgres 17 (a local container is fine; it is not the shared project), point a throwaway `DIRECT_URL` at it, and run `npx prisma migrate deploy`. Then run the same read-only catalog queries against the scratch database and the live one and diff the output:
+Build two scratch Postgres 17 databases (local containers; neither is a project). Run `npx prisma migrate deploy` against the first. Against the second, apply `prisma/schema.prisma` and the three sidecar files the way CI's `db-guards` job does today (`prisma db push`, then `scripts/db/apply-sidecars.ts --all`). Then run the same read-only catalog queries against both and diff the output:
 
 ```sql
 SELECT conrelid::regclass::text AS tbl, conname, pg_get_constraintdef(oid) AS def
@@ -172,33 +162,39 @@ SELECT p.proname, pg_get_functiondef(p.oid) AS def
   FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname LIKE 'assert\_%' ORDER BY 1;
 ```
 
-Any difference is a lagging or divergent live object. Fix it on the live database (an owner-run, reviewed statement) or fix the migration, and repeat until the output is identical. This is the step that protects the money invariants; the structure diff in step 3 cannot.
+Rehearsals 1 and 2 run this comparison in CI on every database pull request (`07-sidecars-to-migrations-plan.md`, section 8). Any difference is an object the migration lacks or has twice. Fix the migration and repeat until the output is identical. This is the step that protects the money invariants; the structure diff cannot see a `CHECK`, a partial unique index or a trigger (section 2.2).
 
-### Step 7. Mark nothing applied on a live database
+### Step 6. Create production and run `migrate deploy`
 
-Production is built empty from the history (step 8), so no migration is marked applied with `prisma migrate resolve --applied` on a database that already holds the objects. Today's shared project becomes development and is rebuilt from the same history when convenient; until then it keeps its `db push` schema and stays out of `db-migrate.yml`'s reach.
+Create the production project and build it from the history, as set out in [`docs/deployment/db-split-plan.md`](../deployment/db-split-plan.md): a new company-owned Supabase project in Mumbai (`ap-south-1`) on the Pro plan, its storage buckets, its connection strings, then `npx prisma migrate deploy` from the shell holding only its strings. Production is never seeded with the synthetic seed; the reference data it needs at launch is an owner decision recorded in the launch tracker. Production is built empty, so no migration is marked applied with `prisma migrate resolve --applied`.
 
-### Step 8. Create the production project from the history
+Before any traffic the owner sets the new project's database time zone to UTC and records three read-only readings: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Then the owner creates the `database-production` and `database-dev` GitHub environments (each with the owner as required reviewer and its own `DIRECT_URL` and Netlify build hook), and `.github/workflows/db-migrate.yml`, dispatched from `prod` and approved, runs `npx prisma migrate deploy`. The ordered steps are in `.claude/skills/schema/references/runbook-cutover.md`.
 
-Production is a new, empty project in Mumbai (section 5). The owner sets its database time zone to UTC before any traffic and records three read-only readings: the database setting, the connecting role's own setting, and `SHOW timezone` on a fresh pooled session. Then the owner creates the `database-production` and `database-dev` GitHub environments (each with the owner as required reviewer and its own `DIRECT_URL` and Netlify build hook), and `.github/workflows/db-migrate.yml`, dispatched from `prod` and approved, runs `npx prisma migrate deploy`, which applies the whole history for real. Doing so against an empty project is the final proof that the history is self-sufficient. Today's shared project becomes development; it is rebuilt from the same history and seeded with `npm run db:seed`, with `SEED_TARGET_CONFIRM` set to its host, which `prisma/seed.ts` requires. The ordered steps are in `.claude/skills/schema/references/runbook-cutover.md`.
+### Step 7. Rebuild today's project as dev and previews
 
-### Step 9 and 10. Flip the environments and remove the old path
+Take a manual `pg_dump` and prove it restores, because the Free plan takes no automatic backups. Then reset the project's schema, run `npx prisma migrate deploy`, and run `npm run db:seed` with `SEED_TARGET_CONFIRM` set to that project's host, which `prisma/seed.ts` requires. Running the history against an empty database is the final proof that it is self-sufficient.
 
-Point previews, local development and CI at the dev project (section 5). Then, in one PR: delete `db:push`, `db:push:schema`, `db:preflight`, `db:sidecars`, `db:constraints`, `db:triggers`, `db:leg-triggers` and the misleading `db:migrate` (`prisma migrate dev --name init`) scripts from `package.json`; delete `scripts/db/preflight-push.ts` and `scripts/db/apply-sidecars.ts` once nothing imports them (`scripts/ci/check-db-live-drift.ts` currently imports helpers from the preflight); point `scripts/db/sidecar-objects.ts` at the migration SQL instead of `prisma/sql`; delete `prisma/sql/*.sql`; and rewrite AGENTS.md section 2.3, `.claude/skills/schema/references/this-repo.md` and `docs/prisma/README.md` for the new posture.
+### Step 8. Regenerate the mobile backend's Prisma schema
+
+The mobile repository declares the same database in its own `backend/prisma/schema.prisma` (129 models, in the spellings from before the rename train). In the same window, regenerate it from the baseline (`prisma db pull` against the dev project, or a copy of `prisma/schema.prisma`), signalled through issue #3156 and the old-to-new names in [`docs/api/wire-change-ledger.md`](../api/wire-change-ledger.md). The rename `@map`s disappear at the baseline, so table and column names change, not only Prisma names.
+
+### Step 9 and 10. Merge, flip the environments and remove the old path
+
+One reviewed pull request merges `feat/cutover-baseline` into `dev`, in the same window as steps 6 to 8. Point the production context at the new production project and previews, local development and CI at the dev project (section 5). Then, in one PR: delete `db:push`, `db:push:schema`, `db:preflight`, `db:sidecars`, `db:constraints`, `db:triggers`, `db:leg-triggers` and the misleading `db:migrate` (`prisma migrate dev --name init`) scripts from `package.json`; delete `scripts/db/preflight-push.ts` and `scripts/db/apply-sidecars.ts` once nothing imports them; and rewrite the guards and rules in section 7 and in the agent rules.
 
 ## 5. Splitting the shared dev and prod database (planned)
 
 The blast-radius argument is in #1873 and the preview-database failure history is in #2305. This section lists what has to move.
 
-**Which project is which.** Production is a **new project in Mumbai**, built empty with `prisma migrate deploy` from the migration history (step 8). Today's shared project becomes **development and preview**. Nothing in today's project is real customer data before launch, so nothing is copied across.
+**Which project is which.** The owner decided on 7 December 2026, and on 8 December confirmed, that production is a **new company-owned project in Mumbai on the Pro plan**, built by `migrate deploy`. Today's project holds seed and QA data only; it is rebuilt from the baseline and reseeded as **development and preview**. The creation steps, the storage buckets and the environment-variable table live in [`docs/deployment/db-split-plan.md`](../deployment/db-split-plan.md); this page does not repeat them. The table below stays as the list of what changes by place.
 
 **What changes, by place:**
 
 | Place                                       | Variables                                                                                                                                 | Change                                                                                                                                                                                                                                    |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Netlify, production context                 | `DATABASE_URL`, `DIRECT_URL`                                                                                                              | New values pointing at the production project. `DIRECT_URL` is also read by the build's migrate-status check (`scripts/ci/migrate-gate.ts --build`).                                                                                      |
-| Netlify, deploy-preview and branch contexts | `DATABASE_URL`, `DIRECT_URL`                                                                                                              | Unchanged: today's project becomes the dev project. Netlify scopes variables by context, so the values differ per context without a code change. The values live in the Netlify UI, not in the repository, so verify them there.          |
-| Supabase Storage and auth keys              | `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (read in `lib/supabase-storage-core.ts` and `lib/`)               | These belong to the project, so the dev project needs its own buckets and its own keys. Splitting the database without splitting these would leave previews writing files to production storage.                                          |
+| Netlify, production context                 | `DATABASE_URL`, `DIRECT_URL`                                                                                                              | New values pointing at the new production project. `DIRECT_URL` is also read by the build's migrate-status check (`scripts/ci/migrate-gate.ts --build`).                                                                                  |
+| Netlify, deploy-preview and branch contexts | `DATABASE_URL`, `DIRECT_URL`                                                                                                              | Unchanged: they already point at today's project, which is rebuilt and reseeded as the dev project.                                                                                                                                       |
+| Supabase Storage and auth keys              | `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (read in `lib/supabase-storage-core.ts` and `lib/`)               | These belong to the project, so the production project needs its own buckets and its own keys (`docs/deployment/db-split-plan.md`, step 2). Previews keep today's, so they never write files to production storage.                       |
 | Local `.env` in every worktree              | `DATABASE_URL`, `DIRECT_URL`, `SEED_TARGET_CONFIRM`                                                                                       | Point at the dev project. The `SEED_TARGET_CONFIRM` host check in `prisma/seed.ts` then refuses a seed aimed at the production host.                                                                                                      |
 | GitHub Actions secrets                      | `DATABASE_URL`, `DIRECT_URL` (used by `.github/workflows/db-live-drift.yml` and `.github/workflows/race-condition-tests.yml`), `ENV_FILE` | Decide per workflow. The live drift monitor runs against production (the cron jobs run on the Netlify ticker, not in Actions); the race-condition suite should run against the dev project. Add a second secret pair for the dev project. |
 | Webhooks and vendors                        | Razorpay, Stream, Resend, Novu                                                                                                            | The split creates no new webhook endpoint. Whether preview deploys use sandbox vendor keys is set in the Netlify UI and cannot be verified from the repository; confirm it before pointing previews at a database that holds test data.   |
@@ -257,7 +253,7 @@ The open pull request #2306 adds `scripts/ci/check-db-schema-required.ts` and a 
 | Migration is safe to apply    | Not checkable.                                                                                                             | The same script refuses `DROP`, `RENAME`, type changes, `SET NOT NULL`, required columns without a default, `TRUNCATE` and dynamic SQL outside a `_contract` folder, unless `scripts/ci/migration-ddl-exceptions.json` lists the statement; it also refuses an unwrapped file and an unpinned trigger function. Built and inert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Build waits for its migration | Not checkable.                                                                                                             | The Netlify build command runs `scripts/ci/migrate-gate.ts --build`, a read-only `migrate status`: `production` and `branch-deploy` builds refuse while a migration is pending, a `deploy-preview` warns and builds. `.github/workflows/db-migrate.yml` fires the build hook after `migrate deploy`. Built and inert until `prisma/migrations/migration_lock.toml` exists.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Preview will not 500          | #2306's `schema-required` reads the shared live database.                                                                  | The same job reads the **dev project**, which is the only database a preview has. Only **merged** migrations reach the dev project, through one serialized promotion step: `prisma migrate deploy` runs once per merge to `dev`, never from a PR branch. This is chosen over per-PR databases because the migration history is linear and shared: two unmerged branches would race on `_prisma_migrations`, and an abandoned branch would leave a row the other branches lack, which Prisma reports as drift. A per-PR database would also add infrastructure per pull request. The cost is that a preview of a PR that adds a column shows errors until it merges; #2306's gate fails that PR's check loudly instead of letting it look green, and such a PR is verified on a local scratch database. Contract migrations follow the same path, after the code that stops using the old shape is merged. |
-| Live database matches         | `.github/workflows/db-live-drift.yml` runs `migrate diff` against `dev`'s schema, with an allowlist for the sidecar drops. | `.github/workflows/db-live-drift.yml` runs, against each project, `prisma migrate status` (pending or failed migrations), `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` (columns, enums and ordinary indexes changed by hand), and the catalog comparison from step 6 for CHECKs, exclusion constraints, triggers and functions, and keeps `scripts/ci/check-db-sidecars.ts`. `migrate status` alone only compares migration files with `_prisma_migrations`, so a manual change to the catalog leaves it green. The same three sidecar-owned index drops stay allowlisted, derived from the sidecar migration once `prisma/sql` is deleted.                                                                                                                                                                                                                   |
+| Live database matches         | `.github/workflows/db-live-drift.yml` runs `migrate diff` against `dev`'s schema, with an allowlist for the sidecar drops. | `.github/workflows/db-live-drift.yml` runs, against each project, `prisma migrate status` (pending or failed migrations), `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` (columns, enums and ordinary indexes changed by hand), and the catalog comparison from step 5 for CHECKs, exclusion constraints, triggers and functions, and keeps `scripts/ci/check-db-sidecars.ts`. `migrate status` alone only compares migration files with `_prisma_migrations`, so a manual change to the catalog leaves it green. The same three sidecar-owned index drops stay allowlisted, derived from the sidecar migration once `prisma/sql` is deleted.                                                                                                                                                                                                                   |
 
 A release pull request into `prod` also runs the whole-schema form, `check-db-schema-required.ts --live`, as the "Release schema gate" job in `.github/workflows/db-live-drift.yml` (see `docs/prisma/README.md`).
 
@@ -265,12 +261,15 @@ The workflows run on GitHub Actions, and `.github/workflows/ci.yaml` is currentl
 
 ## 8. Risks specific to this repository
 
-- **In-flight branches.** Every open schema-bearing branch has no migration file. After the cutover they must be rebased and given one (`--create-only`) before merging. State the freeze date in the PR template.
-- **A failed deploy on the new project.** Every migration file is one transaction, so a failed file leaves nothing behind; `migrate status` reports it as failed and every later deploy stops with `P3009` until `migrate resolve --rolled-back` (`.claude/skills/schema/references/runbook-cutover.md`). A lone `CREATE INDEX CONCURRENTLY` file is the exception: a failure can leave an invalid index that must be dropped before the retry.
-- **A hidden live-only constraint.** Step 6 exists because the structure diff cannot see a CHECK that exists live and not in the file, or the reverse. Do not skip it.
+- **In-flight branches.** Every open schema-bearing branch has no migration file. After the cutover they must be rebased onto `dev` and given one (`--create-only`) before merging. State the freeze date in the PR template. A branch that changes the schema before the cutover targets `feat/cutover-baseline` or waits.
+- **The mobile backend.** Its own Prisma schema must follow the baseline in the same window (step 8), or its reads of a renamed or dropped column fail.
+- **A failed `migrate deploy`.** The first failure leaves the migration recorded as failed and every later deploy refuses (`P3009`). Recovery is in `.claude/skills/schema/references/runbook-cutover.md` ("When a migration fails"); on an empty project the simplest recovery is to drop the schema and deploy again. Every migration file is one transaction, so a failed file leaves nothing behind except its failed record; a lone `CREATE INDEX CONCURRENTLY` file is the exception, because a failure can leave an invalid index that must be dropped before the retry.
+- **A constraint the migration lacks.** Step 5 exists because the structure diff cannot see a CHECK that is in the sidecar and missing from the migration, or the reverse. Do not skip it.
 - **Row-level security and the migrations table.** `_prisma_migrations` is created in the `public` schema, which Supabase exposes. Confirm the table is not reachable through the public API roles before launch (see `docs/compliance/04-rls-design-memo.md`).
 
 ## 9. Shape-freeze candidates (owner decides)
+
+**Superseded in part (8 December 2026).** The owner accepted the schema design audit, and its changes replace this table as the list the baseline carries: drops in [`04-baseline-drops.md`](./04-baseline-drops.md), adds in [`05-baseline-adds.md`](./05-baseline-adds.md), the rest in [`06-baseline-accepted-items.md`](./06-baseline-accepted-items.md), with the decisions and open calls in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Where a row below recommends KEEP and the owner decided to drop (`ConsultantProfile.panNumber`, `swiftBic`, `ibanOrAccount`, `rbiPurposeCode`, `SupportFlowOutcome.helpfulRating`, `OrganizationPayout.payoutReference`), the new pages win; the `RescheduleRequest.resolutionNote` DROP row below is void because the column is kept.
 
 Method: for each name, a repository-wide search of application code, jobs, scripts, schemas and seed files, excluding `docs/`, `.claude/` and `prisma/schema.prisma`, plus a separate search of `__tests__`. A "reader" means code that selects, filters, branches on, or returns the value. A seed file that only writes demo data is listed as a writer and does not count as a reader. Whole-row reads (a `findUnique` with no `select`) return every column without naming it, so "no reader" means no named reader; that is the remaining unverified risk, and it is why each DROP is made in the same PR as its code and test sweep.
 
@@ -313,7 +312,7 @@ If the owner accepts every DROP row, the freeze removes 31 columns, three enum t
 - `scripts/db/preflight-push.ts`, `scripts/db/apply-sidecars.ts`, `scripts/db/sidecar-objects.ts`, `scripts/db/sql-chunks.ts`: the push guard, the replay, the object parser and the splitter.
 - `scripts/ci/check-db-sidecars.ts`, `scripts/ci/check-db-live-drift.ts`: the assertion and the live drift check; `.github/workflows/ci.yaml` (`db-guards`) and `.github/workflows/db-live-drift.yml`.
 - `scripts/ci/check-migrations.ts`, `scripts/ci/migration-ddl-exceptions.json`, `scripts/ci/migrate-gate.ts`, `.github/workflows/db-migrate.yml` and the build command in `netlify.toml`: the migration tooling, inert until `prisma/migrations/migration_lock.toml` exists (`docs/decisions/2026-12-08-migration-cutover-tooling.md`).
-- `scripts/db/cutover-migration-plan.ts`: which planned migration owns each `prisma/sql` statement, and the renderer for step 5 (`03-sidecars-to-migrations-plan.md`).
+- `scripts/db/cutover-migration-plan.ts`: which planned migration owns each `prisma/sql` statement, and the renderer for step 4 (`07-sidecars-to-migrations-plan.md`).
 - `scripts/db/cutover-rehearsal.ts`, `scripts/db/cutover-rehearsal-allowlist.json` and `scripts/dev/cutover-rehearsal.sh`: rehearsals 1 and 2 (build the history from empty, diff its catalog against the old-way build), run in CI's database job.
 - `prisma/seed.ts`: the `SEED_TARGET_CONFIRM` host guard.
 - `lib/prisma.ts`: the runtime connection (`DATABASE_URL`).
@@ -322,10 +321,14 @@ Related issues: the clean-slate schema overhaul (#2077), the preview schema gate
 
 ## Deprecated & Superseded Approaches
 
-- **`db push` plus owner-applied sidecars as the permanent model.** This is the current posture and is superseded at the cutover by the migration history. Remove `npm run db:push`, `db:push:schema`, `db:preflight`, `db:sidecars`, `db:constraints`, `db:triggers`, `db:leg-triggers` and `scripts/db/apply-sidecars.ts` when step 10 lands, and do not re-create a parallel replay path.
-- **A "pre-MVP reset" followed by a "cutover" runbook.** Earlier docs split this into a pre-MVP reset runbook and a cutover runbook; both were retired. The reset is replaced by baselining the live database, which keeps real users and payments. References to those two files in older text are stale.
+- **Baselining the live database in place (the plan before 8 December 2026).** The old steps 2, 3, 6 and 7 landed the shape changes with a last guarded `db push`, proved zero drift against the live database, built a scratch database to diff against it, and marked both migrations applied with `prisma migrate resolve --applied` so the existing project stayed production. All of it is replaced by a rebuild: production is a new project built by `migrate deploy`, today's project is rebuilt and reseeded as dev, and nothing is marked applied by hand. `prisma-mechanics.md` still documents baselining for a database that holds data; this repository does not do it.
+- **The existing project stays production.** Reversed: production is a new company-owned Mumbai Pro project (`docs/deployment/db-split-plan.md`).
+- **A `known-drift.json` push window for the shape changes.** Not used: the shape changes land on `feat/cutover-baseline` and are never pushed to a project.
+
+- **`db push` plus owner-applied sidecars as the permanent model.** This is the current posture and is superseded at the cutover by the migration history. Remove `npm run db:push`, `db:push:schema`, `db:preflight`, `db:sidecars`, `db:constraints`, `db:triggers`, `db:leg-triggers` and `scripts/db/apply-sidecars.ts` when steps 9 and 10 land, and do not re-create a parallel replay path.
+- **A "pre-MVP reset" followed by a "cutover" runbook.** Earlier docs split this into a pre-MVP reset runbook and a cutover runbook; both were retired. The reset is replaced by rebuilding from the baseline: a new production project and a rebuilt, reseeded dev project. References to those two files in older text are stale.
 - **The `db:migrate` script (`prisma migrate dev --name init`).** It would generate a migration against the shared database. Delete it at the cutover; use `--create-only` against the dev project only.
 - **A rehearsal database for schema-ahead branches (`REHEARSAL_DATABASE_URL`).** Removed earlier; the dev project from section 5 replaces it as the single non-production database.
-- **One `money_invariants` migration concatenating three sidecar files.** The earlier step 5 copied `check-constraints.sql`, `ledger-triggers.sql` and `payment-legs-triggers.sql` into one file. It is replaced by the twelve domain migrations in `03-sidecars-to-migrations-plan.md`, which also carry the view, the Data API lockdown and `btree_gist`.
-- **Staged-for-the-reset SQL blocks in `prisma/sql/check-constraints.sql`.** Commented statements waiting for a clean schema are not folded into the migration (step 5). Either apply them as ordinary reviewed migrations after launch, validating existing rows first, or delete them.
+- **One `money_invariants` migration concatenating three sidecar files.** The earlier step 4 copied `check-constraints.sql`, `ledger-triggers.sql` and `payment-legs-triggers.sql` into one file. It is replaced by the twelve domain migrations in `07-sidecars-to-migrations-plan.md`, which also carry the view, the Data API lockdown and `btree_gist`.
+- **Staged-for-the-reset SQL blocks in `prisma/sql/check-constraints.sql`.** Commented statements waiting for a clean schema are not folded into the migration (step 4). Either apply them as ordinary reviewed migrations after launch, validating existing rows first, or delete them.
 - **Operator-applied additive SQL files beside the sidecars** (the pattern of `prisma/sql/reconciliation-cursors.sql`, #2309). After the cutover an additive change is a migration; do not create a new file under `prisma/sql`.

@@ -104,7 +104,7 @@ const mockedMaintenance = getMaintenanceState as unknown as jest.Mock;
 /** Who is calling the server actions. Defaults to the booking's consultee. */
 interface Caller {
   id: string;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   role?: string;
   banned?: boolean;
 }
@@ -115,7 +115,7 @@ function signIn(caller: Caller | null) {
       ? {
           user: {
             id: caller.id,
-            consultantProfileId: caller.consultantProfileId ?? null,
+            expertProfileId: caller.expertProfileId ?? null,
             role: caller.role ?? "USER",
             banned: caller.banned ?? false,
           },
@@ -682,7 +682,7 @@ describe("only people involved in the booking may resolve it", () => {
     seed(
       [slotRow("A", "10:00", "11:00", { user: [{ id: "user-consultee" }] })],
       consultationAppointment,
-      { id: "user-consultant", consultantProfileId: "cp-1" },
+      { id: "user-consultant", expertProfileId: "cp-1" },
     );
 
     expect(await join(rows[0])).toBe("occurrence-A");
@@ -694,7 +694,7 @@ describe("only people involved in the booking may resolve it", () => {
   it("does not let an unrelated consultant in on their profile id", async () => {
     seed(twoRows(), consultationAppointment, {
       id: "user-other-consultant",
-      consultantProfileId: "cp-999",
+      expertProfileId: "cp-999",
     });
 
     await expect(join(rows[0])).rejects.toThrow(
@@ -708,7 +708,7 @@ describe("only people involved in the booking may resolve it", () => {
     seed(
       [slotRow("A", "10:00", "11:00", { user: [{ id: "user-attendee" }] })],
       webinarAppointment,
-      { id: "user-collab", consultantProfileId: "cp-collab" },
+      { id: "user-collab", expertProfileId: "cp-collab" },
     );
 
     expect(await join(rows[0])).toBe("occurrence-A");

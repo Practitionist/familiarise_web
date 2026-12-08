@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
   try {
     const opened = await openOneOnOnePlanCreate(request);
     if (!opened.ok) return opened.response;
-    const { consultantProfileId, planData } = opened;
+    const { expertProfileId: consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = SubscriptionPlanBodySchema.safeParse(planData);
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
 
     // A published plan must be deliverable from the expert's published hours.
     const feasibility = await planPublishFeasibility(prisma, {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsPerWeek: validatedData.sessionsPerWeek,
       sessionMinutes: Math.round(sessionDurationInHours * 60),
       perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,

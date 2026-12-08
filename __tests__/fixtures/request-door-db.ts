@@ -57,7 +57,7 @@ export function requestDoorDb(
       findFirst: jest.fn(async () => ({
         id: "plan_1",
         title: "Plan",
-        consultantProfileId: profileOf().id,
+        expertProfileId: profileOf().id,
         visibility: "PUBLIC",
         organizationId: null,
         archivedAt: null,

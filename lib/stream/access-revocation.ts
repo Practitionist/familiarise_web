@@ -225,7 +225,7 @@ function loadSeatContext(appointmentId: string) {
     select: {
       deletedAt: true,
       organizationId: true,
-      occurrences: { select: { consultantProfileId: true } },
+      occurrences: { select: { expertProfileId: true } },
       webinar: {
         select: { id: true, status: true, webinarPlan: eventPlanSelect },
       },
@@ -292,13 +292,13 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   const hostProfileIds = Array.from(
     new Set(
       ctx.occurrences
-        .map((o) => o.consultantProfileId)
+        .map((o) => o.expertProfileId)
         .filter((id): id is string => Boolean(id)),
     ),
   );
   if (hostProfileIds.length > 0) {
     const hosts = await prisma.user.findMany({
-      where: { consultantProfileId: { in: hostProfileIds } },
+      where: { expertProfileId: { in: hostProfileIds } },
       select: { id: true },
     });
     for (const host of hosts) staff.add(host.id);

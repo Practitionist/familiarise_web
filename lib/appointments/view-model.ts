@@ -10,7 +10,7 @@ import type { BookingStatusFacts, OpenRescheduleInput } from "./booking-status";
  */
 
 export type AppointmentKind =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS" | "TRIAL";
+  "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS" | "TRIAL";
 
 /**
  * `waiting` (consultee: awaiting the expert's approval) and `inRequests`
@@ -144,7 +144,7 @@ export interface AppointmentVM {
    * silently yields null, which reads as "this consultant has no availability"
    * rather than as a bug.
    */
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   /** Whether that expert's public profile is served; set by the detail mapper, absent on list rows. */
   expertProfileIsPublic?: boolean;
   /** Normalized (uppercase) lifecycle status from the owning event's enum. */

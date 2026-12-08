@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
   });
   if (access.error) return access.error;
   const products = await prisma.digitalProduct.findMany({
-    where: { organizationId: orgId, consultantProfileId: null },
+    where: { organizationId: orgId, expertProfileId: null },
     orderBy: { createdAt: "desc" },
     take: 200,
     select: {

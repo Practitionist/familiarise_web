@@ -33,7 +33,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const OverageBehaviorSchema = z.enum(["BLOCK", "CHARGE_MEMBER", "CHARGE_ORG"]);

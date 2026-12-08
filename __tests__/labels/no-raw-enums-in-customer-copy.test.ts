@@ -218,7 +218,7 @@ describe("the checkout details", () => {
 });
 
 describe("the one booking status", () => {
-  const KINDS = ["CONSULTATION", "SUBSCRIPTION", "WEBINAR", "CLASS", "TRIAL"];
+  const KINDS = ["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"];
   const STATUSES = [
     "PENDING",
     "APPROVED_PENDING_PAYMENT",

@@ -70,7 +70,7 @@ const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
 const PLAN = {
   id: "plan-1",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,
   topics: [],
@@ -134,7 +134,7 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
     base.expertProfile.findUnique.mockResolvedValue({ userId: "user-2" });
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-other" }),
+      request({ id: "plan-1", expertProfileId: "cp-other" }),
     );
 
     expect(response.status).toBe(403);
@@ -145,7 +145,7 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
     base.expertProfile.findUnique.mockResolvedValue({ userId: "user-1" });
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-2" }),
+      request({ id: "plan-1", expertProfileId: "cp-2" }),
     );
 
     expect(response.status).toBe(200);
@@ -156,7 +156,7 @@ describe("webinar PATCH only moves a plan to a profile the caller owns", () => {
     base.expertProfile.findUnique.mockClear();
 
     const response = await PATCH(
-      request({ id: "plan-1", consultantProfileId: "cp-1" }),
+      request({ id: "plan-1", expertProfileId: "cp-1" }),
     );
 
     expect(response.status).toBe(200);
@@ -214,7 +214,7 @@ describe("webinar PATCH moves status only along the publish edge", () => {
 describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     role: "EXPERT",
     status,
   });

@@ -29,14 +29,14 @@ import { soldSessionMinutes } from "@/lib/booking/entitlement";
 export interface OrgPendingRequest {
   id: string;
   appointmentId?: string | null;
-  kind: "CONSULTATION" | "SUBSCRIPTION";
+  kind: "CONSULTATION" | "MENTORSHIP";
   planTitle: string;
   learnerName: string | null;
   /** The learner's user id, so the picker can read their own busy times. */
   learnerUserId: string;
   expertName: string | null;
   /** The delivering expert, whose calendar the allocate picker reads. */
-  consultantProfileId: string;
+  expertProfileId: string;
   /** One session's length, the window each allocated start must fit. */
   sessionMinutes: number;
   /** ISO — this crosses into a Client Component. */
@@ -74,7 +74,7 @@ export async function readOrgPendingRequests(
   };
   const planSelect = {
     title: true,
-    consultantProfileId: true,
+    expertProfileId: true,
     expertProfile: { select: { user: { select: { name: true } } } },
   } as const;
   const learnerSelect = {
@@ -136,7 +136,7 @@ export async function readOrgPendingRequests(
       learnerName: c.requestedBy.user.name,
       learnerUserId: c.requestedBy.user.id,
       expertName: c.consultationPlan.expertProfile.user.name,
-      consultantProfileId: c.consultationPlan.consultantProfileId,
+      expertProfileId: c.consultationPlan.expertProfileId,
       // The booked session's length, as the allocator reads it; the plan's only with no session row.
       sessionMinutes:
         bookedSessionMinutes(c.appointment?.occurrences ?? []) ??
@@ -147,12 +147,12 @@ export async function readOrgPendingRequests(
     ...subscriptions.map((s) => ({
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
-      kind: "SUBSCRIPTION" as const,
+      kind: "MENTORSHIP" as const,
       planTitle: s.mentorshipPlan.title,
       learnerName: s.requestedBy.user.name,
       learnerUserId: s.requestedBy.user.id,
       expertName: s.mentorshipPlan.expertProfile.user.name,
-      consultantProfileId: s.mentorshipPlan.consultantProfileId,
+      expertProfileId: s.mentorshipPlan.expertProfileId,
       sessionMinutes: soldSessionMinutes(s),
       requestedAt: s.requestedAt.toISOString(),
       awaitingExpertApproval: s.status !== AppointmentStatus.APPROVED,

@@ -88,7 +88,7 @@ export interface MyAppointmentItem {
 
 const TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",

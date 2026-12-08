@@ -9,7 +9,7 @@
  */
 const mockViewer = {
   id: null as string | null,
-  consultantProfileId: null as string | null,
+  expertProfileId: null as string | null,
 };
 const mockOnSale = jest.fn(async (): Promise<unknown> => null);
 const mockReadReview = jest.fn(async (): Promise<unknown> => null);
@@ -29,7 +29,7 @@ jest.mock("../../lib/auth-server", () => {
       ? {
           user: {
             id: mockViewer.id,
-            consultantProfileId: mockViewer.consultantProfileId,
+            expertProfileId: mockViewer.expertProfileId,
           },
         }
       : null;
@@ -116,7 +116,7 @@ const archived = {
   description: "d",
   creator: {
     kind: "expert",
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
     organizationId: null,
     name: "Hannah",
     image: null,
@@ -190,7 +190,7 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
   });
 
   mockQuote.mockClear();
-  mockViewer.consultantProfileId = "cp_owner";
+  mockViewer.expertProfileId = "cp_owner";
   const own = await DigitalProductPage({ params });
   expect(propsOf(own, "ProductPurchasePanel")).toMatchObject({
     viewer: { kind: "owner" },
@@ -198,12 +198,12 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     earlierUntil: null,
   });
   expect(mockQuote).toHaveBeenCalledTimes(1);
-  mockViewer.consultantProfileId = null;
+  mockViewer.expertProfileId = null;
 });
 
 it("opens an archived product to its own seller with an off-sale panel", async () => {
   mockViewer.id = "owner_user";
-  mockViewer.consultantProfileId = "cp_owner";
+  mockViewer.expertProfileId = "cp_owner";
   mockOnSale.mockResolvedValueOnce(null);
   try {
     const page = await DigitalProductPage({ params });
@@ -211,7 +211,7 @@ it("opens an archived product to its own seller with an off-sale panel", async (
       viewer: { kind: "owner", onSale: false },
     });
   } finally {
-    mockViewer.consultantProfileId = null;
+    mockViewer.expertProfileId = null;
   }
 });
 

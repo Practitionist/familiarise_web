@@ -27,13 +27,13 @@ const validateDiscountRequestSchema = z
     amount: z.number().int().nonnegative().safe().optional(),
     currency: z.string().trim().toUpperCase().optional().default("INR"),
     /** The plan's expert, whose take caps the code exactly as checkout does. */
-    consultantProfileId: z.string().min(1).max(64).optional(),
+    expertProfileId: z.string().min(1).max(64).optional(),
     /** The item being bought; the buyer's own open order for it does not use up the code. */
     checkout: checkoutSchema.optional(),
   })
-  .refine((body) => !body.amount || body.consultantProfileId, {
+  .refine((body) => !body.amount || body.expertProfileId, {
     message: "consultantProfileId is required to price a discount",
-    path: ["consultantProfileId"],
+    path: ["expertProfileId"],
   });
 
 interface DiscountCodeResponse {
@@ -61,7 +61,7 @@ async function promoCapFor(
   });
   const attribution = await resolveCheckoutAttribution(prisma, {
     buyerUserId,
-    consultantProfileId: consultant?.id ?? null,
+    expertProfileId: consultant?.id ?? null,
     consultantUserId: consultant?.userId ?? null,
     viaToken: parseViaToken(request.cookies.get(EXPERT_VIA_COOKIE)?.value),
     orgFunded: false,
@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
       code,
       amount,
       currency: planCurrency,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       checkout,
     } = parsed.data;
 

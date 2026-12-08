@@ -68,7 +68,7 @@ const publishedPlan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: profile,
 };
 const session = (id: string, hours: number) => ({
@@ -310,7 +310,7 @@ describe("checkout names the appointments it meters", () => {
 describe("modelled refusals answer as refusals", () => {
   it.each([
     ["CONSULTATION", "consultationPlan.findUnique"],
-    ["SUBSCRIPTION", "mentorshipPlan.findUnique"],
+    ["MENTORSHIP", "mentorshipPlan.findUnique"],
   ] as const)(
     "an unverified expert's %s is a typed 409, not a 500",
     async (appointmentType, planLookup) => {

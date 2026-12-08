@@ -74,7 +74,7 @@ backend scheduling_servers
 ```typescript
 // RabbitMQ configuration for async operations
 interface AllocationMessage {
-  type: "CONSULTATION" | "SUBSCRIPTION";
+  type: "CONSULTATION" | "MENTORSHIP";
   requestId: string;
   userId: string;
   consultantId: string;

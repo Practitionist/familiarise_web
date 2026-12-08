@@ -17,10 +17,10 @@ import type { CollaboratorRole } from "@prisma/client";
  * Used for checking if a consultant owns a recording/session
  */
 export interface OwnedPlan {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   recordingEnabled?: boolean;
   /** ACCEPTED rows only, when the caller selected them (#1580 C-P1-4). */
-  collaborators?: { consultantProfileId: string; role: CollaboratorRole }[];
+  collaborators?: { expertProfileId: string; role: CollaboratorRole }[];
 }
 
 export interface AppointmentWithOwnership {
@@ -80,10 +80,9 @@ export function isAppointmentOwner(
   }
   const plan = resolveAppointmentPlan(appointment);
   if (!plan) return false;
-  if (plan.consultantProfileId === consultantProfileId) return true;
+  if (plan.expertProfileId === consultantProfileId) return true;
   return (plan.collaborators ?? []).some(
-    (c) =>
-      c.consultantProfileId === consultantProfileId && isPresenterRole(c.role),
+    (c) => c.expertProfileId === consultantProfileId && isPresenterRole(c.role),
   );
 }
 
@@ -110,7 +109,7 @@ export function getRecordingOwnershipInfo(
   recording: {
     meeting?: {
       occurrence?: {
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
         appointment?: AppointmentWithOwnership | null;
       } | null;
     } | null;
@@ -124,7 +123,7 @@ export function getRecordingOwnershipInfo(
     isOwner: isAppointmentOwner(
       appointment,
       consultantProfileId,
-      occurrence?.consultantProfileId,
+      occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
   };
@@ -239,7 +238,7 @@ export async function getEventAttendeeIds(
 export function getMeetingOwnershipInfo(
   meeting: {
     occurrence?: {
-      consultantProfileId?: string | null;
+      expertProfileId?: string | null;
       appointment?: AppointmentWithOwnership | null;
     } | null;
   } | null,
@@ -252,7 +251,7 @@ export function getMeetingOwnershipInfo(
     isOwner: isAppointmentOwner(
       appointment,
       consultantProfileId,
-      occurrence?.consultantProfileId,
+      occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
   };

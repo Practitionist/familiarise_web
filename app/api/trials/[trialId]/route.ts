@@ -114,8 +114,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
@@ -189,7 +188,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     const isParty =
       trial.learnerProfileId === session.user.learnerProfileId ||
-      trial.consultantProfileId === session.user.consultantProfileId;
+      trial.expertProfileId === session.user.expertProfileId;
     const data = isStaffNonParty(session.user.role, isParty)
       ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
       : trial;
@@ -250,8 +249,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
@@ -332,7 +330,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
       // Role-based transition guards
       const isTrialConsultant =
-        session.user.consultantProfileId === existingTrial.consultantProfileId;
+        session.user.expertProfileId === existingTrial.expertProfileId;
       const isTrialConsultee =
         session.user.learnerProfileId === existingTrial.learnerProfileId;
       const isPrivilegedUser = isPrivileged(session.user.role);
@@ -789,8 +787,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),
@@ -816,7 +813,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       privileged: isPrivileged(session.user.role),
       party:
         session.user.learnerProfileId === existingTrial.learnerProfileId ||
-        session.user.consultantProfileId === existingTrial.consultantProfileId,
+        session.user.expertProfileId === existingTrial.expertProfileId,
     });
     if (doorRefusal) return doorRefusal;
 
@@ -857,7 +854,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const isConsultantInitiated =
       session.user.learnerProfileId !== existingTrial.learnerProfileId;
     const isTrialExpert =
-      session.user.consultantProfileId === existingTrial.consultantProfileId;
+      session.user.expertProfileId === existingTrial.expertProfileId;
     const isLearner = !isConsultantInitiated;
     const staffCancel =
       isPrivileged(session.user.role) && !isTrialExpert && !isLearner;
@@ -868,7 +865,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         : "consultee";
     const isExpertCancel =
       isConsultantInitiated &&
-      session.user.consultantProfileId === existingTrial.consultantProfileId &&
+      session.user.expertProfileId === existingTrial.expertProfileId &&
       existingTrial.status === TrialStatus.SCHEDULED;
     const read = await readCancelClick(request);
     if (!read.ok) return read.response;
@@ -925,7 +922,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
             select: { id: true },
           });
           await recordExpertStrike(tx, {
-            consultantProfileId: existingTrial.consultantProfileId,
+            expertProfileId: existingTrial.expertProfileId,
             cause: "EXPERT_CANCEL",
             appointmentId: cancelled.appointmentId,
             occurrenceIds: cancelledSessions.map((o) => o.id),

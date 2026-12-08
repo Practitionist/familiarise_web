@@ -61,7 +61,7 @@ export interface OrgDetailsResponse {
      * too, and the delivery surfaces (Requests) key off the profile, not the
      * role.
      */
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
   };
 }
 

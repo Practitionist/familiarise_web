@@ -39,7 +39,7 @@ async function scheduledPaidTrial() {
     data: {
       title: "Paid trial plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -53,7 +53,7 @@ async function scheduledPaidTrial() {
   const held = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
@@ -100,7 +100,7 @@ describe("expert cancels a paid trial", () => {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       learnerProfileId: null,
       name: "Expert",
     };
@@ -136,7 +136,7 @@ describe("expert cancels a paid trial", () => {
 
     const strikes = await prisma.systemEvent.count({
       where: {
-        correlationId: `expert-reliability:${host.consultantProfileId}`,
+        correlationId: `expert-reliability:${host.expertProfileId}`,
       },
     });
     expect(strikes).toBe(1);

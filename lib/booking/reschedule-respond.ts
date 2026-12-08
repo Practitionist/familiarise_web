@@ -160,7 +160,7 @@ export async function acceptProposal(args: {
       // The original times are free now; waitlisters hear in this commit.
       await stageNoticesForFreedWindows(
         tx,
-        moved.consultantProfileId,
+        moved.expertProfileId,
         moved.freedWindows,
         moved.placed,
       );

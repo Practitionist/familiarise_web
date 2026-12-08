@@ -137,7 +137,7 @@ describe("Support, Feedback & Review Megafix invariants", () => {
       const parsedCreate = CreateReviewSchema.parse({
         rating: 2,
         reviewDescription: "Audio dropped repeatedly during the call.",
-        consultantProfileId: "550e8400-e29b-41d4-a716-446655440000",
+        expertProfileId: "550e8400-e29b-41d4-a716-446655440000",
         appointmentId: "550e8400-e29b-41d4-a716-446655440001",
         ratingCause: "PLATFORM_TECHNICAL",
       });

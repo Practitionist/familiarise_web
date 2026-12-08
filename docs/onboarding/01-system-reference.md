@@ -15,7 +15,7 @@ the org-create transaction; operator profiles come from `createOperator()`.
 
 | Profile               | Purpose                                                                                                                             | FK on `User`            | Created by                                                                                                                                                |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `consultantProfileId`   | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                        |
+| `ConsultantProfile`   | Platform expert — domains, availability, earnings.                                                                                  | `expertProfileId`       | `/form/onboarding` (CONSULTANT), or the wizard's add mode for an onboarded learner / org operator.                                                        |
 | `LearnerProfile`      | Platform learner — goals, career stage, aboutMe.                                                                                    | `learnerProfileId`      | `/form/onboarding` (LEARNER), or **lazily** via `ensureConsulteeProfile(db, userId)` from checkout, slot request-for-approval, and LEARNER invite accept. |
 | `StaffProfile`        | Platform operator (support / moderation / ops).                                                                                     | `staffProfileId`        | `createOperator()` (operators arrive already onboarded).                                                                                                  |
 | `AdminProfile`        | Platform admin.                                                                                                                     | `adminProfileId`        | `createOperator()`.                                                                                                                                       |
@@ -659,11 +659,11 @@ Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
   │   │   └─ syncAvailabilitySlots (delete old + validate + create new)
   │   └─ LEARNER: upsertConsulteeProfile(userId, data, tx)
-  ├─ persistProfessionalBackground(userId, consultantProfileId, body, tx)
+  ├─ persistProfessionalBackground(userId, expertProfileId, body, tx)
   │   ├─ workExperiences: null=skip, []=delete all, [items]=replace
   │   ├─ educationHistory: same semantics
   │   ├─ certificationsList: same semantics
-  │   └─ achievements: same semantics (consultant-only, keyed by consultantProfileId)
+  │   └─ achievements: same semantics (consultant-only, keyed by expertProfileId)
   ├─ recordOnboardingConsent() — one artifact per missing purpose
   └─ User.update with the profile FK + full include
 
@@ -673,7 +673,7 @@ A P2002 on User.phone → PHONE_TAKEN routed to the phone field.
 
 Step 4: POST-TRANSACTION (consultant only)
   └─ shouldSubmitVerification(body) — LinkedIn + ≥1 persistable document?
-      ├─ YES → submitVerificationRequest(userId, consultantProfileId, body, name, email)
+      ├─ YES → submitVerificationRequest(userId, expertProfileId, body, name, email)
       │     ├─ Update User.linkedinUrl
       │     ├─ Create ConsultantProfileVerification (status: PENDING)
       │     ├─ Create/link ProfileVerificationDocument records
@@ -700,7 +700,7 @@ Step 5: RETURN
 
 ### Availability Slot Sync
 
-`syncAvailabilitySlots(consultantProfileId, scheduleType, profileData, tx, timezone?)`
+`syncAvailabilitySlots(expertProfileId, scheduleType, profileData, tx, timezone?)`
 
 Both arms delete every row of both tables and recreate the chosen arm inside the onboarding transaction. Validation is no longer inline: the rows go through `assertWeeklyWindows` / `assertCustomWindows` from `lib/scheduling/availability-contract.ts`, the rule set the settings PUT and the per-row routes share (30 minutes to 12 hours, time order, pairwise overlap, no already-ended custom window, and at least one window for the chosen type). The wire schema (`ConsultantProfileCreateObjectSchema`) refuses the empty set before the transaction starts, so a direct caller cannot onboard an unbookable consultant. Adjacent entries are folded into one row on save (#1320) and weekly rows carry the frozen `utcOffsetMinutes` plus the dual-written local columns (#872). The full rule table and where each path enforces it live in [03-availability-contract.md](03-availability-contract.md).
 
@@ -708,7 +708,7 @@ Both arms delete every row of both tables and recreate the chosen arm inside the
 
 ### Professional Background Persistence
 
-`persistProfessionalBackground(userId, consultantProfileId, body, tx)`
+`persistProfessionalBackground(userId, expertProfileId, body, tx)`
 
 Uses `validateProfessionalBackground(body)` from `onboarding-shared.ts`:
 
@@ -767,7 +767,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 | `WorkExperience`                | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Education`                     | All roles            | Delete all + create new (keyed by userId)                                                                    |
 | `Certification`                 | All roles            | Update rows the list names by id, create the rest, delete the others; their files go after commit            |
-| `Achievement`                   | Consultant           | Delete all + create new (keyed by consultantProfileId)                                                       |
+| `Achievement`                   | Consultant           | Delete all + create new (keyed by expertProfileId)                                                           |
 | `ConsultantProfileVerification` | Consultant (post-tx) | Create                                                                                                       |
 | `ProfileVerificationDocument`   | Consultant (post-tx) | Create/update                                                                                                |
 
@@ -787,7 +787,7 @@ gender         Gender?
 city, country  String?
 linkedinUrl    String?
 bio            String?   @db.VarChar(160)
-consultantProfileId  String?  @unique
+expertProfileId  String?  @unique
 learnerProfileId   String?  @unique
 staffProfileId       String?  @unique
 adminProfileId       String?  @unique
@@ -873,7 +873,7 @@ startTimeUtc          Int        @db.SmallInt    // 0-1439 (minutes since midnig
 endDay                DayOfWeek
 endTimeUtc            Int        @db.SmallInt    // 0-1439
 utcOffsetMinutes      Int        @default(0) @db.SmallInt  // e.g. 330 for IST, -300 for EST
-consultantProfileId   String     (FK)
+expertProfileId   String     (FK)
 ```
 
 #### AvailabilityWindowCustom
@@ -882,7 +882,7 @@ consultantProfileId   String     (FK)
 id                    String     @id @default(uuid())
 startsAt              DateTime   @db.Timestamptz
 endsAt                DateTime   @db.Timestamptz
-consultantProfileId   String     (FK)
+expertProfileId   String     (FK)
 ```
 
 #### WorkExperience
@@ -941,7 +941,7 @@ description           String?         @db.Text
 url                   String?
 imageUrl              String?
 achievementType       AchievementType @default(OTHER)
-consultantProfileId   String          (FK)
+expertProfileId   String          (FK)
 ```
 
 #### Domain / SubDomain / Tag
@@ -957,7 +957,7 @@ Tag:       { id, name, domainId }   → unique(name, domainId), M2M with Consult
 ```
 id                    String    @id @default(uuid())
 status                ProfileVerificationStatus  @default(PENDING)
-consultantProfileId   String    (FK)
+expertProfileId   String    (FK)
 submittedAt           DateTime  @default(now())
 notes                 String?   @db.Text     // applicant notes
 reviewedAt            DateTime?

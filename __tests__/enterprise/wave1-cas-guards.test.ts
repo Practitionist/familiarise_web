@@ -80,7 +80,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipRoleEffects: jest.fn(async () => ({
     learnerProfileId: "cp-1",
-    consultantProfileId: null,
+    expertProfileId: null,
     payoutRecipient: null,
   })),
 }));

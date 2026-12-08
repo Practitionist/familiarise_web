@@ -212,7 +212,7 @@ export async function POST(req: NextRequest) {
     // Create payout account record
     const payoutAccount = await prisma.payoutAccount.create({
       data: {
-        consultantProfileId: expertProfile.id,
+        expertProfileId: expertProfile.id,
         provider: PaymentGateway.RAZORPAY,
         accountType: data.accountType,
         accountHolderName: data.accountHolderName,

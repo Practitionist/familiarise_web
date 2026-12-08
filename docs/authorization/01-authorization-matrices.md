@@ -297,7 +297,7 @@ to call a route that does not apply.
 
 ### Worked permutations of `PlatformRole`, organisation capability and `OrgRole`
 
-Every user has one global `User.role` (`PlatformRole`), independent global profile links (`consultantProfileId`, `learnerProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
+Every user has one global `User.role` (`PlatformRole`), independent global profile links (`expertProfileId`, `learnerProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
 
 ```mermaid
 flowchart LR
@@ -350,9 +350,10 @@ flowchart LR
 
 ## 8. Open items
 
-| #   | Item                                            | Why it is open                                                                                                                                                                                                                         |
-| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `hasPermission` (#7822) is not pinned by a test | No guard uses it, and `__tests__/security/admin-plugin-fenced.test.ts` pins every admin endpoint (including `/admin/has-permission`) to `disabledPaths`. A pin on server-side `auth.api.userHasPermission` calls would close the rest. |
+| #   | Item                                            | Why it is open                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `hasPermission` (#7822) is not pinned by a test | No guard uses it, and `__tests__/security/admin-plugin-fenced.test.ts` pins every admin endpoint (including `/admin/has-permission`) to `disabledPaths`. A pin on server-side `auth.api.userHasPermission` calls would close the rest.                                                                                                                                                                              |
+| 2   | The role split is accepted, not built           | `PlatformRole` still carries the expert and learner personas and `OrgRole` still carries `EXPERT` and `LEARNER` as roles. The split into a platform role, personas from profiles, and an organisation role with a `persona` field was accepted on 8 December 2026; the design, the decisions and the implementation order are [the role split record](../decisions/2026-12-08-role-split-platform-role-persona.md). |
 
 ## 9. Related docs
 

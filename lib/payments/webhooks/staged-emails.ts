@@ -254,7 +254,9 @@ export async function preparePaymentSuccessEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType: emailAppointmentTypeSchema.parse(
-        appointmentType.toLowerCase(),
+        appointmentType === "MENTORSHIP"
+          ? "subscription"
+          : appointmentType.toLowerCase(),
       ),
       amount: payment.amountPaise,
       currency: payment.currency,

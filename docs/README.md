@@ -48,6 +48,7 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 ### Architecture
 
 - [distributed-systems-explained.md](./architecture/distributed-systems-explained.md) - Redis distributed locking and caching implementation
+- [2026-12-08-role-split-platform-role-persona.md](./decisions/2026-12-08-role-split-platform-role-persona.md) - The role split (accepted, not built): `PlatformRole` keeps platform authority (`USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`), expert and learner personas come from profiles, `OrgRole` is a ladder with a `persona` on the membership; live counts, the check-by-check mapping, the cutover migration, the implementation order, the test plan and the ten decisions
 
 ---
 
@@ -355,6 +356,7 @@ How errors, findings and job failures reach a human. The Sentry set records the 
 - [infrastructure/09-platform-operations-audit-2026-11.md](./infrastructure/09-platform-operations-audit-2026-11.md) - The November 2026 operations audit (HLD, job LLD, failure modes, findings and the P0 to P3 plan) with each finding's resolution status
 - [infrastructure/10-subsystem-obligations-sweep-2026-11.md](./infrastructure/10-subsystem-obligations-sweep-2026-11.md) - Every deferred obligation in the 28 subsystems, its enforcer and the gaps, with the sweep's resolution status
 - [2026-12-08-no-message-broker.md](./decisions/2026-12-08-no-message-broker.md) - No Kafka, RabbitMQ, BullMQ, SQS or QStash: the outbox tables and the single ticker do the broker's job, with the triggers that would reopen it
+- [2026-12-08-outbox-status-unification.md](./decisions/2026-12-08-outbox-status-unification.md) - Accepted rename D2, implemented in #3332 on the cutover baseline: one `OutboxStatus` for the six outbox tables, the old-to-new map per table, the sidecar and code changes, the red-first test and the owner decisions
 - [2026-10-31-job-runtime-experiments.md](./decisions/2026-10-31-job-runtime-experiments.md) - Evidence and the launch runtime decision (ticker plus Background Functions, then a choice between Vercel `bom1` and a Mumbai VM)
 - [2026-11-01-dunning-atomic-notices.md](./decisions/2026-11-01-dunning-atomic-notices.md) - Every dunning stage stages its overdue bell and email inside the winning claim transaction; a roster failure rolls the claim back and counts as a failed run item (a render failure no longer does, see the notification preference record, decision 15)
 - [2026-10-31-gpt-issue-triage.md](./decisions/2026-10-31-gpt-issue-triage.md) - Triage of the GPT-6.1 durable-jobs issues: org invoice rail off at launch, no second-scheduler pilot, fix order for the owner
@@ -440,6 +442,10 @@ Prisma operations and migration documentation.
 - [00-schema-map.md](./prisma/00-schema-map.md) - Domain diagrams of the Prisma schema
 - [01-migrations-guide.md](./prisma/01-migrations-guide.md) - General-purpose Prisma Migrate reference
 - [02-schema-freeze-and-migration-cutover.md](./prisma/02-schema-freeze-and-migration-cutover.md) - Pre-launch shape freeze and the `db push` to versioned-migrations cutover plan
+- [03-baseline-changes-overview.md](./prisma/03-baseline-changes-overview.md) - The accepted schema audit changes for the cutover baseline: decisions, live-data findings and open calls
+- [04-baseline-drops.md](./prisma/04-baseline-drops.md) - Per-change specification of every column, model and enum the baseline deletes
+- [05-baseline-adds.md](./prisma/05-baseline-adds.md) - The columns the baseline adds, with the GST invoice requirements
+- [06-baseline-accepted-items.md](./prisma/06-baseline-accepted-items.md) - The accepted type, nullability, key, CHECK, index and naming changes
 - [2026-12-08-uuidv7-row-ids.md](./decisions/2026-12-08-uuidv7-row-ids.md) - Every application row id is a UUIDv7 from `newId()` or SQL `uuidv7()`: the UUID versions, why v7, why secrets, tokens and idempotency keys stay random v4, the PG17 shim, the CI guard and what the cutover baseline still changes
 - [2026-11-07-supabase-mcp-sql-approval-hook.md](./decisions/2026-11-07-supabase-mcp-sql-approval-hook.md) - Supabase MCP reads run freely; a PreToolUse hook stops every write for the owner's approval
 - [2026-11-02-agent-instruction-layout.md](./decisions/2026-11-02-agent-instruction-layout.md) - One shared root `AGENTS.md`, nested per-directory files, and the deterministic checks that replace prose bans

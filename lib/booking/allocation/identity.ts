@@ -22,35 +22,35 @@ export async function getConsultantProfileId(
       const event = await prisma.consultation.findUnique({
         where: { id: eventId },
         select: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.consultationPlan?.consultantProfileId ?? null;
+      return event?.consultationPlan?.expertProfileId ?? null;
     }
     case "subscription": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
-          mentorshipPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.mentorshipPlan?.consultantProfileId ?? null;
+      return event?.mentorshipPlan?.expertProfileId ?? null;
     }
     case "webinar": {
       const event = await prisma.webinar.findUnique({
         where: { id: eventId },
         select: {
-          webinarPlan: { select: { consultantProfileId: true } },
+          webinarPlan: { select: { expertProfileId: true } },
         },
       });
-      return event?.webinarPlan?.consultantProfileId ?? null;
+      return event?.webinarPlan?.expertProfileId ?? null;
     }
     case "class": {
       const event = await prisma.class.findUnique({
         where: { id: eventId },
-        select: { classPlan: { select: { consultantProfileId: true } } },
+        select: { classPlan: { select: { expertProfileId: true } } },
       });
-      return event?.classPlan?.consultantProfileId ?? null;
+      return event?.classPlan?.expertProfileId ?? null;
     }
     default:
       return null;
@@ -59,7 +59,7 @@ export async function getConsultantProfileId(
 
 /**
  * #898 follow-up — resolve the single consultee's user id for the
- * consultee-booking lock key. Only CONSULTATION/SUBSCRIPTION have one booker;
+ * consultee-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
  * WEBINAR/CLASS are group events (many attendees) with no single consultee to
  * serialize on, so they return null and skip the lock.
  */
@@ -97,7 +97,7 @@ export async function getConsulteeUserId(
 export function getAppointmentType(eventType: EventType): AppointmentsType {
   const map: Record<EventType, AppointmentsType> = {
     consultation: AppointmentsType.CONSULTATION,
-    subscription: AppointmentsType.SUBSCRIPTION,
+    subscription: AppointmentsType.MENTORSHIP,
     webinar: AppointmentsType.WEBINAR,
     class: AppointmentsType.CLASS,
   };

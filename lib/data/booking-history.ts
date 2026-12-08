@@ -192,7 +192,7 @@ export async function getBookingTimeline(
     ids: (string | null | undefined)[];
   }[] = [
     { entity: "CONSULTATION", ids: [appointment.consultationId] },
-    { entity: "SUBSCRIPTION", ids: [appointment.mentorshipId] },
+    { entity: "MENTORSHIP", ids: [appointment.mentorshipId] },
     { entity: "WEBINAR", ids: [appointment.webinarId] },
     { entity: "CLASS", ids: [appointment.classId] },
     { entity: "TRIAL", ids: [appointment.trial?.id] },

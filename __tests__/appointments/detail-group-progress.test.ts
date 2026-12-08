@@ -33,7 +33,7 @@ function row(id: string, hoursFromNow: number, completionStatus = "SCHEDULED") {
 const detail = {
   appointment: {
     id: "appt-sub",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     consultation: null,
     webinar: null,

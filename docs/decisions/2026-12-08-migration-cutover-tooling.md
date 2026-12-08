@@ -110,7 +110,7 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
 
 ### 6. Every sidecar statement has a planned migration
 
-`scripts/db/cutover-migration-plan.ts` assigns each `prisma/sql` statement to one of twelve migrations after `0_baseline`, folds the schema-declared rollout files into the baseline, and keeps `database-settings.sql` as the owner's step. A unit test fails an unplaced statement or a new file, so a sidecar added before the cutover arrives with its place; the DB tier runs each rendered file on Postgres 17 and rolls it back. Nothing is written to `prisma/migrations`. The table and hand edits: `docs/prisma/03-sidecars-to-migrations-plan.md`.
+`scripts/db/cutover-migration-plan.ts` assigns each `prisma/sql` statement to one of twelve migrations after `0_baseline`, folds the schema-declared rollout files into the baseline, and keeps `database-settings.sql` as the owner's step. A unit test fails an unplaced statement or a new file, so a sidecar added before the cutover arrives with its place; the DB tier runs each rendered file on Postgres 17 and rolls it back. Nothing is written to `prisma/migrations`. The table and hand edits: `docs/prisma/07-sidecars-to-migrations-plan.md`.
 
 The owner decided three points of the plan on 2026-12-08:
 

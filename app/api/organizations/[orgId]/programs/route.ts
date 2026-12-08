@@ -27,7 +27,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const BillingCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);

@@ -30,7 +30,7 @@ jest.mock("@/lib/booking/host-slot-batch", () => ({
 
 type Row = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string;
   status: string;
   role: string;
@@ -39,7 +39,7 @@ type Row = {
 };
 type Where = {
   id?: string | { not: string };
-  consultantProfileId?: string;
+  expertProfileId?: string;
   webinarPlanId?: string;
   status?: string | { in: string[] };
 };
@@ -62,9 +62,9 @@ const eligible = () => ({
 });
 
 const world = {
-  plan: { archivedAt: null as Date | null, consultantProfileId: "cp-host" } as {
+  plan: { archivedAt: null as Date | null, expertProfileId: "cp-host" } as {
     archivedAt: Date | null;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
   } | null,
   invitee: eligible() as ReturnType<typeof eligible> | null,
   seat: null as { id: string } | null,
@@ -73,7 +73,7 @@ const world = {
 
 const row = (over: Partial<Row>): Row => ({
   id: "c-1",
-  consultantProfileId: "cp-other",
+  expertProfileId: "cp-other",
   webinarPlanId: "plan-1",
   status: "PENDING",
   role: "MODERATOR",
@@ -89,8 +89,8 @@ function matches(r: Row, where: Where): boolean {
   if (typeof status === "string" && r.status !== status) return false;
   if (typeof status === "object" && !status.in.includes(r.status)) return false;
   if (
-    where.consultantProfileId !== undefined &&
-    r.consultantProfileId !== where.consultantProfileId
+    where.expertProfileId !== undefined &&
+    r.expertProfileId !== where.expertProfileId
   ) {
     return false;
   }
@@ -149,7 +149,7 @@ const ref = { planType: "webinar", planId: "plan-1" } as const;
 const invite = (over: Partial<Parameters<typeof inviteCollaborator>[0]> = {}) =>
   inviteCollaborator({
     ref,
-    consultantProfileId: "cp-guest",
+    expertProfileId: "cp-guest",
     role: "MODERATOR",
     sharePercent: 5,
     invitedByProfileId: "cp-host",
@@ -167,7 +167,7 @@ const statementOrder = () =>
   );
 
 beforeEach(() => {
-  world.plan = { archivedAt: null, consultantProfileId: "cp-host" };
+  world.plan = { archivedAt: null, expertProfileId: "cp-host" };
   world.invitee = eligible();
   world.seat = null;
   world.rows = [];
@@ -177,7 +177,7 @@ describe("inviting a collaborator", () => {
   it("creates a new pending row beside the expert's ended one and stages the invited notice", async () => {
     world.rows = [
       row({
-        consultantProfileId: "cp-guest",
+        expertProfileId: "cp-guest",
         status: "REMOVED",
         endedAt: daysAgo(1),
       }),
@@ -187,7 +187,7 @@ describe("inviting a collaborator", () => {
       invite({ role: "CO_HOST", sharePercent: 25 }),
     ).resolves.toEqual({
       id: "c-new",
-      consultantProfileId: "cp-guest",
+      expertProfileId: "cp-guest",
       role: "CO_HOST",
       tier: "PRESENTER",
       status: "PENDING",
@@ -198,7 +198,7 @@ describe("inviting a collaborator", () => {
 
     expect(mockTx.collaborator.create).toHaveBeenCalledWith({
       data: {
-        consultantProfileId: "cp-guest",
+        expertProfileId: "cp-guest",
         collaboratorType: "WEBINAR",
         webinarPlanId: "plan-1",
         role: "CO_HOST",
@@ -231,7 +231,7 @@ describe("inviting a collaborator", () => {
   it.each(["PENDING", "ACCEPTED"])(
     "refuses an expert who already holds a %s row on the plan",
     async (status) => {
-      world.rows = [row({ consultantProfileId: "cp-guest", status })];
+      world.rows = [row({ expertProfileId: "cp-guest", status })];
       await expect(invite()).rejects.toMatchObject({
         code: "ALREADY_ON_PLAN",
         httpStatus: 409,
@@ -247,7 +247,7 @@ describe("inviting a collaborator", () => {
     "waits out the cooldown after a %s row ended %i days ago and says when it ends",
     async (status, days) => {
       const endedAt = daysAgo(days);
-      world.rows = [row({ consultantProfileId: "cp-guest", status, endedAt })];
+      world.rows = [row({ expertProfileId: "cp-guest", status, endedAt })];
       await expect(invite()).rejects.toMatchObject({
         code: "COOLDOWN",
         detail: {
@@ -267,7 +267,7 @@ describe("inviting a collaborator", () => {
     async (status, days) => {
       world.rows = [
         row({
-          consultantProfileId: "cp-guest",
+          expertProfileId: "cp-guest",
           status,
           endedAt: daysAgo(days),
         }),
@@ -385,7 +385,7 @@ describe("inviting a collaborator", () => {
     async (code, arrange, over, consultantProfileId) => {
       arrange();
       await expect(
-        invite({ ...over, consultantProfileId }),
+        invite({ ...over, expertProfileId: consultantProfileId }),
       ).rejects.toMatchObject({ code });
       expect(mockTx.collaborator.create).not.toHaveBeenCalled();
     },

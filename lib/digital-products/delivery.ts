@@ -22,7 +22,7 @@ const DELIVERY_ASSET_SELECT = {
   durationSeconds: true,
   product: {
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       takenDownAt: true,
       allowVideoDownload: true,

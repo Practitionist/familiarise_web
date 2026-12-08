@@ -102,7 +102,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1,
         totalSessions: 24,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
@@ -133,7 +133,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   await handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
       schedulingPeriodEndsAt: new Date(
@@ -192,7 +192,7 @@ function trialTx() {
   Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
-      mentorshipPlan: { consultantProfileId: "cp-1" },
+      mentorshipPlan: { expertProfileId: "cp-1" },
     }),
   });
   return { tx, trial };
@@ -202,7 +202,7 @@ const checkout = (tx: ReturnType<typeof makeTx>, skipPayment: boolean) =>
   handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
     } as unknown as CheckoutInput,
@@ -230,7 +230,7 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
 });
 
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
-  const base = { appointmentType: "SUBSCRIPTION", planId: "plan-1" };
+  const base = { appointmentType: "MENTORSHIP", planId: "plan-1" };
   expect(
     checkoutSchema.safeParse({
       ...base,
@@ -252,7 +252,7 @@ describe("double-buy guard", () => {
     handleSubscriptionCheckout(
       tx,
       {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         schedulingPeriodStartsAt: START.toISOString(),
       } as unknown as CheckoutInput,

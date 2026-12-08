@@ -50,7 +50,7 @@ async function scheduledTrial() {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Learner",
     };
   };
@@ -59,7 +59,7 @@ async function scheduledTrial() {
       id: host.userId,
       role: "CONSULTANT",
       learnerProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       name: "Expert",
     };
   };

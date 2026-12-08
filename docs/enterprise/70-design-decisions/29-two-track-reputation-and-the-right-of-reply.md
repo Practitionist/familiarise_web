@@ -112,7 +112,7 @@ Revisit if group volume grows enough that the group track needs its own weightin
 
 Three points settled since this decision went live, on #1542.
 
-**GROUP anchors to the event, not the relationship, at #1549.** The unique widens to `(consultantProfileId, learnerProfileId, track, ratingUnitId)` rather than merely adding `track`, because the group score counts events and a per-relationship key could only ever hold one event's response — see the shipping-state note above.
+**GROUP anchors to the event, not the relationship, at #1549.** The unique widens to `(expertProfileId, learnerProfileId, track, ratingUnitId)` rather than merely adding `track`, because the group score counts events and a per-relationship key could only ever hold one event's response — see the shipping-state note above.
 
 **Staff never rewrite or un-anonymise a review.** `PUT` and `DELETE /api/user/reviews/[id]` are now OWNER-ONLY; the `isPrivileged` admission into the review `PUT` described in the edit-trail documentation is retired. Staff act on a review only through `/api/staff/moderation/*`, which removes or excludes it rather than rewriting its words or its author's identity.
 

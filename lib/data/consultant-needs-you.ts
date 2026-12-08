@@ -54,12 +54,18 @@ const personalOneToOne = (
   OR: [
     {
       consultation: {
-        consultationPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+        consultationPlan: {
+          expertProfileId: consultantProfileId,
+          ...PERSONAL_PLAN_HOST,
+        },
       },
     },
     {
       mentorship: {
-        mentorshipPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+        mentorshipPlan: {
+          expertProfileId: consultantProfileId,
+          ...PERSONAL_PLAN_HOST,
+        },
       },
     },
   ],
@@ -96,7 +102,12 @@ async function readOwedMakeUps(consultantProfileId: string, now: Date) {
     where: {
       ...UNSETTLED_MISS,
       appointment: {
-        class: { classPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST } },
+        class: {
+          classPlan: {
+            expertProfileId: consultantProfileId,
+            ...PERSONAL_PLAN_HOST,
+          },
+        },
       },
     },
     orderBy: { startsAt: "asc" },
@@ -153,7 +164,9 @@ export async function readConsultantNeedsYou(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<ConsultantNeedsYou> {
-  const requestsToAnswer = await countRequestsToAnswer({ consultantProfileId });
+  const requestsToAnswer = await countRequestsToAnswer({
+    expertProfileId: consultantProfileId,
+  });
   const rescheduleReplies = await readRescheduleReplies(
     consultantProfileId,
     now,
@@ -170,7 +183,7 @@ export async function readConsultantNeedsYou(
   // Same live-plan predicate as the Collaborations page, so the count matches what Respond opens.
   const collabInvites = await prisma.collaborator.count({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "PENDING",
       OR: [LIVE_WEBINAR_COLLABORATOR, LIVE_CLASS_COLLABORATOR],
     },
@@ -191,10 +204,16 @@ const deliveredBy = (
   consultantProfileId: string,
 ): Prisma.AppointmentWhereInput => ({
   OR: [
-    { consultation: { consultationPlan: { consultantProfileId } } },
-    { mentorship: { mentorshipPlan: { consultantProfileId } } },
-    { webinar: { webinarPlan: { consultantProfileId } } },
-    { class: { classPlan: { consultantProfileId } } },
+    {
+      consultation: {
+        consultationPlan: { expertProfileId: consultantProfileId },
+      },
+    },
+    {
+      mentorship: { mentorshipPlan: { expertProfileId: consultantProfileId } },
+    },
+    { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+    { class: { classPlan: { expertProfileId: consultantProfileId } } },
   ],
 });
 

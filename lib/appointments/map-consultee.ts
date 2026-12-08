@@ -123,7 +123,7 @@ function mapConsultation(
     kind: "CONSULTATION",
     title: c.consultationPlan.title,
     counterpart: person(c.consultationPlan.expertProfile?.user),
-    consultantProfileId: c.consultationPlan.expertProfile?.id ?? null,
+    expertProfileId: c.consultationPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -172,17 +172,17 @@ function mapSubscription(
   return {
     id: `subscription-${s.id}`,
     appointmentId: target?.id ?? null,
-    kind: "SUBSCRIPTION",
+    kind: "MENTORSHIP",
     title: s.mentorshipPlan.title,
     counterpart: person(s.mentorshipPlan.expertProfile?.user),
-    consultantProfileId: s.mentorshipPlan.expertProfile?.id ?? null,
+    expertProfileId: s.mentorshipPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
         status,
         occurrences,
         ...bucketFactsOf(
-          { kind: "SUBSCRIPTION", source: s.bookingSource },
+          { kind: "MENTORSHIP", source: s.bookingSource },
           facts,
           now,
         ),
@@ -271,7 +271,7 @@ function mapWebinar(
     kind: "WEBINAR",
     title: w.webinarPlan.title,
     counterpart: person(w.webinarPlan.expertProfile?.user),
-    consultantProfileId: w.webinarPlan.expertProfile?.id ?? null,
+    expertProfileId: w.webinarPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -315,7 +315,7 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     kind: "CLASS",
     title: c.classPlan.title,
     counterpart: person(c.classPlan.expertProfile?.user),
-    consultantProfileId: c.classPlan.expertProfile?.id ?? null,
+    expertProfileId: c.classPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -359,7 +359,7 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     kind: "TRIAL",
     title: t.mentorshipPlan.title,
     counterpart: person(t.mentorshipPlan.expertProfile?.user),
-    consultantProfileId: t.mentorshipPlan.expertProfile?.id ?? null,
+    expertProfileId: t.mentorshipPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },

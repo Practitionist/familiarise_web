@@ -52,7 +52,7 @@ export async function createAppointments(
   consulteeUserId?: string,
   config?: EventConfig,
   // #768 Comment 5 — slots created here inherit the org context
-  // resolved by fetchEventData. SUBSCRIPTION pulls from the placeholder
+  // resolved by fetchEventData. MENTORSHIP pulls from the placeholder
   // Appointment's Payment.organizationId; CLASS pulls from
   // classPlan.organizationId (host wins per #768 design decision);
   // CONSULTATION/WEBINAR re-read the existing Appointment's tag.
@@ -187,7 +187,7 @@ export async function createAppointments(
             SCHEDULING_INTERVAL_MS,
         ),
         isTentative: false,
-        consultantProfileId: consultantProfileRow.id,
+        expertProfileId: consultantProfileRow.id,
       };
       const inherited = inheritedOrdinals[callIndex] !== undefined;
       return inherited && isHostMove(row, hostMoves)
@@ -275,11 +275,11 @@ export async function createAppointments(
     throw error;
   }
 
-  // Issue #710: per-allocation cap debit for SUBSCRIPTION.
+  // Per-allocation cap debit for MENTORSHIP.
   //
   // CONSULTATION/WEBINAR debit at checkout (1 engagement, slots known
   // synchronously). CLASS debits at enrolment (N engagements, all
-  // occurrences pre-allocated by the consultant). SUBSCRIPTION is the
+  // occurrences pre-allocated by the consultant). MENTORSHIP is the
   // only event type with truly lazy allocation — the consultant adds calls
   // one-at-a-time via the Requests tab — so the cap debit must happen
   // here, once per occurrence created (#1554: the engagement is the call).

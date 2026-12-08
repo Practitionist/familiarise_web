@@ -167,7 +167,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
       collaborator: {
         findMany: jest.fn().mockResolvedValue([
           {
-            consultantProfileId: "cp-collab-1",
+            expertProfileId: "cp-collab-1",
             expertProfile: {
               user: { id: "u-collab-1", name: "Co-Host Alice" },
             },
@@ -188,11 +188,11 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
     const commitmentOr = findFirst.mock.calls[0][0].where.appointment.AND[0].OR;
     expect(commitmentOr).toEqual(
       expect.arrayContaining([
-        { trial: { is: { consultantProfileId: "cp-collab-1" } } },
+        { trial: { is: { expertProfileId: "cp-collab-1" } } },
         {
           occurrences: {
             some: {
-              consultantProfileId: "cp-collab-1",
+              expertProfileId: "cp-collab-1",
               ...OCCUPYING_OCCURRENCE_WHERE,
             },
           },
@@ -220,7 +220,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
 
     await expect(
       assertConsultantAvailableForWindows(db as never, {
-        consultantProfileId: "cp-host-1",
+        expertProfileId: "cp-host-1",
         consultantUserId: "user-host-1",
         windows: [
           {
@@ -260,7 +260,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
           hostCancelledAt: now,
           voidedAt: null,
           seatsSettledAt: null,
-          consultantProfileId: null, // legacy NULL row
+          expertProfileId: null, // legacy NULL row
         }),
         create: createSpy,
       },
@@ -301,7 +301,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
         classPlan: {
           title: "System Design Cohort",
           id: "plan-class-1",
-          consultantProfileId: "cp-host-fallback",
+          expertProfileId: "cp-host-fallback",
           expertProfile: { user: { id: "u-host", name: "Host" } },
         },
       } as never,
@@ -321,7 +321,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            consultantProfileId: "cp-host-fallback",
+            expertProfileId: "cp-host-fallback",
             isTentative: false,
           }),
         }),

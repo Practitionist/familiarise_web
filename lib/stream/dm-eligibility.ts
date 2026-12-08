@@ -9,17 +9,17 @@ import {
 } from "@/lib/stream/dm-eligibility-statuses";
 
 interface ProfilePair {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   learnerProfileId: string | null;
 }
 
 interface Direction {
-  consultantProfileId: string;
+  expertProfileId: string;
   requestedById: string;
 }
 
 interface EventDirection {
-  consultantProfileId: string;
+  expertProfileId: string;
   participantUserId: string;
 }
 
@@ -40,11 +40,11 @@ export class DmNotPermittedError extends Error {
 function eventHostOrPresenterPlanFilter(consultantProfileId: string) {
   return {
     OR: [
-      { consultantProfileId },
+      { expertProfileId: consultantProfileId },
       {
         collaborators: {
           some: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             status: "ACCEPTED" as const,
             tier: "PRESENTER" as const,
             expertProfile: { deletedAt: null },
@@ -64,11 +64,11 @@ export async function canDirectMessage(
   const [a, b] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userIdA },
-      select: { consultantProfileId: true, learnerProfileId: true },
+      select: { expertProfileId: true, learnerProfileId: true },
     }),
     prisma.user.findUnique({
       where: { id: userIdB },
-      select: { consultantProfileId: true, learnerProfileId: true },
+      select: { expertProfileId: true, learnerProfileId: true },
     }),
   ]);
 
@@ -109,7 +109,7 @@ function fetchDirectBookings(directions: Direction[]) {
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
         OR: directions.map((d) => ({
-          consultationPlan: { consultantProfileId: d.consultantProfileId },
+          consultationPlan: { expertProfileId: d.expertProfileId },
           requestedById: d.requestedById,
         })),
       },
@@ -123,7 +123,7 @@ function fetchDirectBookings(directions: Direction[]) {
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
         OR: directions.map((d) => ({
-          mentorshipPlan: { consultantProfileId: d.consultantProfileId },
+          mentorshipPlan: { expertProfileId: d.expertProfileId },
           requestedById: d.requestedById,
         })),
       },
@@ -153,7 +153,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       where: {
         status: { in: [...OPENABLE_EVENT_STATUSES] },
         OR: eventDirections.map((d) => ({
-          webinarPlan: eventHostOrPresenterPlanFilter(d.consultantProfileId),
+          webinarPlan: eventHostOrPresenterPlanFilter(d.expertProfileId),
           appointment: appointmentWhere(d.participantUserId),
         })),
       },
@@ -166,7 +166,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       where: {
         status: { in: [...OPENABLE_EVENT_STATUSES] },
         OR: eventDirections.map((d) => ({
-          classPlan: eventHostOrPresenterPlanFilter(d.consultantProfileId),
+          classPlan: eventHostOrPresenterPlanFilter(d.expertProfileId),
           appointment: appointmentWhere(d.participantUserId),
         })),
       },
@@ -191,11 +191,11 @@ export async function pairBookingContexts(
   const [a, b] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userIdA },
-      select: { consultantProfileId: true, learnerProfileId: true },
+      select: { expertProfileId: true, learnerProfileId: true },
     }),
     prisma.user.findUnique({
       where: { id: userIdB },
-      select: { consultantProfileId: true, learnerProfileId: true },
+      select: { expertProfileId: true, learnerProfileId: true },
     }),
   ]);
   if (!a || !b) return empty;
@@ -479,15 +479,15 @@ export function resolveVerifiedBookingContextTitle(
 
 function buildDirections(a: ProfilePair, b: ProfilePair): Direction[] {
   const directions: Direction[] = [];
-  if (a.consultantProfileId && b.learnerProfileId) {
+  if (a.expertProfileId && b.learnerProfileId) {
     directions.push({
-      consultantProfileId: a.consultantProfileId,
+      expertProfileId: a.expertProfileId,
       requestedById: b.learnerProfileId,
     });
   }
-  if (b.consultantProfileId && a.learnerProfileId) {
+  if (b.expertProfileId && a.learnerProfileId) {
     directions.push({
-      consultantProfileId: b.consultantProfileId,
+      expertProfileId: b.expertProfileId,
       requestedById: a.learnerProfileId,
     });
   }
@@ -501,15 +501,15 @@ function buildEventDirections(
   userIdB: string,
 ): EventDirection[] {
   const directions: EventDirection[] = [];
-  if (a.consultantProfileId) {
+  if (a.expertProfileId) {
     directions.push({
-      consultantProfileId: a.consultantProfileId,
+      expertProfileId: a.expertProfileId,
       participantUserId: userIdB,
     });
   }
-  if (b.consultantProfileId) {
+  if (b.expertProfileId) {
     directions.push({
-      consultantProfileId: b.consultantProfileId,
+      expertProfileId: b.expertProfileId,
       participantUserId: userIdA,
     });
   }
@@ -528,7 +528,7 @@ async function hasConsultationLink(
       status: dmEligibleStatusFilter(),
       ...excludeNonDmDirectBooking(),
       OR: directions.map((d) => ({
-        consultationPlan: { consultantProfileId: d.consultantProfileId },
+        consultationPlan: { expertProfileId: d.expertProfileId },
         requestedById: d.requestedById,
       })),
     },
@@ -550,7 +550,7 @@ async function hasSubscriptionLink(
       status: dmEligibleStatusFilter(),
       ...excludeNonDmDirectBooking(),
       OR: directions.map((d) => ({
-        mentorshipPlan: { consultantProfileId: d.consultantProfileId },
+        mentorshipPlan: { expertProfileId: d.expertProfileId },
         requestedById: d.requestedById,
       })),
     },
@@ -573,7 +573,7 @@ async function hasWebinarLink(
     where: {
       status: { in: [...OPENABLE_EVENT_STATUSES] },
       OR: directions.map((d) => ({
-        webinarPlan: eventHostOrPresenterPlanFilter(d.consultantProfileId),
+        webinarPlan: eventHostOrPresenterPlanFilter(d.expertProfileId),
         appointment: {
           deletedAt: null,
           participants: {
@@ -604,7 +604,7 @@ async function hasClassLink(
     where: {
       status: { in: [...OPENABLE_EVENT_STATUSES] },
       OR: directions.map((d) => ({
-        classPlan: eventHostOrPresenterPlanFilter(d.consultantProfileId),
+        classPlan: eventHostOrPresenterPlanFilter(d.expertProfileId),
         appointment: {
           deletedAt: null,
           participants: {

@@ -317,7 +317,7 @@ export function busyRetryToast(
 export function createHandleCheckoutSuccess(
   toast: ReturnType<typeof useToast>["toast"],
   appointmentType:
-    "CONSULTATION" | "WEBINAR" | "CLASS" | "SUBSCRIPTION" | "TRIAL",
+    "CONSULTATION" | "WEBINAR" | "CLASS" | "MENTORSHIP" | "TRIAL",
   navigate?: (url: string) => void,
 ) {
   return (
@@ -344,7 +344,7 @@ export function createHandleCheckoutSuccess(
         prod: "Redirecting to secure payment gateway. Complete your payment to confirm the registration.",
         successTitle: "✅ Class Booked Successfully!",
       },
-      SUBSCRIPTION: {
+      MENTORSHIP: {
         dev: "Your subscription has been activated. Check your dashboard for details.",
         mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
         prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",

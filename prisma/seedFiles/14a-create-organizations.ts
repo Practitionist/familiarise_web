@@ -490,7 +490,7 @@ async function seedLearnPro(
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Management",
-      consultantProfileId: owner.expertProfile?.id ?? null,
+      expertProfileId: owner.expertProfile?.id ?? null,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -516,7 +516,7 @@ async function seedLearnPro(
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: user.expertProfile.id,
+        expertProfileId: user.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         rateCardOverrideId: idx === 0 ? rateCard.id : null,
       },
@@ -601,7 +601,7 @@ async function seedIit(params: {
       type: ProgramType.CREDIT_POOL,
       name: "IIT Student Coaching Pool",
       status: ProgramStatus.ACTIVE,
-      coveredPlanTypes: ["CONSULTATION", "SUBSCRIPTION"],
+      coveredPlanTypes: ["CONSULTATION", "MENTORSHIP"],
       creditPoolConfig: {
         create: {
           cycle: "MONTHLY",
@@ -685,7 +685,7 @@ async function seedIit(params: {
         role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Academic-Leadership",
-        consultantProfileId: params.owner.expertProfile.id,
+        expertProfileId: params.owner.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
       },
     });
@@ -700,7 +700,7 @@ async function seedIit(params: {
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: prof.expertProfile.id,
+        expertProfileId: prof.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
         departmentLabel: "Academic-Faculty",
       },
@@ -716,7 +716,7 @@ async function seedIit(params: {
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: ext.expertProfile.id,
+        expertProfileId: ext.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         departmentLabel: "External-Panel",
       },
@@ -789,7 +789,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
       organizationId: org.id,
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
-      consultantProfileId: user.expertProfile.id,
+      expertProfileId: user.expertProfile.id,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -946,14 +946,14 @@ async function reconcileSeededIsIndependent(): Promise<void> {
       role: OrgRole.EXPERT,
       status: MemberStatus.ACTIVE,
       organization: { canHost: true },
-      consultantProfileId: { not: null },
+      expertProfileId: { not: null },
     },
-    select: { consultantProfileId: true },
-    distinct: ["consultantProfileId"],
+    select: { expertProfileId: true },
+    distinct: ["expertProfileId"],
   });
 
   const ids = hosted
-    .map((m) => m.consultantProfileId)
+    .map((m) => m.expertProfileId)
     .filter((id): id is string => Boolean(id));
 
   if (ids.length === 0) return;

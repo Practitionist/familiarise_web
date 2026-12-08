@@ -141,7 +141,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       status: "APPROVED",
       consultationPlan: {
         title: "Career review",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           userId: "expert-user",
           user: { name: "Dr. Smith" },
@@ -159,7 +159,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [slot("slot-1", IN_TWO_DAYS), slot("slot-2", IN_THREE_DAYS)],
     consultation: null,
     mentorship: {
@@ -238,7 +238,7 @@ beforeEach(() => {
       name: "Operator",
       role: viewer.role,
       twoFactorEnabled: viewer.twoFactorEnabled,
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
     },
     session: { createdAt: sessionCreatedAt },

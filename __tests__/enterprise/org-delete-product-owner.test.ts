@@ -42,7 +42,7 @@ type Org = { id: string; slug: string; status: string; deletedAt: Date | null };
 type Product = {
   id: string;
   organizationId: string | null;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   status: string;
   pricePaise: number;
 };
@@ -128,7 +128,7 @@ const mockDb = {
     // The foreign key sets the product's organisation to NULL; the owner CHECK then refuses an ownerless row.
     delete: async ({ where }: { where: { id: string } }) => {
       for (const p of world.products) {
-        if (p.organizationId === where.id && p.consultantProfileId === null) {
+        if (p.organizationId === where.id && p.expertProfileId === null) {
           throw new Error(
             'new row for relation "DigitalProduct" violates check constraint "digital_product_one_owner"',
           );
@@ -204,7 +204,7 @@ function product(overrides: Partial<Product>): Product {
   return {
     id: "dp_1",
     organizationId: "org_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     status: "DRAFT",
     pricePaise: 50_000,
     ...overrides,

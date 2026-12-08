@@ -56,7 +56,7 @@ export async function getConsultantMonthlyEarnings(
   const since = istMonthStart(monthKeys[0]);
   const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       createdAt: { gte: since },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
@@ -199,7 +199,7 @@ async function readActiveFeeWaiver(
   const now = new Date();
   const waivers = await prisma.expertFeeWaiver.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsRemaining: { gt: 0 },
       expiresAt: { gt: now },
     },
@@ -222,7 +222,7 @@ async function readConsultantTdsRecords(
   consultantProfileId: string,
 ): Promise<ConsultantTdsRecordRow[]> {
   const rows = await prisma.tDSRecord.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     orderBy: [
       { financialYear: "desc" },
       { quarter: "desc" },
@@ -262,7 +262,7 @@ async function readAttributionAndRepeatStats(
 }> {
   const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { not: "REFUNDED" },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
@@ -348,7 +348,7 @@ async function getConsultantBucketTotals(
     prisma.expertEarnings.groupBy({
       by: ["status"],
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         ...(organizationId !== undefined
           ? { payment: { organizationId } }
           : {}),
@@ -360,7 +360,7 @@ async function getConsultantBucketTotals(
     // the row shows amount − tdsDeducted for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
     prisma.expertPayout.findMany({
-      where: { consultantProfileId, status: "COMPLETED" },
+      where: { expertProfileId: consultantProfileId, status: "COMPLETED" },
       select: { id: true, amount: true, tdsDeducted: true, netAmount: true },
     }),
   ]);

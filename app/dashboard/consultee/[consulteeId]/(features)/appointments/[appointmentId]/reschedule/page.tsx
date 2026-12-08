@@ -155,7 +155,7 @@ export default async function RescheduleAppointmentPage({
         ) : (
           <TrialRescheduleClient
             appointmentId={appointmentId}
-            consultantId={trial.mentorshipPlan.consultantProfileId}
+            consultantId={trial.mentorshipPlan.expertProfileId}
             trialDurationMinutes={
               bookedSessionMinutes(detail.appointment.occurrences) ??
               trial.mentorshipPlan.trialDurationMinutes

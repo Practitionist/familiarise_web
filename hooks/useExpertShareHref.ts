@@ -7,7 +7,7 @@ import { useSession } from "@/lib/auth-client";
 import { parseViaToken } from "@/lib/referrals/attribution-token-shape";
 
 const responseSchema = z.object({
-  consultantProfileId: z.string(),
+  expertProfileId: z.string(),
   href: z.string().startsWith("/"),
 });
 
@@ -21,17 +21,14 @@ async function fetchExpertShareHref() {
 export function useExpertShareHref(consultantId: string): string {
   const plain = `/explore/experts/${consultantId}`;
   // The link is the signed-in viewer's own, so an operator viewing an expert never asks.
-  const ownsPage =
-    useSession().data?.user?.consultantProfileId === consultantId;
+  const ownsPage = useSession().data?.user?.expertProfileId === consultantId;
   const { data } = useQuery({
     queryKey: ["expert-share-href", consultantId],
     enabled: ownsPage,
     queryFn: fetchExpertShareHref,
     staleTime: Infinity,
   });
-  return ownsPage && data?.consultantProfileId === consultantId
-    ? data.href
-    : plain;
+  return ownsPage && data?.expertProfileId === consultantId ? data.href : plain;
 }
 
 export type ExpertShareToken =
@@ -44,7 +41,7 @@ export type ExpertShareToken =
  */
 export function useExpertShareToken(consultantId: string): ExpertShareToken {
   const session = useSession();
-  const ownsPage = session.data?.user?.consultantProfileId === consultantId;
+  const ownsPage = session.data?.user?.expertProfileId === consultantId;
   const query = useQuery({
     queryKey: ["expert-share-href", consultantId],
     enabled: ownsPage,
@@ -53,7 +50,7 @@ export function useExpertShareToken(consultantId: string): ExpertShareToken {
   });
   const retry = () => void query.refetch();
   const href =
-    ownsPage && query.data?.consultantProfileId === consultantId
+    ownsPage && query.data?.expertProfileId === consultantId
       ? query.data.href
       : null;
   const via = href

@@ -206,15 +206,14 @@ export async function readProductRatings(
 
 /** The seller's paid sales across all their products; free claims are not sales. */
 export async function countSellerProductSales(seller: {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 }): Promise<number> {
-  const product: Prisma.DigitalProductWhereInput | null =
-    seller.consultantProfileId
-      ? { consultantProfileId: seller.consultantProfileId }
-      : seller.organizationId
-        ? { organizationId: seller.organizationId, consultantProfileId: null }
-        : null;
+  const product: Prisma.DigitalProductWhereInput | null = seller.expertProfileId
+    ? { expertProfileId: seller.expertProfileId }
+    : seller.organizationId
+      ? { organizationId: seller.organizationId, expertProfileId: null }
+      : null;
   if (!product) return 0;
   return prisma.digitalProductPurchase.count({
     where: { status: "SUCCEEDED", amountPaise: { gt: 0 }, product },

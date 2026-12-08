@@ -15,8 +15,7 @@ export const expertDemandQueryKey = (consultantId: string) =>
 /** The expert's own booking load: the demand banner and the live counts in Settings → Booking. */
 export function useExpertDemand(consultantId: string) {
   // Owner-only: the route refuses an operator viewing the expert.
-  const ownsPage =
-    useSession().data?.user?.consultantProfileId === consultantId;
+  const ownsPage = useSession().data?.user?.expertProfileId === consultantId;
   return useQuery({
     queryKey: expertDemandQueryKey(consultantId),
     enabled: ownsPage,

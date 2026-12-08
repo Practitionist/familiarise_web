@@ -1,7 +1,7 @@
 /**
  * Cutover rehearsal 9: the baseline and the twelve rendered migrations on a throwaway Supabase project,
  * with `btree_gist` in `extensions`, then the Supabase-specific checks and a catalog diff against the
- * old-way build on a local server. Doc: docs/prisma/03-sidecars-to-migrations-plan.md, section 9;
+ * old-way build on a local server. Doc: docs/prisma/07-sidecars-to-migrations-plan.md, section 9;
  * owner steps: .claude/skills/schema/references/runbook-cutover.md, "Rehearsal 9".
  *
  * Usage: REHEARSAL_SUPABASE_URL=… REHEARSAL_SUPABASE_POOLER_URL=… REHEARSAL_SUPABASE_PROJECT_REF=… \

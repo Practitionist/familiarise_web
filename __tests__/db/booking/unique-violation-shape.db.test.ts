@@ -70,7 +70,7 @@ describe("unique violations by constraint (real Postgres)", () => {
           startsAt: futureAt(8, 9),
           endsAt: new Date(futureAt(8, 9).getTime() + HOUR_MS),
           isTentative: true,
-          consultantProfileId: booking.host.consultantProfileId,
+          expertProfileId: booking.host.expertProfileId,
         },
       }),
     );
@@ -84,7 +84,7 @@ describe("unique violations by constraint (real Postgres)", () => {
       data: {
         title: "Ordinal clash",
         pricePaise: BigInt(0),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -109,7 +109,7 @@ describe("unique violations by constraint (real Postgres)", () => {
         startsAt: futureAt(8, 9),
         endsAt: futureAt(8, 10),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const starts = [

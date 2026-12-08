@@ -62,7 +62,7 @@ export function buildOccupiedAppointmentFilter(
     {
       consultation: {
         ...(consultantProfileId
-          ? { consultationPlan: { consultantProfileId } }
+          ? { consultationPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
@@ -70,7 +70,7 @@ export function buildOccupiedAppointmentFilter(
     {
       mentorship: {
         ...(consultantProfileId
-          ? { mentorshipPlan: { consultantProfileId } }
+          ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
@@ -78,14 +78,16 @@ export function buildOccupiedAppointmentFilter(
     {
       webinar: {
         ...(consultantProfileId
-          ? { webinarPlan: { consultantProfileId } }
+          ? { webinarPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       class: {
-        ...(consultantProfileId ? { classPlan: { consultantProfileId } } : {}),
+        ...(consultantProfileId
+          ? { classPlan: { expertProfileId: consultantProfileId } }
+          : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
@@ -108,7 +110,7 @@ export function buildOccupiedAppointmentFilter(
     filters.push({
       trial: {
         is: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: { in: OCCUPYING_TRIAL_STATUSES },
         },
       },
@@ -195,7 +197,7 @@ export function buildCohostCommitmentFilter(
 ): Prisma.AppointmentWhereInput[] {
   const acceptedSeat = {
     some: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: CollaboratorStatus.ACCEPTED,
     },
   };
@@ -242,7 +244,7 @@ export const LIVE_OCCUPANCY_READ = {
  * (`holdingSince`), from the same window.
  */
 export function requestHoldCutoff(
-  kind: "CONSULTATION" | "SUBSCRIPTION",
+  kind: "CONSULTATION" | "MENTORSHIP",
   now: Date,
 ): Date {
   const releasesAt = requestHoldDeadline(kind, now) ?? now;
@@ -277,7 +279,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
     },
   };
-  const unanswered = (kind: "CONSULTATION" | "SUBSCRIPTION") => ({
+  const unanswered = (kind: "CONSULTATION" | "MENTORSHIP") => ({
     status: AppointmentStatus.PENDING,
     bookingSource: BookingSource.REQUEST_SUBMITTED,
     requestedAt: { lt: requestHoldCutoff(kind, now) },
@@ -321,7 +323,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
-      { mentorship: unanswered("SUBSCRIPTION"), ...notBeingMoved },
+      { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
     ],
   };
 }

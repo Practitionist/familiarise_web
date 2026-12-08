@@ -4,7 +4,7 @@
 export type WorldMembership = {
   userId: string;
   organizationId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   status: string;
   role: string;
 };
@@ -27,7 +27,7 @@ export type WorldTeamRow = {
 };
 
 type WorldPlan = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   archivedAt: Date | null;
   organization: { status: string } | null;
@@ -35,7 +35,7 @@ type WorldPlan = {
 
 type RowWhere = {
   id?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   status: { in?: string[]; notIn?: string[] };
 };
 
@@ -73,7 +73,7 @@ export const teamRow = (
 });
 
 export const personalPlan = (): WorldPlan => ({
-  consultantProfileId: "cp-owner",
+  expertProfileId: "cp-owner",
   organizationId: null,
   archivedAt: null,
   organization: null,
@@ -83,7 +83,7 @@ export const orgPlan = (
   status = "ACTIVE",
   owner: string | null = "cp-owner",
 ): WorldPlan => ({
-  consultantProfileId: owner,
+  expertProfileId: owner,
   organizationId: "org-1",
   archivedAt: null,
   organization: { status },
@@ -96,7 +96,7 @@ export const member = (
 ): WorldMembership => ({
   userId,
   organizationId: "org-1",
-  consultantProfileId: PROFILE_OF[userId] ?? null,
+  expertProfileId: PROFILE_OF[userId] ?? null,
   status,
   role,
 });
@@ -129,8 +129,8 @@ export function collaborationWorld() {
         (where.status.in === undefined || where.status.in.includes(r.status)) &&
         !where.status.notIn?.includes(r.status) &&
         (where.id === undefined || r.id === where.id) &&
-        (where.consultantProfileId === undefined ||
-          r.expertProfile.id === where.consultantProfileId),
+        (where.expertProfileId === undefined ||
+          r.expertProfile.id === where.expertProfileId),
     );
   const findPlan = jest.fn(async ({ where }: { where: { id: string } }) =>
     where.id === "plan-1" ? world.plan : null,

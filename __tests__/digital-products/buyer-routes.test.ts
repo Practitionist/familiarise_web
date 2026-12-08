@@ -46,7 +46,7 @@ jest.mock("../../lib/redis", () => {
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
     session: {
-      user: { id: "buyer_1", consultantProfileId: null, role: "USER" },
+      user: { id: "buyer_1", expertProfileId: null, role: "USER" },
     },
   })),
   isPrivileged: () => false,
@@ -119,7 +119,7 @@ const stamp = jest.fn(async () => ({ count: 1 }));
 const downloadCreate = jest.fn(async () => ({}));
 const product = {
   id: "dp_1",
-  consultantProfileId: "cp_owner" as string | null,
+  expertProfileId: "cp_owner" as string | null,
   organizationId: null as string | null,
   visibility: "PUBLIC",
   status: "PUBLISHED",
@@ -135,7 +135,7 @@ const asset = (version: number, status: string) => ({
   storageKey: `products/dp_1/lin_1/as_${version}.pdf`,
   originalName: version === 1 ? "Guide.pdf" : `Guide v${version}.pdf`,
   mimeType: "application/pdf",
-  product: { consultantProfileId: "cp_owner", takenDownAt: null },
+  product: { expertProfileId: "cp_owner", takenDownAt: null },
 });
 const assetFindFirst = jest.fn();
 const purchaseModel = {
@@ -177,7 +177,7 @@ const tx = {
       deliverable.ok
         ? {
             id: "dp_1",
-            consultantProfileId: product.consultantProfileId,
+            expertProfileId: product.expertProfileId,
             organizationId: product.organizationId,
           }
         : null,
@@ -256,7 +256,7 @@ beforeEach(() => {
   selling.ok = true;
   memberRole.role = null;
   product.pricePaise = 50_000;
-  product.consultantProfileId = "cp_owner";
+  product.expertProfileId = "cp_owner";
   product.organizationId = null;
   assetFindFirst.mockResolvedValue(asset(1, "VERIFIED"));
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
@@ -380,7 +380,7 @@ it("refuses a paid purchase whose buyer did not acknowledge the refund window, b
 it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner copy", async () => {
   const asOwner = {
     session: {
-      user: { id: "owner_1", consultantProfileId: "cp_owner", role: "USER" },
+      user: { id: "owner_1", expertProfileId: "cp_owner", role: "USER" },
     },
   } as Awaited<ReturnType<typeof requireApiAuth>>;
   jest.mocked(requireApiAuth).mockResolvedValueOnce(asOwner);
@@ -420,7 +420,7 @@ it("sends a browser refused a download back with a notice instead of raw JSON", 
   // Taken down: the product page is gone for buyers, so the Library explains it.
   assetFindFirst.mockResolvedValueOnce({
     ...asset(1, "VERIFIED"),
-    product: { consultantProfileId: "cp_owner", takenDownAt: new Date() },
+    product: { expertProfileId: "cp_owner", takenDownAt: new Date() },
   });
   const takenDown = await browserDownload();
   expect(takenDown.status).toBe(303);
@@ -534,7 +534,7 @@ runAsRegisteredPlatform();
 
 it("sells an organisation's product to a member but never to its catalog manager, and refuses a claim once it stops selling", async () => {
   process.env.ENABLE_HOST_ORGS = "true";
-  product.consultantProfileId = null;
+  product.expertProfileId = null;
   product.organizationId = "org_a";
 
   memberRole.role = "MANAGER";
@@ -590,8 +590,8 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
     expect(relationshipFind).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          consultantProfileId_buyerUserId: {
-            consultantProfileId: "cp_owner",
+          expertProfileId_buyerUserId: {
+            expertProfileId: "cp_owner",
             buyerUserId: "buyer_1",
           },
         },
@@ -642,11 +642,11 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
     expect(carried).toBeDefined();
     expect(await mintedSource(carried)).toBe("OWN_LINK");
 
-    product.consultantProfileId = "cp_other";
+    product.expertProfileId = "cp_other";
     expect(await mintedSource(carried)).toBe("MARKETPLACE");
 
     process.env.ENABLE_HOST_ORGS = "true";
-    product.consultantProfileId = null;
+    product.expertProfileId = null;
     product.organizationId = "org_a";
     memberRole.role = "LEARNER";
     expect(await mintedSource(carried)).toBeNull();
@@ -654,7 +654,7 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
 
   it("stores no source for an organisation's product and never reads the cookie", async () => {
     process.env.ENABLE_HOST_ORGS = "true";
-    product.consultantProfileId = null;
+    product.expertProfileId = null;
     product.organizationId = "org_a";
     memberRole.role = "LEARNER";
     const request = req(via("cp_owner"));

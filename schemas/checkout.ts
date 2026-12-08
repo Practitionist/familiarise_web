@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
@@ -35,7 +36,7 @@ export const consumerBuyerStateSchema = z.object({
 // Base schemas for individual components
 export const appointmentTypeSchema = z.enum([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
   "TRIAL",
@@ -167,8 +168,8 @@ export const checkoutSchema = z
       }
     }
 
-    // === SUBSCRIPTION validation ===
-    if (data.appointmentType === "SUBSCRIPTION") {
+    // === MENTORSHIP validation ===
+    if (data.appointmentType === "MENTORSHIP") {
       const hasSlotData = data.startsAt && data.endsAt;
       // #1766 — the server derives the window (first cycle) from the start;
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
@@ -205,7 +206,7 @@ export const checkoutSchema = z
       if (!data.eventId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `${data.appointmentType.toLowerCase()} requires event ID`,
+          message: `${planTypeWord(data.appointmentType)} requires event ID`,
           path: ["eventId"],
         });
       }
@@ -214,7 +215,7 @@ export const checkoutSchema = z
         if (data[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `A ${data.appointmentType.toLowerCase()} seat takes its event's own time, so ${field} must not be sent`,
+            message: `A ${planTypeWord(data.appointmentType)} seat takes its event's own time, so ${field} must not be sent`,
             path: [field],
           });
         }
@@ -257,7 +258,7 @@ export const checkoutSchema = z
         refusal &&
         !(
           refusal.code === "SLOT_TOO_FAR" &&
-          data.appointmentType === "SUBSCRIPTION"
+          data.appointmentType === "MENTORSHIP"
         )
       ) {
         ctx.addIssue({
@@ -359,7 +360,7 @@ export const validateSearchParamsForAppointmentType = (
   switch (appointmentType) {
     case "CONSULTATION":
       return consultationSearchParamsSchema.safeParse(searchParams);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return subscriptionSearchParamsSchema.safeParse(searchParams);
     case "WEBINAR":
       return webinarSearchParamsSchema.safeParse(searchParams);

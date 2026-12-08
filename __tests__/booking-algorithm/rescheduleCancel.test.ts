@@ -234,7 +234,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
@@ -253,7 +253,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
 function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [
       makeSlot("slot-1", FUTURE_DATE),
       makeSlot("slot-2", new Date(FUTURE_DATE.getTime() + 30 * 60 * 1000)),
@@ -265,7 +265,7 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
@@ -290,7 +290,7 @@ function makeWebinarAppointment(overrides: Record<string, unknown> = {}) {
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-1" },
+      webinarPlan: { expertProfileId: "cp-1" },
     },
     class: null,
     ...overrides,
@@ -308,7 +308,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
     class: {
       id: "cls-1",
       status: "SCHEDULED",
-      classPlan: { consultantProfileId: "cp-1" },
+      classPlan: { expertProfileId: "cp-1" },
     },
     ...overrides,
   };
@@ -490,7 +490,7 @@ describe("Reschedule Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -593,7 +593,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -602,7 +602,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it.each([
-    ["learner", { consultantProfileId: undefined }],
+    ["learner", { expertProfileId: undefined }],
     ["expert", { learnerProfileId: undefined }],
   ])(
     "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
@@ -611,7 +611,7 @@ describe("Reschedule Route Handler - POST", () => {
         user: {
           id: "user-1",
           learnerProfileId: "ce-1",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           ...profile,
         },
       });
@@ -783,7 +783,7 @@ describe("Reschedule Route Handler - POST", () => {
 
     it("refuses an expert's third reschedule, proposal or not", async () => {
       (getSession as jest.Mock).mockResolvedValue({
-        user: { id: "consultant-1", consultantProfileId: "cp-1" },
+        user: { id: "consultant-1", expertProfileId: "cp-1" },
       });
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment(),
@@ -848,15 +848,15 @@ describe("Reschedule Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Reschedule ────────────────────────────────────────────
+  // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should mark ALL subscription slots tentative when no slotIds provided", async () => {
       // #1554 — the subscription is ONE wrapper; every session is a row on it.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION");
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
       const res = await rescheduleHandler(req, makeParams("apt-1"));
       const body = await res.json();
 
@@ -897,7 +897,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -930,7 +930,7 @@ describe("Reschedule Route Handler - POST", () => {
 
       // #448 / #1554 — multiple_sessions means several occurrence rows: each
       // row is one session of the one wrapper.
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "slot-2"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -949,7 +949,7 @@ describe("Reschedule Route Handler - POST", () => {
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -965,7 +965,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "nonexistent-slot"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -979,7 +979,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotId: "slot-1", // legacy single slotId (not array)
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1041,7 +1041,7 @@ describe("Reschedule Route Handler - POST", () => {
     const appointment = makeSubscriptionAppointment();
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1089,7 +1089,7 @@ describe("Reschedule Route Handler - POST", () => {
       makeSubscriptionAppointment(),
     );
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: [42],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1215,7 +1215,7 @@ describe("Cancel Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -1345,9 +1345,9 @@ describe("Cancel Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Cancellation ──────────────────────────────────────────
+  // ─── MENTORSHIP Cancellation ──────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should update subscription with cancellation data", async () => {
       const appointment = makeSubscriptionAppointment();
       (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
@@ -1538,7 +1538,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           webinarPlan: {
             title: "Intro to X",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1583,7 +1583,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1616,7 +1616,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1706,7 +1706,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1765,7 +1765,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "consultant-1",
         name: "Dr. Smith",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
     (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(

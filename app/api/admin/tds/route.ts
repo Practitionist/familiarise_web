@@ -22,10 +22,10 @@ function notFoundIfGated() {
 }
 
 function deducteeKey(row: {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 }): string {
-  if (row.consultantProfileId) return `consultant:${row.consultantProfileId}`;
+  if (row.expertProfileId) return `consultant:${row.expertProfileId}`;
   if (row.organizationId) return `org:${row.organizationId}`;
   return "unknown";
 }
@@ -68,14 +68,14 @@ async function readConsultantsPage(
 ) {
   const [deducteeGroups, unfiledGroups] = await Promise.all([
     prisma.tDSRecord.groupBy({
-      by: ["consultantProfileId", "organizationId"],
+      by: ["expertProfileId", "organizationId"],
       where: { financialYear: fy },
       _sum: { tdsDeducted: true },
       _max: { cumulativeAmountCredited: true },
       _count: true,
     }),
     prisma.tDSRecord.groupBy({
-      by: ["consultantProfileId", "organizationId"],
+      by: ["expertProfileId", "organizationId"],
       where: { financialYear: fy, reportedInForm26Q: false },
       _count: true,
     }),
@@ -84,7 +84,7 @@ async function readConsultantsPage(
     unfiledGroups.map((g) => [deducteeKey(g), g._count]),
   );
   const allProfileIds = deducteeGroups.flatMap((g) =>
-    g.consultantProfileId ? [g.consultantProfileId] : [],
+    g.expertProfileId ? [g.expertProfileId] : [],
   );
   const allOrgIds = deducteeGroups.flatMap((g) =>
     g.organizationId ? [g.organizationId] : [],
@@ -145,7 +145,7 @@ async function readConsultantsPage(
     query.page * query.pageSize,
   );
   const profileIds = pageRows.flatMap(({ g }) =>
-    g.consultantProfileId ? [g.consultantProfileId] : [],
+    g.expertProfileId ? [g.expertProfileId] : [],
   );
   const orgIds = pageRows.flatMap(({ g }) =>
     g.organizationId ? [g.organizationId] : [],
@@ -181,14 +181,14 @@ async function readConsultantsPage(
   return {
     financialYear: fy,
     consultants: pageRows.map(({ g, key }) => {
-      const profile = g.consultantProfileId
-        ? profileById.get(g.consultantProfileId)
+      const profile = g.expertProfileId
+        ? profileById.get(g.expertProfileId)
         : undefined;
       const org = g.organizationId ? orgById.get(g.organizationId) : undefined;
       return {
         deducteeKey: key,
-        deducteeType: g.consultantProfileId ? "CONSULTANT" : "ORGANIZATION",
-        consultantProfileId: g.consultantProfileId,
+        deducteeType: g.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        expertProfileId: g.expertProfileId,
         organizationId: g.organizationId,
         userId: profile?.userId ?? null,
         consultantName:
@@ -284,8 +284,8 @@ export async function GET(req: NextRequest) {
       const { decryptPAN } = await import("@/lib/payments/tax/pan-crypto");
       const form26qData = records.map((r) => ({
         id: r.id,
-        deducteeType: r.consultantProfileId ? "CONSULTANT" : "ORGANIZATION",
-        consultantProfileId: r.consultantProfileId,
+        deducteeType: r.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        expertProfileId: r.expertProfileId,
         organizationId: r.organizationId,
         deducteeName:
           r.expertProfile?.user?.name ??
@@ -314,7 +314,7 @@ export async function GET(req: NextRequest) {
       await Promise.all([
         getTDSSummary(fy),
         prisma.tDSRecord.groupBy({
-          by: ["quarter", "consultantProfileId", "organizationId"],
+          by: ["quarter", "expertProfileId", "organizationId"],
           where: { financialYear: fy },
           _sum: { tdsDeducted: true },
           _max: { cumulativeAmountCredited: true },
@@ -336,7 +336,7 @@ export async function GET(req: NextRequest) {
       const groupsForQ = deducteeQuarterGroups.filter((g) => g.quarter === q);
       let quarterCredited = 0;
       for (const g of groupsForQ) {
-        const key = g.consultantProfileId ?? g.organizationId ?? "platform";
+        const key = g.expertProfileId ?? g.organizationId ?? "platform";
         const prevMax = maxPrevByDeductee.get(key) ?? 0;
         const currMax = Number(g._max.cumulativeAmountCredited ?? 0);
         const delta = Math.max(0, currMax - prevMax);

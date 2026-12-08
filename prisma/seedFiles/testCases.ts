@@ -378,7 +378,7 @@ export const userCornerCases = {
 };
 
 // =============================================================================
-// SUBSCRIPTION EDGE CASES
+// MENTORSHIP EDGE CASES
 // =============================================================================
 
 export const subscriptionEdgeCases = {

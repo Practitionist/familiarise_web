@@ -119,7 +119,7 @@ interface AppointmentsResponse {
 // not have trials", which is a different and untrue thing to say.
 const APPOINTMENT_TYPES = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
 ] as const;

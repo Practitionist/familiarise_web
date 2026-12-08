@@ -112,12 +112,12 @@ jest.mock("../../lib/prisma", () => ({
     // The host side of a consultee-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
-        consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
+        consultationPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     mentorship: {
       findUnique: async () => ({
-        mentorshipPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -232,7 +232,7 @@ const HOUR = 3_600_000;
 const APPT = "appt-1";
 /** What the allocator hands its in-transaction hook when no window frees. */
 const NOTHING_MOVED = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   freedWindows: [],
   placed: [],
 };
@@ -332,7 +332,7 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      consultantProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
     },
   };
 }

@@ -205,6 +205,6 @@ export function timelineSubline(
     const batch = timeline.viewerRole === "host" ? "Batch" : "Your batch";
     return `${batch} ${day(first)} – ${day(last ?? first)} · ${count}`;
   }
-  if (kind === "SUBSCRIPTION") return `Started ${day(first)} · ${count}`;
+  if (kind === "MENTORSHIP") return `Started ${day(first)} · ${count}`;
   return dateTime(first);
 }

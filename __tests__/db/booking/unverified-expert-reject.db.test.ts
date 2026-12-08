@@ -206,7 +206,7 @@ async function unpaidTrialHold(host: SeededHost) {
     data: {
       title: "Trial plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       trialEnabled: true,
       trialDurationMinutes: 30,
       trialPricePaise: BigInt(20_000),
@@ -260,7 +260,7 @@ beforeEach(() => {
 
 const rejectedAs = (host: SeededHost) =>
   prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "REJECTED" },
   });
 
@@ -585,7 +585,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const link = await liveLink(host);
 
     const outcome = await endUnverifiedExpertSales({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       actorUserId: link.consultee.userId,
     });
 
@@ -601,7 +601,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const link = await liveLink(host);
     await rejectedAs(host);
     const args = {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       actorUserId: link.consultee.userId,
     };
 
@@ -622,7 +622,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const link = await liveLink(host);
     await rejectedAs(host);
     const args = {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       actorUserId: link.consultee.userId,
     };
     mockStaging.fail = true;
@@ -654,7 +654,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     // The snapshot saw a pre-mint marker; the row now holds a real order.
     const ended = await prisma.$transaction((tx) =>
       endUnpaidSalesInTx(tx, {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         actorUserId: link.consultee.userId,
         cleared: new Map([[paymentId, `premint_${randomUUID()}`]]),
         asked: new Set([paymentId]),
@@ -701,7 +701,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       select: { sideEffects: true },
     });
     expect(row.sideEffects).toMatchObject({
-      unverifiedConsultantProfileId: host.consultantProfileId,
+      unverifiedConsultantProfileId: host.expertProfileId,
       unpaidSales: "failed",
       unpaidSalesAttempts: 0,
     });
@@ -758,7 +758,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       },
     );
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: { verificationStatus: "REJECTED" },
     });
 
@@ -789,7 +789,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     await publishEveryHour(host);
     const unpaid = await seedRequest(host, await seedConsultee());
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: { deletedAt: new Date() },
     });
 
@@ -830,7 +830,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
           createdAt: new Date(Date.now() - (ageMinutes ?? 10) * 60_000),
           sideEffects: {
             profilesUnverified: 1,
-            unverifiedConsultantProfileId: host.consultantProfileId,
+            unverifiedConsultantProfileId: host.expertProfileId,
             unpaidSales: "failed",
             unpaidSalesAttempts: 1,
           },
@@ -861,7 +861,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         },
       );
       await prisma.expertProfile.update({
-        where: { id: host.consultantProfileId },
+        where: { id: host.expertProfileId },
         data: { verificationStatus: "REJECTED" },
       });
       const action = await failedEnding(host);

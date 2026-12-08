@@ -93,7 +93,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       status: "APPROVED",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
@@ -108,7 +108,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
 function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
     mentorship: {
@@ -116,7 +116,7 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
@@ -137,7 +137,7 @@ function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-001" },
+      webinarPlan: { expertProfileId: "cp-001" },
     },
     class: null,
   };
@@ -161,7 +161,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce-stranger",
         role: "LEARNER",
       },
@@ -189,7 +189,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce-stranger",
         role: "LEARNER",
       },
@@ -221,7 +221,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -284,7 +284,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -341,7 +341,7 @@ describe("Reschedule — 24-hour policy", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "user-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -390,7 +390,7 @@ describe("Reschedule — 24-hour policy", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -428,7 +428,7 @@ describe("Reschedule — Response shape", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -462,7 +462,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -482,7 +482,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -506,7 +506,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));

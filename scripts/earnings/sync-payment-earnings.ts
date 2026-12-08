@@ -321,8 +321,8 @@ function mapAppointmentType(type: AppointmentsType): AppointmentType {
       return "WEBINAR";
     case AppointmentsType.CLASS:
       return "CLASS";
-    case AppointmentsType.SUBSCRIPTION:
-      return "SUBSCRIPTION";
+    case AppointmentsType.MENTORSHIP:
+      return "MENTORSHIP";
     default:
       return "CONSULTATION"; // Default to consultation hold period
   }
@@ -384,14 +384,14 @@ async function syncPaymentEarningsUnlocked(
             consultation: {
               include: {
                 consultationPlan: {
-                  select: { consultantProfileId: true },
+                  select: { expertProfileId: true },
                 },
               },
             },
             mentorship: {
               include: {
                 mentorshipPlan: {
-                  select: { consultantProfileId: true },
+                  select: { expertProfileId: true },
                 },
               },
             },
@@ -400,7 +400,7 @@ async function syncPaymentEarningsUnlocked(
                 webinarPlan: {
                   select: {
                     id: true,
-                    consultantProfileId: true,
+                    expertProfileId: true,
                     organizationId: true,
                   },
                 },
@@ -411,7 +411,7 @@ async function syncPaymentEarningsUnlocked(
                 classPlan: {
                   select: {
                     id: true,
-                    consultantProfileId: true,
+                    expertProfileId: true,
                     organizationId: true,
                   },
                 },
@@ -468,10 +468,10 @@ async function syncPaymentEarningsUnlocked(
 
       const appointment = payment.appointment;
       const consultantProfileId =
-        appointment?.consultation?.consultationPlan?.consultantProfileId ||
-        appointment?.mentorship?.mentorshipPlan?.consultantProfileId ||
-        appointment?.webinar?.webinarPlan?.consultantProfileId ||
-        appointment?.class?.classPlan?.consultantProfileId;
+        appointment?.consultation?.consultationPlan?.expertProfileId ||
+        appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
+        appointment?.webinar?.webinarPlan?.expertProfileId ||
+        appointment?.class?.classPlan?.expertProfileId;
 
       // A webinar or class plan may be owned by an organisation with no
       // consultant; its seat settles to that organisation, as at capture.

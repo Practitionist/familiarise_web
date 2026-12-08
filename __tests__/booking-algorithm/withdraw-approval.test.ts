@@ -169,7 +169,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
     session.user = {
       id: "u-buyer",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
     db.consultation.findUnique.mockResolvedValue(

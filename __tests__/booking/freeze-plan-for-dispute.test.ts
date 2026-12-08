@@ -119,7 +119,7 @@ const session = (id: string, day: number) => ({
   id,
   startsAt: at(day),
   endsAt: new Date(at(day).getTime() + 3_600_000),
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
 });
 
 function frozenTx(world: {
@@ -225,7 +225,7 @@ it("leaves a mark of its start on the plan, so a verdict knows the plan was paus
   expect(writeMark).toHaveBeenCalledTimes(1);
   expect(writeMark).toHaveBeenCalledWith({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: "sub-1",
       appointmentId: "apt-1",
       organizationId: null,

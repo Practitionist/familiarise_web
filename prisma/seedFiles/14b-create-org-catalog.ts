@@ -36,9 +36,9 @@ export async function createOrgCatalog() {
         where: {
           role: "EXPERT",
           status: "ACTIVE",
-          consultantProfileId: { not: null },
+          expertProfileId: { not: null },
         },
-        select: { consultantProfileId: true },
+        select: { expertProfileId: true },
         take: 1,
       },
     },
@@ -52,7 +52,7 @@ export async function createOrgCatalog() {
 
   let created = 0;
   for (const [orgIndex, org] of hostOrgs.entries()) {
-    const consultantProfileId = org.memberships[0]?.consultantProfileId;
+    const consultantProfileId = org.memberships[0]?.expertProfileId;
     if (!consultantProfileId) {
       console.warn(`Org ${org.name} has no expert to deliver — skipping.`);
       continue;
@@ -60,7 +60,7 @@ export async function createOrgCatalog() {
 
     const common = {
       organizationId: org.id,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       priceCurrency: "INR" as const,
       language: "English",
       targetAudience: pick(TARGET_AUDIENCE_POOL, orgIndex),

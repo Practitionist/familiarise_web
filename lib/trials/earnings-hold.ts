@@ -20,7 +20,7 @@ export async function stampTrialEarningsHold(
   const holdUntil = computeHoldUntil({
     capturedAt: completedAt,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
   const waiting = { paymentId, holdUntil: null };
   await stampConsultantHolds(db, waiting, holdUntil);

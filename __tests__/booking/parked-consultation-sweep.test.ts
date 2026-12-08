@@ -100,7 +100,7 @@ function parkedRow(initiatorRole: "LEARNER" | "CONSULTANT") {
     requestedBy: { user: { id: "u-buyer", name: "Asha" } },
     consultationPlan: {
       title: "Career call",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       expertProfile: { user: { id: "u-expert", name: "Ravi" } },
     },
   };
@@ -175,7 +175,7 @@ describe("cancelAgedParkedConsultations", () => {
     expect(mockStrike).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         cause: "EXPERT_CANCEL",
         occurrenceIds: ["occ-1"],
       }),

@@ -104,8 +104,8 @@ export async function GET(
     // only the plan's author is told.
     const activeClients =
       request.nextUrl.searchParams.get("include") === "activeClients" &&
-      (await getSession())?.user?.consultantProfileId ===
-        subscriptionPlan.consultantProfileId
+      (await getSession())?.user?.expertProfileId ===
+        subscriptionPlan.expertProfileId
         ? await activeClientCount(prisma, subscriptionPlanId)
         : undefined;
 
@@ -244,7 +244,7 @@ export async function PUT(
       effectiveStatus === "PUBLISHED" && !publishing
         ? { refusal: null, warnings: [] }
         : await planPublishFeasibility(prisma, {
-            consultantProfileId: existingPlan.consultantProfileId,
+            expertProfileId: existingPlan.expertProfileId,
             sessionsPerWeek: cadence.terms.sessionsPerWeek,
             sessionMinutes: Math.round(
               cadence.terms.sessionDurationInHours * 60,
@@ -515,7 +515,7 @@ export async function DELETE(
       expertProfile: { userId: session.user.id },
     };
     const subscriptionPlan = await deleteUntouchedOffering(
-      "SUBSCRIPTION",
+      "MENTORSHIP",
       subscriptionPlanId,
       async (tx) => {
         const plan = await tx.mentorshipPlan.findFirst({
@@ -529,7 +529,7 @@ export async function DELETE(
         const { count } = await tx.mentorshipPlan.deleteMany({
           where: { ...ownedPlan, ...UNTOUCHED_SUBSCRIPTION_PLAN },
         });
-        if (count === 0) throw new OfferingInUseError("SUBSCRIPTION");
+        if (count === 0) throw new OfferingInUseError("MENTORSHIP");
         return plan;
       },
     );

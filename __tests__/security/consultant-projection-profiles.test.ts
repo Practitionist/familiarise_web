@@ -142,7 +142,7 @@ describe("profile sources use explicit projections", () => {
     const body = src.slice(start, src.indexOf("\n}\n", start));
     expect(start).toBeGreaterThan(-1);
     expect(body.match(/:\s*user\./g)).toHaveLength(3);
-    expect(body).toMatch(/consultantProfileId: user\.consultantProfileId/);
+    expect(body).toMatch(/expertProfileId: user\.expertProfileId/);
     expect(body).toMatch(/learnerProfileId: user\.learnerProfileId/);
   });
 

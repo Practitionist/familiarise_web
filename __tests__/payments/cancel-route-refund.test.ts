@@ -245,7 +245,7 @@ function consultationAppointment() {
       requestedById: CONSULTEE_PROFILE,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
@@ -259,7 +259,7 @@ function consultationAppointment() {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     consultationId: null,
     mentorshipId: "sub-1",
     consultation: null,
@@ -268,7 +268,7 @@ function subscriptionAppointment() {
       requestedById: CONSULTEE_PROFILE,
       mentorshipPlan: {
         title: "Monthly plan",
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
@@ -359,7 +359,7 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         name: "Ops",
         role: "ADMIN",
         twoFactorEnabled: true,
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     };
@@ -370,13 +370,13 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
+            expertProfileId: CONSULTANT_PROFILE,
             learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
+            expertProfileId: null,
             learnerProfileId: CONSULTEE_PROFILE,
           },
   };
@@ -877,7 +877,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-1",
         name: "Org Owner",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     });
@@ -915,7 +915,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-expert-1",
         name: "Org Expert",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     });
@@ -942,7 +942,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-3",
         name: "Org Owner",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     });
@@ -968,7 +968,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-2",
         name: "Pending Owner",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     });

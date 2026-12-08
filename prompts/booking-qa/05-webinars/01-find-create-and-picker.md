@@ -242,7 +242,7 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 
 **Steps:**
 
-1. As H2, POST a webinar with H3's `consultantProfileId`.
+1. As H2, POST a webinar with H3's `expertProfileId`.
 2. If a QA consultant without verification exists (check `ConsultantProfile` verification fields with SQL), POST as them.
 
 **Expect:** 1 → 403 "You do not have permission to create webinars for this consultant profile". 2 → 403 `{ error: "Verification required", message, verificationStatus }`.

@@ -114,7 +114,7 @@ function pairs(sessions: ClassSessionRow[]) {
 export function useClassSessionActions({
   appointmentId,
   classId,
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   sessions,
   role,
   unitLabel,
@@ -124,7 +124,7 @@ export function useClassSessionActions({
   /** The class, so the make-up picker counts its co-hosts' time. */
   classId: string | null;
   /** The host whose calendar labels make-up times. */
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   sessions: ClassSessionRow[];
   role: "consultant" | "consultee";
   /** The seat's per-session amount, e.g. "₹1,000"; null when unknown. */

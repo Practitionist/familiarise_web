@@ -172,7 +172,7 @@ async function persistVerifiedAccount(
 
   const existing = await prisma.payoutAccount.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       provider: PaymentGateway.RAZORPAY,
       accountNumberLast4,
       ifscCode: ifsc,
@@ -217,12 +217,12 @@ async function persistVerifiedAccount(
   // already holds it — otherwise a pending manual entry would keep payouts
   // blocked after the consultant had just proved a working account.
   const currentDefault = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: { isVerified: true },
   });
   const becomesDefault = !currentDefault?.isVerified;
   const data = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     provider: PaymentGateway.RAZORPAY,
     accountType: PayoutAccountType.BANK_ACCOUNT,
     accountHolderName: holderName,
@@ -249,7 +249,7 @@ async function persistVerifiedAccount(
       null,
     );
     await tx.payoutAccount.updateMany({
-      where: { consultantProfileId, isDefault: true },
+      where: { expertProfileId: consultantProfileId, isDefault: true },
       data: { isDefault: false },
     });
     const created = await tx.payoutAccount.create({
@@ -312,7 +312,7 @@ async function applyVerifiedFundAccountUpdate(params: {
   const consultantWhere: Prisma.PayoutAccountWhereInput = {
     isVerified: false,
     razorpayFundAccId: fundAccountId,
-    ...(referenceId ? { consultantProfileId: referenceId } : {}),
+    ...(referenceId ? { expertProfileId: referenceId } : {}),
   };
 
   // Verification keeps the holder name the payee typed; the bank's registered name is never written over it.
@@ -377,7 +377,7 @@ export async function handleFundAccountValidationWebhook(
   const vpaAddress = entity.fund_account?.vpa?.address;
   const referenceId =
     entity.reference_id ||
-    entity.notes?.consultantProfileId ||
+    entity.notes?.expertProfileId ||
     entity.notes?.organizationPayoutAccountId ||
     null;
 

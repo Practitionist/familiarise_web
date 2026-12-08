@@ -125,7 +125,7 @@ const ENGAGEMENT = {
   requestedBy: { user: { id: "learner-user", name: "Ada" } },
   appointment: {
     id: "appt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     payment: [
       {
@@ -283,7 +283,7 @@ const ban = (userId: string) =>
 const expertIsBanned = () =>
   mockUserFindUnique.mockResolvedValue({
     learnerProfileId: null,
-    consultantProfileId: "expert-profile",
+    expertProfileId: "expert-profile",
   });
 
 beforeEach(() => {
@@ -332,7 +332,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
   it("learner banned, same plan: the same ₹24,000", async () => {
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
-      consultantProfileId: null,
+      expertProfileId: null,
     });
     mockContext.mockResolvedValue(
       planContext({ delivered: 8, placedAhead: 2 }),
@@ -482,7 +482,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
   const learnerIsBanned = (seat: Partial<typeof mockSeat>) => {
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
-      consultantProfileId: null,
+      expertProfileId: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {
@@ -651,7 +651,7 @@ describe("a ban's transactions run under the allocation limits, not the 5-second
   it("the banned learner's seat release", async () => {
     mockUserFindUnique.mockResolvedValue({
       learnerProfileId: "learner-profile",
-      consultantProfileId: null,
+      expertProfileId: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {

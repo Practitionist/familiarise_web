@@ -67,7 +67,7 @@ export default async function OrgCatalogPage({
     ]);
 
   const experts = expertMemberships.map((m) => ({
-    consultantProfileId: m.consultantProfileId as string,
+    expertProfileId: m.expertProfileId as string,
     name: m.user.name ?? m.user.email,
     isVerified: m.expertProfile?.verificationStatus === "VERIFIED",
   }));
@@ -107,10 +107,10 @@ function readExperts(orgId: string) {
       organizationId: orgId,
       status: "ACTIVE",
       role: "EXPERT",
-      consultantProfileId: { not: null },
+      expertProfileId: { not: null },
     },
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: { select: { verificationStatus: true } },
       user: { select: { name: true, email: true } },
     },
@@ -130,7 +130,7 @@ async function readOrgPlans(orgId: string) {
   ]);
   return [
     ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...subscriptions.map((p) => ({ ...p, planType: "SUBSCRIPTION" as const })),
+    ...subscriptions.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
     ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
   ];

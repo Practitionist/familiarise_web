@@ -37,10 +37,7 @@ export async function readOneOnOnePlanList(searchParams: URLSearchParams) {
     page,
     limit,
     skip: (page - 1) * limit,
-    where: oneOnOnePlanListWhere(
-      consultantId,
-      viewer?.user?.consultantProfileId,
-    ),
+    where: oneOnOnePlanListWhere(consultantId, viewer?.user?.expertProfileId),
   };
 }
 
@@ -87,7 +84,7 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
 
   const read = await readJsonBody(request);
   if (read.error) return { ok: false as const, response: read.error };
-  const { consultantProfileId, ...planData } = read.body;
+  const { expertProfileId: consultantProfileId, ...planData } = read.body;
 
   if (!consultantProfileId) {
     return {
@@ -115,5 +112,5 @@ export async function openOneOnOnePlanCreate(request: NextRequest) {
       ),
     };
   }
-  return { ok: true as const, consultantProfileId, planData };
+  return { ok: true as const, expertProfileId: consultantProfileId, planData };
 }

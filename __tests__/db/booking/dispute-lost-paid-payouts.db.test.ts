@@ -38,7 +38,7 @@ async function seedCompletedPayout(
 ) {
   const payout = await prisma.expertPayout.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       provider: "RAZORPAY",
       providerPayoutId: `pout_dbtier_${randomUUID()}`,
       amount: BigInt(amountPaise),
@@ -56,7 +56,10 @@ async function seedCompletedPayout(
     payoutId: payout.id,
     postings: [
       {
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "CONSULTANT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "DEBIT",
         amountPaise,
       },
@@ -95,7 +98,7 @@ async function seedPlanPaidInTwoPayouts() {
     data: { gatewayPaymentId },
     select: { id: true },
   });
-  const consultantProfileId = host.consultantProfileId;
+  const consultantProfileId = host.expertProfileId;
   await postLedgerTxn(prisma, {
     idempotencyKey: `booking:${payment.id}`,
     kind: "BOOKING",
@@ -112,7 +115,10 @@ async function seedPlanPaidInTwoPayouts() {
         amountPaise: 150_000,
       },
       {
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "CONSULTANT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "CREDIT",
         amountPaise: 600_000,
       },
@@ -126,7 +132,7 @@ async function seedPlanPaidInTwoPayouts() {
   for (const [cycleOrdinal, earning] of EARNINGS.entries()) {
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         paymentId: payment.id,
         payoutId: cycleOrdinal < 2 ? firstPayoutId : secondPayoutId,
         grossAmount: BigInt(earning.grossPaise),
@@ -139,7 +145,7 @@ async function seedPlanPaidInTwoPayouts() {
     });
   }
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     paymentId: payment.id,
     gatewayPaymentId,
     firstPayoutId,
@@ -204,7 +210,7 @@ async function balancePaise(
   consultantProfileId: string,
 ) {
   const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind, consultantProfileId } },
+    where: { account: { kind, expertProfileId: consultantProfileId } },
     select: { direction: true, amountPaise: true },
   });
   return entries.reduce(
@@ -245,11 +251,11 @@ async function books(plan: PaidPlan, disputeId: string) {
     })),
     owedByExpertPaise: await balancePaise(
       "CONSULTANT_RECEIVABLE",
-      plan.consultantProfileId,
+      plan.expertProfileId,
     ),
     payableToExpertPaise: await balancePaise(
       "CONSULTANT_PAYABLE",
-      plan.consultantProfileId,
+      plan.expertProfileId,
     ),
   };
 }

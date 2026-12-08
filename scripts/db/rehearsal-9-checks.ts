@@ -1,7 +1,7 @@
 /**
  * The Supabase-specific checks of rehearsal 9, each a SQL read or probe over an open connection.
  * Every check takes a `Queryable`, so the database tier can run the same SQL on plain Postgres.
- * Doc: docs/prisma/03-sidecars-to-migrations-plan.md, section 9.
+ * Doc: docs/prisma/07-sidecars-to-migrations-plan.md, section 9.
  */
 
 export interface Queryable {
@@ -85,7 +85,7 @@ export const SQL = {
     WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f'
       AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
     ORDER BY p.proname`,
-  /** The three readings of runbook-cutover.md step 9, in one row. */
+  /** The three readings of runbook-cutover.md step 6, in one row. */
   timezone: `SELECT
       (SELECT array_agg(c) FROM pg_db_role_setting s CROSS JOIN LATERAL unnest(s.setconfig) AS c
         WHERE s.setrole = 0 AND s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
@@ -427,7 +427,7 @@ export async function searchPathCheck(db: Queryable): Promise<CheckResult> {
 
 const isUtc = (setting: string) => /^timezone=(utc|etc\/utc)$/i.test(setting);
 
-/** Runbook step 9's three readings: the database setting, the role's own setting, and the session. */
+/** Runbook step 6's three readings: the database setting, the role's own setting, and the session. */
 export async function timezoneChecks(db: Queryable): Promise<CheckResult[]> {
   const row = await one(db, SQL.timezone);
   const dbSetting = (row.database_setting as string[] | null) ?? [];
@@ -437,7 +437,7 @@ export async function timezoneChecks(db: Queryable): Promise<CheckResult[]> {
       "time zone: database setting",
       dbSetting.length === 1 && isUtc(dbSetting[0]) ? "pass" : "fail",
       dbSetting.length === 0
-        ? "unset: the owner has not run ALTER DATABASE postgres SET timezone TO 'UTC' (runbook-cutover.md step 9)"
+        ? "unset: the owner has not run ALTER DATABASE postgres SET timezone TO 'UTC' (runbook-cutover.md step 6)"
         : dbSetting.join(", "),
     ),
     result(

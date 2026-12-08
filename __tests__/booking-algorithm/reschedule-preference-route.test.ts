@@ -51,7 +51,7 @@ function consulteeSession() {
       id: "consultee-user",
       name: "John Doe",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "ce-001",
     },
   };
@@ -83,7 +83,7 @@ const SESSION_ROWS = [
 function subscriptionAppointment() {
   return {
     id: APPOINTMENT_ID,
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     occurrences: SESSION_ROWS,
     consultation: null,
@@ -92,7 +92,7 @@ function subscriptionAppointment() {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
@@ -157,7 +157,7 @@ function makeMockTx() {
 
 function post(body: Record<string, unknown>) {
   return new Request(
-    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=SUBSCRIPTION`,
+    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=MENTORSHIP`,
     {
       method: "POST",
       body: JSON.stringify(body),

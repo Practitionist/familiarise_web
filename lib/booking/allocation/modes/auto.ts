@@ -397,7 +397,7 @@ export async function autoAllocate(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       consulteeUserId,
     });
     const heldSlotStarts: string[] = [];
@@ -463,7 +463,7 @@ export async function autoAllocate(
           consulteeUserId,
           excludeOccurrenceIds: occurrenceIdsToExclude,
           // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           leadTimeMs,
         },
       );
@@ -689,7 +689,7 @@ export async function autoAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });

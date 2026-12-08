@@ -1,6 +1,6 @@
 /**
  * Where every `prisma/sql` statement lands in the cutover history, and a renderer for the
- * sidecar-derived migrations. Doc: docs/prisma/03-sidecars-to-migrations-plan.md.
+ * sidecar-derived migrations. Doc: docs/prisma/07-sidecars-to-migrations-plan.md.
  *
  * Usage: tsx scripts/db/cutover-migration-plan.ts <out-dir>   (writes <out-dir>/<folder>/migration.sql)
  */
@@ -170,7 +170,7 @@ export const CUTOVER_MIGRATIONS: PlannedMigration[] = [
 /** Files that become a cutover-day statement rather than a migration. */
 export const NOT_MIGRATED: Record<string, string> = {
   "database-settings.sql":
-    "The owner sets the database time zone to UTC before traffic (runbook-cutover.md step 9).",
+    "The owner sets the database time zone to UTC before traffic (runbook-cutover.md step 6).",
 };
 
 const REL = String.raw`(?:"?public"?\.)?"?(\w+)"?`;

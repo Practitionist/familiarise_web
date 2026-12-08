@@ -47,7 +47,7 @@ async function seedPlan(shape: {
       totalSessions: SESSIONS,
       sessionsPerWeek: 2,
       durationInMonths: 3,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const subscription = await prisma.mentorship.create({
@@ -67,7 +67,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;
@@ -82,7 +82,7 @@ async function seedPlan(shape: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
         ...(held ? { completedAt: startsAt } : {}),
       },
@@ -109,7 +109,7 @@ async function seedPlan(shape: {
   for (let cycleOrdinal = 0; cycleOrdinal < 12; cycleOrdinal += 1) {
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
         grossAmount: BigInt(PRICE / 12),
         platformFeePaise: BigInt(60_000),

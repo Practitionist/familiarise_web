@@ -387,7 +387,7 @@ erDiagram
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     SLOT_OF_APPOINTMENT {
@@ -668,7 +668,7 @@ erDiagram
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     CONSULTEE_PROFILE {
@@ -716,7 +716,7 @@ flowchart TD
     A["Appointment fetched\nwith all relations"] --> B{Which relation is non-null?}
 
     B -->|"appointment.consultation"| C["CONSULTATION path"]
-    B -->|"appointment.subscription"| D["SUBSCRIPTION path"]
+    B -->|"appointment.subscription"| D["MENTORSHIP path"]
     B -->|"appointment.webinar"| E["WEBINAR path"]
     B -->|"appointment.class"| F["CLASS path"]
 
@@ -1059,16 +1059,16 @@ For webinars and classes the organiser is read off the plan and every paid atten
 
 **Notification payload**:
 
-| Field             | Value                                                         | Source                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appointmentType` | `"CONSULTATION"`, `"SUBSCRIPTION"`, `"WEBINAR"`, or `"CLASS"` | `appointment.appointmentType`                                                                                                                      |
-| `consultantName`  | e.g., `"Bob Smith"` or `"Consultant"` (fallback)              | Extracted in Phase 1, with fallback                                                                                                                |
-| `consulteeName`   | e.g., `"Alice Johnson"` or `"Consultee"` (fallback)           | Extracted in Phase 1, with fallback                                                                                                                |
-| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)       | From consultation/subscription plan                                                                                                                |
-| `dateTime`        | ISO 8601 string or `undefined`                                | `appointmentOccurrences[0].startsAt`                                                                                                               |
-| `dashboardUrl`    | An org or personal appointments href                          | `notificationHref(appointment.organizationId, "appointments")` — both parties share one payload, so the href must suit either                      |
-| `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                    | From validated body                                                                                                                                |
-| `cancelledBy`     | `"consultant"`, `"consultee"`, or `"system"`                  | Three-way: the consultant's user ID, then the consultee's, then `system` for a platform or org actor and for group events, which have no consultee |
+| Field             | Value                                                       | Source                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appointmentType` | `"CONSULTATION"`, `"MENTORSHIP"`, `"WEBINAR"`, or `"CLASS"` | `appointment.appointmentType`                                                                                                                      |
+| `consultantName`  | e.g., `"Bob Smith"` or `"Consultant"` (fallback)            | Extracted in Phase 1, with fallback                                                                                                                |
+| `consulteeName`   | e.g., `"Alice Johnson"` or `"Consultee"` (fallback)         | Extracted in Phase 1, with fallback                                                                                                                |
+| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)     | From consultation/subscription plan                                                                                                                |
+| `dateTime`        | ISO 8601 string or `undefined`                              | `appointmentOccurrences[0].startsAt`                                                                                                               |
+| `dashboardUrl`    | An org or personal appointments href                        | `notificationHref(appointment.organizationId, "appointments")` — both parties share one payload, so the href must suit either                      |
+| `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                  | From validated body                                                                                                                                |
+| `cancelledBy`     | `"consultant"`, `"consultee"`, or `"system"`                | Three-way: the consultant's user ID, then the consultee's, then `system` for a platform or org actor and for group events, which have no consultee |
 
 **Why fire-and-forget**: The notification is a courtesy, not a critical operation. If Novu is down for 5 minutes, the cancellation should still succeed. The user can always check their dashboard. Making the notification blocking would mean a Novu outage causes cancellation failures, which would be unacceptable.
 
