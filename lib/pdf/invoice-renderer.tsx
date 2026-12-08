@@ -50,6 +50,11 @@ import {
   type StatutoryBuyer,
 } from "./statutory-document-frame";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
+import { GST_STANDARD_RATE_PERCENT } from "@/lib/compliance/gst";
+import {
+  numericStateCode,
+  STATE_NUMERIC_TO_NAME,
+} from "@/lib/compliance/state-codes";
 
 // The Devanagari face used by statutory documents is registered once in
 // ./statutory-document-frame. Re-exported here because that is where callers
@@ -229,6 +234,13 @@ const orgStyles = StyleSheet.create({
   irnValue: { fontSize: 9, fontFamily: "Courier" },
 });
 
+/** Rule 46(n): the place of supply as the state's name with its code. */
+function placeOfSupplyLabel(code: string): string {
+  const numeric = numericStateCode(null, code);
+  const name = numeric ? STATE_NUMERIC_TO_NAME[numeric] : undefined;
+  return name ? `${name} (${numeric})` : code;
+}
+
 function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
   const hasTax = data.igstPaise > 0 || data.cgstPaise > 0 || data.sgstPaise > 0;
   const statusColor: Record<OrgInvoiceStatus, string> = {
@@ -306,12 +318,12 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             )}
             {data.placeOfSupply && (
               <Text style={orgStyles.partyLine}>
-                Place of supply: {data.placeOfSupply}
+                Place of supply: {placeOfSupplyLabel(data.placeOfSupply)}
               </Text>
             )}
-            {data.reverseCharge && (
-              <Text style={orgStyles.partyLine}>Reverse charge: YES</Text>
-            )}
+            <Text style={orgStyles.partyLine}>
+              Reverse charge: {data.reverseCharge ? "Yes" : "No"}
+            </Text>
           </View>
         </View>
 
@@ -353,7 +365,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           </View>
           {hasTax && data.igstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>IGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                IGST @ {GST_STANDARD_RATE_PERCENT}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.igstPaise, data.displayCurrency)}
               </Text>
@@ -361,7 +375,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           )}
           {hasTax && data.cgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>CGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                CGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.cgstPaise, data.displayCurrency)}
               </Text>
@@ -369,7 +385,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           )}
           {hasTax && data.sgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>SGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                SGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
                 {formatMoneyIntl(data.sgstPaise, data.displayCurrency)}
               </Text>

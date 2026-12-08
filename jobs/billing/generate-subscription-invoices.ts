@@ -276,7 +276,9 @@ async function generateSubscriptionInvoices(
               sgstPaise: gst.sgstPaise,
               totalPaise: gst.totalPaise,
               hsnCode: gst.hsnCode,
-              placeOfSupply: gst.placeOfSupply,
+              // B2B place of supply is the buyer's state; unknown stays unknown, and the
+              // issue splits the heads once the state exists.
+              placeOfSupply: parties.buyerStateCode ? gst.placeOfSupply : null,
               reverseCharge: gst.reverseCharge,
               ...parties,
               lineItems: {

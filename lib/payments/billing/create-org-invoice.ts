@@ -1,4 +1,4 @@
-import type { Currency } from "@prisma/client";
+import type { Currency, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -27,6 +27,7 @@ import {
   assertIssuableParties,
   INVOICE_PARTIES_ORG_SELECT,
   invoiceParties,
+  type InvoiceParties,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
 import {
@@ -410,6 +411,65 @@ export async function notifyIssuedOrgInvoice(
 }
 
 /**
+ * The tax heads a draft issues with, checked against the issue-day parties:
+ * intra-state is CGST plus SGST, inter-state IGST. A draft raised before the
+ * buyer had a GST state carries no place of supply and is split now; a draft
+ * whose reviewed heads contradict the buyer's state is refused.
+ */
+function issueDayTaxHeads(
+  draft: {
+    placeOfSupply: string | null;
+    subtotalPaise: number;
+    igstPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    totalPaise: number;
+    hsnCode: string;
+  },
+  parties: InvoiceParties,
+  buyerCountry: "IN" | "US",
+): Pick<
+  Prisma.OrganizationInvoiceUncheckedUpdateManyInput,
+  "placeOfSupply" | "igstPaise" | "cgstPaise" | "sgstPaise"
+> {
+  const expected = deriveGstBreakdown({
+    subtotalPaise: draft.subtotalPaise,
+    taxPaise: draft.igstPaise + draft.cgstPaise + draft.sgstPaise,
+    supplierStateCode: parties.supplierStateCode,
+    buyerStateCode: parties.buyerStateCode,
+    buyerGstin: parties.buyerGstin,
+    buyerCountry,
+    hsnCode: draft.hsnCode,
+  });
+  const domestic = buyerCountry === "IN";
+  const sameHeads =
+    expected.totalPaise === draft.totalPaise &&
+    expected.igstPaise === draft.igstPaise &&
+    expected.cgstPaise === draft.cgstPaise &&
+    expected.sgstPaise === draft.sgstPaise;
+  const samePlace =
+    !domestic ||
+    numericStateCode(null, draft.placeOfSupply) === expected.placeOfSupply;
+  if (sameHeads && samePlace) return {};
+  if (
+    domestic &&
+    draft.placeOfSupply === null &&
+    expected.totalPaise === draft.totalPaise
+  ) {
+    return {
+      placeOfSupply: expected.placeOfSupply,
+      igstPaise: expected.igstPaise,
+      cgstPaise: expected.cgstPaise,
+      sgstPaise: expected.sgstPaise,
+    };
+  }
+  throw new OpsRefusal(
+    "INVOICE_BUYER_STATE_CHANGED",
+    "The tax on this draft no longer matches the organisation's GST state. Cancel the draft and raise a new invoice.",
+  );
+}
+
+/**
  * Issue a DRAFT org invoice, drawing a PO when one is given; an org that
  * requires a PO must name one unless the draft already drew it. The due date
  * keeps the draft's payment terms, counted from now.
@@ -437,7 +497,14 @@ export async function issueDraftOrgInvoice(
       createdAt: true,
       contractId: true,
       placeOfSupply: true,
-      organization: { select: { name: true, requiresPO: true } },
+      subtotalPaise: true,
+      igstPaise: true,
+      cgstPaise: true,
+      sgstPaise: true,
+      hsnCode: true,
+      organization: {
+        select: { name: true, requiresPO: true, dataResidencyRegion: true },
+      },
     },
   });
   if (!invoice) {
@@ -474,15 +541,11 @@ export async function issueDraftOrgInvoice(
 
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties);
-  // The draft's tax heads were derived for its place of supply; a buyer that has
-  // since moved state would issue with heads that contradict the copied state.
-  const draftState = numericStateCode(null, invoice.placeOfSupply);
-  if (draftState && draftState !== parties.buyerStateCode) {
-    throw new OpsRefusal(
-      "INVOICE_BUYER_STATE_CHANGED",
-      "The organisation's GST state changed after this draft was raised. Cancel the draft and raise a new invoice.",
-    );
-  }
+  const taxHeads = issueDayTaxHeads(
+    invoice,
+    parties,
+    orgBuyerCountry(invoice.organization),
+  );
 
   const issuedAt = new Date();
   if (drawNew && purchaseOrderId) {
@@ -513,7 +576,7 @@ export async function issueDraftOrgInvoice(
   await transitionOrgInvoice(tx, {
     where: { id: invoiceId, organizationId: orgId },
     to: "ISSUED",
-    data: { issuedAt, dueDate, purchaseOrderId, ...parties },
+    data: { issuedAt, dueDate, purchaseOrderId, ...parties, ...taxHeads },
     audit: {
       organizationId: orgId,
       actorMembershipId: args.actorMembershipId,

@@ -198,16 +198,24 @@ it("exactly one of two concurrent retries takes over a stale claim", async () =>
     post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
   ]);
 
+  // The loser either waits out the live claim (409) or replays the order the
+  // winner already stamped (200); either way one order is minted and named.
   expect(mockCreateOrder).toHaveBeenCalledTimes(1);
-  const served = answers.filter((a) => a.status < 300);
-  expect(served).toHaveLength(1);
-  expect(answers.find((a) => a.status >= 300)).toMatchObject({
-    status: 409,
-    body: { code: "TOPUP_IN_PROGRESS" },
-  });
-  const row = await prisma.walletTopUp.findFirstOrThrow({
+  const rows = await prisma.walletTopUp.findMany({
     where: { billingAccountId },
     select: { gatewayOrderId: true },
   });
-  expect(row.gatewayOrderId).toBe(served[0].body.razorpayOrderId);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].gatewayOrderId).toMatch(/^order_/);
+  const served = answers.filter((a) => a.status < 300);
+  expect(served.length).toBeGreaterThan(0);
+  for (const answer of served) {
+    expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
+  }
+  for (const answer of answers.filter((a) => a.status >= 300)) {
+    expect(answer).toMatchObject({
+      status: 409,
+      body: { code: "TOPUP_IN_PROGRESS" },
+    });
+  }
 }, 30_000);

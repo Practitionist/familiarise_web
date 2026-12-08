@@ -31,6 +31,7 @@ jest.mock("@/lib/payments/billing/org-invoice-journal", () => ({
   postInvoiceIssuedJournal: jest.fn(),
 }));
 jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
+  ...jest.requireActual("@/lib/payments/billing/create-org-invoice"),
   notifyIssuedOrgInvoice: jest.fn(),
 }));
 jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
@@ -52,8 +53,13 @@ const invoiceCreate = jest.fn(async ({ data }: { data: object }) => ({
   ...data,
 }));
 let taxRow: Record<string, string | null>;
+const invoiceUpdateMany = jest.fn(
+  async (_args: { data: Record<string, unknown> }) => ({ count: 1 }),
+);
+const invoiceFindFirst = jest.fn();
 const tx = {
   billingSubscription: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  orgAuditLog: { create: jest.fn() },
   // The organisation as the parties snapshot selects it.
   organization: {
     findUniqueOrThrow: jest.fn(async () => ({
@@ -61,7 +67,11 @@ const tx = {
       taxInfo: taxRow,
     })),
   },
-  organizationInvoice: { create: invoiceCreate },
+  organizationInvoice: {
+    create: invoiceCreate,
+    findFirst: invoiceFindFirst,
+    updateMany: invoiceUpdateMany,
+  },
 };
 const dueSub = {
   id: "sub-1",
@@ -95,6 +105,8 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import { runGenerateSubscriptionInvoices } from "@/jobs/billing/generate-subscription-invoices";
+import { issueDraftOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
+import type { Tx } from "@/lib/prisma";
 import { COMPANY_INFO } from "@/lib/company";
 
 runAsRegisteredPlatform();
@@ -165,4 +177,68 @@ it("holds a DRAFT and reports it once while the address is missing", async () =>
       message: expect.stringMatching(/^SUBSCRIPTION_ADDRESS_MISSING: 1 /),
     }),
   );
+});
+
+describe("a licence draft raised before the buyer had any GST state", () => {
+  const NO_STATE = {
+    legalName: null,
+    gstin: null,
+    gstStateCode: null,
+    registeredAddressLine1: null,
+    registeredAddressLine2: null,
+    registeredCity: null,
+    registeredPincode: null,
+  };
+  // The buyer later records a Haryana address: the supplier's own state.
+  const HARYANA = {
+    legalName: "Acme Haryana Pvt Ltd",
+    gstin: null,
+    gstStateCode: "06",
+    registeredAddressLine1: "Plot 4, Sector 18",
+    registeredAddressLine2: null,
+    registeredCity: "Gurugram",
+    registeredPincode: "122015",
+  };
+
+  async function draftFromJob() {
+    taxRow = NO_STATE;
+    await runGenerateSubscriptionInvoices({});
+    return invoiceCreate.mock.calls[0][0].data as Record<string, unknown>;
+  }
+
+  it("records no place of supply instead of the supplier's state", async () => {
+    const draft = await draftFromJob();
+    expect(draft).toMatchObject({ status: "DRAFT", placeOfSupply: null });
+  });
+
+  it("issues a ₹1 lakh Haryana-to-Haryana supply as ₹9,000 CGST and ₹9,000 SGST", async () => {
+    const draft = await draftFromJob();
+    invoiceFindFirst.mockResolvedValue({
+      ...draft,
+      id: "inv-1",
+      createdAt: new Date("2027-02-01T00:00:00Z"),
+      organization: {
+        name: "Acme",
+        requiresPO: false,
+        dataResidencyRegion: "IN",
+      },
+    });
+    taxRow = HARYANA;
+
+    await issueDraftOrgInvoice(tx as unknown as Tx, {
+      orgId: "org-wipro",
+      invoiceId: "inv-1",
+      purchaseOrderId: null,
+      actorMembershipId: "m-1",
+    });
+
+    expect(invoiceUpdateMany.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      placeOfSupply: "06",
+      igstPaise: 0,
+      cgstPaise: 900_000,
+      sgstPaise: 900_000,
+      buyerStateCode: "06",
+    });
+  });
 });

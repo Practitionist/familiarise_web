@@ -34,8 +34,28 @@ The cutover rebuilds and reseeds the database, so none of this needs a backfill:
 - **The usage-ledger CHECK is the product form, not `SIGN(price) IN (0, SIGN(engagements))`.** A credit-pool refund that lands after the sale's engagements are spent appends a row with zero engagements and a negative price (`reverseBookingUtilization`, the `paiseOnly` branch), and the spec's form would refuse that refund. The product form still refuses a price that moves against its engagement count.
 - **A never-issued invoice prints no PDF.** The PDF route refuses any invoice without `issuedAt` (a draft, or a draft later cancelled) with `INVOICE_NOT_ISSUED`, because it has no snapshot to print.
 - **The address fields are owner-only on the PATCH**, like `gstin` and the other tax fields: they are in no role's allow-list below `settings.ownerFields`.
-- **The tax heads come from the same read as the copied parties.** The licence-subscription job now derives GST inside its transaction from the snapshot's state and GSTIN, and the rollup and `createOrgInvoice` pass the snapshot's state. Issuing a draft whose place of supply no longer matches the buyer's state is refused with `INVOICE_BUYER_STATE_CHANGED` (409): the operator cancels the draft and raises a new one, rather than the issue silently recomputing amounts that were already reviewed.
+- **The tax heads come from the same read as the copied parties, and are checked again at issue.** The licence-subscription job derives GST inside its transaction from the snapshot's state and GSTIN, and the rollup and `createOrgInvoice` pass the snapshot's state. The issue step recomputes the heads from the issue-day snapshot before posting (see "Place of supply at issue" below).
 - **The invoice export route is unchanged.** It prints no party, so it reads none of the new columns.
+
+## Place of supply at issue (owner, 9 December 2026)
+
+For a supply of services between two places in India, the place of supply for a registered recipient is the recipient's location (IGST Act 2017, s.12(2)(a)). A supply is intra-State when the supplier's location and the place of supply are in the same State, and is taxed as CGST plus SGST; otherwise it is inter-State and taxed as IGST (IGST Act s.7(3) and s.8(1)). Rule 46(n) of the CGST Rules puts that place of supply, with the State's name, on the invoice.
+
+- **A draft raised before the buyer had any GST state records no place of supply.** The licence-subscription job used to store the supplier's own state as a placeholder beside provisional IGST. It now stores null, and the draft cannot be issued until the organisation has a complete address, state included.
+- **At issue, the heads are recomputed from the issue-day snapshot and validated before posting.** `issueDayTaxHeads` in `lib/payments/billing/create-org-invoice.ts` derives the heads for the snapshot's buyer state against the supplier's, keeping the draft's total tax.
+  - A draft with no place of supply is split there: for example, a ₹1,00,000 Haryana-to-Haryana licence fee drafted as ₹18,000 IGST issues as ₹9,000 CGST and ₹9,000 SGST.
+  - A draft whose place of supply was known and whose heads or state no longer match is refused with 409 `INVOICE_BUYER_STATE_CHANGED` (call 5): its amounts were reviewed, so the operator cancels it and raises a new invoice.
+- **Rejected:** always refusing with 409, including for a draft whose state was never known. That would block every licence invoice drafted before the buyer filled in its state, and the operator could not issue it without cancelling it first.
+
+Enforced by `__tests__/payments/org-invoice-snapshot.test.ts` (the real job, then the real issue helper) and `__tests__/enterprise/create-org-invoice-address.test.ts`.
+
+The B2B invoice PDF prints the other Rule 46 particulars the review found missing:
+
+- the rate beside each tax head (clause (l): IGST @ 18%, CGST @ 9%, SGST @ 9%);
+- the place of supply as the State's name with its code (clause (n));
+- whether tax is payable on reverse charge, "No" included (clause (p)).
+
+These are enforced by `__tests__/pdf/org-invoice-rule-46.test.tsx`.
 
 ## The owner's calls on the build (9 December 2026)
 

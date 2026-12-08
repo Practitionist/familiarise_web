@@ -69,7 +69,9 @@ export interface GstBreakdown {
   reason: GstReason;
 }
 
-const GST_RATE = 0.18; // 18% standard rate for SAC 999293, 998311 and 998399
+/** The standard rate for SAC 999293, 998311 and 998399; intra-state it splits into two equal halves. */
+export const GST_STANDARD_RATE_PERCENT = 18;
+const GST_RATE = GST_STANDARD_RATE_PERCENT / 100;
 
 /** An organisation's GST buyer country: domestic only when its data residency is India. */
 export function orgBuyerCountry(org: {

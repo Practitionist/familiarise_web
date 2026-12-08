@@ -172,7 +172,17 @@ describe("issueDraftOrgInvoice", () => {
     createdAt: new Date("2027-02-02T05:00:00Z"),
     contractId: null,
     placeOfSupply: "29",
-    organization: { name: "Wipro", requiresPO: false },
+    // Karnataka buyer, Haryana supplier: inter-state, IGST.
+    subtotalPaise: 10_000_000,
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+    hsnCode: "999293",
+    organization: {
+      name: "Wipro",
+      requiresPO: false,
+      dataResidencyRegion: "IN",
+    },
   };
 
   it("refuses to issue a draft while the address is missing", async () => {
