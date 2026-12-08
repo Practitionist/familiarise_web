@@ -112,7 +112,7 @@ describe("one party resolver", () => {
       .where;
     expect(where).toMatchObject({ id: "apt-1", deletedAt: null });
     expect(where.OR).toContainEqual({
-      trial: { consulteeProfile: { userId: "l" } },
+      trial: { learnerProfile: { userId: "l" } },
     });
   });
 });

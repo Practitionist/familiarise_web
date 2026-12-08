@@ -104,7 +104,7 @@ type AppointmentWithTrial = TAppointment & {
     id?: string;
     status?: string | null;
     subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
@@ -128,7 +128,7 @@ export const getConsumeeName = (
         appointment.subscription?.requestedBy?.user?.name ?? "Unknown User"
       );
     case "TRIAL":
-      return appt.trial?.consulteeProfile?.user?.name ?? "Unknown User";
+      return appt.trial?.learnerProfile?.user?.name ?? "Unknown User";
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
       if (
@@ -175,9 +175,7 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
         "/placeholder-user.jpg"
       );
     case "TRIAL":
-      return (
-        appt.trial?.consulteeProfile?.user?.image ?? "/placeholder-user.jpg"
-      );
+      return appt.trial?.learnerProfile?.user?.image ?? "/placeholder-user.jpg";
     case "WEBINAR":
       // For webinars, show the consultant (host) image
       return (

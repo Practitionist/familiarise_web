@@ -56,7 +56,7 @@ export type PaymentWithUser = MoneyAsNumber<
   Prisma.PaymentGetPayload<{
     include: {
       user: {
-        include: { consulteeProfile: true };
+        include: { learnerProfile: true };
       };
     };
   }>

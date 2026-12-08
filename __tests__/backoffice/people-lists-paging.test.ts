@@ -159,7 +159,7 @@ const ROWS: Record<string, unknown[]> = {
           image: null,
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         id: "ce-1",
         user: { name: "Priya Anderson", image: null },
       },

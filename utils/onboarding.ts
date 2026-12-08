@@ -232,12 +232,12 @@ export const OnboardingDataSchema = z.discriminatedUnion("role", [
   OnboardingSubmitBaseSchema.extend({
     role: z.literal(UserRole.CONSULTANT),
     consultantProfile: ConsultantProfileCreateObjectSchema,
-    consulteeProfile: z.undefined().optional(),
+    learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
     role: z.literal(UserRole.CONSULTEE),
     consultantProfile: z.undefined().optional(),
-    consulteeProfile: ConsulteeProfileCreateObjectSchema,
+    learnerProfile: ConsulteeProfileCreateObjectSchema,
   }),
 ]);
 
@@ -480,7 +480,7 @@ export function transformOnboardingFormToServerData(
         ...base,
         role: UserRole.CONSULTANT,
         consultantProfile: { create: buildConsultantServerProfile(formData) },
-        consulteeProfile: undefined,
+        learnerProfile: undefined,
       };
 
     case UserRole.CONSULTEE:
@@ -488,7 +488,7 @@ export function transformOnboardingFormToServerData(
         ...base,
         role: UserRole.CONSULTEE,
         consultantProfile: undefined,
-        consulteeProfile: {
+        learnerProfile: {
           create: {
             aboutMe: formData.aboutMe,
             preferredLanguage: formData.preferredLanguage,

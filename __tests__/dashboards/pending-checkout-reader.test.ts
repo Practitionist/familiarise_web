@@ -33,7 +33,7 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   discountCode: null,
   creditUsages: [],
   legs: [],
-  user: { id: "user-owner", consulteeProfile: { id: "ce-owner" } },
+  user: { id: "user-owner", learnerProfile: { id: "ce-owner" } },
   appointment: null,
   ...overrides,
 });
