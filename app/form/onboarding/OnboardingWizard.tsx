@@ -1023,9 +1023,7 @@ export function OnboardingWizard({
         finalData.role === "CONSULTEE" &&
         result.user.learnerProfileId
       ) {
-        router.replace(
-          `/dashboard/consultee/${String(result.user.learnerProfileId)}`,
-        );
+        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }
