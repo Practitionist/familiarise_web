@@ -128,7 +128,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
       ...meeting,
     },
     appointment: {
-      subscriptionId: null,
+      mentorshipId: null,
       participants: [{ userId: "priya", createdAt: at(-600) }],
       organizationId: null,
       consultation: {
@@ -180,7 +180,7 @@ describe("the predicates", () => {
     ).toBe(false);
     expect(
       matchesWhere(
-        { ...open, appointment: { subscriptionId: "sub-1" } },
+        { ...open, appointment: { mentorshipId: "sub-1" } },
         UNCONFIRMED_LEARNER_ABSENT,
       ),
     ).toBe(true);
@@ -309,7 +309,7 @@ describe("the window-close pass", () => {
           completionStatus: "VOIDED",
           outcome: "HOST_ABSENT",
           appointment: {
-            subscriptionId: null,
+            mentorshipId: null,
             participants: [{ userId: "priya", createdAt: at(-600) }],
             consultation: null,
             mentorship: null,

@@ -213,7 +213,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
       body: JSON.stringify({
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         slot: {
           startsAt: startsAt.toISOString(),
           endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),

@@ -42,7 +42,7 @@ describe("estimateStreamVideoUsage", () => {
           endsAt: new Date("2026-10-02T11:00:00.000Z"),
           appointment: {
             consultationId: "cons-1",
-            subscriptionId: null,
+            mentorshipId: null,
             webinarId: null,
             classId: null,
           },
@@ -56,7 +56,7 @@ describe("estimateStreamVideoUsage", () => {
           endsAt: new Date("2026-10-03T15:30:00.000Z"),
           appointment: {
             consultationId: null,
-            subscriptionId: null,
+            mentorshipId: null,
             webinarId: "web-1",
             classId: null,
           },
@@ -78,7 +78,7 @@ describe("estimateStreamVideoUsage", () => {
             appointment: {
               select: {
                 consultationId: true,
-                subscriptionId: true,
+                mentorshipId: true,
                 webinarId: true,
                 classId: true,
               },
@@ -110,7 +110,7 @@ describe("estimateStreamVideoUsage", () => {
           endsAt: new Date("2026-10-05T11:00:00.000Z"),
           appointment: {
             consultationId: null,
-            subscriptionId: "sub-1",
+            mentorshipId: "sub-1",
             webinarId: null,
             classId: null,
           },
@@ -125,7 +125,7 @@ describe("estimateStreamVideoUsage", () => {
           endsAt: new Date("2026-10-06T10:45:00.000Z"),
           appointment: {
             consultationId: null,
-            subscriptionId: null,
+            mentorshipId: null,
             webinarId: null,
             classId: "cls-1",
           },
@@ -140,7 +140,7 @@ describe("estimateStreamVideoUsage", () => {
           endsAt: null,
           appointment: {
             consultationId: "cons-2",
-            subscriptionId: null,
+            mentorshipId: null,
             webinarId: null,
             classId: null,
           },

@@ -96,7 +96,7 @@ export async function closeCreditReturnWithoutCredit(
     message: `Credit plan payment ${input.paymentId}: no credit owed; earnings released`,
     context: {
       paymentId: input.paymentId,
-      subscriptionId: plan.id,
+      mentorshipId: plan.id,
       initiatedByUserId: input.initiatedByUserId,
       reason: input.reason,
       stamped,

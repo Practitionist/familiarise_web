@@ -55,7 +55,7 @@ function NeedsNewTimeNote({
   role: AppointmentActionAdapter["role"];
 }) {
   const requestId =
-    vm.raw.appointment?.consultationId ?? vm.raw.appointment?.subscriptionId;
+    vm.raw.appointment?.consultationId ?? vm.raw.appointment?.mentorshipId;
   if (role === "consultant" && isApprovedStatus(vm.status) && requestId) {
     return (
       <>

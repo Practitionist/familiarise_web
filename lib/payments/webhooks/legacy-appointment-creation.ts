@@ -262,7 +262,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
 
   const subscription = await tx.mentorship.create({
     data: {
-      subscriptionPlanId: data.planId,
+      mentorshipPlanId: data.planId,
       status: AppointmentStatus.PENDING,
       requestedById: data.learnerProfileId,
       requestNotes: data.notes,
@@ -277,7 +277,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   const wrapper = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      mentorshipId: subscription.id,
     },
     include: {
       occurrences: true,

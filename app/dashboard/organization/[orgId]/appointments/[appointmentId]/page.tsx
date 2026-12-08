@@ -217,7 +217,7 @@ export default async function OrgAppointmentDetailPage({
           {
             organizationId: appointment.organizationId,
             consultationId: appointment.consultation?.id ?? null,
-            subscriptionId: appointment.mentorship?.id ?? null,
+            mentorshipId: appointment.mentorship?.id ?? null,
           },
           orgId,
         )

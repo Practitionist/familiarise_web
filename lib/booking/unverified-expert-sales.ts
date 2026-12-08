@@ -349,7 +349,7 @@ async function declineOpenRequests(
         ctx.tx,
         kind === "consultation"
           ? { consultationId: row.id }
-          : { subscriptionId: row.id },
+          : { mentorshipId: row.id },
         ctx.actorUserId,
       ),
     );

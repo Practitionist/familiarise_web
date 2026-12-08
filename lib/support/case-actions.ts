@@ -421,7 +421,7 @@ async function casePlanRefund(
       appointmentId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      appointment: { subscriptionId: { not: null } },
+      appointment: { mentorshipId: { not: null } },
     },
     select: { id: true, amountPaise: true, paymentIntent: true },
   });

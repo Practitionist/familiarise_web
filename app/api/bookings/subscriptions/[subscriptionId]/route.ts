@@ -364,7 +364,7 @@ export async function PATCH(
             }
             await assertNotBeingMoved(
               tx,
-              { subscriptionId },
+              { mentorshipId: subscriptionId },
               status === AppointmentStatus.REJECTED ? "decline" : "approve",
             );
             // #836 — allowed-from guard rides the WHERE; the idempotency
@@ -383,7 +383,7 @@ export async function PATCH(
               status === AppointmentStatus.REJECTED
                 ? await releaseDeclinedRequestHold(
                     tx,
-                    { subscriptionId },
+                    { mentorshipId: subscriptionId },
                     session.user.id,
                   )
                 : null;
@@ -565,7 +565,7 @@ export async function PATCH(
             );
             streamLogger.info(
               "Stream DM channel ensured on subscription approval",
-              { subscriptionId: subData.id, organizationId: dmOrgId },
+              { mentorshipId: subData.id, organizationId: dmOrgId },
             );
           }
         } catch (channelError) {
@@ -578,7 +578,7 @@ export async function PATCH(
           streamLogger.error(
             "Auto-channel creation failed on subscription approval",
             channelError,
-            { subscriptionId },
+            { mentorshipId: subscriptionId },
           );
         }
       }

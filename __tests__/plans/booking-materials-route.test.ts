@@ -102,7 +102,7 @@ beforeEach(() => {
         }
       : {
           consultation: null,
-          mentorship: { subscriptionPlanId: "sub-plan" },
+          mentorship: { mentorshipPlanId: "sub-plan" },
           trial: null,
           webinar: null,
           class: null,

@@ -39,7 +39,7 @@ async function ensureChannelsForBuyers(args: {
   dmOrgId: string | null;
   buyerIds: string[];
   consultationId?: string;
-  subscriptionId?: string;
+  mentorshipId?: string;
   webinarId?: string;
   classId?: string;
 }): Promise<"unmatched" | "incomplete" | "ensured"> {
@@ -50,7 +50,7 @@ async function ensureChannelsForBuyers(args: {
     dmOrgId,
     buyerIds,
     consultationId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     webinarId,
     classId,
   } = args;
@@ -259,7 +259,7 @@ export async function ensureChannelsForAppointment(
     dmOrgId,
     buyerIds,
     consultationId: appointment.consultation?.id,
-    subscriptionId: appointment.mentorship?.id,
+    mentorshipId: appointment.mentorship?.id,
     webinarId: appointment.webinar?.id,
     classId: appointment.class?.id,
   });

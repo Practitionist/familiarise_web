@@ -26,7 +26,7 @@ import {
   parsePatchDays,
 } from "@/lib/scheduling/availability-contract";
 import { settleAvailabilityWrite } from "@/lib/scheduling/uncovered-upcoming";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 
 /**
  * The tail every weekly-slot edit shares: reject an overlap, stamp the
@@ -211,6 +211,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
     const weeklySlot = await prisma.availabilityWindowWeekly.findUnique({
       where: { id: id },
       include: {

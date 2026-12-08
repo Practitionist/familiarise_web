@@ -32,7 +32,7 @@ import { GET } from "../../app/api/scheduling/availability-with-allocation/[cons
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const NOW = new Date("2026-09-07T09:50:00.000Z");
 const HALF_HOUR = 30 * 60 * 1000;
@@ -229,7 +229,7 @@ describe("orphan cells", () => {
 });
 
 describe("quota overlay", () => {
-  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&subscriptionId=sub-1`;
+  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&mentorshipId=sub-1`;
 
   const occurrence = (
     startsAt: string,

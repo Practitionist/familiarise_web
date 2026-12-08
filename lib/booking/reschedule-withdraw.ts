@@ -58,7 +58,7 @@ export type WithdrawableRequest = {
   initiatorRole: RescheduleInitiatorRole;
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     organizationId: string | null;
     consultation: {
       requestedBy: { userId: string };
@@ -155,7 +155,7 @@ export async function withdrawRescheduleRequest(args: {
       appointment: {
         select: {
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
         },
       },
     },

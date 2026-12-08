@@ -58,7 +58,7 @@ export async function handleSubscriptionCheckout(
   // #1743 — exclude the priorSubscription being explicitly renewed.
   const liveRows = await tx.mentorship.findMany({
     where: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: learnerProfileId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
@@ -125,7 +125,7 @@ export async function handleSubscriptionCheckout(
   try {
     subscription = await tx.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         status: AppointmentStatus.PENDING, // Always PENDING until consultant allocates slots
         requestedById: learnerProfileId,
         requestNotes: data.notes,
@@ -137,11 +137,12 @@ export async function handleSubscriptionCheckout(
         // #1766 — the entitlement, cadence and length are frozen at purchase.
         ...terms,
         ...(priorSubscription
-          ? { renewedFromSubscriptionId: priorSubscription.id }
+          ? { renewedFromMentorshipId: priorSubscription.id }
           : {}),
       },
     });
   } catch (createErr) {
+    // Postgres names the column, which the field maps to as renewedFromSubscriptionId.
     if (
       isUniqueViolationOn(createErr, "renewedFromSubscriptionId") ||
       isUniqueViolationOn(createErr, "renewsSubscriptionId")
@@ -163,7 +164,7 @@ export async function handleSubscriptionCheckout(
   const appointment = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      mentorshipId: subscription.id,
       organizationId,
       // #1499 — the placeholder carries the money, so it must carry the terms too:
       // the sessions allocated later inherit this row's policy, and `cancellation-

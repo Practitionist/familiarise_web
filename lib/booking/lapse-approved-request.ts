@@ -143,8 +143,7 @@ export async function lapseApprovedRequest(
     throw error;
   }
 
-  const rel =
-    args.kind === "consultation" ? "consultationId" : "subscriptionId";
+  const rel = args.kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointment = await tx.appointment.findFirst({
     where: { [rel]: args.id, deletedAt: null },
     select: { id: true },

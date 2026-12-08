@@ -131,7 +131,7 @@ export async function POST(
       // conflicts or double-counted against weekly/total limits.
       const excludeOccurrenceIds = await findTentativeOccurrenceIdsForEvent(
         prisma,
-        { subscriptionId },
+        { mentorshipId: subscriptionId },
       );
       const consulteeUserId = subscription.requestedBy?.user?.id;
 

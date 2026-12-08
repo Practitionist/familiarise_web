@@ -150,7 +150,7 @@ const slot = (hostLeaves: number): OutcomeSlot => {
     },
     appointment: {
       organizationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       consultationId: null,
       classId: null,
       webinarId: null,
@@ -324,7 +324,7 @@ it.each([
     const group = slot(60);
     group.appointment = {
       ...group.appointment,
-      subscriptionId: null,
+      mentorshipId: null,
       classId: "cls-1",
     } as OutcomeSlot["appointment"];
     await decideSlotOutcome(group, {

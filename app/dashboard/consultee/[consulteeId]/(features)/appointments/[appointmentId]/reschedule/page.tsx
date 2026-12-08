@@ -201,7 +201,7 @@ export default async function RescheduleAppointmentPage({
           backHref={backHref}
           settled={await bookingSettled(prisma, {
             consultationId: detail.appointment.consultation?.id,
-            subscriptionId: detail.appointment.mentorship?.id,
+            mentorshipId: detail.appointment.mentorship?.id,
           })}
         />
       )}

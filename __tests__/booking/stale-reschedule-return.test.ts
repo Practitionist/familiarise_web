@@ -176,7 +176,7 @@ it("returns a stale released session to the plan and tells both parties", async 
     expect.objectContaining({
       category: "BOOKING",
       context: expect.objectContaining({
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         released: 1,
       }),
     }),

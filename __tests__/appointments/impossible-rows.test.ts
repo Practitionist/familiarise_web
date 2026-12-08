@@ -85,7 +85,7 @@ const consultantRows = [
   {
     id: "appt-awaiting",
     appointmentType: "SUBSCRIPTION",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     occurrences: [],
     mentorship: {
       status: "APPROVED",

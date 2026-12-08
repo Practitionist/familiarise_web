@@ -217,9 +217,9 @@ export async function POST(
 
     let eventType: EventType | null = null;
     if (open.appointment?.consultationId) eventType = "consultation";
-    else if (open.appointment?.subscriptionId) eventType = "subscription";
+    else if (open.appointment?.mentorshipId) eventType = "subscription";
     const eventId =
-      open.appointment?.consultationId ?? open.appointment?.subscriptionId;
+      open.appointment?.consultationId ?? open.appointment?.mentorshipId;
     if (!eventType || !eventId) {
       return NextResponse.json(
         { error: "This booking type cannot accept proposals." },

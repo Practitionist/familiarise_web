@@ -352,13 +352,15 @@ export async function PUT(
       // If subscriptionContents is provided, delete existing and create new ones
       if (subscriptionContents !== undefined) {
         await tx.mentorshipContent.deleteMany({
-          where: { subscriptionPlanId },
+          where: { mentorshipPlanId: subscriptionPlanId },
         });
       }
       // A sold plan keeps the unit it was sold in; a new unit is a new plan.
       if (
         unitSwitch &&
-        (await tx.mentorship.count({ where: { subscriptionPlanId } })) > 0
+        (await tx.mentorship.count({
+          where: { mentorshipPlanId: subscriptionPlanId },
+        })) > 0
       )
         throw new PlanLengthUnitLockedError();
       if (derived) await freezeSoldTerms(tx, subscriptionPlanId);

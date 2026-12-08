@@ -284,7 +284,7 @@ async function requestReschedule(
       select: {
         organizationId: true,
         consultationId: true,
-        subscriptionId: true,
+        mentorshipId: true,
         consultation: {
           select: { consultationPlan: { select: { organizationId: true } } },
         },
@@ -599,7 +599,7 @@ async function requestReschedule(
             !proposedSlots?.length ||
             (await bookingSettled(tx, {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.mentorship?.id,
+              mentorshipId: appointment.mentorship?.id,
             }));
           if (
             proposedSlots?.some((s) =>
@@ -1019,7 +1019,7 @@ async function requestReschedule(
             // The parent ids the post-commit proposal read needs; appointment is only in scope here.
             logContext: {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.mentorship?.id,
+              mentorshipId: appointment.mentorship?.id,
               trialId: appointment.trial?.id,
             },
             rescheduleRequestId,
@@ -1092,10 +1092,10 @@ async function requestReschedule(
         : null;
       const proposalTarget =
         proposal ??
-        (result.logContext.subscriptionId
+        (result.logContext.mentorshipId
           ? {
               type: "subscription" as const,
-              id: result.logContext.subscriptionId,
+              id: result.logContext.mentorshipId,
             }
           : null);
 

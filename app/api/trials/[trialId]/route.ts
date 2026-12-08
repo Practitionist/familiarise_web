@@ -236,7 +236,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { status: 400 },
       );
     }
-    const { status, notes, subscriptionId } = parseResult.data;
+    const { status, notes, mentorshipId: subscriptionId } = parseResult.data;
 
     // Fetch the existing trial session
     const existingTrial = await prisma.trial.findUnique({
@@ -441,7 +441,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               existingTrial.expertProfile.user.name || "Consultant",
             consulteeName: existingTrial.learnerProfile.user.name || "User",
             planTitle: existingTrial.mentorshipPlan.title,
-            subscriptionPlanId: existingTrial.mentorshipPlan.id,
+            mentorshipPlanId: existingTrial.mentorshipPlan.id,
             dashboardUrl: goHref("auto", "appointments"),
           });
           await flushNotificationsAfter(
@@ -512,7 +512,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           where: { id: subscriptionId },
           select: {
             id: true,
-            subscriptionPlanId: true,
+            mentorshipPlanId: true,
             requestedById: true,
             status: true,
           },
@@ -525,9 +525,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           );
         }
 
-        if (
-          subscription.subscriptionPlanId !== existingTrial.subscriptionPlanId
-        ) {
+        if (subscription.mentorshipPlanId !== existingTrial.mentorshipPlanId) {
           return NextResponse.json(
             {
               error: "Subscription must belong to the same plan as the trial",

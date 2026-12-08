@@ -67,7 +67,7 @@ const openOrder = (amount: number, discountCodeId: string | null = null) => ({
       schedulingPeriodStartsAt: openedAt,
       schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
       createdAt: openedAt,
-      renewedFromSubscriptionId: null,
+      renewedFromMentorshipId: null,
     },
     participants: [],
   },

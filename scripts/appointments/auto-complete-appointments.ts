@@ -1069,7 +1069,7 @@ async function completeTrials(
             trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
           consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
           planTitle: trial.mentorshipPlan.title,
-          subscriptionPlanId: trial.subscriptionPlanId,
+          mentorshipPlanId: trial.mentorshipPlanId,
           startsAt: lastSlot?.startsAt ?? null,
           dashboardUrl: notificationHref(
             trial.appointment?.organizationId,
@@ -1218,7 +1218,7 @@ async function decideOneSlot(
     settleDeadlineAt: run.settleDeadlineAt,
     stream: run.stream,
   });
-  if (tallyDecision(run.tally, decision) && slot.appointment.subscriptionId) {
+  if (tallyDecision(run.tally, decision) && slot.appointment.mentorshipId) {
     settle.wrappers.add(slot.appointmentId);
   }
   if (decision.kind === "written" && decision.moved) {
