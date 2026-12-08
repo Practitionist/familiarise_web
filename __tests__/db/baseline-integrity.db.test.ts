@@ -11,6 +11,8 @@ import {
   supportRetainedHistoryCount,
 } from "../../lib/support/erasure";
 import { seedHost } from "./booking/harness";
+import { seedWalletMember } from "./booking/harness-overage";
+import { inRolledBackTransaction } from "./rollback-harness";
 import { seedCase, seedUser } from "./seed";
 
 const RESTRICT = [
@@ -158,5 +160,43 @@ describe("PlanFaq_single_plan_fk_check", () => {
     await expect(
       faq({ classPlanId: classPlan.id, webinarPlanId: webinarPlan.id }),
     ).rejects.toThrow(/PlanFaq_single_plan_fk_check/);
+  });
+});
+
+describe("credit_pool_config_pricing_sane", () => {
+  it("takes a budget of whole credits and refuses anything else, on insert and on update", async () => {
+    const { userId } = await seedUser();
+    const { orgId } = await seedWalletMember(userId, 0);
+    const { programId } = await prisma.creditPoolConfig.findFirstOrThrow({
+      where: { program: { contract: { organizationId: orgId } } },
+      select: { programId: true },
+    });
+
+    const outcome = await inRolledBackTransaction(async (tx) => {
+      const tried: Record<number, "accepted" | "refused"> = {};
+      for (const creditBudgetPaise of [1, 99, 150, 100, 300]) {
+        await tx.$executeRawUnsafe("SAVEPOINT budget");
+        try {
+          await tx.creditPoolConfig.update({
+            where: { programId },
+            data: { creditBudgetPaise },
+          });
+          tried[creditBudgetPaise] = "accepted";
+        } catch (error) {
+          expect(String(error)).toMatch(/credit_pool_config_pricing_sane/);
+          tried[creditBudgetPaise] = "refused";
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT budget");
+        }
+      }
+      return tried;
+    });
+
+    expect(outcome).toEqual({
+      1: "refused",
+      99: "refused",
+      150: "refused",
+      100: "accepted",
+      300: "accepted",
+    });
   });
 });

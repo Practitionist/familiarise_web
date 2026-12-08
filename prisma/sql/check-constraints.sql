@@ -1355,12 +1355,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS "organization_earnings_split_key"
   NULLS NOT DISTINCT;
 
 -- SPLIT
--- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane).
+-- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane). The budget is whole credits, at least one.
 ALTER TABLE "CreditPoolConfig" DROP CONSTRAINT IF EXISTS "credit_pool_config_pricing_sane";
 -- SPLIT
 ALTER TABLE "CreditPoolConfig" ADD CONSTRAINT "credit_pool_config_pricing_sane"
   CHECK (
-    "creditBudgetPaise" > 0
+    "creditBudgetPaise" >= 100 AND "creditBudgetPaise" % 100 = 0
     AND ("overageSurchargeBps" IS NULL OR ("overageSurchargeBps" >= 0 AND "overageSurchargeBps" <= 10000))
     AND ("maxOveragePerCyclePaise" IS NULL OR "maxOveragePerCyclePaise" > 0)
     AND ("priceCapPerEngagementPaise" IS NULL OR "priceCapPerEngagementPaise" > 0)
