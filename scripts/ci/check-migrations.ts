@@ -49,6 +49,13 @@ function skipDollar(sql: string, i: number): number {
  * whitespace collapsed. Splits on a `;` outside quotes and dollar-quoted bodies only.
  */
 export function splitStatements(sql: string): string[] {
+  return rawStatements(sql)
+    .map(normalise)
+    .filter((s) => s.length > 0);
+}
+
+/** The statements as written, comments outside bodies removed, without their `;`. */
+export function rawStatements(sql: string): string[] {
   const text = stripSqlComments(sql);
   const out: string[] = [];
   let start = 0;
@@ -69,7 +76,7 @@ export function splitStatements(sql: string): string[] {
     }
   }
   out.push(text.slice(start));
-  return out.map(normalise).filter((s) => s.length > 0);
+  return out.filter((s) => s.trim().length > 0);
 }
 
 /** Index just past the string literal opened at `i`; `''` is a quote, and so is `\'` in an E'' string. */
