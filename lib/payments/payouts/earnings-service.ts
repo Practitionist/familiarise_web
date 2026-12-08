@@ -78,10 +78,10 @@ interface OrgEarningsSplit {
   rateCardIdApplied: string | null;
   platformBps: number;
   orgBps: number;
-  consultantBps: number;
+  expertBps: number;
   platformFeePaise: number; // in paise
   orgShare: number; // in paise (org retains this)
-  consultantSharePaise: number; // in paise (goes to consultant, or 0 if internal)
+  expertSharePaise: number; // in paise (goes to consultant, or 0 if internal)
   payoutRecipient: "SELF" | "ORGANIZATION";
 }
 
@@ -146,7 +146,7 @@ export interface PartySettlement {
   grossSlicePaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   orgSplit: OrgEarningsSplit | null;
 }
 
@@ -415,11 +415,7 @@ async function resolveOrgSplit(
 
   // Integer paise × basis-point math, no float drift.
   const platformFeePaise = prorate(grossAmount, resolved.platformBps, 10_000);
-  const consultantSharePaise = prorate(
-    grossAmount,
-    resolved.consultantBps,
-    10_000,
-  );
+  const consultantSharePaise = prorate(grossAmount, resolved.expertBps, 10_000);
   const orgShare = grossAmount - platformFeePaise - consultantSharePaise;
 
   const base = {
@@ -427,7 +423,7 @@ async function resolveOrgSplit(
     rateCardIdApplied: resolved.rateCardId,
     platformBps: resolved.platformBps,
     orgBps: resolved.orgBps,
-    consultantBps: resolved.consultantBps,
+    expertBps: resolved.expertBps,
     payoutRecipient,
   };
 
@@ -436,30 +432,30 @@ async function resolveOrgSplit(
     // persisted bps say so too (#1584 P1-EC01 — the snapshot was self-inconsistent).
     return {
       ...base,
-      orgBps: base.orgBps + base.consultantBps,
-      consultantBps: 0,
+      orgBps: base.orgBps + base.expertBps,
+      expertBps: 0,
       platformFeePaise,
       orgShare: grossAmount - platformFeePaise,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
     };
   }
 
   if (orgShare < 0) {
     reportSentryError(
       new Error(
-        `[Earnings] Negative orgShare (${orgShare}) for org ${orgId}: platformBps=${resolved.platformBps}, consultantBps=${resolved.consultantBps}. Clamping.`,
+        `[Earnings] Negative orgShare (${orgShare}) for org ${orgId}: platformBps=${resolved.platformBps}, consultantBps=${resolved.expertBps}. Clamping.`,
       ),
       { subsystem: "payments", level: "warning" },
     );
     console.error(
       `[Earnings] Negative orgShare (${orgShare}) for org ${orgId}: ` +
-        `platformBps=${resolved.platformBps}, consultantBps=${resolved.consultantBps}. Clamping.`,
+        `platformBps=${resolved.platformBps}, consultantBps=${resolved.expertBps}. Clamping.`,
     );
     return {
       ...base,
       platformFeePaise,
       orgShare: 0,
-      consultantSharePaise: grossAmount - platformFeePaise,
+      expertSharePaise: grossAmount - platformFeePaise,
     };
   }
 
@@ -467,7 +463,7 @@ async function resolveOrgSplit(
     ...base,
     platformFeePaise,
     orgShare,
-    consultantSharePaise,
+    expertSharePaise: consultantSharePaise,
   };
 }
 
@@ -550,10 +546,10 @@ function buildFallbackOwnerlessOrgSplit(
     rateCardIdApplied: null,
     platformBps: defaultPlatformBps,
     orgBps: 10_000 - defaultPlatformBps,
-    consultantBps: 0,
+    expertBps: 0,
     platformFeePaise,
     orgShare: grossSlice - platformFeePaise,
-    consultantSharePaise: 0,
+    expertSharePaise: 0,
     payoutRecipient: "ORGANIZATION",
   };
 }
@@ -619,11 +615,11 @@ async function resolveOwnerlessOrgSplit(
     organizationId: orgId,
     rateCardIdApplied: resolved.rateCardId,
     platformBps: resolved.platformBps,
-    orgBps: resolved.orgBps + resolved.consultantBps,
-    consultantBps: 0,
+    orgBps: resolved.orgBps + resolved.expertBps,
+    expertBps: 0,
     platformFeePaise,
     orgShare,
-    consultantSharePaise: 0,
+    expertSharePaise: 0,
     payoutRecipient: "ORGANIZATION",
   };
 }
@@ -877,7 +873,7 @@ async function settleOwnerlessOrgParty(
     grossSlicePaise: split.share,
     platformFeePaise: orgSplit.platformFeePaise,
     orgSharePaise: orgSplit.orgShare,
-    consultantSharePaise: 0,
+    expertSharePaise: 0,
     orgSplit,
   };
 }
@@ -972,7 +968,7 @@ async function settleConsultantParty(
         grossSlicePaise: split.share,
         platformFeePaise: partyOrgSplit.platformFeePaise,
         orgSharePaise: partyOrgSplit.orgShare,
-        consultantSharePaise: partyOrgSplit.consultantSharePaise,
+        expertSharePaise: partyOrgSplit.expertSharePaise,
         orgSplit: partyOrgSplit,
       },
       collabEntry: isOwner
@@ -1000,7 +996,7 @@ async function settleConsultantParty(
       grossSlicePaise: split.share,
       platformFeePaise: feePaise,
       orgSharePaise: 0,
-      consultantSharePaise: split.share - feePaise,
+      expertSharePaise: split.share - feePaise,
       orgSplit: null,
     },
     feeStampSettled,
@@ -1354,7 +1350,7 @@ async function createMultiPartyConsultantEarnings(
         paymentId,
         grossAmount: p.grossSlicePaise,
         platformFeePaise: p.platformFeePaise,
-        consultantSharePaise: p.consultantSharePaise,
+        expertSharePaise: p.expertSharePaise,
         role: p.role,
         shareBps: shareBpsList[i] ?? 0,
         appointmentOccurrenceId,
@@ -1369,7 +1365,7 @@ async function createMultiPartyConsultantEarnings(
     }
     const orgNote = p.orgSplit ? " [org-settled]" : "";
     console.log(
-      `Earnings created for ${p.role} (${p.expertProfileId}): ${p.consultantSharePaise / 100} from payment ${paymentId}${orgNote}`,
+      `Earnings created for ${p.role} (${p.expertProfileId}): ${p.expertSharePaise / 100} from payment ${paymentId}${orgNote}`,
     );
   }
   return ownerId;
@@ -1447,7 +1443,7 @@ async function createSingleOwnerConsultantEarnings(
       paymentId,
       grossAmount: row.gross,
       platformFeePaise: row.fee,
-      consultantSharePaise: row.share,
+      expertSharePaise: row.share,
       appointmentOccurrenceId,
       cycleOrdinal: k,
       status: initialEarningStatus,
@@ -1471,7 +1467,7 @@ async function createSingleOwnerConsultantEarnings(
       paymentId,
       grossAmount,
       platformFeePaise,
-      consultantSharePaise: totalConsultantPool,
+      expertSharePaise: totalConsultantPool,
       appointmentOccurrenceId,
       status: initialEarningStatus,
       holdUntil: await withNewExpertHold(tx, consultantProfileId, holdUntil),
@@ -1521,7 +1517,7 @@ async function createPrimaryAndCollabOrgEarnings(
           grossAmountPaise: p.grossSlicePaise,
           platformFeePaise: p.orgSplit.platformFeePaise,
           orgSharePaise: p.orgSplit.orgShare,
-          consultantSharePaise: p.orgSplit.consultantSharePaise,
+          expertSharePaise: p.orgSplit.expertSharePaise,
           refundedAmountPaise: 0,
           status: initialEarningStatus,
           holdUntil,
@@ -1529,11 +1525,11 @@ async function createPrimaryAndCollabOrgEarnings(
           rateCardIdApplied: p.orgSplit.rateCardIdApplied,
           platformBpsApplied: p.orgSplit.platformBps,
           orgBpsApplied: p.orgSplit.orgBps,
-          consultantBpsApplied: p.orgSplit.consultantBps,
+          expertBpsApplied: p.orgSplit.expertBps,
         },
       });
       console.log(
-        `Org earnings created for ${p.orgSplit.organizationId} (${p.role}): org=${p.orgSplit.orgShare / 100} consultant=${p.orgSplit.consultantSharePaise / 100} from payment ${paymentId}`,
+        `Org earnings created for ${p.orgSplit.organizationId} (${p.role}): org=${p.orgSplit.orgShare / 100} consultant=${p.orgSplit.expertSharePaise / 100} from payment ${paymentId}`,
       );
     }
     return;
@@ -1549,7 +1545,7 @@ async function createPrimaryAndCollabOrgEarnings(
         grossAmountPaise: grossAmount,
         platformFeePaise: orgSplit.platformFeePaise,
         orgSharePaise: orgSplit.orgShare,
-        consultantSharePaise: orgSplit.consultantSharePaise,
+        expertSharePaise: orgSplit.expertSharePaise,
         refundedAmountPaise: 0,
         status: initialEarningStatus,
         holdUntil,
@@ -1557,11 +1553,11 @@ async function createPrimaryAndCollabOrgEarnings(
         rateCardIdApplied: orgSplit.rateCardIdApplied,
         platformBpsApplied: orgSplit.platformBps,
         orgBpsApplied: orgSplit.orgBps,
-        consultantBpsApplied: orgSplit.consultantBps,
+        expertBpsApplied: orgSplit.expertBps,
       },
     });
     console.log(
-      `Org earnings created for ${orgSplit.organizationId}: org=${orgSplit.orgShare / 100} consultant=${orgSplit.consultantSharePaise / 100} (recipient=${orgSplit.payoutRecipient}) from payment ${paymentId}`,
+      `Org earnings created for ${orgSplit.organizationId}: org=${orgSplit.orgShare / 100} consultant=${orgSplit.expertSharePaise / 100} (recipient=${orgSplit.payoutRecipient}) from payment ${paymentId}`,
     );
   } else if (orgSplit?.orgShare === 0) {
     console.log(
@@ -1711,7 +1707,7 @@ function appendPartySettlementCredits(
           kind: "CONSULTANT_PAYABLE",
           expertProfileId: p.expertProfileId,
         },
-        p.consultantSharePaise,
+        p.expertSharePaise,
       );
     }
     if (p.orgSplit && p.orgSplit.orgShare > 0) {
@@ -1933,7 +1929,7 @@ async function settlePreplannedPartyFees(
       settled.push({
         ...p,
         platformFeePaise: settledFee,
-        consultantSharePaise: p.grossSlicePaise - settledFee,
+        expertSharePaise: p.grossSlicePaise - settledFee,
       });
     } else {
       settled.push(p);
@@ -1990,7 +1986,7 @@ async function settleSingleOwnerEarningsInTx(
         { allowWaiver: true },
       );
   const totalConsultantPool = orgSplit
-    ? orgSplit.consultantSharePaise
+    ? orgSplit.expertSharePaise
     : grossAmount - platformFeePaise;
 
   const tranches = await resolveEffectiveTranches(
@@ -2330,7 +2326,7 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.PENDING,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2338,7 +2334,7 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.READY,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2346,7 +2342,7 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.BATCHED,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2354,7 +2350,7 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.PAID,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2362,7 +2358,7 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.HELD,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2370,17 +2366,17 @@ export async function getConsultantEarningsSummary(
           status: EarningStatus.PENDING_TRUST,
           ...orgFilter,
         },
-        _sum: { consultantSharePaise: true },
+        _sum: { expertSharePaise: true },
       }),
     ],
   );
 
-  const pendingEarnings = sumPaise(pending._sum.consultantSharePaise);
-  const readyEarnings = sumPaise(ready._sum.consultantSharePaise);
-  const batchedEarnings = sumPaise(batched._sum.consultantSharePaise);
-  const paidEarnings = sumPaise(paid._sum.consultantSharePaise);
-  const heldEarnings = sumPaise(held._sum.consultantSharePaise);
-  const pendingTrustEarnings = sumPaise(pendingTrust._sum.consultantSharePaise);
+  const pendingEarnings = sumPaise(pending._sum.expertSharePaise);
+  const readyEarnings = sumPaise(ready._sum.expertSharePaise);
+  const batchedEarnings = sumPaise(batched._sum.expertSharePaise);
+  const paidEarnings = sumPaise(paid._sum.expertSharePaise);
+  const heldEarnings = sumPaise(held._sum.expertSharePaise);
+  const pendingTrustEarnings = sumPaise(pendingTrust._sum.expertSharePaise);
 
   return {
     expertProfileId: consultantProfileId,
@@ -2602,17 +2598,17 @@ async function reverseSingleConsultantEarning(
   const alreadyRefunded = earnings.refundedShareAmount ?? 0;
   const maxReversible = Math.max(
     0,
-    earnings.consultantSharePaise - alreadyRefunded,
+    earnings.expertSharePaise - alreadyRefunded,
   );
   const rawShare =
     typeof earnings.cycleOrdinal !== "number"
-      ? prorateRefundPaise(earnings.consultantSharePaise)
+      ? prorateRefundPaise(earnings.expertSharePaise)
       : (trancheAbsorb.get(earnings.id) ?? 0);
   const shareToReverse = Math.min(rawShare, maxReversible);
 
   if (shareToReverse <= 0) {
     console.warn(
-      `Earnings ${earnings.id} already fully refunded (${alreadyRefunded}/${earnings.consultantSharePaise}). Skipping.`,
+      `Earnings ${earnings.id} already fully refunded (${alreadyRefunded}/${earnings.expertSharePaise}). Skipping.`,
     );
     return;
   }
@@ -2642,7 +2638,7 @@ async function reverseSingleConsultantEarning(
       console.warn(
         `Earnings ${earnings.id} already reversed by a concurrent refund path; ` +
           `${paidReversal.reversedPaise} paise applied here ` +
-          `(${paidReversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+          `(${paidReversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
       );
     }
     return;
@@ -2658,7 +2654,7 @@ async function reverseSingleConsultantEarning(
     console.warn(
       `Earnings ${earnings.id} CAS lost to a concurrent refund path; ` +
         `${reversal.reversedPaise} paise applied here ` +
-        `(${reversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+        `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
     );
   }
 }
@@ -2729,7 +2725,7 @@ export async function refundEarnings(
     allocateCycleClawback(
       trancheRows,
       prorateRefundPaise(
-        trancheRows.reduce((s, e) => s + e.consultantSharePaise, 0),
+        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );

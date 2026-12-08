@@ -239,7 +239,7 @@ export const earningListItemSchema = z.object({
   paymentId: z.string(),
   expertProfileId: z.string(),
   /** Paise. */
-  consultantSharePaise: z.number(),
+  expertSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
   holdUntil: z.string().nullable(),
   expertProfile: z.object({

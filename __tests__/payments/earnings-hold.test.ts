@@ -71,7 +71,7 @@ describe("recomputeEarningsHold", () => {
         updateMany,
         findFirst: jest.fn(async () => ({ createdAt: opts.firstPaidAt })),
         aggregate: jest.fn(async () => ({
-          _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
+          _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
         })),
       },
       organizationEarnings: {
@@ -206,7 +206,7 @@ describe("withNewExpertHold", () => {
         findFirst: jest.fn(async () => firstAt && { createdAt: firstAt }),
         aggregate: jest.fn(async () => ({
           _sum: {
-            consultantSharePaise: BigInt(lifetimePaise),
+            expertSharePaise: BigInt(lifetimePaise),
             refundedShareAmount: BigInt(refunded),
           },
         })),

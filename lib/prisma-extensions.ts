@@ -55,7 +55,7 @@ export const moneyResultExtensions = {
     grossAmountPaise: f("grossAmountPaise"),
     platformFeePaise: f("platformFeePaise"),
     orgSharePaise: f("orgSharePaise"),
-    consultantSharePaise: f("consultantSharePaise"),
+    expertSharePaise: f("expertSharePaise"),
     refundedAmountPaise: f("refundedAmountPaise"),
   },
   organizationPayout: {
@@ -135,7 +135,7 @@ export const moneyResultExtensions = {
   expertEarnings: {
     grossAmount: f("grossAmount"),
     platformFeePaise: f("platformFeePaise"),
-    consultantSharePaise: f("consultantSharePaise"),
+    expertSharePaise: f("expertSharePaise"),
     refundedShareAmount: f("refundedShareAmount"),
   },
   expertPayout: {

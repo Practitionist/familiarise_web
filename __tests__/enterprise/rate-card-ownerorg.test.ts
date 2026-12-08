@@ -43,7 +43,7 @@ describe("bumpRateCard — ownerOrgId binding (issue #728)", () => {
 
     await bumpRateCard(tx as never, {
       scope: { ownerOrgId: ORG_ID },
-      next: { platformBps: 1000, orgBps: 1000, consultantBps: 8000 },
+      next: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
     });
 
     expect(captured).toHaveLength(1);
@@ -51,7 +51,7 @@ describe("bumpRateCard — ownerOrgId binding (issue #728)", () => {
     expect(captured[0].data.ownerContractId).toBeNull();
     expect(captured[0].data.platformBps).toBe(1000);
     expect(captured[0].data.orgBps).toBe(1000);
-    expect(captured[0].data.consultantBps).toBe(8000);
+    expect(captured[0].data.expertBps).toBe(8000);
   });
 
   it("persists ownerContractId without leaking ownerOrgId", async () => {
@@ -60,7 +60,7 @@ describe("bumpRateCard — ownerOrgId binding (issue #728)", () => {
 
     await bumpRateCard(tx as never, {
       scope: { ownerContractId: CONTRACT_ID },
-      next: { platformBps: 1500, orgBps: 500, consultantBps: 8000 },
+      next: { platformBps: 1500, orgBps: 500, expertBps: 8000 },
     });
 
     expect(captured).toHaveLength(1);
@@ -75,7 +75,7 @@ describe("bumpRateCard — ownerOrgId binding (issue #728)", () => {
 
     await bumpRateCard(tx as never, {
       scope: {},
-      next: { platformBps: 1000, orgBps: 1000, consultantBps: 8000 },
+      next: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
     });
 
     expect(captured[0].data.ownerOrgId).toBeNull();

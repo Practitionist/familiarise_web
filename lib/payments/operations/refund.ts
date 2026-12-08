@@ -1610,17 +1610,14 @@ export async function applyRefundCascade(
     allocateCycleClawback(
       trancheRows,
       shareReversal(
-        trancheRows.reduce((s, e) => s + e.consultantSharePaise, 0),
+        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
         trancheRows.reduce((s, e) => s + e.refundedShareAmount, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
   const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
     typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(
-          earnings.consultantSharePaise,
-          earnings.refundedShareAmount,
-        )
+      ? shareReversal(earnings.expertSharePaise, earnings.refundedShareAmount)
       : (trancheAbsorb.get(earnings.id) ?? 0);
 
   let consultantEarningsReversed = 0;
@@ -1652,7 +1649,7 @@ export async function applyRefundCascade(
       console.warn(
         `Earnings ${earnings.id}: refund cascade CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${shareReversal} ` +
-          `(${reversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+          `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
       );
     }
     if (reversal.reversedPaise > 0) consultantEarningsReversed++;

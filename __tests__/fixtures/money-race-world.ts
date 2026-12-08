@@ -55,7 +55,7 @@ export const earningsTable = {
   groupBy: jest.fn(
     async (args: {
       where?: Where;
-      having?: { consultantSharePaise?: { _sum?: { gte?: number } } };
+      having?: { expertSharePaise?: { _sum?: { gte?: number } } };
     }) => {
       const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
       const byProfile = new Map<string, Row[]>();
@@ -63,20 +63,20 @@ export const earningsTable = {
         const key = String(r.expertProfileId);
         byProfile.set(key, [...(byProfile.get(key) ?? []), r]);
       }
-      const floor = args.having?.consultantSharePaise?._sum?.gte ?? 0;
+      const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
         .map(([consultantProfileId, rows]) => ({
           expertProfileId: consultantProfileId,
-          _sum: { consultantSharePaise: sum(rows, "consultantSharePaise") },
+          _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
-        .filter((g) => g._sum.consultantSharePaise >= floor);
+        .filter((g) => g._sum.expertSharePaise >= floor);
     },
   ),
   aggregate: jest.fn(async (args: { where?: Where }) => {
     const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
     return {
       _sum: {
-        consultantSharePaise: sum(matched, "consultantSharePaise"),
+        expertSharePaise: sum(matched, "expertSharePaise"),
         refundedShareAmount: sum(matched, "refundedShareAmount"),
       },
     };
@@ -285,7 +285,7 @@ export function seedEarning(over: Row = {}): Row {
     payment,
     status: "READY",
     payoutId: null,
-    consultantSharePaise: 400_000,
+    expertSharePaise: 400_000,
     refundedShareAmount: 0,
     preHoldStatus: null,
     holdUntil: null,

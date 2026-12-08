@@ -57,7 +57,7 @@ import { EarningStatus } from "@prisma/client";
 type Row = {
   id: string;
   status: EarningStatus;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
   payoutId: string | null;
   expertProfileId: string;
@@ -68,7 +68,7 @@ type Row = {
 const row = (over: Partial<Row> = {}): Row => ({
   id: "ce-1",
   status: EarningStatus.READY,
-  consultantSharePaise: 8_000,
+  expertSharePaise: 8_000,
   refundedShareAmount: 0,
   payoutId: null,
   expertProfileId: "cp-1",
@@ -183,7 +183,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     expect(whereOf(updateMany, 1).refundedShareAmount).toBe(0);
     // One reversal total, capped at the share — not 16_000.
     expect(r.refundedShareAmount).toBe(8_000);
-    expect(r.refundedShareAmount).toBeLessThanOrEqual(r.consultantSharePaise);
+    expect(r.refundedShareAmount).toBeLessThanOrEqual(r.expertSharePaise);
   });
 
   it("keeps the cap when two partial reversals race", async () => {
@@ -205,12 +205,12 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
       lostRace: true,
     });
     expect(r.refundedShareAmount).toBe(8_000);
-    expect(r.refundedShareAmount).toBeLessThanOrEqual(r.consultantSharePaise);
+    expect(r.refundedShareAmount).toBeLessThanOrEqual(r.expertSharePaise);
     expect(r.status).toBe(EarningStatus.REFUNDED);
   });
 
   it("never lets a reversal pass the share, even after a refusal", async () => {
-    const r = row({ consultantSharePaise: 3_000, refundedShareAmount: 1_000 });
+    const r = row({ expertSharePaise: 3_000, refundedShareAmount: 1_000 });
     const { db, updateMany } = store([r]);
 
     const out = await applyCappedEarningReversal(db, { ...r }, 3_000);
@@ -320,7 +320,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     // was false, so no assertion ran and `updateMany` was called.
     const r = row({
       status: EarningStatus.REFUNDED,
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       refundedShareAmount: 3_000,
     });
     const { db, updateMany } = store([r]);

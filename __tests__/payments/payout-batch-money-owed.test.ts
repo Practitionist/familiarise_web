@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => {
             {
               expertProfileId: "cp_1",
               _sum: {
-                consultantSharePaise: sum(hits(where), "consultantSharePaise"),
+                expertSharePaise: sum(hits(where), "expertSharePaise"),
               },
             },
           ]
@@ -41,7 +41,7 @@ jest.mock("../../lib/prisma", () => {
     ),
     aggregate: jest.fn(async ({ where }: { where: Where }) => ({
       _sum: {
-        consultantSharePaise: sum(hits(where), "consultantSharePaise"),
+        expertSharePaise: sum(hits(where), "expertSharePaise"),
         refundedShareAmount: sum(hits(where), "refundedShareAmount"),
       },
     })),
@@ -150,7 +150,7 @@ beforeEach(() => {
       expertProfileId: CP,
       status: "READY",
       payoutId: null,
-      consultantSharePaise: 40_000,
+      expertSharePaise: 40_000,
       refundedShareAmount: 0,
       payment,
     })),

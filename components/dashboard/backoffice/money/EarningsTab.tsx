@@ -103,7 +103,7 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
     className: "whitespace-nowrap",
     cell: (r) => (
       <div className="flex flex-col items-start gap-1">
-        <span>{formatCurrencyAmount(r.consultantSharePaise, "INR")}</span>
+        <span>{formatCurrencyAmount(r.expertSharePaise, "INR")}</span>
         <StatusBadge {...earningStatusBadge(r.status)} size="sm" />
       </div>
     ),

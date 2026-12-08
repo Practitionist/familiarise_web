@@ -29,7 +29,7 @@ async function paidConsultation() {
       paymentId: payment.id,
       grossAmount: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(40_000),
+      expertSharePaise: BigInt(40_000),
       status: "PENDING",
       holdUntil: new Date(Date.now() + 7 * 24 * HOUR_MS),
     },

@@ -587,7 +587,7 @@ const tx: any = prisma; // the stub IS the tx in our setup
 function seedSinglePartyWalletPayment({
   paymentId = "pay-1",
   amount = 10000,
-  consultantSharePaise = 8000,
+  expertSharePaise: consultantSharePaise = 8000,
   orgShare = 1000,
   platformFeePaise = 1000,
   billingAccountId = "ba-1",
@@ -599,7 +599,7 @@ function seedSinglePartyWalletPayment({
 }: Partial<{
   paymentId: string;
   amount: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   orgShare: number;
   platformFeePaise: number;
   billingAccountId: string;
@@ -638,7 +638,7 @@ function seedSinglePartyWalletPayment({
     id: "ce-1",
     paymentId,
     expertProfileId: "cp-1",
-    consultantSharePaise,
+    expertSharePaise: consultantSharePaise,
     grossAmount: amount,
     platformFeePaise,
     refundedShareAmount: 0,
@@ -652,7 +652,7 @@ function seedSinglePartyWalletPayment({
       grossAmountPaise: amount,
       platformFeePaise: platformFeePaise,
       orgSharePaise: orgShare,
-      consultantSharePaise: consultantSharePaise,
+      expertSharePaise: consultantSharePaise,
       refundedAmountPaise: 0,
       status: orgEarningsStatus,
       orgPayoutId: null,
@@ -844,7 +844,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
         id,
         paymentId: "pay-mc",
         expertProfileId: cp,
-        consultantSharePaise: share,
+        expertSharePaise: share,
         grossAmount: role === "OWNER" ? 10000 : 0,
         platformFeePaise: role === "OWNER" ? 2000 : 0,
         role,
@@ -1167,7 +1167,7 @@ describe("refundPayment — partial 50% refund proportional split", () => {
   it("splits proportional, leaves earnings non-REFUNDED", async () => {
     seedSinglePartyWalletPayment({
       amount: 10000,
-      consultantSharePaise: 8000,
+      expertSharePaise: 8000,
       orgShare: 1000,
     });
 
@@ -1419,7 +1419,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
       id: "ce-neg",
       paymentId: "pay-neg",
       expertProfileId: "cp-neg",
-      consultantSharePaise: 8500, // allocated off originalAmountPaise
+      expertSharePaise: 8500, // allocated off originalAmountPaise
       grossAmount: 10000,
       platformFeePaise: 1500,
       refundedShareAmount: 0,
@@ -1490,7 +1490,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
       id: "ce-inv",
       paymentId: "pay-inv",
       expertProfileId: "cp-1",
-      consultantSharePaise: 8000,
+      expertSharePaise: 8000,
       grossAmount: amount,
       platformFeePaise: 1000,
       refundedShareAmount: 0,
@@ -1503,7 +1503,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
       grossAmountPaise: amount,
       platformFeePaise: 1000,
       orgSharePaise: 1000,
-      consultantSharePaise: 8000,
+      expertSharePaise: 8000,
       refundedAmountPaise: 0,
       status: "PENDING",
       orgPayoutId: null,
@@ -1699,7 +1699,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
   function seedTranchePayment(amount = 10_000) {
     seedSinglePartyWalletPayment({
       amount,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       withOrgEarnings: false,
       organizationId: null,
     });
@@ -1714,7 +1714,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
         id: `tr-${k}`,
         paymentId: "pay-1",
         expertProfileId: "cp-1",
-        consultantSharePaise: 3_000,
+        expertSharePaise: 3_000,
         grossAmount: 3_333,
         platformFeePaise: 333,
         refundedShareAmount: 0,
@@ -1755,7 +1755,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
 
   it("a legacy single-row payment keeps the per-row proportion", async () => {
     seedSinglePartyWalletPayment({
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       withOrgEarnings: false,
       organizationId: null,
     });
@@ -1806,7 +1806,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
       id: "ce-fv",
       paymentId: "pay-fv",
       expertProfileId: "cp-1",
-      consultantSharePaise: 8000,
+      expertSharePaise: 8000,
       grossAmount: 10000,
       platformFeePaise: 2000,
       refundedShareAmount: 0,

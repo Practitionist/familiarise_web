@@ -1069,7 +1069,7 @@ async function reverseFreeCreditSettlement(
         select: {
           id: true,
           expertProfileId: true,
-          consultantSharePaise: true,
+          expertSharePaise: true,
           refundedShareAmount: true,
           status: true,
           payoutId: true,
@@ -1140,7 +1140,7 @@ async function reverseFreeCreditSettlement(
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
     const delta = stage(
-      earnings.consultantSharePaise,
+      earnings.expertSharePaise,
       earnings.refundedShareAmount,
     );
     // #CASC — the shared writer repeats the cap and legal-source predicate in
@@ -1151,7 +1151,7 @@ async function reverseFreeCreditSettlement(
       console.warn(
         `Earnings ${earnings.id}: credit-funded cancel CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${delta} ` +
-          `(${reversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+          `(${reversal.refundedShareAmount}/${earnings.expertSharePaise}).`,
       );
     }
     if (earnings.payoutId && reversal.reversedPaise > 0) {
@@ -1163,7 +1163,7 @@ async function reverseFreeCreditSettlement(
         expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: reversal.reversedPaise,
-        paymentAmountPaise: earnings.consultantSharePaise,
+        paymentAmountPaise: earnings.expertSharePaise,
         refundId: input.refundId,
       });
     }
