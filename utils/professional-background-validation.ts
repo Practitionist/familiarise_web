@@ -4,7 +4,7 @@
  */
 
 import {
-  UserRole,
+  PlatformRole,
   WorkExperience,
   Education,
   Certification,
@@ -53,7 +53,7 @@ const FIELD_WEIGHTS = {
  * Validates professional background based on user role
  */
 export function validateProfessionalBackground(
-  role: UserRole | string,
+  role: PlatformRole | string,
   data: ProfessionalBackgroundData,
 ): ProfessionalBackgroundValidation {
   const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
@@ -126,7 +126,7 @@ export function validateProfessionalBackground(
  * Calculates completion percentage based on role requirements
  */
 export function calculateCompletionPercentage(
-  role: UserRole | string,
+  role: PlatformRole | string,
   data: ProfessionalBackgroundData,
 ): number {
   const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
@@ -171,7 +171,7 @@ export function calculateCompletionPercentage(
  * Gets human-readable requirements description for a role
  */
 export function getRoleRequirementsDescription(
-  role: UserRole | string,
+  role: PlatformRole | string,
 ): string[] {
   const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
   const descriptions: string[] = [];
@@ -199,7 +199,7 @@ export function getRoleRequirementsDescription(
  * Checks if a specific field is required for a role
  */
 export function isFieldRequired(
-  role: UserRole | string,
+  role: PlatformRole | string,
   field: "workExp" | "education" | "certifications",
 ): boolean {
   const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
@@ -210,7 +210,7 @@ export function isFieldRequired(
  * Gets the minimum count required for a field based on role
  */
 export function getMinimumCount(
-  role: UserRole | string,
+  role: PlatformRole | string,
   field: "workExp" | "education" | "certifications",
 ): number {
   const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;

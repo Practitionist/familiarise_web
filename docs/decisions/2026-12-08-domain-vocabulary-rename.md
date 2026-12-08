@@ -13,13 +13,13 @@ Several models carry names from an older product. The schema says `Subscription`
 
 ### The names, for the whole of rename C
 
-| Old name                             | New name                                                    | Notes                                         |
-| ------------------------------------ | ----------------------------------------------------------- | --------------------------------------------- |
-| `NewsletterSubscriber` and its enums | `NewsletterMailingListMember`, with `…Status` and `…Source` | Word 1. Built in this pull request.           |
-| `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2, in four pull requests.                |
-| `Subscription`                       | `Mentorship`, `MentorshipPlan`, `MentorshipContent`         | Word 3.                                       |
-| `ConsultantX` (nine models)          | `ExpertX`                                                   | Word 4.                                       |
-| `UserRole` and `MemberRole`          | `PlatformRole` and `OrgRole`                                | Inside rename C, with no change in behaviour. |
+| Old name                             | New name                                                    | Notes                               |
+| ------------------------------------ | ----------------------------------------------------------- | ----------------------------------- |
+| `NewsletterSubscriber` and its enums | `NewsletterMailingListMember`, with `…Status` and `…Source` | Word 1. Built in this pull request. |
+| `ConsulteeProfile`                   | `LearnerProfile`                                            | Word 2, in four pull requests.      |
+| `Subscription`                       | `Mentorship`, `MentorshipPlan`, `MentorshipContent`         | Word 3.                             |
+| `ConsultantX` (nine models)          | `ExpertX`                                                   | Word 4.                             |
+| `UserRole` and `MemberRole`          | `PlatformRole` and `OrgRole`                                | Type names only. Built; see Roles.  |
 
 The order of the words is newsletter, consultee, subscription, consultant. The newsletter list goes first because it is the smallest and proves the recipe for the larger words.
 
@@ -74,12 +74,12 @@ The back-office page still says "Subscribers" for the people on the list, becaus
 
 Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every name the schema or the wire carries for a consultee. It touches about 1,400 files and 8,000 occurrences, so it lands in four pull requests by Prisma surface, each compiler-atomic and green on its own. They do not stack: each branches from `dev` after the one before merged.
 
-| Pull request | Surface                                                                                                                                                                                    | State  |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
-| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names              | Merged |
-| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Merged |
-| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | Built  |
-| 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `UserRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last   |
+| Pull request | Surface                                                                                                                                                                                        | State  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names                  | Merged |
+| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                          | Merged |
+| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                               | Built  |
+| 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last   |
 
 The schema has no `consulteeId` column: the foreign keys are all `consulteeProfileId`, and `consulteeId` is only a route parameter and a variable name, so it follows the post-cutover sweep below.
 
@@ -181,6 +181,14 @@ No model name is a JSON or query key, so pull request 1 changes nothing on the w
 
 The database. Every sidecar, `$queryRaw` string and migration fixture that spells `"Subscription"`, `"SubscriptionPlan"` or `"SubscriptionContent"` keeps the old table name, because the shared database still has it. Prose and code comments that say "subscription" for the product's recurring mentorship plan keep the word until the post-cutover sweep.
 
+## Roles
+
+`UserRole` is now `PlatformRole` and `MemberRole` is now `OrgRole`. Only the Prisma type names changed: each enum keeps its database type through `@@map("UserRole")` and `@@map("MemberRole")`, every value keeps its spelling (`CONSULTEE` stays until word 2, pull request 4), and the schema-to-schema `prisma migrate diff` against `dev` is empty. Every TypeScript reference moved with it: the `@prisma/client` imports, `z.nativeEnum(PlatformRole)`, the `Set<OrgRole>` permission tables and the type casts on the session role. Raw SQL casts such as `::"UserRole"` keep the database name.
+
+Nothing on the wire changes. The session and JSON `role` keys carry values and keep their names, and the in-process `userRole` argument that route handlers pass to the scope parser is not a wire key. `UserRoleEnum` in `schemas/user.ts` is a local Zod export, not the Prisma type, and keeps its name until the post-cutover sweep.
+
+This is only the rename. The two axes are still entangled with personas: before the cutover a separate design pull request splits them, so that `PlatformRole` becomes `STAFF`, `ADMIN` and `ORG_OPERATOR` and the expert and learner personas come from the profiles a user holds. That split is not built and not decided here.
+
 ## Alternatives not chosen
 
 | Alternative                                | Why it was rejected                                                                                                                                              |
@@ -192,5 +200,6 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 
 ## Deprecated & Superseded Approaches
 
+- `UserRole` and `MemberRole` are superseded in code by `PlatformRole` and `OrgRole`. The old names remain only as `@@map` strings, in raw SQL casts and in dated decision records.
 - `NewsletterSubscriber`, `NewsletterStatus` and `NewsletterSource` are superseded in code by `NewsletterMailingListMember` and its two enums. The old names remain only as `@@map` strings, in the sidecars and in dated decision records.
 - The vocabulary tables in earlier growth records (`2026-11-08-growth-waitlist-newsletter-referrals.md`) name the old model and stay as written; the current term is in `docs/growth/00-overview.md`.

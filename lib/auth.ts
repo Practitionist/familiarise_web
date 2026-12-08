@@ -674,7 +674,7 @@ export const auth = betterAuth({
     // Moderation: provides User.banned/banReason/banExpires, blocks sign-in
     // for banned users and auto-unbans once banExpires passes. Ban writes go
     // through lib/moderation via Prisma, not auth.api.banUser.
-    // defaultRole must be a valid UserRole enum value — the plugin's
+    // defaultRole must be a valid PlatformRole enum value — the plugin's
     // user.create.before hook otherwise writes "user" and breaks signup.
     admin({
       defaultRole: "CONSULTEE",

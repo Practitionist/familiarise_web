@@ -180,18 +180,18 @@ One `BillingAccount` per org when `canSponsor=true`. Host-only orgs have no Bill
 Per-member entitlement: `ProgramAssignment` (unique on `(programId, membershipId, periodStart)`).
 Per-booking usage: `BookingUtilization`.
 
-### MemberRole (disjoint from UserRole)
+### OrgRole (disjoint from PlatformRole)
 `{ OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT }`. Rank order
 defined in `lib/auth-helpers.ts:ORG_ROLE_RANK`.
 
 - `OWNER` — full org control (contracts, rate cards, funding flips, payouts, branding).
-- `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `UserRole.ADMIN` collision.)
+- `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `PlatformRole.ADMIN` collision.)
 - `MANAGER` — read-heavy admin (invoices, earnings, audit log).
 - `EXPERT` — delivers services. (Renamed from `CONSULTANT`; use "expert" for org members.)
 - `LEARNER` — consumes services. No admin chrome.
 - `SUPPORT` — internal ops / CX.
 
-`UserRole = { CONSULTEE, CONSULTANT, ORG_WORKSPACE, ADMIN }` is the
+`PlatformRole = { CONSULTEE, CONSULTANT, ORG_WORKSPACE, ADMIN }` is the
 platform-level role on `users.role`. `ORG_WORKSPACE` is the gate for
 `POST /api/organizations`.
 
@@ -362,7 +362,7 @@ mcp__supabase__execute_sql({
 
 If any step fails, stop and resolve before starting cases.
 
-### Promote your test user to `UserRole.ORG_WORKSPACE`
+### Promote your test user to `PlatformRole.ORG_WORKSPACE`
 `POST /api/organizations` is gated to `ORG_WORKSPACE` and platform
 `ADMIN`. A `CONSULTEE` cannot create an org (403). Two paths:
 
@@ -388,7 +388,7 @@ cards: `4111 1111 1111 1111`, OTP `1234`.
 ## §8 — Key code anchors (jump here when stuck)
 
 - **Capability model + Round-3 fields:** `prisma/schema.prisma model Organization` (~line 421)
-- **MemberRole enum:** `prisma/schema.prisma enum MemberRole` (~643)
+- **OrgRole enum:** `prisma/schema.prisma enum OrgRole` (~643)
 - **FundingSource enum:** `prisma/schema.prisma enum FundingSource` (~737)
 - **Program subtypes:** `prisma/schema.prisma model Program` (~859), `LicensedSeatConfig` (~889), `CreditPoolConfig` (~900)
 - **OrgInvoiceCounter (Round-3):** `prisma/schema.prisma model OrgInvoiceCounter`

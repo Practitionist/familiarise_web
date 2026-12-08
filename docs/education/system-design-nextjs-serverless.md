@@ -348,7 +348,7 @@ model User {
   phone                 String?
   image                 String?
   timezone              String    @default("Asia/Kolkata")
-  role                  UserRole  @default(CONSULTEE)
+  role                  PlatformRole  @default(CONSULTEE)
 
   // Novu integration
   novuSubscriberId      String?   @unique

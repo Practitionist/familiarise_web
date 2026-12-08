@@ -467,6 +467,32 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   });
 });
 
+it("keeps the newest maintenance transition, which carries the revision the next one builds on", async () => {
+  db.opsActionLog.findFirst.mockImplementation(
+    async ({ where }: { where: { action?: string } }) =>
+      where.action === "maintenance.transition" ? { id: "transition-7" } : null,
+  );
+  await pruneAuditLogs();
+  const other = db.opsActionLog.findMany.mock.calls
+    .map(([args]) => args.where)
+    .find((where) => where.surface.in);
+  expect(other).toMatchObject({ id: { not: "transition-7" } });
+});
+
+it("starts no maintenance transition lookup after the budget elapsed", async () => {
+  db.opsActionLog.findMany.mockImplementation(async () => {
+    jest.setSystemTime(NOW.getTime() + 17_000);
+    return [];
+  });
+  const result = await pruneAuditLogs();
+  expect(
+    db.opsActionLog.findFirst.mock.calls.filter(
+      ([args]) => args.where.action === "maintenance.transition",
+    ),
+  ).toEqual([]);
+  expect(result.hasMore).toBe(true);
+});
+
 it("nulls referral request signals and payer hashes past their windows, one bounded page each, and reports the counts", async () => {
   db.referral.findMany.mockResolvedValue([{ id: "ref-1" }, { id: "ref-2" }]);
   db.referral.updateMany.mockResolvedValue({ count: 2 });

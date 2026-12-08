@@ -1,4 +1,4 @@
-// Self-service-facing subsets of FundingSource and MemberRole are defined
+// Self-service-facing subsets of FundingSource and OrgRole are defined
 // as Zod enums in lib/labels/org-labels.ts
 // (SelfServiceFundingSource / SelfServiceMemberRole). The wizard reuses
 // those directly rather than redeclaring them here — single source of

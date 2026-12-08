@@ -1,6 +1,6 @@
 /**
  * Appointment detail for the detail page. Authz is the shared participation
- * gate (capability, not UserRole) + platform ADMIN/STAFF; no org-party
+ * gate (capability, not PlatformRole) + platform ADMIN/STAFF; no org-party
  * surface here — an org operator's grant never widens read access (ADR 20).
  */
 

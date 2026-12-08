@@ -172,7 +172,7 @@ export async function GET(
       role: access.member.role,
       status: access.member.status,
       // Drives the Requests nav gate: delivery surfaces belong to whoever
-      // holds a consultant profile, which is not the same set as MemberRole
+      // holds a consultant profile, which is not the same set as OrgRole
       // EXPERT (an OWNER can also deliver).
       consultantProfileId: access.member.consultantProfileId,
     },

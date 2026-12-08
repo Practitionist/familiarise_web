@@ -15,7 +15,7 @@ import {
   ModerationReportType,
   ModerationReportStatus,
   Prisma,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -255,7 +255,9 @@ export async function GET(req: NextRequest) {
         statusCounts.find((s) => s.status === "ESCALATED")?._count.id || 0,
     };
 
-    const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const parsedRole = z
+      .nativeEnum(PlatformRole)
+      .safeParse(auth.session.user.role);
 
     const body: ModerationReportsPageInput = {
       reports: formattedReports,
