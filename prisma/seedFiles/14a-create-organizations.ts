@@ -605,7 +605,7 @@ async function seedIit(params: {
       creditPoolConfig: {
         create: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 10_000, // 10k credits = ₹10k / month
+          creditBudgetPaise: 10_000 * 100, // ₹10k / month
           priceCapPerEngagementPaise: 5_000 * 100, // ₹5K per-engagement cap
         },
       },

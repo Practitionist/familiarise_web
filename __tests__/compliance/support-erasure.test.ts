@@ -25,10 +25,16 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(4),
+      moderationAction: count(3),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
-      7,
+      10,
     );
+    expect(db.moderationAction.count).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+      },
+    });
     expect(db.supportCaseChatAccess.count).toHaveBeenCalledWith({
       where: { grantedById: "u1" },
     });
@@ -41,6 +47,7 @@ describe("support history routes an erasure to the scrub path", () => {
             { evidenceRequests: { some: {} } },
             { attachments: { some: {} } },
             { chatAccess: { some: {} } },
+            { events: { some: {} } },
           ]),
         },
       },
@@ -55,6 +62,7 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(0),
+      moderationAction: count(0),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
       0,
@@ -64,6 +72,8 @@ describe("support history routes an erasure to the scrub path", () => {
 
 describe("scrubSupportPiiTx", () => {
   const tx = {
+    moderationReport: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    moderationAction: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCase: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCaseMessage: { updateMany: jest.fn(async () => ({ count: 2 })) },
     supportCaseEvidenceRequest: {
@@ -114,6 +124,25 @@ describe("scrubSupportPiiTx", () => {
     expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledWith({
       where: { uploadedById: "u1", deletedAt: null },
       data: { deletedAt: now },
+    });
+    expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
+      where: { reportedById: "u1" },
+      data: {
+        reason: ERASED_SUPPORT_TEXT,
+        description: null,
+        contentText: null,
+      },
+    });
+    expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
+      where: { targetUserId: "u1" },
+      data: { contentText: null },
+    });
+    expect(tx.moderationAction.updateMany).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+        notes: { not: null },
+      },
+      data: { notes: null },
     });
     expect(paths).toEqual(["support-cases/c1/f1", "support-cases/c1/f2"]);
     expect(removeObjects).not.toHaveBeenCalled();

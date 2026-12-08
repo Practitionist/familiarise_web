@@ -523,7 +523,7 @@ model SupportCaseMessage {
 model SupportCaseEvent {
   id          String               @id @default(uuid())
   caseId      String
-  supportCase SupportCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  supportCase SupportCase          @relation(fields: [caseId], references: [id], onDelete: Restrict)
   actorId     String?
   actor       User?                @relation("SupportCaseEventActor", fields: [actorId], references: [id], onDelete: SetNull)
   kind        SupportCaseEventKind
@@ -1935,13 +1935,9 @@ model CreditPoolConfig {
   programId                  String          @id
   program                    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
   cycle                      BillingCycle
-  /// #753 — a MONEY budget in whole-rupee credits (1 credit = ₹1 = 100
-  /// paise): recordBookingUtilization meters consumedPaise against
-  /// creditBudgetPerCycle × 100. Renamed twice for honesty: creditsPerCycle
-  /// hid the money semantics; the interim engagementsPerCycle wrongly
-  /// implied a count meter (review catch on #843). LICENSED_SEAT counts
-  /// engagements; CREDIT_POOL spends this budget.
-  creditBudgetPerCycle       Int
+  /// The pool's money budget per cycle, in paise: consumedPaise is metered
+  /// against it. LICENSED_SEAT counts engagements; CREDIT_POOL spends this budget.
+  creditBudgetPaise          BigInt
   /// Optional per-engagement price ceiling covered by the pool (parity with
   /// LicensedSeatConfig.priceCapPerEngagementPaise). Any portion of an
   /// engagement's price above this cap routes through overageBehavior.
@@ -2606,7 +2602,7 @@ enum InvoiceReceiptMethod {
 model InvoiceLineItem {
   id             String              @id @default(cuid())
   invoiceId      String
-  invoice        OrganizationInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice        OrganizationInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   position       Int                 @default(0)
   description    String              @db.VarChar(500)
   quantity       Int
@@ -5025,6 +5021,7 @@ model Appointment {
 model AppointmentParticipant {
   id String @id @default(uuid())
 
+  // Cascade on purpose: a re-plan hard-deletes an appointment left with no session and no payment.
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentId String
 
@@ -5616,6 +5613,7 @@ model AppointmentOccurrence {
   completionStatus OccurrenceCompletionStatus @default(SCHEDULED)
   completedAt      DateTime?                  @db.Timestamptz(3)
 
+  // Cascade on purpose: a re-plan hard-deletes an appointment left with no session and no payment.
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentId String
 
@@ -8045,7 +8043,7 @@ model ModerationAction {
   notes      String?              @db.Text
 
   // #1562 — nullable: a direct takedown, a reply removal or an exclusion has no report.
-  report   ModerationReport? @relation(fields: [reportId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  report   ModerationReport? @relation(fields: [reportId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   reportId String?
 
   // #1562 — the content the act was about; a sidecar CHECK requires one of report/review/feedback.
@@ -8350,9 +8348,9 @@ model PlatformIncident {
 /// One learner's remedy for one incident-voided session; the settle sweep applies it at dueAt.
 model IncidentRemedy {
   id                   String                 @id @default(uuid())
-  incident             PlatformIncident       @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  incident             PlatformIncident       @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   incidentId           String
-  occurrence           AppointmentOccurrence  @relation("IncidentRemedyVoided", fields: [occurrenceId], references: [id], onDelete: Cascade)
+  occurrence           AppointmentOccurrence  @relation("IncidentRemedyVoided", fields: [occurrenceId], references: [id], onDelete: Restrict)
   occurrenceId         String
   user                 User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   userId               String
