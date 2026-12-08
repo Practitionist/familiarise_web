@@ -144,7 +144,7 @@ export async function GET(
           include: {
             consultationPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -165,7 +165,7 @@ export async function GET(
           include: {
             mentorshipPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -186,7 +186,7 @@ export async function GET(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },
@@ -195,7 +195,7 @@ export async function GET(
           include: {
             classPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },

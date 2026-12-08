@@ -48,7 +48,7 @@ it("links the next upcoming session when the first live one is already past", as
     class: {
       classPlan: {
         title: "Deep work",
-        consultantProfile: { user: { id: "host", name: "Hannah" } },
+        expertProfile: { user: { id: "host", name: "Hannah" } },
         collaborators: [],
       },
     },

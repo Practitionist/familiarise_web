@@ -7,7 +7,7 @@ import { isSuspendedInFundingOrg } from "@/lib/enterprise/suspended-member-sessi
 /** The booking fields an open reschedule's side check reads. */
 export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
   consultationId: true,
-  subscriptionId: true,
+  mentorshipId: true,
   organizationId: true,
   consultation: { select: { requestedBy: { select: { userId: true } } } },
   mentorship: { select: { requestedBy: { select: { userId: true } } } },
@@ -21,7 +21,7 @@ export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
 
 type SideAppointment = {
   consultationId: string | null;
-  subscriptionId: string | null;
+  mentorshipId: string | null;
   organizationId: string | null;
   consultation: { requestedBy: { userId: string } } | null;
   mentorship: { requestedBy: { userId: string } } | null;
@@ -35,8 +35,8 @@ function eventOf(appointment: SideAppointment) {
   if (appointment.consultationId) {
     return { type: "consultation" as const, id: appointment.consultationId };
   }
-  if (appointment.subscriptionId) {
-    return { type: "subscription" as const, id: appointment.subscriptionId };
+  if (appointment.mentorshipId) {
+    return { type: "subscription" as const, id: appointment.mentorshipId };
   }
   return null;
 }

@@ -39,7 +39,7 @@ export function requestDoorDb(
   const created = () => ({
     id: "req_1",
     requestedAt: new Date(),
-    consultationPlan: { title: "Plan", consultantProfile: profileOf() },
+    consultationPlan: { title: "Plan", expertProfile: profileOf() },
     requestedBy: { user: { name: "Sam" } },
     appointment: { id: "apt_1", organizationId: null, occurrences: [] },
   });
@@ -62,7 +62,7 @@ export function requestDoorDb(
         organizationId: null,
         archivedAt: null,
         // A snapshot: what the route read before its locks.
-        consultantProfile: { ...profileOf() },
+        expertProfile: { ...profileOf() },
       })),
     },
     consultation: {

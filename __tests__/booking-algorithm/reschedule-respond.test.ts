@@ -283,10 +283,10 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
     releasedOccurrenceIds: RELEASED_IDS,
     appointment: {
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { userId: CONSULTEE_USER },
-        consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
       },
       mentorship: null,
     },
@@ -312,12 +312,12 @@ function declineRow(overrides: Record<string, unknown> = {}) {
       organizationId: null,
       appointmentType: "CONSULTATION",
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
         consultationPlan: {
           title: "Plan",
-          consultantProfile: {
+          expertProfile: {
             user: { id: CONSULTANT_USER, name: "Consultant" },
           },
         },
@@ -1115,12 +1115,12 @@ describe("the respond route drives the loop for the counterparty", () => {
       openRequestRow({
         appointment: {
           consultationId: null,
-          subscriptionId: "sub-1",
+          mentorshipId: "sub-1",
           consultation: null,
           mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
             mentorshipPlan: {
-              consultantProfile: { userId: CONSULTANT_USER },
+              expertProfile: { userId: CONSULTANT_USER },
             },
           },
         },
@@ -1198,11 +1198,11 @@ describe("who counts as the counterparty", () => {
         initiatedById === CONSULTANT_USER ? "CONSULTANT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
-        subscriptionId: null,
+        mentorshipId: null,
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: CONSULTEE_USER },
-          consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
         },
         mentorship: null,
       },

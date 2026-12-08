@@ -63,7 +63,7 @@ interface Store {
     createdAt: Date;
     appointment: {
       consultationId: string | null;
-      subscriptionId: string | null;
+      mentorshipId: string | null;
     };
   };
   slots: SlotRow[];
@@ -317,7 +317,7 @@ function consultationSide() {
     requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
     consultationPlan: {
       title: "Plan",
-      consultantProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
     },
   };
 }
@@ -326,7 +326,7 @@ function seed(
   overrides: Partial<{
     slots: SlotRow[];
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     consultationStatus: string;
     subscriptionStatus: string;
     origin: string;
@@ -338,7 +338,7 @@ function seed(
     overrides.consultationId === undefined
       ? "cons-1"
       : overrides.consultationId;
-  const subscriptionId = overrides.subscriptionId ?? null;
+  const subscriptionId = overrides.mentorshipId ?? null;
   const releasedOccurrenceIds = slots.map((s) => s.id);
 
   state = {
@@ -350,7 +350,7 @@ function seed(
       appointmentId: "appt-1",
       openForAppointmentId: "appt-1",
       createdAt: at("2026-09-19T10:00:00Z"),
-      appointment: { consultationId, subscriptionId },
+      appointment: { consultationId, mentorshipId: subscriptionId },
     },
     slots,
     // The common case: the request was APPROVED when the reschedule opened.
@@ -378,7 +378,7 @@ function seed(
               requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
               mentorshipPlan: {
                 title: "Plan",
-                consultantProfile: {
+                expertProfile: {
                   user: { id: CONSULTANT, name: "Consultant" },
                 },
               },
@@ -396,7 +396,7 @@ function seed(
       ...state.request,
       appointment: {
         consultationId,
-        subscriptionId,
+        mentorshipId: subscriptionId,
         ...state.notify.appointment,
       },
     }),
@@ -653,7 +653,7 @@ describe("a decline restores the booking it declined to move", () => {
   it("restores a whole subscription's released sessions too", async () => {
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       slots: [session("s1", 2), session("s2", 1, "2026-10-08T09:00:00.000Z")],
     });
 

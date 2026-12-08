@@ -60,12 +60,12 @@ export async function GET(req: NextRequest) {
           ? [{ id: qId }, { consultantProfileId: qId }, { referralId: qId }]
           : []),
         {
-          consultantProfile: {
+          expertProfile: {
             user: { email: { contains: q, mode: "insensitive" } },
           },
         },
         {
-          consultantProfile: {
+          expertProfile: {
             user: { name: { contains: q, mode: "insensitive" } },
           },
         },
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
     prisma.expertFeeWaiver.findMany({
       where,
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,

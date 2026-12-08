@@ -47,7 +47,7 @@ const classVm = {
       class: {
         id: "c1",
         classPlan: {
-          consultantProfile: { user: { id: "host-u", name: "Liam Anderson" } },
+          expertProfile: { user: { id: "host-u", name: "Liam Anderson" } },
         },
       },
     },

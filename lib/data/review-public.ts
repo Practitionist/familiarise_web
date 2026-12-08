@@ -55,7 +55,7 @@ export const publicReviewSelect = {
   replyBody: true,
   repliedAt: true,
   replyDeletedAt: true,
-  consultantProfile: {
+  expertProfile: {
     select: {
       ...consultantPublicScalars,
       user: { select: { name: true } },

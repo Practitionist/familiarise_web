@@ -414,7 +414,7 @@ describe("User Actions", () => {
       mockPrisma.consultation.findMany.mockResolvedValue([
         {
           consultationPlan: {
-            consultantProfile: { user: { id: "user-with-rel" } },
+            expertProfile: { user: { id: "user-with-rel" } },
           },
         },
       ]);

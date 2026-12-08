@@ -82,13 +82,13 @@ async function readRequestTallies(
   }
   if (subscriptionPlanIds.length > 0) {
     const rows = await prisma.mentorship.groupBy({
-      by: ["subscriptionPlanId", "status"],
-      where: { subscriptionPlanId: { in: subscriptionPlanIds } },
+      by: ["mentorshipPlanId", "status"],
+      where: { mentorshipPlanId: { in: subscriptionPlanIds } },
       _count: { _all: true },
     });
     for (const r of rows) {
       add(
-        offeringStatKey("subscription", r.subscriptionPlanId),
+        offeringStatKey("subscription", r.mentorshipPlanId),
         r.status,
         r._count._all,
       );
@@ -261,7 +261,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
       appointment: {
         select: {
           consultation: { select: { consultationPlanId: true } },
-          mentorship: { select: { subscriptionPlanId: true } },
+          mentorship: { select: { mentorshipPlanId: true } },
           webinar: { select: { webinarPlanId: true } },
           class: { select: { classPlanId: true } },
         },
@@ -274,7 +274,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
     if (a?.consultation) {
       key = offeringStatKey("consultation", a.consultation.consultationPlanId);
     } else if (a?.mentorship) {
-      key = offeringStatKey("subscription", a.mentorship.subscriptionPlanId);
+      key = offeringStatKey("subscription", a.mentorship.mentorshipPlanId);
     } else if (a?.webinar?.webinarPlanId) {
       paidWebinarPlanIds.add(a.webinar.webinarPlanId);
       key = offeringStatKey("webinar", a.webinar.webinarPlanId);

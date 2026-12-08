@@ -23,7 +23,7 @@ function webinar(id: string, payment: Pay[]) {
     status: "SCHEDULED",
     webinarPlan: {
       title: "Intro",
-      consultantProfile: { user: { name: "Ethan", image: null } },
+      expertProfile: { user: { name: "Ethan", image: null } },
       collaborators: [],
     },
     appointment: {

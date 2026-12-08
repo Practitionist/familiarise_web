@@ -101,7 +101,7 @@ function parkedRow(initiatorRole: "LEARNER" | "CONSULTANT") {
     consultationPlan: {
       title: "Career call",
       consultantProfileId: "cp-1",
-      consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+      expertProfile: { user: { id: "u-expert", name: "Ravi" } },
     },
   };
 }

@@ -50,7 +50,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               consultationPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -61,7 +61,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -72,7 +72,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -83,7 +83,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               webinarPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -94,7 +94,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               classPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -375,27 +375,27 @@ type RecordingNotificationAppointment = Parameters<
   organizationId?: string | null;
   consultation?: {
     consultationPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   mentorship?: {
     mentorshipPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   trial?: {
     mentorshipPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   webinar?: {
     webinarPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   class?: {
     classPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
 };
@@ -407,15 +407,15 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "consultation",
       consultantName:
-        appointment.consultation.consultationPlan?.consultantProfile?.user
-          ?.name ?? "Unknown Consultant",
+        appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
+        "Unknown Consultant",
     };
   }
   if (appointment?.mentorship) {
     return {
       appointmentType: "subscription",
       consultantName:
-        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.name ??
+        appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -423,7 +423,7 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "trial",
       consultantName:
-        appointment.trial.mentorshipPlan?.consultantProfile?.user?.name ??
+        appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -431,7 +431,7 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "webinar",
       consultantName:
-        appointment.webinar.webinarPlan?.consultantProfile?.user?.name ??
+        appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -439,7 +439,7 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "class",
       consultantName:
-        appointment.class.classPlan?.consultantProfile?.user?.name ??
+        appointment.class.classPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }

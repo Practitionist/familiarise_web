@@ -237,7 +237,7 @@ function consultationAppointment() {
     appointmentType: "CONSULTATION",
     organizationId: null,
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     cancellationPolicy: null,
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
     consultation: {
@@ -246,7 +246,7 @@ function consultationAppointment() {
       consultationPlan: {
         title: "Strategy call",
         consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
@@ -261,7 +261,7 @@ function subscriptionAppointment() {
     ...consultationAppointment(),
     appointmentType: "SUBSCRIPTION",
     consultationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultation: null,
     mentorship: {
       id: "sub-1",
@@ -269,7 +269,7 @@ function subscriptionAppointment() {
       mentorshipPlan: {
         title: "Monthly plan",
         consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },

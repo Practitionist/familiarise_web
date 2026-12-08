@@ -155,7 +155,7 @@ function makeCollaboratorRow(opts: {
     status: "ACCEPTED",
     role: opts.role ?? "CO_HOST",
     revenueShareBps: opts.revenueShareBps,
-    consultantProfile: {
+    expertProfile: {
       userId: opts.userId ?? `u-${opts.consultantProfileId}`,
       user: { name: opts.name ?? "Collaborator" },
     },
@@ -311,7 +311,7 @@ function makeSplitPayment(opts: {
     createdAt: new Date("2026-10-09T10:00:00Z"),
     appointmentId: opts.appointmentId,
     appointment: {
-      consultantProfile: opts.consultantProfileId
+      expertProfile: opts.consultantProfileId
         ? { id: opts.consultantProfileId }
         : null,
       organizationId: opts.organizationId ?? null,

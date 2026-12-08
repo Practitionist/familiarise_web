@@ -61,7 +61,7 @@ const inFlight = {
     durationInHours: 1,
     pricePaise: 150000,
     priceCurrency: "INR",
-    consultantProfile: person(CP, "Asha Rao"),
+    expertProfile: person(CP, "Asha Rao"),
   },
   requestedBy: person("ce-9", "Dev Patel"),
   appointment: {

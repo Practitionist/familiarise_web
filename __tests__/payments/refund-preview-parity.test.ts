@@ -221,7 +221,7 @@ const OPERATOR_USER = "operator-1";
  * cancel route's nested `user.id`, and likewise for the consultant profile.
  */
 function appointmentRow(kind: "consultation" | "subscription") {
-  const consultantProfile = {
+  const expertProfile = {
     userId: CONSULTANT_USER,
     user: { id: CONSULTANT_USER, name: "Dr Who" },
   };
@@ -244,7 +244,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
       ...base,
       appointmentType: "SUBSCRIPTION",
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       consultation: null,
       mentorship: {
         id: "sub-1",
@@ -254,7 +254,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
           title: "Monthly plan",
           consultantProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
-          consultantProfile,
+          expertProfile,
         },
       },
     };
@@ -264,7 +264,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     ...base,
     appointmentType: "CONSULTATION",
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     mentorship: null,
     consultation: {
       id: "cons-1",
@@ -274,7 +274,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
         title: "Strategy call",
         consultantProfileId: CONSULTANT_PROFILE,
         organizationId: HOST_ORG,
-        consultantProfile,
+        expertProfile,
       },
     },
   };

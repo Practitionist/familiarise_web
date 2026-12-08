@@ -121,7 +121,7 @@ describe.each([
 ] as const)("declining a %s being moved (%s door)", (kind, door) => {
   it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
     const booking = await movingBooking(kind);
-    const id = (booking.consultationId ?? booking.subscriptionId)!;
+    const id = (booking.consultationId ?? booking.mentorshipId)!;
 
     const res = await decline(kind, door, id);
     expect(res.status).toBe(409);
@@ -168,7 +168,7 @@ describe.each(["consultation", "subscription"] as const)(
   (kind) => {
     it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
       const booking = await movingBooking(kind);
-      const id = (booking.consultationId ?? booking.subscriptionId)!;
+      const id = (booking.consultationId ?? booking.mentorshipId)!;
       const base = `http://localhost/api/bookings/${kind}s/${id}`;
       const req = json(base, "PATCH", { status: "APPROVED" });
       const res =

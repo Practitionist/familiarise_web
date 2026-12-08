@@ -148,7 +148,7 @@ describe("DPDP erasure flips collaborator rows", () => {
     expect(tx.collaborator.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
           status: { in: ["PENDING", "ACCEPTED"] },
         },
       }),

@@ -58,7 +58,7 @@ async function pickReview(): Promise<PanelReview | null> {
     text: review.reviewDescription.trim(),
     rating: review.rating,
     author: review.learnerProfile?.user?.name || "A Familiarise learner",
-    expert: review.consultantProfile?.user?.name ?? null,
+    expert: review.expertProfile?.user?.name ?? null,
     edited: Boolean(review.editedAt),
   };
 }

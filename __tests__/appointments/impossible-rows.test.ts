@@ -56,7 +56,7 @@ const plan = {
   id: "plan-1",
   title: "Career call",
   consultantProfileId: CONSULTANT,
-  consultantProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
+  expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
 };
 const consultee = { user: { name: "Buyer", image: null } };
 
@@ -85,7 +85,7 @@ const consultantRows = [
   {
     id: "appt-awaiting",
     appointmentType: "SUBSCRIPTION",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     occurrences: [],
     mentorship: {
       status: "APPROVED",

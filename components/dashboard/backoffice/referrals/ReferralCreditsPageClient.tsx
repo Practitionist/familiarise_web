@@ -127,7 +127,7 @@ interface FeeWaiverItem {
   expiresAt: string;
   referralId: string | null;
   createdAt: string;
-  consultantProfile: {
+  expertProfile: {
     id: string;
     userId: string;
     user: {
@@ -413,10 +413,10 @@ const FEE_WAIVER_COLUMNS: ResponsiveColumn<FeeWaiverItem>[] = [
     cell: (w) => (
       <div className="min-w-0">
         <p className="truncate font-medium">
-          {w.consultantProfile.user.name || "Unnamed consultant"}
+          {w.expertProfile.user.name || "Unnamed consultant"}
         </p>
         <p className="truncate text-xs text-muted-foreground">
-          {w.consultantProfile.user.email || w.consultantProfile.userId}
+          {w.expertProfile.user.email || w.expertProfile.userId}
         </p>
       </div>
     ),
@@ -1226,9 +1226,9 @@ function RevokeFeeWaiverDialog({
             </strong>{" "}
             for{" "}
             <strong className="text-foreground">
-              {waiver.consultantProfile.user.email ||
-                waiver.consultantProfile.user.name ||
-                waiver.consultantProfile.userId}
+              {waiver.expertProfile.user.email ||
+                waiver.expertProfile.user.name ||
+                waiver.expertProfile.userId}
             </strong>
             .
           </p>

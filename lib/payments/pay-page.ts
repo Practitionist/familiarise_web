@@ -71,7 +71,7 @@ export const UNPAYABLE_MESSAGE =
   "This booking can no longer be paid for here. It may have been cancelled, or its payment window may have closed. You can request it again from the expert's page.";
 
 const EXPERT_FACTS = {
-  select: { consultantProfile: { select: publicProfileFacts } },
+  select: { expertProfile: { select: publicProfileFacts } },
 } as const;
 
 const PAY_PAGE_SELECT = {
@@ -120,7 +120,7 @@ const PAY_PAGE_SELECT = {
           paymentId: true,
           pendingPaymentUrl: true,
           paymentDueAt: true,
-          subscriptionPlanId: true,
+          mentorshipPlanId: true,
           mentorshipPlan: EXPERT_FACTS,
           learnerProfile: { select: { userId: true } },
           appointment: {
@@ -175,9 +175,9 @@ function detailHref(row: PayPageRow): string {
 function expertOf(row: PayPageRow) {
   const booking = row.appointment;
   return (
-    booking?.consultation?.consultationPlan.consultantProfile ??
-    booking?.mentorship?.mentorshipPlan.consultantProfile ??
-    booking?.trial?.mentorshipPlan.consultantProfile ??
+    booking?.consultation?.consultationPlan.expertProfile ??
+    booking?.mentorship?.mentorshipPlan.expertProfile ??
+    booking?.trial?.mentorshipPlan.expertProfile ??
     null
   );
 }

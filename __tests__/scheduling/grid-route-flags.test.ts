@@ -229,7 +229,7 @@ describe("orphan cells", () => {
 });
 
 describe("quota overlay", () => {
-  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&subscriptionId=sub-1`;
+  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&mentorshipId=sub-1`;
 
   const occurrence = (
     startsAt: string,
@@ -421,7 +421,7 @@ describe("an event's own sessions on a move", () => {
         collaborators: [
           {
             consultantProfileId: "cohost-1",
-            consultantProfile: { id: "cohost-1", userId: "user-cohost" },
+            expertProfile: { id: "cohost-1", userId: "user-cohost" },
           },
         ],
       },
@@ -467,7 +467,7 @@ describe("a co-host's published hours", () => {
         collaborators: [
           {
             consultantProfileId: "cohost-1",
-            consultantProfile: {
+            expertProfile: {
               id: "cohost-1",
               userId: "user-cohost",
               scheduleType: "CUSTOM",

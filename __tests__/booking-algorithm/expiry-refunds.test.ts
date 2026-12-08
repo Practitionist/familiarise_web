@@ -173,7 +173,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        consultantProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([richRow]);
@@ -210,7 +210,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
         requestedAt: new Date("2026-01-01"),
         requestedBy: { user: { name: "B", email: "" } },
         mentorshipPlan: {
-          consultantProfile: { user: { name: "C", email: "" } },
+          expertProfile: { user: { name: "C", email: "" } },
         },
       },
     ]);
@@ -304,7 +304,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        consultantProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([readRow]);
@@ -352,7 +352,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     // Refunds are handed the ids the helper transitioned, not the read set.
     expect(prisma.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { subscriptionId: { in: ["sub-read"] } },
+        where: { mentorshipId: { in: ["sub-read"] } },
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
@@ -382,7 +382,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
     mentorshipPlan: {
       title: "Mentorship",
-      consultantProfile: { user: { id: "u-expert", name: "Expert" } },
+      expertProfile: { user: { id: "u-expert", name: "Expert" } },
     },
     appointment: { id: "apt-1", organizationId: null, occurrences: [] },
   });

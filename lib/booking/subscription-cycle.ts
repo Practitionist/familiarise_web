@@ -253,7 +253,7 @@ export async function settleSubscriptionCycleWithNotice(
               totalSessions: true,
               sessionsPerWeek: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -346,7 +346,7 @@ export async function settleSubscriptionCycleWithNotice(
     : 1;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
-    sub.mentorshipPlan.consultantProfile?.user?.name ?? "Your consultant";
+    sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
   const result = await notifySubscriptionRenewed(
     consulteeUserId,
     {

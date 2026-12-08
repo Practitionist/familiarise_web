@@ -164,7 +164,7 @@ const CONSULTATION_SELECT = {
       durationInHours: true,
       pricePaise: true,
       priceCurrency: true,
-      consultantProfile: PROFILE_WITH_USER_SELECT,
+      expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
   requestedBy: {
@@ -203,7 +203,7 @@ const SUBSCRIPTION_SELECT = {
       totalSessions: true,
       pricePaise: true,
       priceCurrency: true,
-      consultantProfile: PROFILE_WITH_USER_SELECT,
+      expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
   requestedBy: CONSULTATION_SELECT.requestedBy,
@@ -224,7 +224,7 @@ const TRIAL_SELECT = {
       trialDurationMinutes: true,
       trialPricePaise: true,
       priceCurrency: true,
-      consultantProfile: PROFILE_WITH_USER_SELECT,
+      expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
   appointment: INBOX_APPOINTMENT_SELECT,
@@ -524,7 +524,7 @@ function consultationRow(
     request,
     holdExpiresAt: clock,
     plan: planOf({ consultation: c }),
-    names: namesOf(c.requestedBy, c.consultationPlan.consultantProfile),
+    names: namesOf(c.requestedBy, c.consultationPlan.expertProfile),
   };
   return finish(
     {
@@ -663,7 +663,7 @@ function subscriptionRow(
     request,
     holdExpiresAt: kind === "next-cycle" ? null : clock,
     plan: planOf({ mentorship: s }),
-    names: namesOf(s.requestedBy, s.mentorshipPlan.consultantProfile),
+    names: namesOf(s.requestedBy, s.mentorshipPlan.expertProfile),
   };
   const slotsPerSession = Math.max(
     1,
@@ -736,7 +736,7 @@ function trialRow(
     request,
     holdExpiresAt: deadline,
     plan: planOf({ trial: t }),
-    names: namesOf(t.learnerProfile, t.mentorshipPlan.consultantProfile),
+    names: namesOf(t.learnerProfile, t.mentorshipPlan.expertProfile),
   };
   const price = money(t.mentorshipPlan.trialPricePaise);
   return finish(

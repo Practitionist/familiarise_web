@@ -37,7 +37,7 @@ const card = (id: string) => ({
   _count: { assets: 1 },
   publishedAt: new Date("2026-10-01T00:00:00Z"),
   priceChanges: [],
-  consultantProfile: {
+  expertProfile: {
     id: "cp_1",
     headline: null,
     user: { name: "Asha", image: null },
@@ -135,7 +135,7 @@ describe("the library's own review", () => {
       category: "DOCUMENT",
       coverImagePath: null,
       takenDownAt: null,
-      consultantProfile: { user: { name: "Asha" } },
+      expertProfile: { user: { name: "Asha" } },
       organization: null,
       reviews: [],
       ...(over.product as object),

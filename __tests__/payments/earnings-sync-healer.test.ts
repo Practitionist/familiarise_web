@@ -464,7 +464,7 @@ describe("the healed case still accrues", () => {
     expect(mockCreateEarningsFromPayment).toHaveBeenCalledTimes(2);
     expect(
       mockCreateEarningsFromPayment.mock.calls[0][0].payment.appointment
-        .consultantProfile,
+        .expertProfile,
     ).toEqual({ id: CONSULTANT_PROFILE });
   });
 

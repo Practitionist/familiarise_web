@@ -36,7 +36,7 @@ findUnique.mockResolvedValue({
     webinar: {
       webinarPlan: {
         title: "Deep work",
-        consultantProfile: { user: { name: "Hannah" } },
+        expertProfile: { user: { name: "Hannah" } },
       },
     },
   },
@@ -79,7 +79,7 @@ describe("each bell carries its recipient's own scope", () => {
         id: "appt-2",
         appointmentType: "WEBINAR",
         webinar: {
-          webinarPlan: { title: "Deep work", consultantProfile: null },
+          webinarPlan: { title: "Deep work", expertProfile: null },
         },
         ...appointment,
       },
@@ -142,7 +142,7 @@ describe("each bell carries its recipient's own scope", () => {
       organizationId: "org-payer",
       webinar: null,
       consultation: {
-        consultationPlan: { title: "1:1", consultantProfile: null },
+        consultationPlan: { title: "1:1", expertProfile: null },
       },
       participants: [{ userId: "buyer", organizationId: null }],
     });

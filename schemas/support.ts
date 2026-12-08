@@ -23,7 +23,7 @@ export const CreateSupportTicketSchema = z.object({
   category: z.string().max(MAX_SHORT_FIELD_LENGTH).optional(),
   issueType: SupportIssueTypeEnum.optional(),
   consultationId: z.string().optional(),
-  subscriptionId: z.string().optional(),
+  mentorshipId: z.string().optional(),
   paymentId: z.string().optional(),
   appointmentId: z.string().optional(),
   // #1527 "About": an org the caller may raise requests for; checked server-side.

@@ -158,7 +158,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         sessionDurationInHours: 1,
         totalSessions: 24,
         consultantProfileId: "cp-1",
-        consultantProfile: { user: { timezone: "Asia/Kolkata" } },
+        expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
     mentorship: {
@@ -280,7 +280,7 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
   expect(trial.update).not.toHaveBeenCalled();
   expect(trial.updateMany).toHaveBeenCalledWith({
     where: { id: "trial-1", status: { in: ["COMPLETED"] } },
-    data: { status: "CONVERTED", convertedToSubscriptionId: "sub-1" },
+    data: { status: "CONVERTED", convertedToMentorshipId: "sub-1" },
   });
 });
 

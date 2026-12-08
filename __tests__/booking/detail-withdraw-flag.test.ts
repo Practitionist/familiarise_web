@@ -55,13 +55,13 @@ function detailWith(
     appointment: {
       id: "apt-1",
       consultationId: "con-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
       organizationId: "org-1",
       consultation: {
         requestedBy: { userId: "u-buyer" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
       mentorship: null,
       trial: null,

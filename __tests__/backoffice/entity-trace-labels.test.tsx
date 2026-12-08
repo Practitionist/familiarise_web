@@ -78,7 +78,7 @@ jest.mock("../../lib/prisma", () => ({
           paidAt: null,
           createdAt: mockAt,
           updatedAt: mockAt,
-          consultantProfile: { user: { name: "Arjun Anderson" } },
+          expertProfile: { user: { name: "Arjun Anderson" } },
           holds: [],
         },
       ]),

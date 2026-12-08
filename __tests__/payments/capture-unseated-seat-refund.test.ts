@@ -307,7 +307,7 @@ function liveWebinarRow(over: Record<string, unknown> = {}) {
     maxParticipants: null,
     webinarPlan: {
       maxParticipants: 10,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
     },
     appointment: {
       id: APPOINTMENT,
@@ -325,7 +325,7 @@ function liveClassRow(over: Record<string, unknown> = {}) {
     maxParticipants: null,
     classPlan: {
       maxParticipants: 10,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
     },
     appointment: {
       id: APPOINTMENT,

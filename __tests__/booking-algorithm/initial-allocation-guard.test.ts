@@ -103,7 +103,7 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 const SUBSCRIPTION_ROW = {
   mentorshipPlan: {
     consultantProfileId: "cp-1",
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
@@ -315,7 +315,7 @@ function wireRequestedSubscription() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
     mentorshipPlan: {
       consultantProfileId: "cp-1",
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1" },
         scheduleType: "WEEKLY",
         availabilityWindowsWeekly: [],
@@ -414,7 +414,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
   it("takes the lock and returns the stamped batch instead of writing again", async () => {
     const confirmedRow = {
       id: "appt-1",
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       occurrences: [
         {
           id: "occ-1",
@@ -429,7 +429,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
         consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
@@ -463,7 +463,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
     const mockTx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       appointment: {
-        findUnique: jest.fn().mockResolvedValue({ subscriptionId: "sub-1" }),
+        findUnique: jest.fn().mockResolvedValue({ mentorshipId: "sub-1" }),
         findMany: jest.fn().mockResolvedValue([confirmedRow]),
         create: jest.fn(),
         deleteMany: jest.fn(),
@@ -531,7 +531,7 @@ describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
       isTentative: false,
       deletedAt: null,
       appointment: {
-        OR: [{ subscriptionId: null }, { subscriptionId: { not: "sub-1" } }],
+        OR: [{ mentorshipId: null }, { mentorshipId: { not: "sub-1" } }],
       },
     });
   });
@@ -547,7 +547,7 @@ describe("expected refusals report as expected", () => {
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
         consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],

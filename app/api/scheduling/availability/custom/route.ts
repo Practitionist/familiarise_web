@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
           startsAt: "asc",
         },
         include: {
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               user: {
@@ -124,11 +124,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership check
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: { userId: true },
     });
-    if (!consultantProfile || consultantProfile.userId !== session.user.id) {
+    if (!expertProfile || expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this consultant profile" },
         { status: 403 },

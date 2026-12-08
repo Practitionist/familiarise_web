@@ -250,7 +250,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         webinarPlan: {
           title: "Security Webinar",
-          consultantProfile: { user: { id: "host-1" } },
+          expertProfile: { user: { id: "host-1" } },
           collaborators: [],
         },
         appointment: { participants: [] },
@@ -269,7 +269,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         webinarPlan: {
           title: "Security Webinar",
-          consultantProfile: { user: { id: "host-1" } },
+          expertProfile: { user: { id: "host-1" } },
           collaborators: [],
         },
         appointment: { participants: [] },

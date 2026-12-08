@@ -128,7 +128,7 @@ export async function loadIdempotentBatchAppointments(
     select: {
       id: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },

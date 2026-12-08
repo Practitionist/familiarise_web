@@ -53,7 +53,7 @@ export function bookingPartyWhere(
   const presenter = {
     status: "ACCEPTED" as const,
     tier: "PRESENTER" as const,
-    consultantProfile: owns,
+    expertProfile: owns,
   };
   return {
     OR: [
@@ -67,13 +67,13 @@ export function bookingPartyWhere(
           some: { userId, ...CAPTURED_PAYMENT_WHERE },
         },
       },
-      { consultation: { consultationPlan: { consultantProfile: owns } } },
-      { mentorship: { mentorshipPlan: { consultantProfile: owns } } },
+      { consultation: { consultationPlan: { expertProfile: owns } } },
+      { mentorship: { mentorshipPlan: { expertProfile: owns } } },
       {
         webinar: {
           webinarPlan: {
             OR: [
-              { consultantProfile: owns },
+              { expertProfile: owns },
               { collaborators: { some: presenter } },
             ],
           },
@@ -83,13 +83,13 @@ export function bookingPartyWhere(
         class: {
           classPlan: {
             OR: [
-              { consultantProfile: owns },
+              { expertProfile: owns },
               { collaborators: { some: presenter } },
             ],
           },
         },
       },
-      { trial: { consultantProfile: owns } },
+      { trial: { expertProfile: owns } },
     ],
   };
 }
@@ -111,7 +111,7 @@ const CHANNEL_SELECT = {
       consultationPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -121,7 +121,7 @@ const CHANNEL_SELECT = {
       mentorshipPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -364,7 +364,7 @@ const CANDIDATE_SELECT = {
         select: {
           title: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -375,7 +375,7 @@ const CANDIDATE_SELECT = {
         select: {
           title: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },

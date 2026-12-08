@@ -189,7 +189,7 @@ export async function readConsulteeEvents(
         include: {
           consultationPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {
@@ -236,7 +236,7 @@ export async function readConsulteeEvents(
         include: {
           mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {
@@ -285,7 +285,7 @@ export async function readConsulteeEvents(
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {
@@ -302,7 +302,7 @@ export async function readConsulteeEvents(
                 where: { status: "ACCEPTED" },
                 select: {
                   ...planCollaboratorScalars,
-                  consultantProfile: {
+                  expertProfile: {
                     select: {
                       ...consultantPublicScalars,
                       user: {
@@ -355,7 +355,7 @@ export async function readConsulteeEvents(
         include: {
           classPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {
@@ -372,7 +372,7 @@ export async function readConsulteeEvents(
                 where: { status: "ACCEPTED" },
                 select: {
                   ...planCollaboratorScalars,
-                  consultantProfile: {
+                  expertProfile: {
                     select: {
                       ...consultantPublicScalars,
                       user: {
@@ -425,7 +425,7 @@ export async function readConsulteeEvents(
         include: {
           mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {

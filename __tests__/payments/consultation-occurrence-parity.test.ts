@@ -233,7 +233,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
     id: "cons-1",
     consultationPlan: {
       consultantProfileId: CONSULTANT_PROFILE,
-      consultantProfile: { userId: CONSULTANT_USER },
+      expertProfile: { userId: CONSULTANT_USER },
     },
   });
   webhookAppointmentCreate.mockImplementation(async (args: unknown) => {
@@ -282,7 +282,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
         id: "plan-1",
         pricePaise: 10000,
         consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: {
+        expertProfile: {
           userId: CONSULTANT_USER,
           user: { id: CONSULTANT_USER },
         },

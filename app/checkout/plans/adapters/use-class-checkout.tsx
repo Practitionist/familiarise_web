@@ -44,7 +44,7 @@ import {
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile:
+  expertProfile:
     | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
@@ -112,7 +112,7 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.consultantProfile;
+  const consultantDetails = planDetails?.expertProfile;
   const userDetails = consultantDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);

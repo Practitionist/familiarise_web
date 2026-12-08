@@ -95,7 +95,7 @@ export function buildStatusWhere(
             {
               OR: [
                 { consultationId: { not: null } },
-                { subscriptionId: { not: null } },
+                { mentorshipId: { not: null } },
               ],
             },
             lapsedMoveWhere(now, "APPROVED"),
@@ -235,7 +235,7 @@ export async function getStaffAppointments(
       {
         consultation: {
           consultationPlan: {
-            consultantProfile: {
+            expertProfile: {
               user: {
                 OR: [
                   { name: { contains: search, mode: "insensitive" } },
@@ -290,7 +290,7 @@ export async function getStaffAppointments(
           },
         },
       },
-      { trial: { consultantProfile: { user: people } } },
+      { trial: { expertProfile: { user: people } } },
       { trial: { learnerProfile: { user: people } } },
     ];
   }

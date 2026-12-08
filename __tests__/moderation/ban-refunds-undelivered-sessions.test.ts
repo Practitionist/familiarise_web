@@ -139,7 +139,7 @@ const ENGAGEMENT = {
 };
 const PLAN_ROW = {
   title: "Plan",
-  consultantProfile: { user: { id: "expert-user", name: "Dr Who" } },
+  expertProfile: { user: { id: "expert-user", name: "Dr Who" } },
 };
 
 jest.mock("@sentry/nextjs", () => ({
@@ -323,7 +323,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     );
     // The quote is read on the cancel's own transaction, before the sessions are released.
     expect(mockContext).toHaveBeenCalledWith(
-      { appointmentId: "appt-1", subscriptionId: "sub-1" },
+      { appointmentId: "appt-1", mentorshipId: "sub-1" },
       undefined,
       mockTx,
     );

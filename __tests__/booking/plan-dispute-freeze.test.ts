@@ -153,7 +153,7 @@ const openProposal = {
   createdAt: PAUSED_AT,
   originStatus: "APPROVED",
   releasedOccurrenceIds: ["occ-released"],
-  appointment: { consultationId: null, subscriptionId: "sub-1" },
+  appointment: { consultationId: null, mentorshipId: "sub-1" },
 };
 const placed = (id: string, daysAhead: number) => ({
   id,
@@ -171,7 +171,7 @@ const livePlan = (planEndsAt: Date = ENDS) => ({
   mentorshipPlan: {
     durationInMonths: 3,
     title: "Twelve weeks",
-    consultantProfile: { user: { id: "u-expert" } },
+    expertProfile: { user: { id: "u-expert" } },
   },
 });
 const verdict = (tx: Tx, settledAs: "won" | "lost") =>

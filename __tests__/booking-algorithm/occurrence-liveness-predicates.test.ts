@@ -142,7 +142,7 @@ const subscriptionRow = {
     // allocation with NOT_FOUND when it is absent, which is a 400 raised
     // BEFORE the guard under test — so a fixture without it makes every
     // assertion in this file pass or fail for the wrong reason.
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-user-1", name: "Consultant", timezone: "UTC" },
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],

@@ -201,7 +201,7 @@ describe("sponsor-org allocate", () => {
       id: "appt-1",
       organizationId: "org-payer",
       consultationId: "c1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: { status },
       mentorship: null,
     });
@@ -335,7 +335,7 @@ describe("an allocation refusal carries what the client acts on", () => {
       id: "appt-1",
       organizationId: "org-payer",
       consultationId: "c1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: { status: "APPROVED" },
       mentorship: null,
     });

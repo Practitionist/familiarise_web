@@ -267,7 +267,7 @@ export async function POST(req: NextRequest) {
           const select = {
             ...publicReviewSelect,
             updatedAt: true,
-            consultantProfile: {
+            expertProfile: {
               select: {
                 userId: true,
                 ...publicProfileFacts,
@@ -342,7 +342,7 @@ export async function POST(req: NextRequest) {
           let stagedReviewBell = null;
           if (isNew) {
             const triggerResult = await notifyNewReview(
-              created.consultantProfile.userId,
+              created.expertProfile.userId,
               {
                 reviewerName,
                 rating: created.rating,
@@ -379,7 +379,7 @@ export async function POST(req: NextRequest) {
     if (isNew) {
       const stagedReviewEmails = await stageNewReviewEmail(prisma, {
         reviewId: newReview.id,
-        consultantUserId: newReview.consultantProfile.userId,
+        consultantUserId: newReview.expertProfile.userId,
         reviewerName,
         rating: newReview.rating,
         comment: newReview.reviewDescription,
@@ -398,19 +398,15 @@ export async function POST(req: NextRequest) {
 
     purgeReviewSurfaces(newReview.consultantProfileId);
 
-    const {
-      consultantProfile,
-      updatedAt: _updatedAt,
-      ...publicRow
-    } = newReview;
+    const { expertProfile, updatedAt: _updatedAt, ...publicRow } = newReview;
     return NextResponse.json(
       {
         ...sanitisePublicReview({
           ...publicRow,
-          consultantProfile: { user: consultantProfile.user },
+          expertProfile: { user: expertProfile.user },
         }),
         // The author is told whether the review shows yet.
-        profileIsPublic: isPublicExpertProfile(consultantProfile),
+        profileIsPublic: isPublicExpertProfile(expertProfile),
       },
       { status: isNew ? 201 : 200 },
     );

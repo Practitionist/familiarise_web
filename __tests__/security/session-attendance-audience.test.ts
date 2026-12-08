@@ -39,7 +39,7 @@ const TEAM: Record<string, { id: string; status: string; tier: string }> = {
   "cohost-profile": { id: "collab-1", status: "ACCEPTED", tier: "PRESENTER" },
   "crew-profile": { id: "collab-2", status: "ACCEPTED", tier: "CREW" },
 };
-const owner = (userId: string) => ({ consultantProfile: { userId } });
+const owner = (userId: string) => ({ expertProfile: { userId } });
 
 function seedWebinar(organizationId: string | null = null) {
   mockAttendanceDb.appointment.findUnique.mockResolvedValue({

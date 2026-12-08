@@ -11,7 +11,7 @@ export interface CatalogRow {
   maxParticipants: number;
   consultantProfileId: string | null;
   consultantName?: string | null;
-  consultantProfile?: {
+  expertProfile?: {
     id: string;
     userId?: string;
     user?: { name?: string | null; email?: string | null } | null;

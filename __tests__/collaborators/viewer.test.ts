@@ -211,7 +211,7 @@ describe("what each viewer is shown of the team", () => {
       where: {
         webinarPlanId: "plan-1",
         status: { in: ["PENDING", "ACCEPTED"] },
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       select: COLLABORATOR_VIEW_SELECT,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -280,7 +280,7 @@ describe("what each viewer is shown of the team", () => {
   it("builds every view from columns that carry no response time and no contact detail", async () => {
     const team = await teamFor("u-owner");
     expect(Object.keys(COLLABORATOR_VIEW_SELECT)).not.toContain("respondedAt");
-    expect(COLLABORATOR_VIEW_SELECT.consultantProfile).toEqual({
+    expect(COLLABORATOR_VIEW_SELECT.expertProfile).toEqual({
       select: {
         id: true,
         userId: true,

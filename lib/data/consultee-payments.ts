@@ -129,7 +129,7 @@ const planSelect = {
     title: true,
     pricePaise: true,
     priceCurrency: true,
-    consultantProfile: {
+    expertProfile: {
       select: { user: { select: { name: true } } },
     },
   },
@@ -390,8 +390,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   const a = p.appointment;
   const request = a ? lifecycleOf(a) : null;
   const plan = planRow(a);
-  const consultantName =
-    plan?.consultantProfile?.user?.name ?? "The consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "The consultant";
   const source = a ? bookingSourceOf(a) : null;
   const holdExpiresAt = holdDeadlineOf({
     payments: [p],

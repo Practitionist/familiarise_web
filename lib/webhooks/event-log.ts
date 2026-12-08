@@ -3,6 +3,7 @@
  */
 import { Prisma } from "@prisma/client";
 
+import { failureKind } from "@/lib/observability/batch-kinds";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   reportSentryError,
@@ -108,17 +109,11 @@ export function priorWebhookFailure(error: string | null): string | null {
 /** A failure's kind: its text without the in-flight and sweep prefixes, uuids, long hex ids and numbers. */
 export function webhookFailureKind(error: string): string {
   const failure = priorWebhookFailure(error) ?? "";
-  return (
+  return failureKind(
     failure.startsWith(SWEEP_FAILED_PREFIX)
       ? failure.slice(SWEEP_FAILED_PREFIX.length)
-      : failure
-  )
-    .replace(
-      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
-      "#",
-    )
-    .replace(/\b[0-9a-f]{8,}\b/gi, "#")
-    .replace(/\d+/g, "#");
+      : failure,
+  );
 }
 
 /**

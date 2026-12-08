@@ -39,7 +39,7 @@ const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 const CANCEL_ACTOR_PLAN_SELECT = {
   consultantProfileId: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { id: true } } } },
+  expertProfile: { select: { user: { select: { id: true } } } },
 } as const;
 
 /** Every Appointment field the quote reads. */
@@ -51,7 +51,7 @@ async function loadPreviewAppointment(appointmentId: string) {
       organizationId: true,
       organization: { select: { name: true } },
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
       consultation: {
@@ -123,7 +123,7 @@ async function quoteIndividualBooking(
   const bookingRef = {
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
     classId: appointment.classId,
     webinarId: appointment.webinarId,
   };
@@ -136,7 +136,7 @@ async function quoteIndividualBooking(
   if (windowRefusal) throw windowRefusal;
   // The cancel itself refuses while a consultation's or a plan's void waits for its verdict, with the same sentence.
   if (
-    (appointment.consultationId || appointment.subscriptionId) &&
+    (appointment.consultationId || appointment.mentorshipId) &&
     ctx.paidPayment &&
     !isPriceFreePayment(ctx.paidPayment)
   ) {
@@ -145,7 +145,7 @@ async function quoteIndividualBooking(
       readerUserId,
       action: pendingVoidCancelAction({
         class: null,
-        mentorship: appointment.subscriptionId,
+        mentorship: appointment.mentorshipId,
       }),
     });
     if (pending) {
@@ -184,7 +184,7 @@ async function quoteIndividualBooking(
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the

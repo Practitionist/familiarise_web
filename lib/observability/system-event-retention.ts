@@ -3,6 +3,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
+import { PENDING_ROW_FAILURE_CATEGORY } from "@/lib/observability/standing-finding";
 
 const RETENTION_DAYS = 400;
 const DEFAULT_LIMIT = 100;
@@ -33,12 +34,13 @@ function likePattern(prefix: string): string {
   return `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event. */
+/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event and every row-failure report Sentry has not accepted. */
 function prunableIds(cutoff: Date, take: number): Prisma.Sql {
   const patterns = STATE_BEARING_EVENT_PREFIXES.map(likePattern);
   return Prisma.sql`
     SELECT e."id" FROM "system_events" e
     WHERE e."createdAt" < ${cutoff}
+      AND e."category" <> ${PENDING_ROW_FAILURE_CATEGORY}
       AND NOT (
         COALESCE(e."correlationId" LIKE ANY (${patterns}::text[]), false)
         AND NOT EXISTS (

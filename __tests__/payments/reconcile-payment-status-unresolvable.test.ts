@@ -23,6 +23,8 @@ jest.mock("@sentry/nextjs", () => ({
   ),
   getCurrentScope: jest.fn(() => ({ setTag: jest.fn(), setTags: jest.fn() })),
   flush: jest.fn(async () => true),
+  // No client unless a test binds one.
+  getClient: jest.fn(() => undefined),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
@@ -41,8 +43,18 @@ jest.mock("../../lib/prisma", () => ({
     // SystemEvent correlationId lookup before it fires.
     systemEvent: {
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({ id: "event-1" }),
     },
+    // The row-failure claim runs its read on the transaction client: the same mocks.
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
+      const { default: db } = jest.requireMock("../../lib/prisma");
+      return fn({
+        $executeRaw: jest.fn(async () => 1),
+        systemEvent: db.systemEvent,
+      });
+    }),
     $disconnect: jest.fn(),
   },
 }));
@@ -88,13 +100,19 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEvent: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemEventSafe: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemErrorSafe: (...a: unknown[]) => recordSystemEvent(...a),
+    insertSystemEventsTx: async (_tx: unknown, events: unknown[]) => {
+      for (const event of events) await recordSystemEvent(event);
+    },
+    emitSystemEventsTelemetry: () => {},
   };
 });
 
 import { reconcilePaymentStatus } from "../../scripts/payments/reconcile-payment-status";
+import { resetSentryBudgetState } from "../../sentry.shared.config";
 import type { NextRequest } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
+import { memTable } from "../fixtures/mem-db";
 import { getCleanupJobHandlers } from "../../lib/cron/cleanup-registry";
 import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
@@ -948,5 +966,73 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     expect(result.errors).toEqual([
       expect.stringContaining("Payment pay-closed: late capture not refunded"),
     ]);
+  });
+
+  it("pages a closed order's refund failure once across three ticks and counts the two repeats", async () => {
+    resetSentryBudgetState();
+    const findings: Array<Record<string, unknown>> = [];
+    const table = memTable(findings, "event");
+    recordSystemEvent.mockImplementation(
+      async (event: Record<string, unknown>) => {
+        findings.push(event);
+      },
+    );
+    const events = prisma.systemEvent as unknown as Record<string, jest.Mock>;
+    events.findMany.mockImplementation(table.findMany);
+    events.findFirst.mockImplementation(table.findFirst);
+    events.updateMany.mockImplementation(table.updateMany);
+    // A bound client whose transport accepts every captured message.
+    const sent = new Set<(event: { event_id: string }, r: object) => void>();
+    (Sentry.getClient as jest.Mock).mockReturnValue({
+      getDsn: () => ({}),
+      getOptions: () => ({}),
+      on: (_hook: string, callback: (e: { event_id: string }) => void) => {
+        sent.add(callback);
+        return () => sent.delete(callback);
+      },
+    });
+    // A page goes out through the scope under its own event id, recorded on the shared capture mock.
+    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+      setTag: jest.fn(),
+      setTags: jest.fn(),
+      captureMessage: (
+        message: string,
+        _level: unknown,
+        hint: { event_id: string; captureContext: unknown },
+      ) => {
+        mockCaptureMessage(message, hint.captureContext);
+        setTimeout(() =>
+          sent.forEach((cb) =>
+            cb({ event_id: hint.event_id }, { statusCode: 200 }),
+          ),
+        );
+        return hint.event_id;
+      },
+    });
+    const lateCapturePages = () =>
+      mockCaptureMessage.mock.calls.filter(
+        ([message]) =>
+          String(message).includes("late capture") ||
+          String(message).includes("failing in a new way"),
+      ).length;
+
+    const runs = [];
+    for (let tick = 0; tick < 3; tick++) {
+      closedOrderCapture();
+      closedCaptureSuccess.mockRejectedValueOnce(lockTimeout());
+      runs.push(await reconcilePaymentStatus());
+    }
+
+    expect(lateCapturePages()).toBe(1);
+    expect(runs.map((r) => r.lateCaptureRepeatFailures)).toEqual([0, 1, 1]);
+    (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
+    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+      setTag: jest.fn(),
+      setTags: jest.fn(),
+    });
+    recordSystemEvent.mockReset();
+    events.findMany.mockResolvedValue([]);
+    events.findFirst.mockResolvedValue(null);
+    events.updateMany.mockResolvedValue({ count: 0 });
   });
 });

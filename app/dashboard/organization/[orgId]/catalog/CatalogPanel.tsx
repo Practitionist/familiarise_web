@@ -48,9 +48,9 @@ export function resolveCatalogExpertName(
   expertNamesById?: Record<string, string>,
 ): string {
   if (row.consultantName) return row.consultantName;
-  if (row.consultantProfile?.user?.name) return row.consultantProfile.user.name;
-  if (row.consultantProfile?.user?.email) {
-    return row.consultantProfile.user.email;
+  if (row.expertProfile?.user?.name) return row.expertProfile.user.name;
+  if (row.expertProfile?.user?.email) {
+    return row.expertProfile.user.email;
   }
   if (row.consultantProfileId && expertNamesById?.[row.consultantProfileId]) {
     return expertNamesById[row.consultantProfileId];

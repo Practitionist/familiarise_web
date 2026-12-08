@@ -1646,12 +1646,11 @@ export async function handlePaymentSuccess(
       );
 
       const consultantProfileData =
-        appointmentForNotif?.consultation?.consultationPlan
-          ?.consultantProfile ||
-        appointmentForNotif?.mentorship?.mentorshipPlan?.consultantProfile ||
-        appointmentForNotif?.webinar?.webinarPlan?.consultantProfile ||
-        appointmentForNotif?.class?.classPlan?.consultantProfile ||
-        appointmentForNotif?.trial?.mentorshipPlan?.consultantProfile;
+        appointmentForNotif?.consultation?.consultationPlan?.expertProfile ||
+        appointmentForNotif?.mentorship?.mentorshipPlan?.expertProfile ||
+        appointmentForNotif?.webinar?.webinarPlan?.expertProfile ||
+        appointmentForNotif?.class?.classPlan?.expertProfile ||
+        appointmentForNotif?.trial?.mentorshipPlan?.expertProfile;
 
       const consultantNameForNotif =
         consultantProfileData?.user?.name || "Consultant";
@@ -1833,7 +1832,7 @@ export async function handlePaymentFailure(
   const staged = await prisma.$transaction(async (tx) => {
     const consultantUserSelect = {
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -1968,9 +1967,9 @@ export async function handlePaymentFailure(
     );
 
     const consultantUser =
-      payment.appointment?.consultation?.consultationPlan?.consultantProfile
+      payment.appointment?.consultation?.consultationPlan?.expertProfile
         ?.user ||
-      payment.appointment?.mentorship?.mentorshipPlan?.consultantProfile?.user;
+      payment.appointment?.mentorship?.mentorshipPlan?.expertProfile?.user;
 
     const consultantName = consultantUser?.name || "Consultant";
     const appointmentType =
@@ -2991,7 +2990,7 @@ async function loadStartedBeforePaymentNotice(
           consultationPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -3006,7 +3005,7 @@ async function loadStartedBeforePaymentNotice(
           mentorshipPlan: {
             select: {
               title: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -3027,7 +3026,7 @@ async function loadStartedBeforePaymentNotice(
     organizationId: row.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (row.consultation ? "Consultation" : "Subscription"),
     appointmentType: row.consultation ? "CONSULTATION" : "SUBSCRIPTION",
@@ -3080,7 +3079,7 @@ async function stageTrialPaidAfterStartNotice(
       where: { id: trialId },
       select: {
         mentorshipPlan: { select: { title: true } },
-        consultantProfile: {
+        expertProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
         learnerProfile: {
@@ -3092,7 +3091,7 @@ async function stageTrialPaidAfterStartNotice(
       await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
       return null;
     }
-    const consultant = trial.consultantProfile.user;
+    const consultant = trial.expertProfile.user;
     const consultee = trial.learnerProfile.user;
     const userIds = [consultant.id, consultee.id];
     const consultantName = consultant.name || "Consultant";

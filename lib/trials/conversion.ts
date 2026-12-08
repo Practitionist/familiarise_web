@@ -43,7 +43,7 @@ export async function convertCompletedTrial(
       learnerProfileId: subscription.requestedById,
       consultantProfileId: subscription.mentorshipPlan.consultantProfileId,
       status: TrialStatus.COMPLETED,
-      convertedToSubscriptionId: null,
+      convertedToMentorshipId: null,
       // A trial completed after the payment did not lead to it.
       completedAt: {
         gte: new Date(paidAt.getTime() - TRIAL_CONVERSION_WINDOW_MS),
@@ -59,7 +59,7 @@ export async function convertCompletedTrial(
     await transitionTrial(tx, {
       where: { id: trial.id },
       to: TrialStatus.CONVERTED,
-      data: { convertedToSubscriptionId: subscriptionId },
+      data: { convertedToMentorshipId: subscriptionId },
     });
   } catch (err) {
     if (err instanceof IllegalTransitionError) return null;
@@ -69,7 +69,7 @@ export async function convertCompletedTrial(
     JSON.stringify({
       event: "trial_converted",
       trialId: trial.id,
-      subscriptionId,
+      mentorshipId: subscriptionId,
       timestamp: new Date().toISOString(),
     }),
   );

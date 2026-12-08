@@ -72,7 +72,7 @@ export interface GetConsultantAppointmentsArgs {
     webinarId?: string | null;
     classId?: string | null;
     consultationId?: string | null;
-    subscriptionId?: string | null;
+    mentorshipId?: string | null;
   };
   /// #674 org scope resolved upstream (`resolveOrgScope`). Required: this
   /// read spans every tenant when unfiltered, so the caller has to say which
@@ -153,8 +153,8 @@ export function withPublicRequesterForStaff(
 ) {
   const request = row.consultation ?? row.mentorship;
   const hostProfileId =
-    row.consultation?.consultationPlan.consultantProfile.id ??
-    row.mentorship?.mentorshipPlan.consultantProfile.id;
+    row.consultation?.consultationPlan.expertProfile.id ??
+    row.mentorship?.mentorshipPlan.expertProfile.id;
   const isParty =
     (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
     (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
@@ -207,7 +207,7 @@ export async function readConsultantAppointmentsPage(
     eventIds?.webinarId ||
     eventIds?.classId ||
     eventIds?.consultationId ||
-    eventIds?.subscriptionId,
+    eventIds?.mentorshipId,
   );
   // Every list read is bounded unless a date range or an event id already
   // narrows it. Unscheduled rows are live: they still need a decision.
@@ -347,8 +347,8 @@ export async function readConsultantAppointmentsPage(
   if (eventIds?.consultationId) {
     whereClause.consultation = { id: eventIds.consultationId };
   }
-  if (eventIds?.subscriptionId) {
-    whereClause.mentorship = { id: eventIds.subscriptionId };
+  if (eventIds?.mentorshipId) {
+    whereClause.mentorship = { id: eventIds.mentorshipId };
   }
 
   // FIX #551: Apply status filters that were previously parsed but never used.
@@ -403,7 +403,7 @@ export async function readConsultantAppointmentsPage(
     select: {
       ...planCollaboratorScalars,
       consultantProfileId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, userId: true, user: { select: hostUserSelect } },
       },
     },
@@ -482,7 +482,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -503,7 +503,7 @@ export async function readConsultantAppointmentsPage(
         id: true,
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -533,7 +533,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -549,7 +549,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,

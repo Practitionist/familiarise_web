@@ -148,7 +148,7 @@ export async function confirmTrialProposal(args: {
           trial: {
             select: {
               consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
               learnerProfile: { select: { userId: true } },
               mentorshipPlan: { select: { trialDurationMinutes: true } },
             },
@@ -253,7 +253,7 @@ export async function confirmTrialProposal(args: {
         });
         const refusal = await trialWindowRefusal(tx, {
           consultantProfileId: trial.consultantProfileId,
-          consultantUserId: trial.consultantProfile.userId,
+          consultantUserId: trial.expertProfile.userId,
           consulteeUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,

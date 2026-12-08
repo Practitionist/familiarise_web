@@ -46,7 +46,7 @@ it("at its deadline (the join window's opening), an unanswered proposal ends and
     createdAt: new Date("2030-05-01T09:00:00.000Z"),
     originStatus: "APPROVED",
     releasedOccurrenceIds: ["occ-1"],
-    appointment: { consultationId: "con-1", subscriptionId: null },
+    appointment: { consultationId: "con-1", mentorshipId: null },
   });
   restoreRescheduledBooking.mockResolvedValue(1);
 

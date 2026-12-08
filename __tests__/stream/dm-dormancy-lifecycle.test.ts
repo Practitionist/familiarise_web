@@ -138,7 +138,7 @@ function consultation(
     requestedBy: { user: { id: LEARNER } },
     consultationPlan: {
       organizationId,
-      consultantProfile: { user: { id: CONSULTANT } },
+      expertProfile: { user: { id: CONSULTANT } },
     },
     appointment: {
       organizationId,
@@ -588,7 +588,7 @@ it("pages mixed-case channel identities in code-unit order without losing the ta
   mockConsultationFindMany.mockResolvedValue(
     ids.map((id) => {
       const row = consultation(id, 120);
-      row.consultationPlan.consultantProfile.user.id = id;
+      row.consultationPlan.expertProfile.user.id = id;
       return row;
     }),
   );
@@ -607,7 +607,7 @@ it("unfreezes every returning pair in one run, beyond the freeze cursor slice", 
   mockConsultationFindMany.mockResolvedValue(
     ids.map((id) => {
       const row = consultation(id, 3, daysAgo(30));
-      row.consultationPlan.consultantProfile.user.id = id;
+      row.consultationPlan.expertProfile.user.id = id;
       return row;
     }),
   );

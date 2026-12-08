@@ -106,7 +106,7 @@ const PARTIES = {
     mentorshipPlan: {
       title: "Weekly mentoring",
       recordingEnabled: false,
-      consultantProfile: { userId: "host" },
+      expertProfile: { userId: "host" },
     },
   },
   trial: null,
@@ -138,12 +138,12 @@ const slot = {
   },
   appointment: {
     organizationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultationId: null,
     classId: null,
     webinarId: null,
     mentorship: {
-      mentorshipPlan: { consultantProfile: { userId: "host" } },
+      mentorshipPlan: { expertProfile: { userId: "host" } },
     },
   },
 } as unknown as OutcomeSlot;

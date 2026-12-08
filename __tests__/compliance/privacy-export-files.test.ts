@@ -93,7 +93,7 @@ const accountRow = {
   cookiePreferences: null,
   notificationPreferences: null,
   learnerProfile: null,
-  consultantProfile: null,
+  expertProfile: null,
   memberships: [],
 };
 
@@ -180,7 +180,7 @@ function withEveryFile() {
       firstDownloadedAt: at,
       product: {
         title: "Interview workbook",
-        consultantProfile: { user: { name: "Hannah Iyer" } },
+        expertProfile: { user: { name: "Hannah Iyer" } },
         organization: null,
       },
     },
@@ -191,7 +191,7 @@ function withEveryFile() {
       firstDownloadedAt: null,
       product: {
         title: "Onboarding kit",
-        consultantProfile: null,
+        expertProfile: null,
         organization: { name: "Acme Learning" },
       },
     },

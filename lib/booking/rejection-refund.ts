@@ -86,7 +86,7 @@ export async function stampRejectionRefundOwed(
   const ctx = await resolveBookingRefundContext(
     args.kind === "consultation"
       ? { consultationId: args.requestId }
-      : { subscriptionId: args.requestId },
+      : { mentorshipId: args.requestId },
     undefined,
     tx,
   );

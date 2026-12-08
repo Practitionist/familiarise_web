@@ -47,14 +47,14 @@ async function authorizeReply(reviewId: string, userId: string, role?: string) {
       replyDeletedAt: true,
       replyRemovedBy: true,
       consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) return { ok: false as const, status: 404 };
   // A review moderation has removed is not answerable. Replying to it would
   // publish nothing and imply the review is still there.
   if (review.deletedAt) return { ok: false as const, status: 404 };
-  const isSubject = review.consultantProfile.userId === userId;
+  const isSubject = review.expertProfile.userId === userId;
   if (!isSubject && !isPrivileged(role)) {
     return { ok: false as const, status: 403 };
   }

@@ -725,7 +725,7 @@ export async function readEntityTrace(args: {
               paidAt: true,
               createdAt: true,
               updatedAt: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
               holds: HOLD_SELECT,
@@ -743,7 +743,7 @@ export async function readEntityTrace(args: {
               status: "Earnings recorded",
               ...money,
               detail: join([
-                `${shareOf(e.role)} share for ${e.consultantProfile.user.name}`,
+                `${shareOf(e.role)} share for ${e.expertProfile.user.name}`,
                 `platform fee ${formatCurrencyAmount(Number(e.platformFeePaise), e.currency)}`,
               ]),
             }),

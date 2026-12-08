@@ -20,7 +20,7 @@ const expiringRow = (id: string) => ({
   requestedBy: { user: { name: "Olivia" } },
   consultationPlan: {
     title: "Mentorship",
-    consultantProfile: { id: `cp_${id}`, user: { id: `u_${id}` } },
+    expertProfile: { id: `cp_${id}`, user: { id: `u_${id}` } },
   },
   appointment: { organizationId: null },
 });

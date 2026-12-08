@@ -121,7 +121,7 @@ export function presenterCollaboratorWhere(
   return {
     status: "ACCEPTED",
     tier: "PRESENTER",
-    consultantProfile: { userId, deletedAt: null },
+    expertProfile: { userId, deletedAt: null },
   };
 }
 
