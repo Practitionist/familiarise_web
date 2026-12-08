@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
       update: jest.fn(),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp-1" })) },
+    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp-1" })) },
   },
 }));
 

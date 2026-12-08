@@ -47,7 +47,7 @@ export type ChatCase = Prisma.SupportCaseGetPayload<{
 
 type ChatDb = Pick<
   Tx,
-  "appointment" | "appointmentParticipant" | "consultantProfile"
+  "appointment" | "appointmentParticipant" | "expertProfile"
 >;
 
 export interface CaseChat {

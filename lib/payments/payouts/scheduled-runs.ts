@@ -130,7 +130,7 @@ export async function runProcessPayouts(opts: {
       let notice: string | null = null;
       let lockFault = false;
       if (results.length === 0) {
-        const waiting = await prisma.consultantPayout.count({
+        const waiting = await prisma.expertPayout.count({
           where: APPROVED_PAYOUT_WHERE,
         });
         const verdict = classifyEmptyRun({

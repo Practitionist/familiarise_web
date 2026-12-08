@@ -182,7 +182,7 @@ function confirmingTx() {
     appointmentOccurrence: {
       findFirst: jest.fn(async () => ({ endsAt: newEnd })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       ...consultant,
       // An established expert: no new-expert days on top.
       findFirst: jest.fn(async () => ({

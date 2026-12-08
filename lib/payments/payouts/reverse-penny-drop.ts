@@ -182,7 +182,7 @@ async function persistVerifiedAccount(
   });
   if (existing) return { status: "verified", account: existing };
 
-  const profile = await prisma.consultantProfile.findUniqueOrThrow({
+  const profile = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: consultantProfileId },
     select: {
       userId: true,

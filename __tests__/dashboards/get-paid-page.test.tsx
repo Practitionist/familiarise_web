@@ -21,9 +21,9 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
       create: jest.fn(),
     },
-    consultantPayout: { count: jest.fn().mockResolvedValue(0) },
-    consultantEarnings: { count: jest.fn().mockResolvedValue(0) },
-    consultantProfile: { findUniqueOrThrow: jest.fn() },
+    expertPayout: { count: jest.fn().mockResolvedValue(0) },
+    expertEarnings: { count: jest.fn().mockResolvedValue(0) },
+    expertProfile: { findUniqueOrThrow: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -204,9 +204,10 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
     (prisma.$transaction as jest.Mock).mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );
-    (prisma.consultantProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue(
-      { user: { name: "Asha", email: "a@x.in" }, payoutAccounts: [] },
-    );
+    (prisma.expertProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue({
+      user: { name: "Asha", email: "a@x.in" },
+      payoutAccounts: [],
+    });
     (prisma.payoutAccount.create as jest.Mock).mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: "pa-new",

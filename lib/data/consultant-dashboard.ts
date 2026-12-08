@@ -405,7 +405,7 @@ export async function getConsultantDashboard(
 ): Promise<TConsultantDashboardResponse> {
   // "Today" and "this month" are the consultant's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       publishedRatingOneToOne: true,
@@ -477,7 +477,7 @@ export async function getConsultantDashboard(
       // Deliberately GLOBAL (no org filter): payouts settle one instrument
       // across every context. Available = READY + BATCHED, net of refunds.
       () =>
-        prisma.consultantEarnings.groupBy({
+        prisma.expertEarnings.groupBy({
           by: ["status"],
           where: { consultantProfileId, status: { in: ["READY", "BATCHED"] } },
           _sum: { consultantSharePaise: true, refundedShareAmount: true },

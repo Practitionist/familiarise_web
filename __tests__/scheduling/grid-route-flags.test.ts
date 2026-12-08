@@ -13,7 +13,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
     mentorship: { findFirst: jest.fn() },
@@ -32,13 +32,13 @@ import { GET } from "../../app/api/scheduling/availability-with-allocation/[cons
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const NOW = new Date("2026-09-07T09:50:00.000Z");
 const HALF_HOUR = 30 * 60 * 1000;
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
 const mockedMembership = prisma.membership.findFirst as jest.Mock;

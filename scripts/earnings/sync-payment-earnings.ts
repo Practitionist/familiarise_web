@@ -444,7 +444,7 @@ async function syncPaymentEarningsUnlocked(
 
     // Batch check existing earnings (instead of N individual queries)
     const paymentIds = payments.map((p) => p.id);
-    const existingEarnings = await prisma.consultantEarnings.findMany({
+    const existingEarnings = await prisma.expertEarnings.findMany({
       where: { paymentId: { in: paymentIds } },
       select: { paymentId: true },
     });

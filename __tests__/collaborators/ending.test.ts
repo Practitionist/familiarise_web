@@ -155,7 +155,7 @@ const mockTx = {
       return hit;
     }),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
       userId: USER_OF[where.id],
     })),

@@ -30,7 +30,7 @@ jest.mock("@/lib/auth-guard", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: unknown) => mockConsultantProfile(args),
     },
     learnerProfile: {

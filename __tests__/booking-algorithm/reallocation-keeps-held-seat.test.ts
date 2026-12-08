@@ -92,7 +92,7 @@ function classWorld(
   };
 
   const tx = {
-    consultantProfile: { findFirst: async () => ({ id: "cp-1" }) },
+    expertProfile: { findFirst: async () => ({ id: "cp-1" }) },
     appointmentParticipant: participants,
     appointmentOccurrence: {
       deleteMany: async ({ where }: { where: Where }) => ({

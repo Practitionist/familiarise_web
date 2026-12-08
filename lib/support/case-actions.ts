@@ -278,7 +278,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
 
 type EvidenceRecipientDb = Pick<
   Tx,
-  "appointment" | "consultantProfile" | "membership" | "user"
+  "appointment" | "expertProfile" | "membership" | "user"
 >;
 
 /**

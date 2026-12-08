@@ -107,7 +107,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     if (error) return error;
 
     // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
     });
 
@@ -203,7 +203,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     const { id } = await params;
 
     // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
     });
 
@@ -227,7 +227,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     // Don't allow deletion if there are pending payouts using this account
-    const pendingPayouts = await prisma.consultantPayout.count({
+    const pendingPayouts = await prisma.expertPayout.count({
       where: {
         consultantProfileId: consultantProfile.id,
         status: { in: ["PENDING", "APPROVED", "PROCESSING"] },

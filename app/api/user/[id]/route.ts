@@ -237,7 +237,7 @@ export async function PUT(
       : await prisma.user.update({ where: { id }, data, select });
 
     if (name !== undefined || image !== undefined) {
-      const expert = await prisma.consultantProfile.findUnique({
+      const expert = await prisma.expertProfile.findUnique({
         where: { userId: id },
         select: { id: true },
       });
@@ -359,7 +359,7 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     typeof prisma.erasureRequest?.count === "function"
       ? prisma.erasureRequest.count({ where: { userId: id } })
       : Promise.resolve(0),
-    prisma.consultantProfile.findFirst({
+    prisma.expertProfile.findFirst({
       where: { userId: id },
       select: {
         id: true,

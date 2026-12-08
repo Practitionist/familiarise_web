@@ -59,10 +59,10 @@ export function availabilityDigest(input: AvailabilityDigestInput): string {
 
 /** The digest of the schedule as `db` reads it now; null for a missing profile. */
 export async function readAvailabilityDigest(
-  db: Pick<Tx, "consultantProfile">,
+  db: Pick<Tx, "expertProfile">,
   consultantProfileId: string,
 ): Promise<string | null> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,

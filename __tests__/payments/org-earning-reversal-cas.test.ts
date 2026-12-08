@@ -110,7 +110,7 @@ jest.mock("../../lib/payments/operations/reversal-engine", () => ({
 const tx: Record<string, Record<string, jest.Mock>> = {
   ...creditRailTxBase(),
   payment: { findUniqueOrThrow: jest.fn() },
-  consultantEarnings: {
+  expertEarnings: {
     update: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUnique: jest.fn(async () => null),
@@ -246,7 +246,7 @@ const orgStore = (rows: OrgRow[], refuseAlways = false) => {
 
 const consStore = (rows: ConsRow[], refuseAlways = false) => {
   const d = makeDelegate(rows, "refundedShareAmount", refuseAlways);
-  return { ...d, db: { consultantEarnings: d } as never };
+  return { ...d, db: { expertEarnings: d } as never };
 };
 
 const whereOf = (m: jest.Mock, call = 0) => m.mock.calls[call][0].where;

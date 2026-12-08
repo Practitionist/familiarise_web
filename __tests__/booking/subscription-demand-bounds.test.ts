@@ -113,7 +113,7 @@ function fakeDb(rows: unknown[], limit: number | null = null) {
   return {
     db: {
       mentorship: { findMany },
-      consultantProfile: { findUnique },
+      expertProfile: { findUnique },
     } as unknown as Tx,
     findMany,
   };

@@ -214,7 +214,7 @@ export async function POST(request: NextRequest) {
     } = validatedData;
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const consultantProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
@@ -1207,7 +1207,7 @@ export async function PATCH(request: NextRequest) {
                           select: { id: true },
                         });
                         // #1554 — seat the (possibly transferred) owner as CONSULTANT.
-                        const owner = await tx.consultantProfile.findUnique({
+                        const owner = await tx.expertProfile.findUnique({
                           where: { id: ownerProfileId },
                           select: { userId: true },
                         });

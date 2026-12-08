@@ -415,7 +415,7 @@ async function seedPayable(
 ) {
   const { credit, expert, org = 0, taxPaise = 0, couponPaise = 0 } = shape;
   const fee = credit + couponPaise - expert - org - taxPaise;
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: s.consultantProfileId,
       paymentId: s.paymentId,
@@ -526,7 +526,7 @@ const allNetZero = (net: Record<string, number>) =>
   Object.fromEntries(Object.keys(net).map((k) => [k, 0]));
 
 async function earningOf(id: string) {
-  const row = await prisma.consultantEarnings.findUniqueOrThrow({
+  const row = await prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
     select: { status: true, refundedShareAmount: true },
   });

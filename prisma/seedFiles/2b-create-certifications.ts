@@ -23,7 +23,7 @@ export async function createCertifications(
 
     try {
       // Get domain for this consultant
-      const profile = await prisma.consultantProfile.findUnique({
+      const profile = await prisma.expertProfile.findUnique({
         where: { id: consultant.consultantProfile.id },
         include: { domain: true },
       });

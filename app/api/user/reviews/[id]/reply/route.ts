@@ -39,7 +39,7 @@ const ReplySchema = z.object({
 
 /** The reviewed consultant, or platform staff. Nobody else. */
 async function authorizeReply(reviewId: string, userId: string, role?: string) {
-  const review = await prisma.consultantReview.findUnique({
+  const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
     select: {
       id: true,
@@ -133,7 +133,7 @@ export async function PUT(
     // authorization read: a staff removal landing between the two must not be
     // overwritten, nor its attribution nulled.
     const repliedAt = new Date();
-    const written = await prisma.consultantReview.updateMany({
+    const written = await prisma.expertReview.updateMany({
       where: {
         id,
         deletedAt: null,
@@ -149,7 +149,7 @@ export async function PUT(
     // Zero rows: the review stopped being live, or staff removed the reply,
     // between the two statements. Re-read to answer with the right one.
     if (written.count === 0) {
-      const now = await prisma.consultantReview.findUnique({
+      const now = await prisma.expertReview.findUnique({
         where: { id },
         select: { deletedAt: true, replyDeletedAt: true },
       });
@@ -216,7 +216,7 @@ export async function DELETE(
     // also writes the audit row (#1562) in the same transaction.
     const actor = auth.isSubject ? "AUTHOR" : "MODERATION";
     const removed = await prisma.$transaction(async (tx) => {
-      const result = await tx.consultantReview.updateMany({
+      const result = await tx.expertReview.updateMany({
         where: { id, replyDeletedAt: null, replyBody: { not: null } },
         data: { replyDeletedAt: new Date(), replyRemovedBy: actor },
       });

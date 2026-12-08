@@ -23,18 +23,20 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
     },
   },
 }));
 
 const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.consultantPayout.findMany as jest.Mock;
+const mockedFindMany = prisma.expertPayout.findMany as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockedAuth.mockResolvedValue({ session: { user: { id: "admin-1", role: "ADMIN" } } });
+  mockedAuth.mockResolvedValue({
+    session: { user: { id: "admin-1", role: "ADMIN" } },
+  });
 });
 
 describe("GET /api/admin/payouts/trend", () => {
@@ -82,7 +84,9 @@ describe("GET /api/admin/payouts/trend", () => {
 
   it("403s when the caller isn't privileged", async () => {
     mockedAuth.mockResolvedValue({
-      error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+      error: new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+      }),
     });
     const res = await GET();
     expect(res.status).toBe(403);

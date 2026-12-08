@@ -10,14 +10,14 @@
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { consultantEarnings: { findMany: jest.fn() } },
+  default: { expertEarnings: { findMany: jest.fn() } },
 }));
 
 import prisma from "@/lib/prisma";
 import { getConsultantMonthlyEarnings } from "@/lib/data/consultant-earnings-analytics";
 import { istMonthKeys } from "@/lib/compliance/ist-period";
 
-const findMany = prisma.consultantEarnings.findMany as jest.Mock;
+const findMany = prisma.expertEarnings.findMany as jest.Mock;
 const AT_0130_IST_DEC_1 = new Date("2026-11-30T20:00:00.000Z");
 
 afterEach(() => jest.useRealTimers());

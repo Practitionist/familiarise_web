@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     );
   }
   try {
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: query.data.consultantProfileId },
       select: { id: true, userId: true },
     });

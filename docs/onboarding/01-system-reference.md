@@ -656,7 +656,7 @@ Step 3: TRANSACTION (maxWait: 15s, timeout: 45s)
   │   user columns, role and server-stamped consent; count 0 → claim lost
   ├─ upsertProfileByRole() → creates/updates role-specific profile
   │   ├─ CONSULTANT: upsertConsultantProfile(userId, data, tx, timezone)
-  │   │   ├─ consultantProfile.upsert (with domain connect, subDomains, tags)
+  │   │   ├─ expertProfile.upsert (with domain connect, subDomains, tags)
   │   │   └─ syncAvailabilitySlots (delete old + validate + create new)
   │   └─ LEARNER: upsertConsulteeProfile(userId, data, tx)
   ├─ persistProfessionalBackground(userId, consultantProfileId, body, tx)

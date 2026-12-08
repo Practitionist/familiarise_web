@@ -12,7 +12,7 @@ import {
  * waiting are stamped, so a replay or a second completer is a no-op.
  */
 export async function stampTrialEarningsHold(
-  db: Pick<Tx, "consultantEarnings" | "organizationEarnings">,
+  db: Pick<Tx, "expertEarnings" | "organizationEarnings">,
   paymentId: string | null,
   completedAt: Date,
 ): Promise<void> {

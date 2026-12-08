@@ -11,7 +11,7 @@
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { consultantProfile: { findFirst: jest.fn() } },
+  default: { expertProfile: { findFirst: jest.fn() } },
 }));
 
 import {
@@ -29,7 +29,7 @@ import {
 } from "../../lib/data/consultant-public";
 
 const db = prisma as unknown as {
-  consultantProfile: { findFirst: jest.Mock };
+  expertProfile: { findFirst: jest.Mock };
 };
 
 const publicRequest = () =>
@@ -41,7 +41,7 @@ describe("GET /api/profiles/consultant", () => {
   });
 
   it("selects the public scalars and a user of id, name, image only", async () => {
-    db.consultantProfile.findFirst.mockResolvedValue({
+    db.expertProfile.findFirst.mockResolvedValue({
       id: "cp-1",
       userId: "u-1",
       user: { id: "u-1", name: "Ada", image: null },
@@ -49,7 +49,7 @@ describe("GET /api/profiles/consultant", () => {
     const res = await GET(publicRequest());
     expect(res.status).toBe(200);
 
-    const args = db.consultantProfile.findFirst.mock.calls[0][0];
+    const args = db.expertProfile.findFirst.mock.calls[0][0];
     expect(args.select.user).toEqual({
       select: { id: true, name: true, image: true },
     });
@@ -64,7 +64,7 @@ describe("GET /api/profiles/consultant", () => {
   });
 
   it("returns the row keys unchanged when clean", async () => {
-    db.consultantProfile.findFirst.mockResolvedValue({
+    db.expertProfile.findFirst.mockResolvedValue({
       id: "cp-1",
       userId: "u-1",
       headline: "Coach",
@@ -82,7 +82,7 @@ describe("GET /api/profiles/consultant", () => {
   });
 
   it("fails closed when a sensitive column reaches the handler", async () => {
-    db.consultantProfile.findFirst.mockResolvedValue({
+    db.expertProfile.findFirst.mockResolvedValue({
       id: "cp-1",
       userId: "u-1",
       panNumber: "ABCDE1234F",
@@ -133,7 +133,7 @@ describe("profile sources use explicit projections", () => {
       "NextResponse.json({ data: { id }, uncoveredUpcoming })",
     );
     expect(put).not.toMatch(/consultantPublicScalars/);
-    expect(put.match(/consultantProfile\.findUnique\(/g)).toHaveLength(1);
+    expect(put.match(/expertProfile\.findUnique\(/g)).toHaveLength(1);
   });
 
   it("onboarding maps the result user to the three keys", () => {

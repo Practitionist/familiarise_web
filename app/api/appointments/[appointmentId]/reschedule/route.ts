@@ -829,7 +829,7 @@ async function requestReschedule(
               cycleOrdinal: null,
               payment: { appointmentId },
             };
-            await tx.consultantEarnings?.updateMany?.({
+            await tx.expertEarnings?.updateMany?.({
               where: pendingEarningsWhere,
               data: { holdUntil: rescheduledHoldUntil },
             });

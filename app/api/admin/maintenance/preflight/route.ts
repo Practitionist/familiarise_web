@@ -36,7 +36,7 @@ export async function GET() {
         deletedAt: null,
       },
     }),
-    prisma.consultantPayout.count({ where: { status: "PENDING" } }),
+    prisma.expertPayout.count({ where: { status: "PENDING" } }),
     prisma.dispute.count({
       where: {
         status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },

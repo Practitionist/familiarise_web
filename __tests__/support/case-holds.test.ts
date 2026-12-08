@@ -49,7 +49,7 @@ function world() {
       },
     ),
   };
-  const withFindFirst = (table: typeof store.db.consultantEarnings) => ({
+  const withFindFirst = (table: typeof store.db.expertEarnings) => ({
     ...table,
     findFirst: jest.fn(
       async (args: { where?: Record<string, unknown> }) =>
@@ -75,10 +75,10 @@ function world() {
     }),
   };
   const tx = {
-    consultantEarnings: withFindFirst(store.db.consultantEarnings),
+    expertEarnings: withFindFirst(store.db.expertEarnings),
     organizationEarnings: withFindFirst(store.db.organizationEarnings),
     earningsHold,
-    consultantPayout: payoutTable,
+    expertPayout: payoutTable,
     organizationPayout: payoutTable,
     supportCase: { findMany: jest.fn(async () => openCases) },
     supportCaseEvent: {
@@ -308,7 +308,7 @@ it("refuses when an earning stays batched in a payout it could not cancel", asyn
 it("maps an earning that keeps moving under the hold to EARNING_CHANGED", async () => {
   const { store, tx, raw } = world();
   store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
-  raw.consultantEarnings.updateMany.mockImplementation(async () => ({
+  raw.expertEarnings.updateMany.mockImplementation(async () => ({
     count: 0,
   }));
   await expect(

@@ -79,7 +79,7 @@ function mockTx(opts: MockOpts = {}) {
     releasedById: null,
     note: null,
   });
-  const earningsUpdateMany = jest.fn(holds.db.consultantEarnings.updateMany);
+  const earningsUpdateMany = jest.fn(holds.db.expertEarnings.updateMany);
   return {
     holds,
     legUpdate,
@@ -95,8 +95,8 @@ function mockTx(opts: MockOpts = {}) {
         count: eventCount,
       },
       ...holds.db,
-      consultantEarnings: {
-        ...holds.db.consultantEarnings,
+      expertEarnings: {
+        ...holds.db.expertEarnings,
         updateMany: earningsUpdateMany,
       },
       payment: {

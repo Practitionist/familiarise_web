@@ -49,7 +49,7 @@ export function computeHoldUntil(args: {
 }
 
 type NewExpertDb = {
-  consultantEarnings: Pick<Tx["consultantEarnings"], "findFirst" | "aggregate">;
+  expertEarnings: Pick<Tx["expertEarnings"], "findFirst" | "aggregate">;
 };
 
 /**
@@ -64,7 +64,7 @@ export async function withNewExpertHold(
   now = new Date(),
 ): Promise<Date | null> {
   if (!holdUntil || !consultantProfileId) return holdUntil;
-  const first = await db.consultantEarnings.findFirst({
+  const first = await db.expertEarnings.findFirst({
     where: { consultantProfileId, payment: { paymentStatus: "SUCCEEDED" } },
     orderBy: { createdAt: "asc" },
     select: { createdAt: true },
@@ -74,7 +74,7 @@ export async function withNewExpertHold(
     now.getTime() - first.createdAt.getTime() <
       PAYOUT_CONSTANTS.NEW_EXPERT_TENURE_DAYS * DAY_MS;
   if (!isNew) {
-    const lifetime = await db.consultantEarnings.aggregate({
+    const lifetime = await db.expertEarnings.aggregate({
       where: { consultantProfileId, status: { not: EarningStatus.REFUNDED } },
       _sum: { consultantSharePaise: true, refundedShareAmount: true },
     });
@@ -97,22 +97,22 @@ export async function withNewExpertHold(
  */
 export async function stampConsultantHolds(
   db: {
-    consultantEarnings: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
   },
-  where: Prisma.ConsultantEarningsWhereInput,
+  where: Prisma.ExpertEarningsWhereInput,
   holdUntil: Date,
 ): Promise<number> {
-  const payees = await db.consultantEarnings.findMany({
+  const payees = await db.expertEarnings.findMany({
     where,
     select: { consultantProfileId: true },
     distinct: ["consultantProfileId"],
   });
   let stamped = 0;
   for (const { consultantProfileId } of payees) {
-    const res = await db.consultantEarnings.updateMany({
+    const res = await db.expertEarnings.updateMany({
       where: { ...where, consultantProfileId },
       data: {
         holdUntil: await withNewExpertHold(db, consultantProfileId, holdUntil),
@@ -188,7 +188,7 @@ export async function restoreEarningsHold(
     consultantProfileId: true,
   } as const;
   const [consultantRows, orgRows] = await Promise.all([
-    db.consultantEarnings.findMany({ where, select }),
+    db.expertEarnings.findMany({ where, select }),
     db.organizationEarnings.findMany({
       where,
       select: { id: true, createdAt: true, holdUntil: true },
@@ -208,7 +208,7 @@ export async function restoreEarningsHold(
       implied(row.createdAt),
     );
     if (!row.holdUntil || !target || row.holdUntil <= target) continue;
-    const res = await db.consultantEarnings.updateMany({
+    const res = await db.expertEarnings.updateMany({
       where: { id: row.id, ...UNRELEASED, holdUntil: row.holdUntil },
       data: { holdUntil: target },
     });
@@ -304,7 +304,7 @@ export async function recomputeEarningsHold(
     cycleOrdinal: null,
   };
   const [pendingConsultant, pendingOrg] = await Promise.all([
-    db.consultantEarnings.findMany({
+    db.expertEarnings.findMany({
       where: wherePendingHold,
       select: {
         id: true,
@@ -334,7 +334,7 @@ export async function recomputeEarningsHold(
     if (!computed || computed.getTime() <= earning.holdUntil.getTime()) {
       continue;
     }
-    const res = await db.consultantEarnings.updateMany({
+    const res = await db.expertEarnings.updateMany({
       where: {
         id: earning.id,
         ...UNRELEASED,

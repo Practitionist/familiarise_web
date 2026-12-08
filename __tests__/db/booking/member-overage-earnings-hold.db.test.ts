@@ -451,7 +451,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   expect(stamped).not.toBeNull();
   expect((await orgHold()).holdUntil).not.toBeNull();
   // The second tranche stands in for one already released to the expert.
-  await prisma.consultantEarnings.updateMany({
+  await prisma.expertEarnings.updateMany({
     where: { paymentId: parent.id, cycleOrdinal: 1 },
     data: { status: "READY", holdUntil: stamped },
   });

@@ -121,7 +121,7 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -194,7 +194,7 @@ jest.mock("../../lib/prisma", () => {
     },
     refund: { findMany: jest.fn(async () => []) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
     appointmentOccurrence: {

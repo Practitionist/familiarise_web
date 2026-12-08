@@ -80,7 +80,7 @@ const txStub = {
     count: jest.fn().mockResolvedValue(0),
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches.
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
@@ -1159,7 +1159,7 @@ describe("the cancel owns the refund it drives", () => {
 
   it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
-    txStub.consultantEarnings.findMany.mockImplementationOnce(async () => {
+    txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
@@ -1202,7 +1202,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).not.toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).not.toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
@@ -1227,7 +1227,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
     expect(events.recordSystemEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ correlationId: "partial-credit:pay-1" }),
     );
-    expect(txStub.consultantEarnings.findMany).toHaveBeenCalled();
+    expect(txStub.expertEarnings.findMany).toHaveBeenCalled();
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 });

@@ -284,7 +284,7 @@ describe("rows without local columns", () => {
       localEndDay: null,
     };
     const db = {
-      consultantProfile: {
+      expertProfile: {
         findUnique: async () => ({ scheduleType: "WEEKLY", deletedAt: null }),
       },
       availabilityWindowWeekly: {
@@ -293,9 +293,7 @@ describe("rows without local columns", () => {
       availabilityWindowCustom: { findMany: async () => [] },
     } as unknown as Pick<
       Tx,
-      | "consultantProfile"
-      | "availabilityWindowWeekly"
-      | "availabilityWindowCustom"
+      "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
     >;
     const coverage = await loadPublishedCoverage(
       db,

@@ -74,7 +74,7 @@ export async function allocationBatchProfiles(args: {
     for (const id of cohosts) profiles.add(id);
   }
   if (args.consulteeUserId) {
-    const self = await prisma.consultantProfile.findUnique({
+    const self = await prisma.expertProfile.findUnique({
       where: { userId: args.consulteeUserId },
       select: { id: true },
     });

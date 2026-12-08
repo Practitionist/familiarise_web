@@ -2535,7 +2535,7 @@ export async function confirmExistingAppointment(
       appointment.class?.classPlan?.consultantProfileId;
     // Co-host seats of the host, and of the payer when the payer is an expert too.
     const payerProfile = userId
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })

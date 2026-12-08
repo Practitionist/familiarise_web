@@ -1,8 +1,8 @@
 # Schema reference: the review tables
 
-This page lists every column and index of `ConsultantReview`, `ConsultantReviewRevision`, the `ReviewActor` enum, the score columns on `ConsultantProfile`, the `ModerationAction` audit row, and the review relation on `ModerationReport`, with the reasoning that is too long for a schema comment. Everything added by #1300 is nullable or defaulted, so nothing needs a backfill; the one non-additive change the design asks for is deferred and explained in [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md).
+This page lists every column and index of `ExpertReview`, `ExpertReviewRevision`, the `ReviewActor` enum, the score columns on `ExpertProfile`, the `ModerationAction` audit row, and the review relation on `ModerationReport`, with the reasoning that is too long for a schema comment. Everything added by #1300 is nullable or defaulted, so nothing needs a backfill; the one non-additive change the design asks for is deferred and explained in [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md).
 
-## `ConsultantReview`
+## `ExpertReview`
 
 The table below lists the review row's columns.
 
@@ -37,14 +37,14 @@ The table below lists the review row's unique and indexes.
 
 `ReviewTrack` is `ONE_TO_ONE` or `GROUP`, with no `MIXED` value: a review lands in exactly one track, or in neither. `RatingCause` is listed in [04-rating-cause-and-aggregate-exclusion.md](04-rating-cause-and-aggregate-exclusion.md). `ReviewActor` is `AUTHOR` or `MODERATION` (#1562): who performed a removal on a review or a reply. It is the two-state fact the read paths branch on; the person, reason and time of a staff act are the `ModerationAction` row.
 
-## `ConsultantReviewRevision`
+## `ExpertReviewRevision`
 
 One append-only row per superseded version of a review's text. The table below lists its columns and indexes.
 
 | Column or index                             | Why it exists                                                                                                                                                                                                                                                                         |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reviewId` (`Cascade`)                      | Was `Restrict`; #1542 re-points it to `Cascade` because `Restrict` sat beneath the `User` → `LearnerProfile` → `ConsultantReview` cascade and blocked account erasure with `P2003` for anyone who had ever edited a review. Deleting a review now takes its revision history with it. |
-| `revisionNo`                                | The version number this snapshot **was**, allocated from `ConsultantReview.revisionNo` inside the same transaction as the edit.                                                                                                                                                       |
+| `reviewId` (`Cascade`)                      | Was `Restrict`; #1542 re-points it to `Cascade` because `Restrict` sat beneath the `User` → `LearnerProfile` → `ExpertReview` cascade and blocked account erasure with `P2003` for anyone who had ever edited a review. Deleting a review now takes its revision history with it. |
+| `revisionNo`                                | The version number this snapshot **was**, allocated from `ExpertReview.revisionNo` inside the same transaction as the edit.                                                                                                                                                       |
 | `rating` (`SmallInt`), `reviewDescription?` | The superseded values. `rating` is not nullable, because a review always had one.                                                                                                                                                                                                     |
 | `supersededAt`                              | When this text stopped being the live text.                                                                                                                                                                                                                                           |
 | `afterPublicReply` (default false)          | Whether the review had a live reply when the edit landed. Stored, not derived, because `repliedAt` is mutable; moderation context only.                                                                                                                                               |
@@ -64,7 +64,7 @@ One row per staff act, on a report or directly on content (#1562). The table bel
 | `actionType`                                       | Gains `REVIEW_REMOVED`, `REVIEW_REPLY_REMOVED`, `REVIEW_EXCLUDED_FROM_AGGREGATE` and `FEEDBACK_EXCLUDED_FROM_AGGREGATE`; the report route does not accept them, because they are never taken through a report. The two exclusion writers are the command layer's (#1558). |
 | `@@index([reviewId])`, `@@index([feedbackId])`     | "Who removed this and why" is one join from the content row, newest first.                                                                                                                                                                                                |
 
-## The score columns on `ConsultantProfile`
+## The score columns on `ExpertProfile`
 
 The table below lists the columns the recompute writes on the profile.
 
@@ -80,7 +80,7 @@ The table below lists the columns the recompute writes on the profile.
 
 ## `ModerationReport.reviewId`
 
-`reviewId?` is a real relation to `ConsultantReview` with `onDelete: SetNull`, and `@@index([reviewId])` serves the staff queue's "reports about this review" and the `SetNull` scan. The reasoning is in [05-moderation-and-reports.md](05-moderation-and-reports.md).
+`reviewId?` is a real relation to `ExpertReview` with `onDelete: SetNull`, and `@@index([reviewId])` serves the staff queue's "reports about this review" and the `SetNull` scan. The reasoning is in [05-moderation-and-reports.md](05-moderation-and-reports.md).
 
 ## Related
 

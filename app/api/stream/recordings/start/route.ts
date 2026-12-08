@@ -179,7 +179,7 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });

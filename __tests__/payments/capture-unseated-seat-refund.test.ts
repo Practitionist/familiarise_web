@@ -90,7 +90,7 @@ const txStub = {
     findFirst: buyerConflictFindFirst,
     update: jest.fn(),
   },
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,

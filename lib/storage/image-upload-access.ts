@@ -135,7 +135,7 @@ export async function authorizeImageSubject(
       return { ok: true, owner: { target: subject.target, userId } };
     case "CONSULTANT_COVER": {
       const { consultantProfileId } = subject;
-      const owned = await prisma.consultantProfile.findFirst({
+      const owned = await prisma.expertProfile.findFirst({
         where: { id: consultantProfileId, userId, deletedAt: null },
         select: { id: true },
       });

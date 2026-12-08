@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { AppointmentsType } from "@prisma/client";
+import { idSchema } from "@/schemas/common/id";
 
 /**
  * Base schema shared by all appointment types
@@ -27,7 +28,7 @@ const baseMetadataSchema = z.object({
  */
 export const consultationMetadataSchema = baseMetadataSchema.extend({
   appointmentType: z.literal(AppointmentsType.CONSULTATION),
-  planId: z.string().cuid(),
+  planId: idSchema,
   startsAt: z.string().datetime(),
   endsAt: z.string().datetime(),
 });
@@ -39,7 +40,7 @@ export const consultationMetadataSchema = baseMetadataSchema.extend({
 export const subscriptionMetadataSchema = baseMetadataSchema
   .extend({
     appointmentType: z.literal(AppointmentsType.SUBSCRIPTION),
-    planId: z.string().cuid(),
+    planId: idSchema,
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
     schedulingPeriodStartsAt: z.string().datetime().optional(),
@@ -64,7 +65,7 @@ export const subscriptionMetadataSchema = baseMetadataSchema
  */
 export const webinarMetadataSchema = baseMetadataSchema.extend({
   appointmentType: z.literal(AppointmentsType.WEBINAR),
-  eventId: z.string().cuid(),
+  eventId: idSchema,
 });
 
 /**
@@ -73,7 +74,7 @@ export const webinarMetadataSchema = baseMetadataSchema.extend({
  */
 export const classMetadataSchema = baseMetadataSchema.extend({
   appointmentType: z.literal(AppointmentsType.CLASS),
-  eventId: z.string().cuid(),
+  eventId: idSchema,
 });
 
 /**
@@ -90,8 +91,8 @@ export const classMetadataSchema = baseMetadataSchema.extend({
  */
 export const trialMetadataSchema = baseMetadataSchema.extend({
   appointmentType: z.literal(AppointmentsType.TRIAL),
-  planId: z.string().cuid(),
-  trialId: z.string().cuid(),
+  planId: idSchema,
+  trialId: idSchema,
   startsAt: z.string().datetime(),
   endsAt: z.string().datetime(),
 });

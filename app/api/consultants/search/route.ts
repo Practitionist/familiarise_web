@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ data: [] });
     }
 
-    const consultants = await prisma.consultantProfile.findMany({
+    const consultants = await prisma.expertProfile.findMany({
       where: {
         deletedAt: null,
         verificationStatus: "VERIFIED",

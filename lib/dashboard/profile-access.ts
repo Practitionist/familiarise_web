@@ -3,7 +3,7 @@ import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import prisma from "@/lib/prisma";
 
 const consultantProfileExists = cache(async (id: string) => {
-  const row = await prisma.consultantProfile.findUnique({
+  const row = await prisma.expertProfile.findUnique({
     where: { id },
     select: { id: true },
   });

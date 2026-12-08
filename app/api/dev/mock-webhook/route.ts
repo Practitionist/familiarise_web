@@ -180,12 +180,12 @@ async function handleMockPaymentCaptured(
 
     // If release flag is set, immediately mark earnings as READY
     if (release) {
-      const earningsList = await prisma.consultantEarnings.findMany({
+      const earningsList = await prisma.expertEarnings.findMany({
         where: { paymentId: payment.id },
       });
 
       for (const earning of earningsList) {
-        await prisma.consultantEarnings.update({
+        await prisma.expertEarnings.update({
           where: { id: earning.id },
           data: {
             status: EarningStatus.READY,
@@ -196,7 +196,7 @@ async function handleMockPaymentCaptured(
     }
 
     // Check if earnings were created
-    const earnings = await prisma.consultantEarnings.findFirst({
+    const earnings = await prisma.expertEarnings.findFirst({
       where: { paymentId: payment.id },
     });
 
@@ -263,7 +263,7 @@ async function handleMockPayoutProcessed(
   }
 
   // Find payout by ID or providerPayoutId
-  const payout = await prisma.consultantPayout.findFirst({
+  const payout = await prisma.expertPayout.findFirst({
     where: {
       OR: [{ id: payoutId }, { providerPayoutId: payoutId }],
     },
@@ -282,7 +282,7 @@ async function handleMockPayoutProcessed(
 
   // Update the payout with the mock provider ID if not set
   if (!payout.providerPayoutId) {
-    await prisma.consultantPayout.update({
+    await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { providerPayoutId },
     });
@@ -316,7 +316,7 @@ async function handleMockPayoutRejected(
     };
   }
 
-  const payout = await prisma.consultantPayout.findFirst({
+  const payout = await prisma.expertPayout.findFirst({
     where: {
       OR: [{ id: payoutId }, { providerPayoutId: payoutId }],
     },
@@ -334,7 +334,7 @@ async function handleMockPayoutRejected(
 
   // Update the payout with the mock provider ID if not set
   if (!payout.providerPayoutId) {
-    await prisma.consultantPayout.update({
+    await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { providerPayoutId },
     });

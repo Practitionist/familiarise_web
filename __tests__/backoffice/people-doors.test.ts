@@ -41,12 +41,12 @@ jest.mock("../../lib/auth-helpers", () => {
 
 const mockDb = {
   opsActionLog: { create: jest.fn(async () => ({ id: "ops-row" })) },
-  consultantProfileVerification: {
+  expertProfileVerification: {
     findUnique: jest.fn(),
     updateMany: jest.fn(),
   },
   profileVerificationDocument: { updateMany: jest.fn() },
-  consultantProfile: { update: jest.fn() },
+  expertProfile: { update: jest.fn() },
   moderationReport: {
     findUnique: jest.fn(),
     updateMany: jest.fn(),
@@ -54,7 +54,7 @@ const mockDb = {
   },
   moderationAction: { create: jest.fn() },
   user: { findUnique: jest.fn(), updateMany: jest.fn() },
-  consultantReview: { findUnique: jest.fn(), updateMany: jest.fn() },
+  expertReview: { findUnique: jest.fn(), updateMany: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -138,7 +138,7 @@ const auditRow = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole.current = "ADMIN";
-  mockDb.consultantProfileVerification.findUnique
+  mockDb.expertProfileVerification.findUnique
     .mockReset()
     .mockResolvedValueOnce({
       status: "PENDING",
@@ -147,7 +147,7 @@ beforeEach(() => {
       _count: { documents: 1 },
     })
     .mockResolvedValue({ id: "row-1", status: "APPROVED", documents: [] });
-  mockDb.consultantProfileVerification.updateMany.mockResolvedValue({
+  mockDb.expertProfileVerification.updateMany.mockResolvedValue({
     count: 1,
   });
   mockDb.moderationReport.findUnique.mockResolvedValue({
@@ -169,12 +169,12 @@ beforeEach(() => {
   });
   mockDb.moderationAction.create.mockResolvedValue({ id: "act-1" });
   mockDb.user.updateMany.mockResolvedValue({ count: 1 });
-  mockDb.consultantReview.findUnique.mockResolvedValue({
+  mockDb.expertReview.findUnique.mockResolvedValue({
     consultantProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
   });
-  mockDb.consultantReview.updateMany.mockResolvedValue({ count: 1 });
+  mockDb.expertReview.updateMany.mockResolvedValue({ count: 1 });
 });
 
 interface DoorCase {
@@ -202,7 +202,7 @@ const doors: DoorCase[] = [
     before: { status: "PENDING" },
     after: { status: "APPROVED", profileStatus: "VERIFIED" },
     loseRace: () =>
-      mockDb.consultantProfileVerification.updateMany.mockResolvedValue({
+      mockDb.expertProfileVerification.updateMany.mockResolvedValue({
         count: 0,
       }),
     raceCode: "ALREADY_DECIDED",
@@ -252,7 +252,7 @@ const doors: DoorCase[] = [
     before: { deletedAt: null, removedBy: null },
     after: { removedBy: "MODERATION" },
     loseRace: () =>
-      mockDb.consultantReview.updateMany.mockResolvedValue({ count: 0 }),
+      mockDb.expertReview.updateMany.mockResolvedValue({ count: 0 }),
     raceCode: "REVIEW_ALREADY_REMOVED",
   },
 ];
@@ -268,10 +268,8 @@ describe.each(doors)("$name", (door) => {
     }
     expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
     expect(mockDb.moderationReport.updateMany).not.toHaveBeenCalled();
-    expect(
-      mockDb.consultantProfileVerification.updateMany,
-    ).not.toHaveBeenCalled();
-    expect(mockDb.consultantReview.updateMany).not.toHaveBeenCalled();
+    expect(mockDb.expertProfileVerification.updateMany).not.toHaveBeenCalled();
+    expect(mockDb.expertReview.updateMany).not.toHaveBeenCalled();
   });
 
   it("writes one audit row with the actor, the reason, the before and the after", async () => {

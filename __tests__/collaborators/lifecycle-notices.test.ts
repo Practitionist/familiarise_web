@@ -121,7 +121,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
 } = {
   $transaction: jest.fn(async (run: (db: unknown) => unknown) => run(tx)),
   webinarPlan: { findUnique: jest.fn(async () => plan) },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
       where.id === "cp-guest"
         ? { userId: "u-guest", user: { name: "Guest", erasedAt: null } }

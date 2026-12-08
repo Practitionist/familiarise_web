@@ -12,7 +12,7 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findMany: (...a: unknown[]) => mockSearchFindMany(...a),
     },
   },

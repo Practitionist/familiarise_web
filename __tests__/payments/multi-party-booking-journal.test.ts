@@ -99,7 +99,7 @@ jest.mock("../../lib/prisma", () => {
     },
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -113,7 +113,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -173,7 +173,7 @@ const mockedTx = (
   prisma as unknown as {
     __mockTx: {
       membership: { findFirst: jest.Mock };
-      consultantEarnings: { findFirst: jest.Mock; create: jest.Mock };
+      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       ledgerTransaction: { findUnique: jest.Mock; create: jest.Mock };
       paymentLeg: { findMany: jest.Mock };
       overageEvent: { findMany: jest.Mock };
@@ -265,7 +265,7 @@ beforeEach(() => {
   capturedLedgerTxns = [];
   capturedEarnings = [];
   capturedOrgEarnings = [];
-  mockedTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.ledgerTransaction.findUnique.mockResolvedValue(null);
   mockedTx.paymentLeg.findMany.mockResolvedValue([]);
   mockedTx.overageEvent.findMany.mockResolvedValue([]);
@@ -496,7 +496,7 @@ describe("#773 multi-party booking journal", () => {
   it("is idempotent on redelivery — existing earnings short-circuit before any journal work", async () => {
     setMembershipMap({ [PRIMARY_PROFILE]: { orgId: ORG_LEARNPRO } });
     mockedCalculateSplit.mockResolvedValue([]);
-    mockedTx.consultantEarnings.findFirst.mockResolvedValue({
+    mockedTx.expertEarnings.findFirst.mockResolvedValue({
       id: "earn-existing",
     });
 
@@ -507,7 +507,7 @@ describe("#773 multi-party booking journal", () => {
     });
 
     expect(result).toBe("earn-existing");
-    expect(mockedTx.consultantEarnings.create).not.toHaveBeenCalled();
+    expect(mockedTx.expertEarnings.create).not.toHaveBeenCalled();
     expect(mockedTx.ledgerTransaction.create).not.toHaveBeenCalled();
   });
 });

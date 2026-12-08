@@ -107,7 +107,7 @@ function makeTx(statuses: string[]) {
       },
       // #1766 (PR-Z2) — the money half runs first; the bell is what this
       // suite pins, so the stamp is a counted no-op here.
-      consultantEarnings: {
+      expertEarnings: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findMany: jest.fn().mockResolvedValue([]),
       },
