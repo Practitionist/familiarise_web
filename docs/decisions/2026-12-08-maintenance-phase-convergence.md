@@ -91,6 +91,8 @@ After the commit, `publishMaintenanceMirror()` reads the committed window and th
 
 The control opens the OFFLINE incident and resolves it only after the transition commits. Starting OFFLINE (or moving DEGRADED to OFFLINE) commits the window, then opens the incident and records its id on that window with a compare-and-set (`betterstackIncidentId` still null). Lifting OFFLINE, to OFF or to DEGRADED, resolves the incident after the commit. A rollback (for example, Redis cannot record the intent) changes no incident, so an OFFLINE start that rolls back leaves no incident with no window to close it, and a lift that rolls back leaves the incident open beside the OFFLINE window. A commit whose publish failed still opens or resolves it, because the window really changed.
 
+One gap is accepted: a process that dies between the commit and the Better Stack call loses that open or resolve, because nothing records the pending call. The owner accepted it on 8 December: transitions are rare and operator-driven, and the runbooks ([before maintenance](../maintenance/05-pre-maintenance-checklist.md) step 7, [recovery](../maintenance/06-post-maintenance-recovery.md) step 4) have the operator confirm the incident matches the window and fix it by hand. A durable obligation written in the transition's transaction and retried after commit was considered and not built: it needs a schema change or a new job for a failure the operator sees at once.
+
 The control's two 503 answers say which happened. `MAINTENANCE_PUBLISH_PENDING` means the change is saved and only the publish is missing: retry the same action. The plain "Maintenance change is incomplete" answer means nothing committed, or a later setup step failed: reload the page, which reads the window, and retry.
 
 The mirror's configuration carries only what the edge reads (reason, estimated end and bypass secret), not the incident id, so recording the id after the commit does not make Node readers rewrite the mirror.
@@ -116,6 +118,7 @@ Each refresh of an edge isolate that is receiving traffic costs one Upstash comm
 ## Alternatives not chosen
 
 - **Let a transition commit when the intent cannot be recorded.** Rejected: after Redis recovered, the edge would read the old phase with nothing marking it stale, and admit checkout inside an OFFLINE window for as long as no Node read happened.
+- **A durable incident obligation, written in the transition's transaction and retried after commit.** Rejected by the owner: a schema change or a new job for a rare, operator-driven step that the runbooks check by hand (section 5).
 - **Let the edge confirm the phase from Postgres through a Node route.** Sound, but it adds a function invocation and a round trip to every covered write or every refresh, which costs Netlify invocations and checkout latency for a failure the intent already makes visible.
 - **A revision from the database clock.** Rejected: two transitions in the same millisecond tie, and a clock that steps backward lets an older phase win. The counter cannot do either.
 - **A version column on the window.** Rejected: a schema change, when the audit row each transition already writes can carry the counter.
@@ -161,6 +164,7 @@ The Lua scripts run on Upstash; the tests emulate their semantics.
 - Maintenance cannot be started or ended while Redis is down: the control answers 503 and commits nothing. During the outage the edge already keeps money and booking writes closed and jobs follow the window.
 - A 503 `MAINTENANCE_PUBLISH_PENDING` means the window committed and only the publish is missing; any other 503 "incomplete" committed nothing, or failed in a setup step after the commit. Reload the admin Maintenance page, which reads the window, and retry the control until it succeeds; until then the edge keeps money and booking writes closed.
 - Audit retention keeps the newest maintenance transition row past its two-year window.
+- A process that dies between a committed transition and its Better Stack call leaves the incident out of step with the window; the operator checks it after every start and end and fixes it by hand.
 - A Node phase read writes Redis when the mirror is wrong or behind. It writes only on the production deploy and only what Postgres holds, so it can also restore a missing `maintenance:phase` key from the window.
 
 ## Deprecated & Superseded Approaches
