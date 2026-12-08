@@ -7,7 +7,7 @@ import { z } from "zod";
  * response, or another principal's payload). Mirrors the vetted field set in
  * `getConsultantDetail`.
  *
- * PRIMARY control: the statutory-PII scalars (PAN, bank/SWIFT, TDS, residency,
+ * PRIMARY control: the statutory-PII scalars (residency, tax entity type, Udyam,
  * MSME, ...) are deliberately absent, so a query built on this NEVER fetches them
  * from Postgres — default-deny at the source, so PII never enters app memory, logs,
  * or Sentry breadcrumbs. Spread it into a `select` and add the relations a surface
@@ -108,20 +108,8 @@ export const publicProfileUserSelect = {
  * `consultantPublicScalars`.
  */
 export const CONSULTANT_PII_FIELDS = [
-  "panNumber",
-  "ibanOrAccount",
-  "swiftBic",
-  "bankCurrency",
   "residencyStatus",
   "taxEntityType",
-  "providerCountry",
-  "tdsRateBps",
-  "tdsSection",
-  "tdsLowerRateCert",
-  "tdsLowerRateCertRateBps",
-  "tdsLowerRateCertValidFrom",
-  "tdsLowerRateCertValidTo",
-  "rbiPurposeCode",
   "udyamNumber",
   "msmeStatus",
   "writtenAgreementWithFamiliarise",

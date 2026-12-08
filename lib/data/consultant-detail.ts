@@ -20,8 +20,8 @@ import { publicCertificationSelect } from "@/lib/data/consultant-public";
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
   // Public expert detail page — explicit allowlist `select` instead of bare
-  // `include` so we (a) never leak India statutory PII (panNumber, tdsRate,
-  // ibanOrAccount, swiftBic, residencyStatus, etc.) onto a public route, and
+  // `include` so we (a) never leak India statutory PII (residencyStatus,
+  // udyamNumber, MSME status, etc.) onto a public route, and
   // (b) avoid the "Decimal cannot be passed to Client Components" runtime
   // error from `tdsRate: Decimal?` (added by the enterprise compliance
   // scaffolds). Add new fields here only if the public profile actually

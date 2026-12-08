@@ -42,9 +42,6 @@ const paymentRow = () => ({
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: "pay_abc",
-  // An older row may still carry a display currency; a refund never copies it.
-  displayCurrencyAtCheckout: "USD",
-  exchangeRateAtCheckout: 0.012,
   organizationId: null,
   refundOwedKey: null,
   refunds: mockState.refunds.map((r) => ({
@@ -350,8 +347,6 @@ it("a refund no booking door asked for stores no intent and leaves the seat alon
   await refundPayment({ paymentId: "pay-1", reason: "capture mismatch" });
   const own = mockState.refunds[0];
   expect(own?.metadata).not.toHaveProperty("seatIntent");
-  expect(own).not.toHaveProperty("displayCurrency");
-  expect(own).not.toHaveProperty("exchangeRateAtRefund");
 
   expect((await settle(own?.id ?? "")).seat).toEqual({
     endsSeat: false,
