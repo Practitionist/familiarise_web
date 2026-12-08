@@ -73,7 +73,7 @@ async function checkPaymentParity(): Promise<void> {
   assert.deepStrictEqual(joined, queried);
   assert.ok(joined.earnings.length > 0 && joined.legs.length > 0);
   for (const earning of joined.earnings) {
-    assert.strictEqual(typeof earning.consultantSharePaise, "number");
+    assert.strictEqual(typeof earning.expertSharePaise, "number");
     assert.ok(earning.createdAt instanceof Date);
   }
 
@@ -85,11 +85,11 @@ async function checkPaymentParity(): Promise<void> {
 async function checkAboveInt4Mapping(): Promise<void> {
   // $queryRaw bypasses result extensions, so the DB-decoded bigint is fed to the extension's own compute.
   const [row] = await prisma.$queryRaw<
-    { consultantSharePaise: bigint }[]
-  >`SELECT ${ABOVE_INT4}::bigint AS "consultantSharePaise"`;
-  assert.strictEqual(typeof row.consultantSharePaise, "bigint");
+    { expertSharePaise: bigint }[]
+  >`SELECT ${ABOVE_INT4}::bigint AS "expertSharePaise"`;
+  assert.strictEqual(typeof row.expertSharePaise, "bigint");
   const mapped =
-    moneyResultExtensions.expertEarnings.consultantSharePaise.compute(row);
+    moneyResultExtensions.expertEarnings.expertSharePaise.compute(row);
   assert.strictEqual(mapped, ABOVE_INT4);
   console.log(`money mapping holds above 2^31: ${mapped}`);
 }

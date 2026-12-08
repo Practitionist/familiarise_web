@@ -58,7 +58,7 @@ erDiagram
   Organization ||--o{ Membership : "OWNER/MAINTAINER/BILLING_ADMIN/MANAGER/SUPPORT/EXPERT/LEARNER"
   Organization ||--o| BillingAccount : "if canSponsor=true"
   Organization ||--o| OrganizationPayoutAccount : "if canHost=true"
-  Organization ||--o{ RateCard : "platformBps + orgBps + consultantBps = 10000"
+  Organization ||--o{ RateCard : "platformBps + orgBps + expertBps = 10000"
   Organization ||--o{ Contract : "DRAFT -> ACTIVE -> EXPIRED/TERMINATED"
 
   Contract ||--o{ Program : "LICENSED_SEAT or CREDIT_POOL"
@@ -168,7 +168,7 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 #### Earnings & Double-Entry Ledger Posting (`booking:<paymentId>`)
 
-- **Grace Anderson's `ConsultantEarnings`**: `grossAmount = 200,000`, `platformFeePaise = 40,000` (20% of ₹2,000), `consultantSharePaise = 160,000` (80% of ₹2,000 = **₹1,600.00**), `shareBps = 10000`, `status = PENDING` (`holdUntil = +48h`).
+- **Grace Anderson's `ConsultantEarnings`**: `grossAmount = 200,000`, `platformFeePaise = 40,000` (20% of ₹2,000), `expertSharePaise = 160,000` (80% of ₹2,000 = **₹1,600.00**), `shareBps = 10000`, `status = PENDING` (`holdUntil = +48h`).
 
 | Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                     |
 | :------------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------- |
@@ -192,8 +192,8 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 `resolveOrgSplit()` detects Aarav's `ACTIVE` `EXPERT` membership at **LearnPro Academy** and applies the `1000 / 1000 / 8000` `RateCard`:
 
-- **`ConsultantEarnings` (Aarav Anderson)**: `consultantSharePaise = floor(800,000 × 8000 / 10000) = 640,000` (**₹6,400.00**).
-- **`OrganizationEarnings` (LearnPro Academy)**: `platformFeePaise = 80,000` (**₹800.00**), `orgSharePaise = 800,000 - 80,000 - 640,000 = 80,000` (**₹800.00**, absorbs any rounding paisa), `consultantSharePaise = 640,000`, `platformBpsApplied = 1000`, `orgBpsApplied = 1000`, `consultantBpsApplied = 8000`.
+- **`ConsultantEarnings` (Aarav Anderson)**: `expertSharePaise = floor(800,000 × 8000 / 10000) = 640,000` (**₹6,400.00**).
+- **`OrganizationEarnings` (LearnPro Academy)**: `platformFeePaise = 80,000` (**₹800.00**), `orgSharePaise = 800,000 - 80,000 - 640,000 = 80,000` (**₹800.00**, absorbs any rounding paisa), `expertSharePaise = 640,000`, `platformBpsApplied = 1000`, `orgBpsApplied = 1000`, `expertBpsApplied = 8000`.
 
 | Ledger Account (`id`)                  |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                              |
 | :------------------------------------- | :----------: | -------------------------------: | ------------: | :------------------------------------------------------- |
@@ -214,7 +214,7 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 
 #### How `payoutRecipient = ORGANIZATION` Changes the Split
 
-Because Andrew is salaried by **IIT Madras**, his 80% consultant share (`800,000` paise) is folded directly into **IIT Madras's `OrganizationEarnings`** (`orgSharePaise = 100,000 + 800,000 = 900,000` paise = **₹9,000.00**), and **no `CONSULTANT_PAYABLE` credit** is posted (Andrew's `ConsultantEarnings.consultantSharePaise = 0`):
+Because Andrew is salaried by **IIT Madras**, his 80% consultant share (`800,000` paise) is folded directly into **IIT Madras's `OrganizationEarnings`** (`orgSharePaise = 100,000 + 800,000 = 900,000` paise = **₹9,000.00**), and **no `CONSULTANT_PAYABLE` credit** is posted (Andrew's `ConsultantEarnings.expertSharePaise = 0`):
 
 | Ledger Account (`id`)              |  Direction   |                       Amount (Paise) |     Amount (₹) | Explanation                                                             |
 | :--------------------------------- | :----------: | -----------------------------------: | -------------: | :---------------------------------------------------------------------- |

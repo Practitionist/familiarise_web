@@ -36,7 +36,7 @@ const earning = (
 ): EarningRowInput => ({
   status,
   holdUntil: IN_5D,
-  consultantSharePaise: 80_000,
+  expertSharePaise: 80_000,
   refundedShareAmount: 0,
   ...over,
 });
@@ -224,7 +224,7 @@ describe("nextPayoutCopy and the tile sums", () => {
   it("a zero row and a zero payout add nothing; a row refunded to its share nets to zero", () => {
     expect(
       sumEarningBuckets(
-        [earning("READY", { consultantSharePaise: 0 })],
+        [earning("READY", { expertSharePaise: 0 })],
         [payout("COMPLETED", { amount: 0, tdsDeducted: 0, netAmount: 0 })],
       ),
     ).toEqual({ available: 0, pending: 0, paidOut: 0, awaitingOrg: 0 });

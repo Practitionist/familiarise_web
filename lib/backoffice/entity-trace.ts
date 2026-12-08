@@ -717,7 +717,7 @@ export async function readEntityTrace(args: {
               releasedFromPayoutId: true,
               role: true,
               status: true,
-              consultantSharePaise: true,
+              expertSharePaise: true,
               platformFeePaise: true,
               refundedShareAmount: true,
               currency: true,
@@ -734,7 +734,7 @@ export async function readEntityTrace(args: {
           }),
         (e) => {
           const money = {
-            amountPaise: e.consultantSharePaise,
+            amountPaise: e.expertSharePaise,
             currency: e.currency,
           };
           t.addCapped("hold", e.holds, TRACE_ROW_CAP, holdRows);
