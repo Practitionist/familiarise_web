@@ -31,7 +31,10 @@ says how. The migration mechanics are in `prisma-mechanics.md`.
    - Ordinary trigger: `CREATE OR REPLACE TRIGGER`, which replaces it in one
      statement with no gap
      ([CREATE TRIGGER](https://www.postgresql.org/docs/current/sql-createtrigger.html)).
-   - Function: `CREATE OR REPLACE FUNCTION`.
+   - Function: `CREATE OR REPLACE FUNCTION ... SET search_path = public, pg_temp`.
+     Every sidecar function already carries it, and the DB tier fails without it
+     (`this-repo.md`, "The sidecars"). The migration DDL gate planned with the
+     cutover tooling will refuse a trigger function without it too.
 2. **One object per file.** The reported per-statement commit
    (`prisma-mechanics.md`, concurrent index section) means a failed multi-object
    file can leave some objects applied. One object per migration makes a failure

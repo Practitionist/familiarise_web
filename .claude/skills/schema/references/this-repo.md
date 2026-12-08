@@ -49,6 +49,17 @@ objects live in checked-in SQL and are applied and asserted by scripts.
 | `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
 | `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
 
+Every function in the sidecars ends `SET search_path = public, pg_temp`, helpers
+as well as trigger functions. A function without it resolves bare names through
+the caller's path, where the session's temporary schema comes first, so any
+connection could shadow `"Payment"` with a temporary table; `pg_temp` last is the
+PostgreSQL manual's pattern. `__tests__/db/sidecar-search-path.db.test.ts` fails the
+DB tier on an unpinned function, and a test that exercises a sidecar function
+writes real rows in a rolled-back transaction, never temporary stand-ins. A
+`DROP ... IF EXISTS` stays only while the same file recreates the object or the
+live database may still hold it. Record:
+`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
+
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
 
