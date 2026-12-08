@@ -11,8 +11,8 @@ last-reviewed: 2026-12-09
 Plain version: one human can run several orgs (a consultancy with
 multiple client orgs, an M&A operator, a white-label reseller). This doc
 is the small bag of preferences that follows _the person_ across all the
-orgs they touch — which org to open first and which locale formats the
-cross-org rollup. It is deliberately _not_ org settings; those follow
+orgs they touch — which org to open first, plus a stored locale that
+nothing reads yet. It is deliberately _not_ org settings; those follow
 the org. Notification channels are not a workspace preference: the
 operator's personal `NotificationPreference` switches are the only
 channel control, exactly as for every other user.
@@ -90,15 +90,12 @@ calling user. Otherwise the API returns 400 `DEFAULT_LANDING_ORG_INVALID`.
 
 ### `locale`
 
-BCP-47 tag (e.g. `en-IN`, `en-US`, `fr-CA`). Drives `Intl.NumberFormat`
-and `Intl.DateTimeFormat` in the **cross-org workspace shell only** —
-per-org pages render in the org's own region defaults.
+BCP-47 tag (e.g. `en-IN`, `en-US`, `fr-CA`), stored and returned by the
+settings API. Nothing reads it yet: no page formats numbers or dates with it,
+and per-org pages render in the org's own region defaults.
 
-The settings UI offers a four-tag preset list (en-IN, en-US, en-GB,
-hi-IN) plus a `Custom…` escape hatch for operators with unusual locales.
-Server-side validation is a permissive regex; we let `Intl` itself
-reject malformed tags at render time rather than maintain a strict
-allowlist.
+The settings UI has no locale control yet. `PATCH` validates the tag with
+a permissive BCP-47 regex rather than a strict allowlist.
 
 ## API
 
