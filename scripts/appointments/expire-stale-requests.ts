@@ -310,7 +310,7 @@ function staleRescheduledHoldWhere(cutoff: Date) {
     deletedAt: null,
     updatedAt: { lt: cutoff },
     appointment: {
-      subscriptionId: { not: null },
+      mentorshipId: { not: null },
       mentorship: { status: AppointmentStatus.APPROVED },
     },
   };
@@ -507,7 +507,7 @@ async function refundPaymentsForExpired(
   if (expiredIds.length === 0)
     return { issued: 0, failures: 0, failureMsgs: [] };
   const kind = ARM_WRAPPER[arm];
-  const rel = kind === "consultation" ? "consultationId" : "subscriptionId";
+  const rel = kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointments = await prisma.appointment.findMany({
     where: { [rel]: { in: expiredIds } },
     select: {
@@ -917,7 +917,7 @@ async function expirePendingSubscriptions(
         if (!(error instanceof IllegalTransitionError)) {
           // One row's failure is its own: the rows after it still run.
           run.failures.add("expire-pending-subscription", error, {
-            subscriptionId: subscription.id,
+            mentorshipId: subscription.id,
           });
           failed++;
           continue;
@@ -1109,7 +1109,7 @@ async function releaseStaleRescheduledSlots(
             severity: "INFO",
             organizationId: wrapper.organizationId,
             message: `Released ${moved} stale rescheduled session(s) back to subscription ${sub.id}`,
-            context: { subscriptionId: sub.id, appointmentId, released: moved },
+            context: { mentorshipId: sub.id, appointmentId, released: moved },
             correlationId: `stale-resched:${appointmentId}:${rows[0].id}`,
           });
           return { moved, bells, emails };
@@ -1322,7 +1322,7 @@ async function expireApprovedUnallocatedSubscriptions(
         ) {
           // One row's failure is its own: the rows after it still run.
           run.failures.add("expire-approved-unallocated", error, {
-            subscriptionId: subscription.id,
+            mentorshipId: subscription.id,
           });
           failed++;
           continue;
@@ -1690,7 +1690,7 @@ export async function expireUnallocatedPaidSubscriptionForOne(
         : await prisma.payment.findMany({
             where: {
               appointment: {
-                subscriptionId,
+                mentorshipId: subscriptionId,
                 mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
@@ -2398,7 +2398,7 @@ async function expirePaymentPendingRequests(
       } catch (error) {
         // One row's failure is its own: the rows after it still run.
         run.failures.add("expire-payment-pending-subscription", error, {
-          subscriptionId: subscription.id,
+          mentorshipId: subscription.id,
         });
         failed++;
       }

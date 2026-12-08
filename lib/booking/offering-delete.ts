@@ -73,8 +73,8 @@ function offeringRecordingsWhere(
           ? { consultation: { consultationPlanId: id } }
           : {
               OR: [
-                { mentorship: { subscriptionPlanId: id } },
-                { trial: { subscriptionPlanId: id } },
+                { mentorship: { mentorshipPlanId: id } },
+                { trial: { mentorshipPlanId: id } },
               ],
             };
   return { meeting: { occurrence: { appointment } } };

@@ -295,7 +295,7 @@ flowchart TD
     OrgCharged --> Sessions
 
     Sessions --> AllComplete["All sessions COMPLETED"]
-    Converts -- Yes --> ConvertMark["Trial marked CONVERTED\nlinked via convertedToSubscriptionId"]
+    Converts -- Yes --> ConvertMark["Trial marked CONVERTED\nlinked via convertedToMentorshipId"]
     ConvertMark --> DirectSub
 ```
 

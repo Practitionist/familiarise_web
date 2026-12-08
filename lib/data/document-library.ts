@@ -163,7 +163,7 @@ function sessionsWhere(
   if (plans) {
     hasFiles.push(
       { consultation: { consultationPlanId: { in: plans.consultation } } },
-      { mentorship: { subscriptionPlanId: { in: plans.subscription } } },
+      { mentorship: { mentorshipPlanId: { in: plans.subscription } } },
     );
   }
 
@@ -212,18 +212,18 @@ async function readablePlans(
         {
           OR: [
             { consultationPlanId: { not: null } },
-            { subscriptionPlanId: { not: null } },
+            { mentorshipPlanId: { not: null } },
           ],
         },
         ...(q ? [{ originalName: contains(q) }] : []),
       ],
     },
-    distinct: ["consultationPlanId", "subscriptionPlanId"],
-    select: { consultationPlanId: true, subscriptionPlanId: true },
+    distinct: ["consultationPlanId", "mentorshipPlanId"],
+    select: { consultationPlanId: true, mentorshipPlanId: true },
   });
   return {
     consultation: [...new Set(rows.flatMap((r) => r.consultationPlanId ?? []))],
-    subscription: [...new Set(rows.flatMap((r) => r.subscriptionPlanId ?? []))],
+    subscription: [...new Set(rows.flatMap((r) => r.mentorshipPlanId ?? []))],
   };
 }
 
@@ -310,7 +310,7 @@ const libraryBookingSelect = {
       schedulingTimezone: true,
       planEndsAt: true,
       requestedById: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
       mentorshipPlan: {
         select: {
           title: true,
@@ -506,7 +506,7 @@ export async function readDocumentLibrary(args: {
 
   const pagePlans = {
     consultation: rows.flatMap((r) => r.consultation?.consultationPlanId ?? []),
-    subscription: rows.flatMap((r) => r.mentorship?.subscriptionPlanId ?? []),
+    subscription: rows.flatMap((r) => r.mentorship?.mentorshipPlanId ?? []),
   };
   const materials = plans
     ? await prisma.planMaterial.findMany({
@@ -520,7 +520,7 @@ export async function readDocumentLibrary(args: {
               },
             },
             {
-              subscriptionPlanId: {
+              mentorshipPlanId: {
                 in: pagePlans.subscription.filter((id) =>
                   plans.subscription.includes(id),
                 ),
@@ -536,7 +536,7 @@ export async function readDocumentLibrary(args: {
           mimeType: true,
           fileSize: true,
           consultationPlanId: true,
-          subscriptionPlanId: true,
+          mentorshipPlanId: true,
         },
       })
     : [];
@@ -596,8 +596,8 @@ export async function readDocumentLibrary(args: {
                 (m.consultationPlanId &&
                   m.consultationPlanId ===
                     row.consultation?.consultationPlanId) ||
-                (m.subscriptionPlanId &&
-                  m.subscriptionPlanId === row.mentorship?.subscriptionPlanId),
+                (m.mentorshipPlanId &&
+                  m.mentorshipPlanId === row.mentorship?.mentorshipPlanId),
             )
             .map((m) => ({
               id: m.id,

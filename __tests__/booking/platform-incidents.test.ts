@@ -248,7 +248,7 @@ function occ(
     appointment: {
       organizationId: null,
       consultationId: null,
-      subscriptionId: null,
+      mentorshipId: null,
       classId: null,
       webinarId: null,
       trial: null,
@@ -335,7 +335,7 @@ describe("remedy rows", () => {
     [{ consultationId: "c" }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: "pay-1" } }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: null } }, "TRIAL_REOFFER", 0],
-    [{ subscriptionId: "s" }, "MENTORSHIP_EXTEND", 0],
+    [{ mentorshipId: "s" }, "MENTORSHIP_EXTEND", 0],
     [{ classId: "k" }, "CLASS_EXISTING", 0],
     [{ webinarId: "w" }, "REFUND_NOW", 0],
   ])("%j owes %s", (appointment, kind, dueMinutes) => {
@@ -429,7 +429,7 @@ describe("the retroactive void", () => {
       ),
     });
     const livePlan = occ({
-      subscriptionId: "s",
+      mentorshipId: "s",
       mentorship: {
         status: "APPROVED",
         sessionsTotal: 12,
@@ -526,7 +526,7 @@ describe("the retroactive void", () => {
       seat("u-credit", "pay-credit"),
     ]);
     return occ({
-      subscriptionId: "s",
+      mentorshipId: "s",
       mentorship: {
         status: "COMPLETED",
         sessionsTotal: 4,

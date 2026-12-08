@@ -229,7 +229,7 @@ describe("orphan cells", () => {
 });
 
 describe("quota overlay", () => {
-  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&subscriptionId=sub-1`;
+  const SUB_QUERY = `startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC&mentorshipId=sub-1`;
 
   const occurrence = (
     startsAt: string,

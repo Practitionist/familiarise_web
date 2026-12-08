@@ -138,7 +138,7 @@ const RETRO_SELECT = {
     select: {
       organizationId: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       classId: true,
       webinarId: true,
       trial: { select: { id: true, paymentId: true } },
@@ -194,7 +194,7 @@ function remedyKindFor(
     return appt.trial.paymentId ? "REFUND_AT_DUE" : "TRIAL_REOFFER";
   }
   if (appt.consultationId) return paymentId ? "REFUND_AT_DUE" : null;
-  if (appt.subscriptionId) return "MENTORSHIP_EXTEND";
+  if (appt.mentorshipId) return "MENTORSHIP_EXTEND";
   if (appt.classId) return "CLASS_EXISTING";
   if (appt.webinarId) return paymentId ? "REFUND_NOW" : null;
   return null;
@@ -519,7 +519,7 @@ async function commitIncidentVoid(
           });
         }
         // A plan's delivered session just left its cycle undelivered.
-        if (occ.appointment.subscriptionId && isCompletedOccurrence(occ)) {
+        if (occ.appointment.mentorshipId && isCompletedOccurrence(occ)) {
           await unstampUndeliveredTranches(tx, {
             appointmentId: occ.appointmentId,
             now,

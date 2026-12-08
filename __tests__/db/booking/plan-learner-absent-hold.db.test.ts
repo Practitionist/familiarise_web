@@ -32,7 +32,7 @@ async function seedPlanWithLearnerAbsence() {
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
@@ -44,7 +44,7 @@ async function seedPlanWithLearnerAbsence() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   let absentId = "";
   // One hour a day on four different days, so no two sessions of the host overlap.

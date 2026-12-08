@@ -155,7 +155,7 @@ export async function recordSubscriptionAllocationCap(
   if (!utilResult?.wasOverage) return null;
   return settleSubscriptionAllocationOverage({
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -239,7 +239,7 @@ function subscriptionSessionPrice(
 
 async function settleSubscriptionAllocationOverage(params: {
   tx: Tx;
-  subscriptionId: string;
+  mentorshipId: string;
   sessionPrice: SubscriptionSessionPrice;
   orgPayment: {
     id: string;
@@ -265,7 +265,7 @@ async function settleSubscriptionAllocationOverage(params: {
 }): Promise<PendingOverageNotification | null> {
   const {
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -294,7 +294,7 @@ async function settleSubscriptionAllocationOverage(params: {
       ),
       db: tx,
       context: {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: orgPayment.id,
         programAssignmentId: assignment.id,
         basePaymentAmount,

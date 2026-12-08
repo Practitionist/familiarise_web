@@ -237,7 +237,7 @@ function consultationAppointment() {
     appointmentType: "CONSULTATION",
     organizationId: null,
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     cancellationPolicy: null,
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
     consultation: {
@@ -261,7 +261,7 @@ function subscriptionAppointment() {
     ...consultationAppointment(),
     appointmentType: "MENTORSHIP",
     consultationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultation: null,
     mentorship: {
       id: "sub-1",

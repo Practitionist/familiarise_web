@@ -47,7 +47,7 @@ jest.mock("../../lib/prisma", () => {
     occurrence: {
       appointmentId: "appt-1",
       completionStatus: "VOIDED",
-      appointment: { subscriptionId: "sub-1", trial: null },
+      appointment: { mentorshipId: "sub-1", trial: null },
     },
   });
   const client: Record<string, unknown> = {

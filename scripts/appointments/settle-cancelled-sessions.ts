@@ -1324,7 +1324,7 @@ async function settlePlanPayments(
         message: `Credit seat ${payment.id} needs a partial credit return`,
         context: {
           paymentId: payment.id,
-          subscriptionId: args.planId,
+          mentorshipId: args.planId,
           sessionsTotal: args.total,
           sessionsUnused: args.unused,
         },
@@ -1358,7 +1358,7 @@ async function driveMarkers(
     } else if (outcome.kind === "failed") {
       // The marker stays; the retry-auto-refunds sweep re-drives it.
       runFailures.add("settle-cancelled-sessions-plan-end", outcome.error, {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: marker.paymentId,
       });
     }

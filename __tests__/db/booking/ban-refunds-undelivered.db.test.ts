@@ -53,7 +53,7 @@ async function seedPlan(shape: {
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
@@ -68,7 +68,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;
@@ -138,7 +138,7 @@ async function seedPlan(shape: {
   return {
     host,
     buyer,
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     appointmentId: appointment.id,
     paymentId: payment.id,
   };
@@ -172,12 +172,12 @@ const ban = async (userId: string) => {
 };
 
 async function expectPlanEnded(plan: {
-  subscriptionId: string;
+  mentorshipId: string;
   appointmentId: string;
   paymentId: string;
 }) {
   const sub = await prisma.mentorship.findUniqueOrThrow({
-    where: { id: plan.subscriptionId },
+    where: { id: plan.mentorshipId },
     select: { status: true, cancellationReason: true },
   });
   expect(sub).toMatchObject({
@@ -278,7 +278,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     expect(summary.engagementsCancelled).toBe(0);
     expect(await refundedPaise(plan.paymentId)).toBe(0);
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: plan.subscriptionId },
+      where: { id: plan.mentorshipId },
       select: { status: true },
     });
     expect(sub.status).toBe("APPROVED");

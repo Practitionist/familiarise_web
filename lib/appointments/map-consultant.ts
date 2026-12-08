@@ -360,7 +360,7 @@ function mapGroup(
   });
   const groupId =
     first.appointmentType === "MENTORSHIP"
-      ? `subscription-${first.subscriptionId}`
+      ? `subscription-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
     id: groupId,
@@ -547,8 +547,8 @@ export function mapConsultantAppointments(
   for (const row of appointments ?? []) {
     const appointment = withLapsedMoveRestored(row, now);
     const key =
-      appointment.appointmentType === "MENTORSHIP" && appointment.subscriptionId
-        ? `subscription-${appointment.subscriptionId}`
+      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
+        ? `subscription-${appointment.mentorshipId}`
         : appointment.appointmentType === "CLASS" && appointment.classId
           ? `class-${appointment.classId}`
           : `single-${appointment.id}`;

@@ -99,7 +99,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
           // `tentativeReason` column would let us reconcile all event types.
           OR: [
             { consultationId: { not: null } },
-            { subscriptionId: { not: null } },
+            { mentorshipId: { not: null } },
           ],
           NOT: {
             OR: [

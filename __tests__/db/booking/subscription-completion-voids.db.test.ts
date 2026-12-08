@@ -73,7 +73,7 @@ async function seedPlan(opts: {
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: opts.status,
       bookingSource: "DIRECT_CHECKOUT",
@@ -85,7 +85,7 @@ async function seedPlan(opts: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   // Oldest first, a day apart, every one ended well before the 1 h buffer.
   const occurrenceIds: string[] = [];
@@ -124,7 +124,7 @@ async function seedPlan(opts: {
     },
   });
   return {
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     appointmentId: appointment.id,
     paymentId: payment.id,
     occurrenceIds,
@@ -179,17 +179,17 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
 
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
     await settleCancelledSessions();
     await settleCancelledSessions();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("COMPLETED");
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([
       {
-        key: planEndRefundKey(plan.subscriptionId, plan.paymentId),
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
         amount: PRICE / 4,
       },
     ]);
@@ -203,13 +203,13 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(1);
 
     // Every session of the entitlement was delivered: plan end owes nothing.
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
     await settleCancelledSessions();
-    expect(await statusOf(plan.subscriptionId)).toBe("COMPLETED");
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([]);
   });
@@ -222,7 +222,7 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
   });
 
   it("a COMPLETED plan with an unsettled void is refunded its share once, not stamped for free", async () => {
@@ -238,7 +238,7 @@ describe("subscription completion vs voids", () => {
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([
       {
-        key: planEndRefundKey(plan.subscriptionId, plan.paymentId),
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
         amount: PRICE / 4,
       },
     ]);
@@ -325,7 +325,7 @@ describe("plan-end settlement and an unconfirmed void", () => {
     const voidId = await disputedCutShort(plan);
 
     await settleCancelledSessions();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(1);
     expect(refundsFor(plan.paymentId)).toEqual([]);
 
@@ -333,11 +333,11 @@ describe("plan-end settlement and an unconfirmed void", () => {
       confirmSessionOutcome(tx, { occurrenceId: voidId, outcome: "CUT_SHORT" }),
     );
     await settleCancelledSessions();
-    expect(await statusOf(plan.subscriptionId)).toBe("COMPLETED");
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([
       {
-        key: planEndRefundKey(plan.subscriptionId, plan.paymentId),
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
         amount: PRICE / 4,
       },
     ]);

@@ -233,7 +233,7 @@ export function BookingOpsPanel({
 
       {can("classSeries.money") &&
         v.type === "MENTORSHIP" &&
-        v.subscriptionId && (
+        v.mentorshipId && (
           <Button
             size="sm"
             variant="outline"
@@ -244,7 +244,7 @@ export function BookingOpsPanel({
                 description:
                   "Expires a paid plan with no session after 48 hours and refunds it in full.",
                 confirm: "Run",
-                body: { subscriptionId: v.subscriptionId },
+                body: { mentorshipId: v.mentorshipId },
               })
             }
           >

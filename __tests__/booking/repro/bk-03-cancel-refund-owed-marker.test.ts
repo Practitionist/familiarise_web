@@ -40,7 +40,7 @@ const appointmentRow = {
   organizationId: null,
   appointmentType: "CONSULTATION",
   consultationId: "cons-1",
-  subscriptionId: null,
+  mentorshipId: null,
   consultation: {
     id: "cons-1",
     requestedById: "consultee-profile",

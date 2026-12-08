@@ -79,7 +79,7 @@ function appointmentRow() {
   return {
     id: "appt-1",
     consultationId: "consult-1",
-    subscriptionId: null,
+    mentorshipId: null,
     webinarId: null,
     classId: null,
     trial: null,

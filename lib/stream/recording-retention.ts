@@ -184,7 +184,7 @@ async function subscriptionChainEnd(
     if (Date.now() >= deadline)
       throw new Error("Retention resolution time budget exhausted");
     const next = await db.mentorship.findUnique({
-      where: { renewedFromSubscriptionId: current.id },
+      where: { renewedFromMentorshipId: current.id },
       select: subscriptionEndSelect,
     });
     if (!next) return endOf(current);

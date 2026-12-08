@@ -97,7 +97,7 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
         endDate: null,
         status: "active",
         createdAt: "2026-10-01T00:00:00Z",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         appointmentId: APPT,
       },
     ],

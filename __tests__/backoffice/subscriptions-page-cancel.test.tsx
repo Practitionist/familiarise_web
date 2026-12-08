@@ -41,7 +41,7 @@ function row(appointmentId: string | null) {
     endDate: null,
     status: "active",
     createdAt: "2026-10-01T00:00:00Z",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     appointmentId,
   };
 }
@@ -130,7 +130,7 @@ describe("SubscriptionsPage operator cancel", () => {
     const { url, body } = await cancelWithReason("Cancel subscription");
     expect(url).toBe("/api/admin/subscriptions");
     expect(body).toEqual({
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       action: "CANCEL",
       reason: "Learner asked for it",
     });

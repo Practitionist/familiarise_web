@@ -416,11 +416,11 @@ describe("a release spanning two plan weeks", () => {
       },
     );
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: booking.subscriptionId! },
-      select: { subscriptionPlanId: true },
+      where: { id: booking.mentorshipId! },
+      select: { mentorshipPlanId: true },
     });
     await prisma.mentorshipPlan.update({
-      where: { id: sub.subscriptionPlanId },
+      where: { id: sub.mentorshipPlanId },
       data: { sessionsPerWeek: 1, durationInMonths: 1, totalSessions: 4 },
     });
     // This week's session and next week's (opened once this week was full).

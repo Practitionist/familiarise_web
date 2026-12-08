@@ -441,7 +441,7 @@ function lowSessionSubscriptions(
 
     if (hasLiveRenewal(readSubscriptionRenewal(sub))) return [];
 
-    const planId = sub.mentorshipPlan.id ?? sub.subscriptionPlanId;
+    const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
     if (!planId) return [];
 
     const planTotal = schedulableSessionsOf(sub);

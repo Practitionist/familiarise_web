@@ -109,7 +109,7 @@ export async function seedOneToOne(
     planId = plan.id;
     const row = await prisma.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         requestedById: consultee.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
@@ -125,7 +125,7 @@ export async function seedOneToOne(
     data: {
       appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       consultationId,
-      subscriptionId,
+      mentorshipId: subscriptionId,
     },
   });
   const occurrence = await prisma.appointmentOccurrence.create({
@@ -190,7 +190,7 @@ export async function seedOneToOne(
     appointmentId: appointment.id,
     occurrenceId: occurrence.id,
     consultationId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     planId,
     payment,
     /** The metadata the gateway order carries, as the capture reads it. */
@@ -234,7 +234,7 @@ export async function seedPaidSubscription(
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: subscriber.learnerProfileId,
       status: "PENDING",
       bookingSource: "DIRECT_CHECKOUT",
@@ -248,7 +248,7 @@ export async function seedPaidSubscription(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   await prisma.appointmentParticipant.createMany({
     data: [
@@ -280,7 +280,7 @@ export async function seedPaidSubscription(
       legs: { create: [{ source: "CARD", amountPaise: price }] },
     },
   });
-  return { subscriptionId: subscription.id, appointmentId: appointment.id };
+  return { mentorshipId: subscription.id, appointmentId: appointment.id };
 }
 
 /**

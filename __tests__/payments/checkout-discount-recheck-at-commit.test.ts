@@ -454,7 +454,7 @@ it("resumes an order already minted with the code without reading the code again
           schedulingPeriodStartsAt: openedAt,
           schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
           createdAt: openedAt,
-          renewedFromSubscriptionId: null,
+          renewedFromMentorshipId: null,
         },
         participants: [],
       },

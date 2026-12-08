@@ -352,7 +352,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     // Refunds are handed the ids the helper transitioned, not the read set.
     expect(prisma.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { subscriptionId: { in: ["sub-read"] } },
+        where: { mentorshipId: { in: ["sub-read"] } },
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);

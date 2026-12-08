@@ -410,7 +410,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     appointmentType: "MENTORSHIP",
     userId: "user-1",
     planId: "plan-1",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     schedulingPeriodStartsAt: "2026-10-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-11-01T00:00:00.000Z",
   };

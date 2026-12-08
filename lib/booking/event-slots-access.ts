@@ -22,7 +22,7 @@ export interface EventSlotsFilter {
 
 export interface EventSlotsEventIds {
   consultationId: string | null;
-  subscriptionId: string | null;
+  mentorshipId: string | null;
   webinarId: string | null;
   classId: string | null;
 }
@@ -54,9 +54,9 @@ async function eventParties(
         }
       : null;
   }
-  if (ids.subscriptionId) {
+  if (ids.mentorshipId) {
     const row = await prisma.mentorship.findUnique({
-      where: { id: ids.subscriptionId },
+      where: { id: ids.mentorshipId },
       select: {
         requestedById: true,
         mentorshipPlan: { select: { consultantProfileId: true } },

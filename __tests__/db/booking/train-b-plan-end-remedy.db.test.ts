@@ -53,7 +53,7 @@ async function seedPlanCase() {
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
@@ -67,7 +67,7 @@ async function seedPlanCase() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (const ordinal of [1, 2]) {
     const startsAt = new Date(now - (20 - ordinal * 7) * DAY_MS);
@@ -92,7 +92,7 @@ async function seedPlanCase() {
     ],
   });
   return {
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     paymentId: payment.id,
     caseId: supportCase.id,
   };
@@ -233,33 +233,29 @@ describe("plan end vs a session-count remedy", () => {
       plan.paymentId,
     );
     await bindRefund(recommendationId, plan.paymentId, "FAILED");
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.subscriptionId)).status).toBe("APPROVED");
-    expect(planEndCalls(plan.subscriptionId, plan.paymentId)).toEqual([]);
+    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("APPROVED");
+    expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([]);
 
     await voidAs(plan.caseId, recommendationId);
-    expect((await subscriptionOf(plan.subscriptionId)).sessionsRefunded).toBe(
-      0,
-    );
+    expect((await subscriptionOf(plan.mentorshipId)).sessionsRefunded).toBe(0);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.subscriptionId)).status).toBe(
-      "COMPLETED",
-    );
+    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("COMPLETED");
     // 2 of 4 undelivered at ₹250, nothing returned.
-    expect(planEndCalls(plan.subscriptionId, plan.paymentId)).toEqual([50_000]);
+    expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([50_000]);
   });
 
   it("waits while the remedy's refund was never sent", async () => {
     const plan = await seedPlanCase();
     await approveOneSession(plan.caseId, plan.paymentId);
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.subscriptionId)).status).toBe("APPROVED");
-    expect(planEndCalls(plan.subscriptionId, plan.paymentId)).toEqual([]);
+    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("APPROVED");
+    expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([]);
   });
 
   it("settles net of a sent remedy; if that refund later fails, the retry pays it and a void is refused", async () => {
@@ -273,14 +269,12 @@ describe("plan end vs a session-count remedy", () => {
       plan.paymentId,
       "SUCCEEDED",
     );
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.subscriptionId)).status).toBe(
-      "COMPLETED",
-    );
+    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("COMPLETED");
     // floor(100,000 × 2 / 4) − 25,000 already returned.
-    expect(planEndCalls(plan.subscriptionId, plan.paymentId)).toEqual([25_000]);
+    expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([25_000]);
 
     // The support refund fails after the plan settled.
     await prisma.refund.update({
@@ -296,7 +290,7 @@ describe("plan end vs a session-count remedy", () => {
     // The buyer ends whole: 25,000 support + 25,000 plan end = 2 sessions' worth.
     expect(supportCalls(recommendationId)).toEqual([25_000, 25_000]);
     expect(
-      25_000 + (planEndCalls(plan.subscriptionId, plan.paymentId)[0] ?? 0),
+      25_000 + (planEndCalls(plan.mentorshipId, plan.paymentId)[0] ?? 0),
     ).toBe(PRICE / 2);
   });
 });
@@ -311,7 +305,7 @@ describe("cancel vs a session-count remedy", () => {
     await bindRefund(recommendationId, plan.paymentId, "FAILED");
     // The cancel quote owes the 1 session still unheld (4 − 2 delivered − 1 removed).
     const ctx = await resolveBookingRefundContext({
-      subscriptionId: plan.subscriptionId,
+      mentorshipId: plan.mentorshipId,
     });
     const quote = quoteBookingRefund({
       policy: ctx.policy,
@@ -331,7 +325,7 @@ describe("cancel vs a session-count remedy", () => {
     });
     expect(quote.refundPaise).toBe(25_000);
     await prisma.mentorship.update({
-      where: { id: plan.subscriptionId },
+      where: { id: plan.mentorshipId },
       data: { status: "CANCELLED" },
     });
 

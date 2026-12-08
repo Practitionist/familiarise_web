@@ -30,7 +30,7 @@ interface RequestRow {
   createdAt: Date;
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
   };
 }
 
@@ -177,7 +177,7 @@ function seed(
     status: string;
     slots: SlotRow[];
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     consultationStatus: string;
     subscriptionStatus: string;
     origin: string;
@@ -203,7 +203,7 @@ function seed(
       createdAt: new Date("2026-09-19T10:00:00Z"),
       appointment: {
         consultationId,
-        subscriptionId: overrides.subscriptionId ?? null,
+        mentorshipId: overrides.mentorshipId ?? null,
       },
     },
     slots,
@@ -215,9 +215,9 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    mentorship: overrides.subscriptionId
+    mentorship: overrides.mentorshipId
       ? {
-          id: overrides.subscriptionId,
+          id: overrides.mentorshipId,
           status: overrides.subscriptionStatus ?? "PENDING",
         }
       : null,
@@ -386,7 +386,7 @@ describe("withdrawRescheduleRequest", () => {
     // still owed — or had already delivered — sessions.
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "PENDING",
     });
 
@@ -410,7 +410,7 @@ describe("withdrawRescheduleRequest", () => {
     // whole-booking flip, so the safe direction is no write (reported once).
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "PENDING",
       origin: undefined,
     });
@@ -433,7 +433,7 @@ describe("withdrawRescheduleRequest", () => {
     // touch it. The PENDING-only read is what distinguishes the two.
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "APPROVED",
     });
 

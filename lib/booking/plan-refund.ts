@@ -12,7 +12,7 @@ import {
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 
 export interface PlanRefundBasis {
-  subscriptionId: string;
+  mentorshipId: string;
   /** Sessions sold at purchase (T in the refund formula). */
   sessionsTotal: number;
   sessionsRefunded: number;
@@ -87,7 +87,7 @@ export async function planRefundBasis(
     now,
   });
   return {
-    subscriptionId: sub.id,
+    mentorshipId: sub.id,
     sessionsTotal: terms.sessionsTotal,
     sessionsRefunded: sub.sessionsRefunded,
     open,
@@ -131,7 +131,7 @@ export async function removePlanSessions(
   const next = basis.sessionsRefunded + sessions;
   const moved = await tx.mentorship.updateMany({
     where: {
-      id: basis.subscriptionId,
+      id: basis.mentorshipId,
       sessionsRefunded: basis.sessionsRefunded,
     },
     data: { sessionsRefunded: next, sessionsTotal: basis.sessionsTotal },
@@ -159,7 +159,7 @@ export async function restorePlanSessions(
   const next = basis.sessionsRefunded - sessions;
   const moved = await tx.mentorship.updateMany({
     where: {
-      id: basis.subscriptionId,
+      id: basis.mentorshipId,
       sessionsRefunded: basis.sessionsRefunded,
     },
     data: { sessionsRefunded: next },

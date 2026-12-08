@@ -118,7 +118,7 @@ describe("learner Home in operator view", () => {
 const lowSessionSubscription = {
   id: "sub_1",
   status: "COMPLETED",
-  subscriptionPlanId: "plan_1",
+  mentorshipPlanId: "plan_1",
   sessionsTotal: 1,
   sessionsRefunded: 0,
   renewal: null,

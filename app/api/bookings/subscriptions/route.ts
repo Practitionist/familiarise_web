@@ -356,7 +356,7 @@ export async function PATCH(request: NextRequest) {
       const { holdNotices, rejectionPlan } = await prisma.$transaction(
         async (tx) => {
           await assertNoLiveCheckoutHold(tx, "subscription", id);
-          await assertNotBeingMoved(tx, { subscriptionId: id }, "decline");
+          await assertNotBeingMoved(tx, { mentorshipId: id }, "decline");
           await transitionSubscriptionRequest(tx, {
             where: { id, ...NOT_BEING_MOVED },
             to: status,
@@ -375,7 +375,7 @@ export async function PATCH(request: NextRequest) {
             rejectionPlan,
             holdNotices: await releaseDeclinedRequestHold(
               tx,
-              { subscriptionId: id },
+              { mentorshipId: id },
               session.user.id,
             ),
           };

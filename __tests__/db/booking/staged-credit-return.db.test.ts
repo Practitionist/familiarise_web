@@ -335,7 +335,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: "CANCELLED",
       bookingSource: "DIRECT_CHECKOUT",
@@ -347,7 +347,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     select: { id: true },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
     select: { id: true },
   });
   const { paymentId } = await creditPayment(

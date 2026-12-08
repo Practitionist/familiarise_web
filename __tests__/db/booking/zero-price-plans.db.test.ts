@@ -85,7 +85,7 @@ const subscriptionCheckout = (planId: string, days: number) => ({
 /** Conversion is about the expert relationship, so a ₹0 plan after a trial still converts it. */
 const TRIAL_AFTER_FREE_PURCHASE = (subscriptionId: string | null) => ({
   status: "CONVERTED",
-  convertedToSubscriptionId: subscriptionId,
+  convertedToMentorshipId: subscriptionId,
 });
 
 /** The buyer's one payment, after asserting it settled at ₹0 with nothing journalled or invoiced. */
@@ -144,13 +144,13 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   const payment = await expectFreeSettledPayment(buyer.userId);
   const appointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: payment.appointmentId! },
-    select: { subscriptionId: true },
+    select: { mentorshipId: true },
   });
-  expect(appointment.subscriptionId).not.toBeNull();
+  expect(appointment.mentorshipId).not.toBeNull();
   const subscription = await prisma.mentorship.findUniqueOrThrow({
-    where: { id: appointment.subscriptionId! },
+    where: { id: appointment.mentorshipId! },
   });
-  expect(subscription.subscriptionPlanId).toBe(plan.id);
+  expect(subscription.mentorshipPlanId).toBe(plan.id);
 
   // A fresh scope, so the run audits now instead of reusing today's verdict.
   const audit = await runReconcileLedgers({
@@ -235,7 +235,7 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
     data: {
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       status: "COMPLETED",
       completedAt: new Date(Date.now() - 24 * 3_600_000),
     },
@@ -244,14 +244,15 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   await handleCheckout(subscriptionCheckout(plan.id, 2), buyer.userId);
 
   const payment = await expectFreeSettledPayment(buyer.userId);
-  const { subscriptionId } = await prisma.appointment.findUniqueOrThrow({
-    where: { id: payment.appointmentId! },
-    select: { subscriptionId: true },
-  });
+  const { mentorshipId: subscriptionId } =
+    await prisma.appointment.findUniqueOrThrow({
+      where: { id: payment.appointmentId! },
+      select: { mentorshipId: true },
+    });
   expect(
     await prisma.trial.findUniqueOrThrow({
       where: { id: trial.id },
-      select: { status: true, convertedToSubscriptionId: true },
+      select: { status: true, convertedToMentorshipId: true },
     }),
   ).toEqual(TRIAL_AFTER_FREE_PURCHASE(subscriptionId));
 });
