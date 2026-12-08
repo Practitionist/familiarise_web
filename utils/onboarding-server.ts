@@ -429,7 +429,7 @@ async function upsertProfileByRole(
     case UserRole.CONSULTANT:
       return upsertConsultantProfile(
         userId,
-        validatedBody.expertProfile.create,
+        validatedBody.consultantProfile.create,
         tx,
         validatedBody.timezone,
       );
