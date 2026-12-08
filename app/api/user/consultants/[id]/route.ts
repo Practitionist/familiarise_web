@@ -59,7 +59,7 @@ import {
   weeklyLocalColumnsForSave,
 } from "@/lib/scheduling/weeklyUtcOffset";
 import { partitionWeeklyRows } from "@/utils/schedule/weekly-projection";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 // The Booking requests settings; null clears the cap. Only the PATCH writes
 // them, so a whole-profile save can never carry a stale copy back.
 const bookingRequestFields = z
@@ -147,12 +147,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json(
-        { error: "Consultant ID is required" },
-        { status: 400 },
-      );
-    }
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     // Check if user is authenticated (for own profile access)
     const session = await getSession();

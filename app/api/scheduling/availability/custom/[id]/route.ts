@@ -11,7 +11,7 @@ import {
   AVAILABILITY_REFUSAL_STATUS,
 } from "@/lib/scheduling/availability-contract";
 import { settleAvailabilityWrite } from "@/lib/scheduling/uncovered-upcoming";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 
 /**
  * The tail both custom-slot edits share: reject an overlap with any other row,
@@ -97,6 +97,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
       include: {

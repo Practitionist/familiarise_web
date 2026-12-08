@@ -559,7 +559,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
       mockSessionUser = user;
       return getReviewsPage(
         new Request(
-          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~x`)}`,
+          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~${randomUUID()}`)}`,
         ),
         { params: Promise.resolve({ productId: product.id }) },
       );
