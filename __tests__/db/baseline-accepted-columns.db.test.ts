@@ -4,7 +4,7 @@
  * that stopped being nullable refuses NULL, and one that became nullable takes it.
  */
 import { inRolledBackTransaction } from "./rollback-harness";
-import { relaxedInsert, type Values } from "./relaxed-insert";
+import { relaxedInsert, type Values } from "./relaxed-insert-harness";
 
 const LIMITS: [table: string, column: string, limit: number][] = [
   ["OrganizationInvoice", "invoiceNumber", 16],

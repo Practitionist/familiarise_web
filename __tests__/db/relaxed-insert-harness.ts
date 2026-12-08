@@ -45,11 +45,25 @@ export async function relaxedInsert(
       `ALTER TABLE ${quote(table)} DROP CONSTRAINT ${quote(conname)}`,
     );
   }
-  const columns = ["id", ...Object.keys(values)];
+  // Every primary-key column the case does not name gets a fresh id.
+  const keys = await tx.$queryRawUnsafe<{ column_name: string }[]>(
+    `SELECT a.attname AS column_name
+       FROM pg_index i
+       JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+      WHERE i.indrelid = to_regclass($1) AND i.indisprimary`,
+    quote(table),
+  );
+  const generated = Object.fromEntries(
+    keys
+      .map((k) => k.column_name)
+      .filter((name) => !(name in values))
+      .map((name) => [name, randomUUID()]),
+  );
+  const row = { ...generated, ...values };
+  const columns = Object.keys(row);
   await tx.$executeRawUnsafe(
     `INSERT INTO ${quote(table)} (${columns.map(quote).join(", ")})
      VALUES (${columns.map((_, i) => `$${i + 1}`).join(", ")})`,
-    randomUUID(),
-    ...Object.values(values),
+    ...Object.values(row),
   );
 }
