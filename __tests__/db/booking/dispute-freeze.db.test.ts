@@ -642,7 +642,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       where: { paymentId: payment.id },
       select: {
         status: true,
-        consultantSharePaise: true,
+        expertSharePaise: true,
         refundedShareAmount: true,
       },
     });
@@ -666,7 +666,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       // Plain values, so two reads compare without comparing database rows.
       earnings: earnings.map((e) => ({
         status: e.status,
-        share: Number(e.consultantSharePaise),
+        share: Number(e.expertSharePaise),
         reversed: Number(e.refundedShareAmount),
       })),
       creditNotes: creditNotes.map((c) => Number(c.totalPaise)),

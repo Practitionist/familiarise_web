@@ -2,9 +2,9 @@
 
 /**
  * A purchase order is valid through the whole of its `validUntil` day in IST.
- * The column holds that day as UTC midnight (a plain timestamp today, a DATE
- * after the cutover), so both draws compare it with today's IST date at UTC
- * midnight. The database tier proves it on both column types:
+ * The column is a DATE, which Prisma reads and writes as UTC midnight, so both
+ * draws compare it with today's IST date at UTC midnight. The database tier
+ * proves it on any session zone:
  * `__tests__/db/enterprise/purchase-order-valid-until.db.test.ts`.
  */
 import {

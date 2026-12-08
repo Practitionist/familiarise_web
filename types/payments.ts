@@ -148,7 +148,7 @@ export interface Earning {
   };
   grossAmount: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   status: string;
   holdUntil: string;
   createdAt: string;

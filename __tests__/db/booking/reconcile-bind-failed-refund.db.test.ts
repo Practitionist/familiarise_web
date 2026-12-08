@@ -60,7 +60,7 @@ async function seedDeliveredBooking(amount = PRICE) {
       paymentId: payment.id,
       grossAmount: BigInt(PRICE),
       platformFeePaise: BigInt(30_000),
-      consultantSharePaise: BigInt(120_000),
+      expertSharePaise: BigInt(120_000),
       status: "PENDING",
       holdUntil: new Date(Date.now() - HOUR_MS),
     },

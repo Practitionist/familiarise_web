@@ -45,7 +45,7 @@ const live = (r: PayoutRow, where: Where) =>
 const sums = (gross: number) => ({
   _sum: {
     grossAmount: gross,
-    consultantSharePaise: (gross * 4) / 5,
+    expertSharePaise: (gross * 4) / 5,
     refundedShareAmount: 0,
   },
 });

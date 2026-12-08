@@ -52,6 +52,8 @@ No Better Stack monitor, heartbeat, alert or exploration and no Sentry cron moni
 
 ## D2: the status enum unification (implemented on the cutover baseline branch)
 
+The specification is [the outbox status unification record](2026-12-08-outbox-status-unification.md); where it differs from the table below (a revocation or vendor-erasure row that gave up becomes `DEAD_LETTER`, not `RETRY`), that record wins.
+
 D2 is `OutboxStatus { PENDING, IN_FLIGHT, RETRY, SENT, FAILED, DEAD_LETTER }` for every outbox, where `FAILED` means a terminal rejection and `DEAD_LETTER` means retries ran out. A `@map` cannot do it, because two old values (`RetryStatus.FAILED` and `DeliveryStatus.FAILED`) mean different things, so stored rows and code change together. It lands with the rebuild of the shared database, as the last schema change before the baseline is regenerated.
 
 | Table                                                   | Old enum              | Old value         | New value                                                   |

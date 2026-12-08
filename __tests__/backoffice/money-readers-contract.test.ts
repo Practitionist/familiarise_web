@@ -128,7 +128,7 @@ jest.mock("../../lib/prisma", () => ({
           id: "e1",
           paymentId: "pay-1",
           expertProfileId: "cp-1",
-          consultantSharePaise: 120_000,
+          expertSharePaise: 120_000,
           status: "HELD",
           holdUntil: mockAt,
           expertProfile: {
@@ -340,7 +340,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
     [
       "expertProfile",
       "expertProfileId",
-      "consultantSharePaise",
+      "expertSharePaise",
       "holdUntil",
       "id",
       "payment",

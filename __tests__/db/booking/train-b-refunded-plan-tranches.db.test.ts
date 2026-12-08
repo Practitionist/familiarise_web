@@ -94,7 +94,7 @@ async function seedRefundedPlan() {
         paymentId: payment.id,
         grossAmount: BigInt(PRICE / 3),
         platformFeePaise: BigInt(8_000),
-        consultantSharePaise: BigInt(32_000),
+        expertSharePaise: BigInt(32_000),
         cycleOrdinal,
         status: "PENDING",
         holdUntil: null,

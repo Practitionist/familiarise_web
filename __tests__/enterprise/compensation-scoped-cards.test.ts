@@ -28,7 +28,7 @@ import prisma from "@/lib/prisma";
 import { getMyArrangementData } from "@/lib/data/org-member-arrangement";
 
 const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const bps = { platformBps: 1000, orgBps: 1000, consultantBps: 8000 };
+const bps = { platformBps: 1000, orgBps: 1000, expertBps: 8000 };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -113,7 +113,7 @@ it("lists no scoped card while the expert's membership override wins, and skips 
     id: "override-1",
     platformBps: 500,
     orgBps: 500,
-    consultantBps: 9000,
+    expertBps: 9000,
   });
   m.rateCard.findMany.mockResolvedValue([
     {
@@ -128,7 +128,7 @@ it("lists no scoped card while the expert's membership override wins, and skips 
 
   const { rateCard, scopedRateCards } = await read();
 
-  expect(rateCard).toMatchObject({ source: "yours", consultantBps: 9000 });
+  expect(rateCard).toMatchObject({ source: "yours", expertBps: 9000 });
   expect(scopedRateCards).toEqual([]);
   expect(m.rateCard.findMany).not.toHaveBeenCalled();
 });
