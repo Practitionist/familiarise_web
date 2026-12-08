@@ -1552,7 +1552,7 @@ A failure before completion is different: it does not reverse an ORG_PAYOUT jour
 
 OrganizationPayout stores the withholding section, rate bps, financial year and amount used at batch construction. TDSRecord is written only when payout completes, because a planned deduction on a payout that never settled is not a deduction made.
 
-Current enterprise reference describes organization TDS defaulting to 194-O, with overrides for 194J/194C and lower-rate certificate handling. The finance skill states that canonical `lib/compliance/tds.ts` is the organization-and-consultant path, with resident 194-O rate and no-PAN fallback, while an older consultant path remains CA-gated. Verify the active tax-engine configuration before changing this rule.
+Organization TDS is withheld under 194-O, with no section override and no lower-rate certificate. The finance skill states that canonical `lib/compliance/tds.ts` is the organization-and-consultant path, with resident 194-O rate and no-PAN fallback, while an older consultant path remains CA-gated. Verify the active tax-engine configuration before changing this rule.
 
 The organization payout tests pin valid encrypted PAN to the expected resident rate and missing or malformed PAN to the no-PAN rate. TDS applies to the pre-withholding net organization payout, not to net cash after the withholding was removed.
 

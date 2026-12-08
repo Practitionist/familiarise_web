@@ -11,9 +11,6 @@
  *     pin an org the operator doesn't actually own.
  *   - `locale` — BCP 47 string used for cross-org workspace formatting.
  *     Per-org pages still use the org's own region defaults.
- *   - `currencyDisplayCode` — ISO 4217 used for the workspace overview
- *     rollup numbers (per-org pages render in the org's billing
- *     currency).
  *
  * The body is strict: an unknown key is a 400. Notification channels are
  * the operator's personal `NotificationPreference` switches, not a field here.
@@ -47,13 +44,6 @@ const PatchBodySchema = z
       .max(35)
       .regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/, {
         message: "Locale must be a BCP-47 tag (e.g. en-IN, en-US)",
-      })
-      .nullable()
-      .optional(),
-    currencyDisplayCode: z
-      .string()
-      .regex(/^[A-Z]{3}$/, {
-        message: "Currency code must be a 3-letter ISO 4217 string",
       })
       .nullable()
       .optional(),
@@ -150,15 +140,11 @@ export async function PATCH(
         defaultLandingOrganizationId: body.defaultLandingOrganizationId,
       }),
       ...(body.locale !== undefined && { locale: body.locale }),
-      ...(body.currencyDisplayCode !== undefined && {
-        currencyDisplayCode: body.currencyDisplayCode,
-      }),
     },
     select: {
       id: true,
       defaultLandingOrganizationId: true,
       locale: true,
-      currencyDisplayCode: true,
       updatedAt: true,
     },
   });

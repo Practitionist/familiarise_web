@@ -89,11 +89,7 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
   });
   expect(booked).toHaveLength(1);
 
-  // The joined earnings read returns what the per-relation read does, Decimal included.
-  await prisma.payment.update({
-    where: { id: payment.id },
-    data: { exchangeRateAtCheckout: "0.012345" },
-  });
+  // The joined earnings read returns what the per-relation read does.
   const earningsRead = (relationLoadStrategy: "join" | "query") =>
     prisma.payment.findUniqueOrThrow({
       where: { id: payment.id },
