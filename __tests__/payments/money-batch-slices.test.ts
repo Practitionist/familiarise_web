@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => {
       )
       .map(([id]) => ({
         id,
-        consultantSharePaise: 100_000,
+        expertSharePaise: 100_000,
         refundedShareAmount: 0,
       }));
   const tx = {
@@ -86,7 +86,7 @@ jest.mock("../../lib/prisma", () => {
               )
               .map((consultantProfileId) => ({
                 expertProfileId: consultantProfileId,
-                _sum: { consultantSharePaise: 100_000 },
+                _sum: { expertSharePaise: 100_000 },
               }));
           },
         ),

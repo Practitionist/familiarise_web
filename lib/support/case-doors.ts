@@ -32,7 +32,7 @@ async function heldPaiseOf(
   const consultant = hold.consultantEarningIds.length
     ? await tx.expertEarnings.findMany({
         where: { id: { in: hold.consultantEarningIds } },
-        select: { consultantSharePaise: true, refundedShareAmount: true },
+        select: { expertSharePaise: true, refundedShareAmount: true },
       })
     : [];
   const org = hold.orgEarningIds.length
@@ -45,8 +45,7 @@ async function heldPaiseOf(
     Math.max(0, Number(total) - Number(refunded));
   return (
     consultant.reduce(
-      (sum, row) =>
-        sum + net(row.consultantSharePaise, row.refundedShareAmount),
+      (sum, row) => sum + net(row.expertSharePaise, row.refundedShareAmount),
       0,
     ) +
     org.reduce(

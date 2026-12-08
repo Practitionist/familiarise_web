@@ -194,7 +194,7 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
         source,
         (e.grossAmount / 100).toFixed(2),
         (e.platformFeePaise / 100).toFixed(2),
-        (e.consultantSharePaise / 100).toFixed(2),
+        (e.expertSharePaise / 100).toFixed(2),
         "",
         "",
         "",
@@ -907,7 +907,7 @@ function EarningItem({
           <span className="text-muted-foreground"> → −</span>
           {money(earning.platformFeePaise)}
           <span className="text-muted-foreground"> platform → </span>
-          <strong>{money(earning.consultantSharePaise)} yours</strong>
+          <strong>{money(earning.expertSharePaise)} yours</strong>
           <span className="text-muted-foreground"> ({role})</span>
           {earning.refundedShareAmount > 0 && earning.status !== "REFUNDED" && (
             <span className="text-muted-foreground">

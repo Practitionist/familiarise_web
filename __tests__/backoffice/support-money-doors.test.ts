@@ -127,7 +127,7 @@ jest.mock("../../lib/prisma", () => {
     refund: { findMany: async () => [] },
     expertEarnings: {
       findMany: async () => [
-        { consultantSharePaise: 80_000, refundedShareAmount: 20_000 },
+        { expertSharePaise: 80_000, refundedShareAmount: 20_000 },
       ],
     },
     organizationEarnings: {

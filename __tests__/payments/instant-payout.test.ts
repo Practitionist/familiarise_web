@@ -10,7 +10,7 @@ type Earning = {
   expertProfileId: string;
   status: string;
   payoutId: string | null;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
 };
 type Payout = { id: string; idempotencyKey: string; status: string };
@@ -29,7 +29,7 @@ const earning = (id: string, share: number): Earning => ({
   expertProfileId: CP,
   status: "READY",
   payoutId: null,
-  consultantSharePaise: share,
+  expertSharePaise: share,
   refundedShareAmount: 0,
 });
 
@@ -85,17 +85,14 @@ jest.mock("../../lib/prisma", () => ({
     expertEarnings: {
       aggregate: async () => ({
         _sum: {
-          consultantSharePaise: ready().reduce(
-            (s, e) => s + e.consultantSharePaise,
-            0,
-          ),
+          expertSharePaise: ready().reduce((s, e) => s + e.expertSharePaise, 0),
           refundedShareAmount: 0,
         },
       }),
       groupBy: async () => {
-        const sum = ready().reduce((s, e) => s + e.consultantSharePaise, 0);
+        const sum = ready().reduce((s, e) => s + e.expertSharePaise, 0);
         return sum
-          ? [{ expertProfileId: CP, _sum: { consultantSharePaise: sum } }]
+          ? [{ expertProfileId: CP, _sum: { expertSharePaise: sum } }]
           : [];
       },
     },

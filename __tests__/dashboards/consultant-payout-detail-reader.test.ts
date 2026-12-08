@@ -31,7 +31,7 @@ const ROWS = [
       {
         id: "e-1",
         grossAmount: 12500,
-        consultantSharePaise: 10000,
+        expertSharePaise: 10000,
         payment: {
           createdAt: T,
           capturedAt: null,

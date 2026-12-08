@@ -60,7 +60,7 @@ export async function getConsultantMonthlyEarnings(
       createdAt: { gte: since },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
-    select: { createdAt: true, consultantSharePaise: true },
+    select: { createdAt: true, expertSharePaise: true },
   });
 
   const buckets = new Map<string, { totalPaise: number; count: number }>();
@@ -71,7 +71,7 @@ export async function getConsultantMonthlyEarnings(
     // consultantSharePaise is BigInt — convert before JSON serialization.
     // BigInt fallback keeps the ?? branch type-consistent (0n literal needs
     // ES2020 target, which this tsconfig doesn't set).
-    bucket.totalPaise += Number(row.consultantSharePaise ?? BigInt(0));
+    bucket.totalPaise += Number(row.expertSharePaise ?? BigInt(0));
     bucket.count += 1;
   }
 
@@ -270,7 +270,7 @@ async function readAttributionAndRepeatStats(
     take: 1000,
     select: {
       paymentId: true,
-      consultantSharePaise: true,
+      expertSharePaise: true,
       refundedShareAmount: true,
       payment: {
         select: {
@@ -292,7 +292,7 @@ async function readAttributionAndRepeatStats(
   for (const row of rows) {
     const netShare = Math.max(
       0,
-      sumPaise(row.consultantSharePaise) - sumPaise(row.refundedShareAmount),
+      sumPaise(row.expertSharePaise) - sumPaise(row.refundedShareAmount),
     );
     const isB2C = !row.payment.organizationId;
     if (row.payment.attributionSource === "OWN_LINK") {
@@ -353,7 +353,7 @@ async function getConsultantBucketTotals(
           ? { payment: { organizationId } }
           : {}),
       },
-      _sum: { consultantSharePaise: true, refundedShareAmount: true },
+      _sum: { expertSharePaise: true, refundedShareAmount: true },
     }),
     // Not `_sum: { netAmount }`: a payout completed after a failed attempt can
     // carry netAmount null (payout-service nulls it on failure/reversal), and
@@ -372,7 +372,7 @@ async function getConsultantBucketTotals(
     byStatus.map((g) => ({
       status: g.status,
       holdUntil: null,
-      consultantSharePaise: sumPaise(g._sum.consultantSharePaise),
+      expertSharePaise: sumPaise(g._sum.expertSharePaise),
       refundedShareAmount: sumPaise(g._sum.refundedShareAmount),
     })),
     [],

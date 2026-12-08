@@ -74,7 +74,7 @@ async function seedTwoReadyEarnings() {
         paymentId: payment.id,
         grossAmount: BigInt(50_000),
         platformFeePaise: BigInt(10_000),
-        consultantSharePaise: BigInt(SHARE),
+        expertSharePaise: BigInt(SHARE),
         status: "READY",
         holdUntil: new Date(Date.now() - 60_000),
       },

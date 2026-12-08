@@ -43,7 +43,7 @@ export interface EarningRowInput {
   holdUntil: Date | string | null;
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
@@ -374,7 +374,7 @@ export function nextClearDate(
 
 /** What the consultant will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
-  e.consultantSharePaise - (e.refundedShareAmount ?? 0);
+  e.expertSharePaise - (e.refundedShareAmount ?? 0);
 
 /** The tile sums; Paid out is what reached the bank, after TDS. */
 export function sumEarningBuckets(

@@ -334,7 +334,7 @@ describe("a dispute opening against a payout batching the same earning", () => {
 });
 
 describe("a refund against a payout of the same earning", () => {
-  const request = { id: "ce-1", consultantSharePaise: 400_000 };
+  const request = { id: "ce-1", expertSharePaise: 400_000 };
 
   it("the refund reverses the whole share between batching's read and its claim: the claim matches nothing and no payout is minted", async () => {
     seedEarning();

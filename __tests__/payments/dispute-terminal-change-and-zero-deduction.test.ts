@@ -182,7 +182,7 @@ interface Earning extends Row {
   status: "PENDING" | "READY" | "HELD" | "PAID" | "REFUNDED";
   preHoldStatus: null;
   holdUntil: null;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
   expertProfileId: string;
   payoutId: string | null;
@@ -271,7 +271,7 @@ function bookingJournal(paymentId: string) {
   const amount = Number(payment?.amountPaise ?? 0);
   const share = holds.consultant
     .filter((e) => e.paymentId === paymentId)
-    .reduce((s, e) => s + e.consultantSharePaise, 0);
+    .reduce((s, e) => s + e.expertSharePaise, 0);
   const account = (kind: string) => ({
     kind,
     organizationId: null,
@@ -425,7 +425,7 @@ function earning(
     status: "PENDING",
     preHoldStatus: null,
     holdUntil: null,
-    consultantSharePaise: 0,
+    expertSharePaise: 0,
     refundedShareAmount: 0,
     expertProfileId: "cp_1",
     payoutId: null,
@@ -439,7 +439,7 @@ function seedSubscription(): void {
   seedPayment("pay_sub", 600_000);
   for (let i = 1; i <= 4; i++) {
     holds.consultant.push(
-      earning(`ce_sub_${i}`, "pay_sub", { consultantSharePaise: 120_000 }),
+      earning(`ce_sub_${i}`, "pay_sub", { expertSharePaise: 120_000 }),
     );
   }
 }
@@ -450,7 +450,7 @@ function seedPaidTrial(): void {
   holds.consultant.push(
     earning("ce_trial", "pay_trial", {
       status: "PAID",
-      consultantSharePaise: 9_040,
+      expertSharePaise: 9_040,
       payoutId: "cpo_1",
       payout: { status: "COMPLETED", amount: 9_040, tdsDeducted: 0 },
     }),

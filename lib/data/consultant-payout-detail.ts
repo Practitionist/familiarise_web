@@ -88,7 +88,7 @@ export async function readConsultantPayoutDetail(args: {
         select: {
           id: true,
           grossAmount: true,
-          consultantSharePaise: true,
+          expertSharePaise: true,
           payment: {
             select: {
               createdAt: true,
@@ -166,7 +166,7 @@ export async function readConsultantPayoutDetail(args: {
           e.payment.description ??
           "Payment",
         grossPaise: e.grossAmount,
-        sharePaise: e.consultantSharePaise,
+        sharePaise: e.expertSharePaise,
       };
     }),
   });

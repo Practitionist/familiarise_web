@@ -127,7 +127,7 @@ const mockDb = strict("prisma", {
       const sum = (k: string) => rows.reduce((s, e) => s + (e[k] as number), 0);
       return {
         _sum: {
-          consultantSharePaise: sum("consultantSharePaise"),
+          expertSharePaise: sum("expertSharePaise"),
           refundedShareAmount: sum("refundedShareAmount"),
         },
       };
@@ -370,7 +370,7 @@ beforeEach(() => {
     id,
     payoutId: "po_1",
     status: "BATCHED",
-    consultantSharePaise: 600_000,
+    expertSharePaise: 600_000,
     refundedShareAmount: 0,
     releasedFromPayoutId: null,
   }));
