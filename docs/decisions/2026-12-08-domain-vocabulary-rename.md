@@ -43,6 +43,8 @@ Before the cutover a word renames only what the database baseline and the wire c
 
 A rename touches one line in many files, and Sonar counts every touched line as new code. When the quality gate fails only on "Duplicated Lines on New Code" and every flagged block is an existing duplicate in a file the rename touched, the owner accepts the gate. The pull request body lists the flagged files and blocks and says why they are accepted, and one follow-up issue tracks removing the duplicates.
 
+The follow-up removes a duplicate at its source: a shared fixture under `__tests__/fixtures/` for a cluster of suites, one shared function (with a unit test) for a cluster of routes, and no change to what any suite or route answers. A helper that would name a relation the open renames change takes an accessor from its caller instead. Tables that are repeated on purpose, such as same-shaped config and seed rows, stay as they are.
+
 ## Word 1: the newsletter list
 
 ### What changed
