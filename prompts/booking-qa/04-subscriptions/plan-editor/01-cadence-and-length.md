@@ -104,7 +104,7 @@ Every case: run `list_console_messages` after each save, and R-02 for H1 (or H2)
 
 **Why it matters:** a guard that lives only in the form is no guard.
 
-**Setup:** signed in as H1. Note H1's `expertProfileId` from R-01 and the id of SU-01's plan.
+**Setup:** signed in as H1. Note H1's `consultantProfileId` from R-01 and the id of SU-01's plan.
 
 **Steps (all with `evaluate_script` fetches, each a separate call):**
 

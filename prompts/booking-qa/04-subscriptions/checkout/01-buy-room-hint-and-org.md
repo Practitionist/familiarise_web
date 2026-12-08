@@ -299,7 +299,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
 
 **Expect:**
 
-- DB: 3 live occurrences, `isTentative = false`, `expertProfileId` = H1, `Subscription.status = APPROVED`. R-05 → zero rows. R-06 → plan week 1 = 3.
+- DB: 3 live occurrences, `isTentative = false`, `consultantProfileId` = H1, `Subscription.status = APPROVED`. R-05 → zero rows. R-06 → plan week 1 = 3.
 - UI: every surface lists the same 3 sessions. H1 sees IST, the learner sees their zone (for DR, IST + 5:30, so 09:00 IST shows as 14:30 Sydney), OS sees IST (OS's profile zone).
 - The org view shows times and status only, no notes or documents.
 

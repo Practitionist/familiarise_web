@@ -25,7 +25,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 **Expect:**
 
 - API: `POST /api/bookings/classes/crud-with-plan` with `startDate` → 2xx.
-- DB: `ClassPlan.totalSessions = 8`, `sessionsPerWeek = 2`, `sessionDurationInHours = 1`, `durationInMonths = 1`; `Class.status = SCHEDULED`, `schedulingTimezone = Asia/Kolkata`; one wrapper `Appointment` (`appointmentType = CLASS`) with 8 occurrences: Mondays and Thursdays 18:00 IST (12:30Z), 60 minutes, ordinals 1–8, `isTentative = false`, `expertProfileId` = H2.
+- DB: `ClassPlan.totalSessions = 8`, `sessionsPerWeek = 2`, `sessionDurationInHours = 1`, `durationInMonths = 1`; `Class.status = SCHEDULED`, `schedulingTimezone = Asia/Kolkata`; one wrapper `Appointment` (`appointmentType = CLASS`) with 8 occurrences: Mondays and Thursdays 18:00 IST (12:30Z), 60 minutes, ordinals 1–8, `isTentative = false`, `consultantProfileId` = H2.
 - Public page: a batch card "Starts Mon <date> · Mondays…" or "Varies" (record the label), seats 5, the free-cancellation line, **Enrol in this batch**. B2 sees 12:30 London; B3 sees 04:30 Los Angeles.
 
 **Cross-check:** H2's Appointments shows the class; Offerings card shows the first session and seats 0/5.

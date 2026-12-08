@@ -101,7 +101,7 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 **Expect:**
 
 - API: `POST /api/bookings/webinars/crud-with-plan` → 2xx.
-- DB: `WebinarPlan.durationInHours = 1.5`, `maxParticipants = 5`; `Webinar.status = SCHEDULED`; one `Appointment` (`appointmentType = WEBINAR`) with one occurrence: `startsAt` = 12:30Z (a :00/:30 UTC instant), `endsAt − startsAt = 90 min`, `expertProfileId` = H2, `isTentative = false`; an H2 `CONSULTANT` participant row. R-05 for H2 → zero rows.
+- DB: `WebinarPlan.durationInHours = 1.5`, `maxParticipants = 5`; `Webinar.status = SCHEDULED`; one `Appointment` (`appointmentType = WEBINAR`) with one occurrence: `startsAt` = 12:30Z (a :00/:30 UTC instant), `endsAt − startsAt = 90 min`, `consultantProfileId` = H2, `isTentative = false`; an H2 `CONSULTANT` participant row. R-05 for H2 → zero rows.
 - B2 sees Wednesday 12:30–14:00; B3 sees Wednesday 04:30–06:00 (record whether a zone label is shown).
 
 **Cross-check:** H2's Appointments lists it; the Offerings card shows the start in H2's zone; `sell/programs` → Webinars tab lists it with seats 0/5.

@@ -36,7 +36,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Expect:**
 
-- DB: every persona exists. H1–H4 and OX have a `expertProfileId`; B1–B4 and DR have a `consulteeProfileId`; ST and AD have a `staffProfileId` (or none if the schema keys operators differently; record it).
+- DB: every persona exists. H1–H4 and OX have a `consultantProfileId`; B1–B4 and DR have a `consulteeProfileId`; ST and AD have a `staffProfileId` (or none if the schema keys operators differently; record it).
 - OS is OWNER of Wipro (SPONSOR); OH is OWNER of LearnPro Academy (HOST); OX is EXPERT in LearnPro with an ACTIVE membership; B4 and DR are Wipro LEARNERs.
 - `bookingMode` is `INSTANT` and `acceptingRequests` is true for H1–H4 at the start. If not, note it; S-07 fixes H1.
 

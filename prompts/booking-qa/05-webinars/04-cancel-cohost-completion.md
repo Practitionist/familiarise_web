@@ -161,7 +161,7 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 
 **Expect:** 200; only ACCEPTED co-hosts count. Then accept as H4 and try to move another webinar of H2 (with H4 accepted) onto H4's Z: refused as WE-51.
 
-**Probe further:** when H4 accepts **after** H2 already scheduled over H4's booking, nothing stops the double booking. Run R-05 for H4 (co-host sessions don't carry H4's `expertProfileId`, so R-05 won't catch it). Report what H4's calendar shows.
+**Probe further:** when H4 accepts **after** H2 already scheduled over H4's booking, nothing stops the double booking. Run R-05 for H4 (co-host sessions don't carry H4's `consultantProfileId`, so R-05 won't catch it). Report what H4's calendar shows.
 
 ## WE-53 — The webinar happens and completes [sweep]
 
