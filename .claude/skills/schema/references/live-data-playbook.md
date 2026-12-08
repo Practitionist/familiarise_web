@@ -67,7 +67,7 @@ DROP VIEW "FailedEmail";
 
 **With live data.** `@map` alone is the first step and may be the last. If the column must really change, a column has no view-style alias, so the shape is the five movements of `expand-contract.md` with a database-side mirror so that no writer can put the two columns out of step. The sequence for `Payment.amount` becoming `Payment.amountPaise`:
 
-1. **Expand (deploy 1).** Add the new column, nullable, with no default. Add a `BEFORE INSERT OR UPDATE` trigger that keeps the two equal, whichever one the writer sets. Old code writes only `amount`. New code writes only `amountPaise`.
+1. **Expand (deploy 1).** Add the new column, nullable, with no default. Add a `BEFORE INSERT OR UPDATE` trigger that keeps the two equal, whichever one the writer sets. Old code writes only `amount`. New code writes only `amountPaise`. Also re-create every trigger declared `UPDATE OF` the old column so it names both columns. In the test, a constraint trigger declared `UPDATE OF "amount"` did **not** fire when an update set only `amountPaise`, even though the mirror changed `amount`; declared `UPDATE OF "amount", "amountPaise"` it fired. For `Payment` that trigger is `payment_amount_vs_legs`, the money backstop, so it is replaced in this same transaction.
 
 ```sql
 -- Tested: old code (writes amount only) and new code (writes amountPaise only)
@@ -98,7 +98,7 @@ COMMIT;
 2. **Backfill.** Copy `amount` into `amountPaise` in batches, as in `expand-contract.md`. Charlotte's ₹1,180 payment (₹1,000 plus 18 % GST) is `118000` in both columns when the backfill reaches it. Verify with the equality query, not only the null count: `SELECT count(*) FROM "Payment" WHERE "amount" IS DISTINCT FROM "amountPaise"` must return 0.
 3. **Switch reads (deploy 2).** Code reads the new column and still writes both through the trigger. Reverting is a deploy, nothing else.
 4. **Stop using the old column (deploy 3).** Remove it from the schema's writers, mark it `@ignore`, and wait until nothing older runs (queued jobs and webhook retries included).
-5. **Contract (deploy 4).** In one transaction: re-create every sidecar object that names the old column, drop the mirror trigger and function, then drop the old column. For `Payment.amount` that means the money backstops. The constraint trigger `payment_amount_vs_legs` fires `AFTER INSERT OR UPDATE OF "amount" ON "Payment"`, and the helper `assert_payment_legs_ok` reads `"amount"` (`prisma/sql/payment-legs-triggers.sql`). PostgreSQL has no `CREATE OR REPLACE` for a constraint trigger, so the file runs `DROP TRIGGER IF EXISTS` and then `CREATE CONSTRAINT TRIGGER`, and both must sit inside the same `BEGIN … COMMIT` or writers pass unchecked in the gap (`sidecars-as-migrations.md`).
+5. **Contract (deploy 4).** In one transaction: re-create every sidecar object that names the old column, drop the mirror trigger and function, then drop the old column. For `Payment.amount` that means the money backstops. The constraint trigger `payment_amount_vs_legs` fires `AFTER INSERT OR UPDATE OF "amount" ON "Payment"` today (it names both columns from the expand step until now, and names only `"amountPaise"` after this one), and the helper `assert_payment_legs_ok` reads `"amount"` (`prisma/sql/payment-legs-triggers.sql`). PostgreSQL has no `CREATE OR REPLACE` for a constraint trigger, so the file runs `DROP TRIGGER IF EXISTS` and then `CREATE CONSTRAINT TRIGGER`, and both must sit inside the same `BEGIN … COMMIT` or writers pass unchecked in the gap (`sidecars-as-migrations.md`).
 
 **A foreign-key column** follows the same steps and adds three. Build an index on the new column concurrently before the cut (entry 12), so a parent delete never scans the child. Add the new constraint `NOT VALID` and validate it (entry 11). In the contract transaction, drop the old constraint with the old column.
 
@@ -135,9 +135,9 @@ COMMIT;
 
 **With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'CONSULTEE'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
 
-1. **Expand.** `ALTER TYPE "PlatformRole" ADD VALUE 'LEARNER'`. The new value cannot be used until the transaction that added it commits (manual), so this is its own migration file. It takes no table lock (tested).
-2. **Dual-write.** New code writes the new value and reads both (`role IN ('CONSULTEE','LEARNER')`).
-3. **Backfill.** Update each column in batches, with the old value in the `WHERE` so a concurrent writer is never overwritten. Six columns hold the five enums here (`User.role` and `OnboardingDraft.role` share one).
+1. **Expand.** `ALTER TYPE "UserRole" ADD VALUE 'LEARNER'` (the database name of `PlatformRole`, because of its `@@map`; SQL always uses the mapped name). The new value cannot be used until the transaction that added it commits (manual), so this is its own migration file. It takes no table lock (tested).
+2. **Dual-read, then dual-write.** First deploy code that reads both (`role IN ('CONSULTEE','LEARNER')`), and wait until no instance that reads only the old value is running. Only then deploy code that writes the new value.
+3. **Backfill.** Update each column in batches, with the old value in the `WHERE` so a concurrent writer is never overwritten. Once the last writer of the old value is drained, run the backfill again and check that no row holds the old value. Six columns hold the five enums here (`User.role` and `OnboardingDraft.role` share one).
 4. **Switch reads** to the new value only. Rebuild every partial index or `CHECK` whose predicate names the old label (entry 12 and entry 11).
 5. **Contract.** Usually never: the old label stays in the type, unused. Removing it means recreating the type under `ACCESS EXCLUSIVE` for every table that uses it (`prisma-mechanics.md`), which is rarely worth it.
 
@@ -169,6 +169,8 @@ Two places also store the value outside the enum column. Entry 15 covers JSON pa
 
 ```sql
 -- Tested. Old code writes rupees, new code writes paise, the two stay equal.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE "CreditPoolConfig" ADD COLUMN "creditBudgetPaise" bigint;
 CREATE OR REPLACE FUNCTION credit_budget_mirror() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
@@ -187,6 +189,7 @@ BEGIN
 END $$;
 CREATE TRIGGER credit_budget_mirror BEFORE INSERT OR UPDATE ON "CreditPoolConfig"
   FOR EACH ROW EXECUTE FUNCTION credit_budget_mirror();
+COMMIT;
 ```
 
 A program with a ₹5,000 budget has `creditBudgetPerCycle = 5000` and `creditBudgetPaise = 500000`. Verify the backfill with `"creditBudgetPaise" = "creditBudgetPerCycle"::bigint * 100`. The risky step is switching the readers (`lib/payments/billing/overage-preview.ts`, `lib/enterprise/config-lock.ts`, `lib/api/organizations/program-helpers.ts`, `schemas/organizations.ts` and the program routes). Today each of them multiplies by 100 itself. Moving a reader changes the unit it expects, so move one reader per deploy and delete its `* 100` in the same change. The `CHECK ("creditBudgetPerCycle" > 0)` in `prisma/sql/check-constraints.sql` is re-created on the new column in the contract transaction.
@@ -202,8 +205,12 @@ A program with a ₹5,000 budget has `creditBudgetPerCycle = 5000` and `creditBu
 **Route A: in place.** One statement per column, under `ACCESS EXCLUSIVE`.
 
 ```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '120s';  -- just above the time measured on a restore
 ALTER TABLE "Appointment"
   ALTER COLUMN "startsAt" TYPE timestamptz(3) USING "startsAt" AT TIME ZONE 'UTC';
+COMMIT;
 ```
 
 What the test showed on 17.11 with a UTC session:
@@ -214,7 +221,7 @@ What the test showed on 17.11 with a UTC session:
 | `timestamp(3)` to `timestamptz` (precision 6)               | **no**          | yes           |
 | `timestamptz` to `timestamptz(3)`                           | yes             | yes           |
 
-The second row matches the PostgreSQL 12 release note: changing between `timestamp` and `timestamptz` avoids a rewrite when the session time zone is UTC, because the two are binary compatible there. Landing on `(3)` loses that in the test: the table was rewritten. So an in-place conversion to `(3)` always rewrites the table, and the manual says the indexes are rebuilt too. The statement holds `ACCESS EXCLUSIVE` for the whole rewrite, so every read and write on the table waits. That is acceptable only on a table small enough to rewrite in well under the `lock_timeout` of your window, which has to be measured on a restore of production, never assumed.
+The second row matches the PostgreSQL 12 release note: changing between `timestamp` and `timestamptz` avoids a rewrite when the session time zone is UTC, because the two are binary compatible there. Landing on `(3)` loses that in the test: the table was rewritten. So an in-place conversion to `(3)` always rewrites the table, and the manual says the indexes are rebuilt too. The statement holds `ACCESS EXCLUSIVE` for the whole rewrite, so every read and write on the table waits. `lock_timeout` only limits how long the statement waits to get the lock; it does not bound the rewrite once it has the lock. Measure the rewrite time on a restore of production, never assume it. Run it in a window, set a `statement_timeout` just above the measured time so a surprise cancels the statement instead of blocking the table, and agree who cancels it by hand if it runs long. Use it only on a table small enough for that to be comfortable.
 
 Always write `USING col AT TIME ZONE 'UTC'`. Without it the cast uses the session's zone. In the test, `10:00:00.123` stored as a plain timestamp became `04:30:00.123+00` after a conversion in an `Asia/Kolkata` session, which is a 5.5 hour shift. With the `USING` clause the same conversion gave `10:00:00.123+00` in either session. The cast rounds, it does not truncate: `'…10:00:00.1236+00'::timestamptz(3)` is `10:00:00.124`.
 
@@ -231,7 +238,7 @@ Reads keep working across the swap in a UTC session, because the adapter turns a
 
 **Readers that must not care.** Raw SQL that names a calendar day goes through the epoch, as `istDayOf` in `lib/backoffice/job-run-metrics.ts` does, so it reads the same on either column type. `lib/db/exact-keyset.ts` exists only because `timestamptz` holds microseconds; at `(3)` it is dead code and is deleted with the conversion.
 
-**Rollback.** Route A: none after commit except restore, so rehearse it. Route B: before the swap, drop the shadow column. After the swap, keep the old column as `startsAt_old` for a retention window instead of dropping it, so reversing is two renames.
+**Rollback.** Route A: none after commit except restore, so rehearse it. Route B: before the swap, drop the shadow column. After the swap, keep the old column as `startsAt_old` for a retention window instead of dropping it, but know what that buys: it does not see writes made after the swap, so reversing is two renames **plus** a reconciliation, either a reverse mirror trigger that keeps `startsAt_old` current for the window or a copy of the new values back before the renames. Without one of those, rollback means restore.
 
 ## 9. Text cuid ids to `uuid` version 7
 
@@ -245,16 +252,22 @@ Reads keep working across the swap in a UTC session, because the adapter turns a
 
 ```sql
 -- Expand: shadow uuid columns and a permanent old-to-new map.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE "Expert"  ADD COLUMN id_new uuid;
 ALTER TABLE "Booking" ADD COLUMN id_new uuid, ADD COLUMN "expertId_new" uuid;
 CREATE TABLE "IdMap" ("table" text NOT NULL, "oldId" text NOT NULL,
                       "newId" uuid NOT NULL, PRIMARY KEY ("table","oldId"));
+COMMIT;
 
 -- Backfill in batches. The new id carries the row's own createdAt, so ids sort like the rows.
 UPDATE "Expert"  SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
 UPDATE "Booking" SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
 UPDATE "Booking" b SET "expertId_new" = e.id_new
   FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS NULL;
+-- Writers keep running, so a booking moved to another expert after this point
+-- leaves "expertId_new" stale. Add a mirror trigger on every child, or stop
+-- writers and re-run these statements until the equality check below returns 0.
 INSERT INTO "IdMap"
   SELECT 'Expert', id, id_new FROM "Expert"
   UNION ALL SELECT 'Booking', id, id_new FROM "Booking";
@@ -292,7 +305,8 @@ ALTER TABLE "Booking" VALIDATE CONSTRAINT "Booking_expertId_fkey";  -- online, a
 Three refinements make it survivable at the real scale of 185 models:
 
 - **Build the keys before the window.** `ADD PRIMARY KEY (id_new)` builds an index under `ACCESS EXCLUSIVE`. Instead run `CREATE UNIQUE INDEX CONCURRENTLY` on the shadow column first, then in the window use `ADD CONSTRAINT … PRIMARY KEY USING INDEX …` after `SET NOT NULL`. That form worked in the test and does not build anything in the window. Prove `NOT NULL` with a validated `CHECK` first (entry 11).
-- **Keep the old columns until you are sure.** Rename them to `id_old` and `"expertId_old"` inside the swap instead of dropping them, so reversing is a second transaction of renames. They double the width of the tables until the contract.
+- **Keep the old columns until you are sure.** Rename them to `id_old` and `"expertId_old"` inside the swap instead of dropping them, so reversing is a second transaction of renames. They double the width of the tables until the contract. They are only a rollback path for the instant of the swap: they do not see rows written afterwards, and a booking created after the swap has no old id, so rolling back later needs a reverse mapping and reconciliation, or a restore.
+- **Prove the shadows are current before the swap.** For each foreign key, `SELECT count(*) FROM "Booking" b JOIN "Expert" e ON e.id = b."expertId" WHERE b."expertId_new" IS DISTINCT FROM e.id_new` must be 0, with writers already stopped by the window. A stale shadow would attach the booking to the wrong expert, and the `NOT VALID` foreign key would not notice.
 - **Generate the statements.** Every foreign key to a changed key is dropped and re-added, so produce the list from `pg_constraint` rather than by hand, and rehearse the whole swap on a restored copy of production to get the window length.
 
 **The map is permanent, because ids leave the database.** New ids break anything that stored an old one:
@@ -305,7 +319,7 @@ Three refinements make it survivable at the real scale of 185 models:
 
 **Lock.** The swap holds `ACCESS EXCLUSIVE` on every table it touches in one transaction, so it is a window by construction. Dropping a foreign key and adding one `NOT VALID` take `ACCESS EXCLUSIVE` and `SHARE ROW EXCLUSIVE` on both tables (tested). Validation afterwards takes only `SHARE UPDATE EXCLUSIVE` on the child and `ROW SHARE` on the parent.
 
-**Rollback.** Inside the transaction, abort. After commit, reverse with the old columns still present. After the contract, restore.
+**Rollback.** Inside the transaction, abort. After commit but before the window ends, reverse with the old columns still present. Once new rows have been written under the new ids, going back needs a reverse map and a reconciliation of everything written since, which is why the rehearsal on a restore is mandatory. After the contract, restore.
 
 ## 10. Dropping dead columns and models
 
@@ -341,9 +355,12 @@ What is different about live data is what the column holds. A column of personal
 The manual says a `NOT VALID` constraint is still enforced for new inserts and updates and that validation "acquires only a `SHARE UPDATE EXCLUSIVE` lock". It also says `SET NOT NULL` skips the scan "if a valid `CHECK` constraint exists … which proves no `NULL` can exist". The test showed both sides with `client_min_messages = debug1`: with a validated check the server said "existing constraints on column … are sufficient to prove that it does not contain nulls", and without one it said `verifying table`.
 
 ```sql
--- A basis-points check on a live table, in three transactions.
+-- A basis-points check on a live table, in two transactions.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE "LicensedSeatConfig"
   ADD CONSTRAINT seat_overage_surcharge_bps_range CHECK ("overageSurchargeBps" BETWEEN 0 AND 10000) NOT VALID;
+COMMIT;
 -- later, outside any window:
 ALTER TABLE "LicensedSeatConfig" VALIDATE CONSTRAINT seat_overage_surcharge_bps_range;
 ```
@@ -401,7 +418,7 @@ To replace an index, including a partial index whose predicate must change (a pr
 
 - **The new body runs on the next call, including inside transactions that began earlier.** A deferred constraint trigger such as `payment_amount_vs_legs` calls the function at `COMMIT`, so a transaction that started under the old body is judged by the new one.
 - **A tightened guard checks new writes, not old rows.** Row triggers fire on writes. If the new body forbids what old data already contains, nothing complains until someone touches such a row. Run a read-only audit query over existing rows first (for the refund cap: refunds plus lost disputes against `Payment.amount`) and fix violations deliberately.
-- **A trigger replacement must be atomic.** `CREATE CONSTRAINT TRIGGER` has no `OR REPLACE`, so the replacement is `DROP TRIGGER IF EXISTS` then `CREATE CONSTRAINT TRIGGER` in one `BEGIN … COMMIT`. Creating a trigger takes `SHARE ROW EXCLUSIVE` (tested), which blocks writes while it waits, so it needs a `lock_timeout` like any DDL. An ordinary trigger uses `CREATE OR REPLACE TRIGGER`.
+- **A trigger replacement must be atomic.** `CREATE CONSTRAINT TRIGGER` has no `OR REPLACE`, so the replacement is `DROP TRIGGER IF EXISTS` then `CREATE CONSTRAINT TRIGGER` in one `BEGIN … COMMIT`. Creating a trigger takes `SHARE ROW EXCLUSIVE` (tested), which blocks writes while it waits, so it needs a `lock_timeout` like any DDL. An ordinary trigger can use `CREATE OR REPLACE TRIGGER` on PostgreSQL 14 or later (this repository runs 15 and 17); on 12 or 13 use a transactional drop and create.
 - **Pre-flight the pin.** For `search_path`, list the functions that still lack it before and after: `SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'public'::regnamespace`. The pin is safe only if the body resolves every name in `public` or `pg_catalog`.
 - **One object per migration file** and idempotent, so a half-applied file is fixed by re-running it (`sidecars-as-migrations.md`).
 
@@ -433,7 +450,7 @@ FROM batch
 WHERE n.id = batch.id AND n.payload ->> 'uploadedByRole' = 'CONSULTEE';
 ```
 
-Repeat until it reports 0 rows, then compare the total with the earlier count. `SENT` rows are never re-sent, so they are left alone, and `transactionId`, the dedupe key, is a stored column and does not change.
+Repeat until it reports 0 rows. A zero is not proof, because `SKIP LOCKED` returns nothing when every candidate row is momentarily locked. After the last writer and relay of the old value is drained, count the rows that still match **without** `SKIP LOCKED`, rewrite any that remain, and compare the total with the earlier count before removing the tolerant template. `SENT` rows are never re-sent, so they are left alone, and `transactionId`, the dedupe key, is a stored column and does not change.
 
 5. **Contract.** After the retention window, simplify the template to the new value and remove the tolerant reader.
 
