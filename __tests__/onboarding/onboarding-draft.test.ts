@@ -726,6 +726,15 @@ describe("payload generation marker", () => {
     });
   });
 
+  it("quarantines a payload saved before the learner role value", () => {
+    expect(
+      readStoredDraftPayload({
+        role: "CONSULTEE",
+        [ONBOARDING_DRAFT_VERSION_KEY]: 1,
+      }),
+    ).toEqual({ payload: {}, reason: "VERSION" });
+  });
+
   it("round-trips a payload it wrote itself", () => {
     const written = prepareDraftForPersistDetailed({
       role: null,

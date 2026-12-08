@@ -144,7 +144,7 @@ Stored values do not change. Each value keeps `@map("CONSULTEE")`, so the databa
 
 The wire changes with the value. The session `role`, every JSON `role` of a user row, `AppointmentParticipant.role`, `RescheduleRequest.initiatorRole`, `AppointmentDocument.uploadedByRole` and `AppointmentFeedback.raterRole` now read `LEARNER`, and the onboarding body carries `role: "LEARNER"`. The Novu in-app template for a document share compares `payload.uploadedByRole`, so the template is renamed with the value and the owner re-syncs Novu after the merge. There is no alias for `CONSULTEE`, as in rename B.
 
-Sessions: the cookie cache is off, so Better Auth rebuilds `session.user.role` from the user row on every request and no session needs a reset. A tab opened before the deploy keeps its old bundle until it reloads. An onboarding draft saved before the deploy whose JSON payload carries `role: "CONSULTEE"` is restored into the form with that value and fails the wizard's validation on submit until the draft expires or the user starts again; the pre-launch drafts are seed or test data and nothing migrates them.
+Sessions: the cookie cache is off, so Better Auth rebuilds `session.user.role` from the user row on every request and no session needs a reset. A tab opened before the deploy keeps its old bundle until it reloads. An onboarding draft saved before the deploy whose JSON payload carries `role: "CONSULTEE"` is quarantined, not restored: `ONBOARDING_DRAFT_PAYLOAD_VERSION` moves from 1 to 2, so the reader discards the old payload and the wizard says the answers did not come back.
 
 ## Word 3: the mentorship
 
