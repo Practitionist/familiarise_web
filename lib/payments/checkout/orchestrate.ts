@@ -290,9 +290,7 @@ export async function handleCheckout(
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
     const planSalesProfileId =
-      appointmentType === "MENTORSHIP"
-        ? planData.expertProfile?.id
-        : undefined;
+      appointmentType === "MENTORSHIP" ? planData.expertProfile?.id : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
     const lockBudget = stageLockBudget(deadline, requestLockBudget());
     // A tier refused once the checks' deadline has passed ran out of time, not into another checkout.
