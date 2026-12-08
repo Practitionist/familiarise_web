@@ -33,14 +33,12 @@ import type { PrismaLike } from "@/lib/prisma";
  * still verify the last attempt's signature even when the worker has
  * been catching up.
  *
- * Why fire-and-forget instead of a proper queue (SQS / RabbitMQ)
- * --------------------------------------------------------------
- * The project runs on Netlify primary / Vercel fallback — neither
- * vendor offers a first-class queue without an extra paid tier. The
- * delivery table IS the queue: an indexed (status, nextRetryAt) walk
- * is plenty for the volume (<10k orgs × low single-digit webhook RPS).
- * When the volume justifies SQS, the swap-in is a single function:
- * everything else stays.
+ * Why the delivery table is the queue (no broker)
+ * ------------------------------------------------
+ * The delivery table IS the queue: an indexed (status, nextRetryAt) walk
+ * is plenty for the volume, and a broker would still need this outbox
+ * (docs/decisions/2026-12-08-no-message-broker.md). Revisit only on that
+ * record's triggers.
  */
 
 import { randomInt } from "node:crypto";
