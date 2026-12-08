@@ -17,7 +17,7 @@ import { CreditSource, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import { isId } from "@/schemas/common/id";
+import { searchId, searchUserId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
@@ -77,9 +77,12 @@ export async function GET(req: NextRequest) {
     andConditions.push({ source });
   }
   if (q) {
+    const qId = searchId(q);
+    const qUserId = searchUserId(q);
     andConditions.push({
       OR: [
-        ...(isId(q) ? [{ id: q }, { userId: q }] : []),
+        ...(qId ? [{ id: qId }] : []),
+        ...(qUserId ? [{ userId: qUserId }] : []),
         { user: { email: { contains: q, mode: "insensitive" } } },
         { user: { name: { contains: q, mode: "insensitive" } } },
         {

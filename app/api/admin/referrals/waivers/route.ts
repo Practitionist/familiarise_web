@@ -3,7 +3,7 @@ import { ConsultantFeeWaiverReason, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import { isId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
@@ -53,10 +53,11 @@ export async function GET(req: NextRequest) {
     andConditions.push({ reason });
   }
   if (q) {
+    const qId = searchId(q);
     andConditions.push({
       OR: [
-        ...(isId(q)
-          ? [{ id: q }, { consultantProfileId: q }, { referralId: q }]
+        ...(qId
+          ? [{ id: qId }, { consultantProfileId: qId }, { referralId: qId }]
           : []),
         {
           consultantProfile: {

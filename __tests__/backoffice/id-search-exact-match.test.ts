@@ -143,3 +143,32 @@ describe.each(surfaces)("$label search", ({ model, run, idFields }) => {
     }
   });
 });
+
+describe.each(surfaces)(
+  "$label search, uuid in capitals",
+  ({ model, run, idFields }) => {
+    it("matches the stored lowercase form", async () => {
+      await run(UUID.toUpperCase());
+      const where = wheresOf(model);
+      for (const field of idFields) {
+        expect(where).toContain(`{"${field}":"${UUID}"}`);
+      }
+    });
+  },
+);
+
+describe("a Better Auth user id", () => {
+  // 32-character base62: what Better Auth mints for users today.
+  const USER_ID = "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU";
+  it.each(surfaces.filter((s) => s.idFields.includes("userId")))(
+    "matches userId exactly on $label, and no other id field",
+    async ({ model, run, idFields }) => {
+      await run(USER_ID);
+      const where = wheresOf(model);
+      expect(where).toContain(`{"userId":"${USER_ID}"}`);
+      for (const field of idFields.filter((f) => f !== "userId")) {
+        expect(where).not.toContain(`{"${field}":"${USER_ID}"}`);
+      }
+    },
+  );
+});

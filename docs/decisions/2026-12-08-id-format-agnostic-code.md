@@ -17,8 +17,8 @@ At the launch cutover every primary key and foreign key moves to UUIDv7: `@defau
 
 ## Decisions
 
-1. **One id rule.** `isId` and `idSchema` in `schemas/common/id.ts` accept a uuid of any version in either case (what a Postgres `uuid` column parses) or a Prisma cuid (`^[a-z][a-z0-9]{23,24}$`). The webhook metadata uses `idSchema`, and `isEventIdFormat` delegates to `isId`, so there is one definition. Better Auth's own 32-character user ids are deliberately outside it: no route in this pass takes a user id, and those ids disappear at the reseed (see Consequences for the two searches that lose them).
-2. **Searches match a whole id.** A search term that is an id adds `{ <idField>: q }` clauses; any other term never touches an id column. Partial matches stay on the human-readable fields (invoice number, buyer name and email, GSTIN, organisation and legal name, user name and email, plan titles, report text).
+1. **One id rule.** `isId` and `idSchema` in `schemas/common/id.ts` accept a uuid of any version in either case (what a Postgres `uuid` column parses) or a Prisma cuid (`^[a-z][a-z0-9]{23,24}$`). The webhook metadata uses `idSchema`, and `isEventIdFormat` delegates to `isId`, so there is one definition. Better Auth's own 32-character user ids are outside it, because no route in this pass takes a user id; only the user-id search below accepts them.
+2. **Searches match a whole id.** `searchId(q)` returns the id a term names in its stored form (a uuid lowercased, a cuid as typed) or null; a non-null result adds `{ <idField>: id }` clauses, and any other term never touches an id column. `searchUserId(q)` also takes a Better Auth user id, for the `userId` columns of the learner-invoice and referral-credit searches. Partial matches stay on the human-readable fields (invoice number, buyer name and email, GSTIN, organisation and legal name, user name and email, plan titles, report text).
 3. **Public routes answer 400 to a malformed id before any read.** `malformedIdResponse` in `lib/api/parse.ts` returns `{ code: "INVALID_ID" }` with status 400. It guards the invitation preview (with its own uniform message), the consultant profile, a review, the weekly and custom availability windows, the availability grid's consultant and the product reviews page (whose cursor id must also be an id). The class and webinar plan pages already return 404 through `isEventIdFormat` in `lib/data/plan-details.ts`.
 4. **Raw SQL leaves id parameters uncast.** `@prisma/adapter-pg` sends parameters without type OIDs, so Postgres types an uncast parameter from the column it meets: `= ANY(${ids})` is `text[]` today and `uuid[]` after the retype. Where a statement must cast (the `unnest` that carries per-row values), it matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index. New ids minted in SQL use `gen_random_uuid()`, which assigns into a `text` or a `uuid` column alike.
 5. **Sidecars are not edited here.** The four PL/pgSQL spots with `text` id parameters belong to the sidecar owner and need an owner-run apply; they are listed below for the cutover baseline.
@@ -31,7 +31,7 @@ Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/schemas/webhook-me
 
 These cannot be made type-neutral in application code today, or belong to another owner:
 
-- **Narrow the id rule.** Delete `CUID_RE` from `schemas/common/id.ts`, so `isId` accepts only uuids. Until then a cuid-shaped junk value passes the gate and reaches a `uuid` column.
+- **Narrow the id rule.** Delete `CUID_RE` and `BETTER_AUTH_ID_RE` from `schemas/common/id.ts` (and `searchUserId`, which then equals `searchId`), so only uuids pass. Until then a cuid-shaped or 32-character junk value passes the gate and reaches a `uuid` column.
 - **Sidecar functions with `text` id parameters** (edit with the `@db.Uuid` change; `DROP FUNCTION ...(text)` the old overloads, because `CREATE OR REPLACE` with a new signature leaves them behind):
   - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_legs_ok(p_payment_id TEXT)`;
   - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_refunds_within_amount(p_payment_id TEXT)`;
@@ -44,6 +44,5 @@ These cannot be made type-neutral in application code today, or belong to anothe
 
 ## Consequences
 
-- An admin who pastes part of an id no longer finds the row; a whole id still matches exactly.
-- A Better Auth user id (32 characters) is not an id under the rule, so the referral-credit and learner-invoice searches no longer match one by user id; the email and name fields still do. Those ids are replaced at the reseed.
+- An admin who pastes part of an id no longer finds the row; a whole id still matches exactly, a uuid in capitals included.
 - Personal Stream DM channels for any pair that includes a uuid id already use the hashed `dmh-` form, so after the reseed every personal DM is `dmh-`; `__tests__/security/dm-channel-org-precedence.test.ts` pins a UUIDv7 pair and a UUIDv7 and cuid pair.
