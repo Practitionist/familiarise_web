@@ -310,6 +310,8 @@ and a database rebuilt from that baseline would come up without the money
 invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
 
+The renames, type changes and id change made before launch ran against mock data with `@map`, `@@map` or a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
+
 The full ordered plan, including the freeze table it depends on, is
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The operational
 checklist, with the owner-only steps and the rehearsal, is
