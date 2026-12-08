@@ -110,6 +110,12 @@ export interface CatalogDiff {
   stale: AllowedDifference[];
 }
 
+/** Byte order, so the report reads the same on every machine; never locale order. */
+function byCodePoint(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /** Each line in one catalog and not the other, labelled; allowlisted lines are reported apart. */
 export function diffCatalogs(
   history: Catalog,
@@ -121,13 +127,13 @@ export function diffCatalogs(
   const allowed: string[] = [];
   const categories = [
     ...new Set([...Object.keys(history), ...Object.keys(pushed)]),
-  ].sort();
+  ].sort(byCodePoint);
   for (const category of categories) {
     const a = new Set(history[category] ?? []);
     const b = new Set(pushed[category] ?? []);
     const sides: [AllowedDifference["side"], string[]][] = [
-      ["history-only", [...a].filter((x) => !b.has(x)).sort()],
-      ["push-only", [...b].filter((x) => !a.has(x)).sort()],
+      ["history-only", [...a].filter((x) => !b.has(x)).sort(byCodePoint)],
+      ["push-only", [...b].filter((x) => !a.has(x)).sort(byCodePoint)],
     ];
     for (const [side, entries] of sides)
       for (const entry of entries) {
