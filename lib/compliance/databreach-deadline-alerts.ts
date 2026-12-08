@@ -1,4 +1,4 @@
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma, PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type Tx, type PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -75,7 +75,7 @@ function hourWindow(now: Date): string {
 async function pendingRecipients(ref: string, officer: string, limit: number) {
   const rows: unknown = await prisma.$queryRaw(Prisma.sql`
     SELECT u.id, u.email FROM "users" u
-    WHERE (u.role = ${UserRole.ADMIN}::"UserRole" OR lower(u.email) = lower(${officer}))
+    WHERE (u.role = ${PlatformRole.ADMIN}::"UserRole" OR lower(u.email) = lower(${officer}))
       AND btrim(u.email) <> ''
       AND NOT EXISTS (
         SELECT 1 FROM "FailedEmail" f
@@ -97,7 +97,7 @@ async function stageRecipient(
       id: recipient.id,
       email: recipient.email,
       OR: [
-        { role: UserRole.ADMIN },
+        { role: PlatformRole.ADMIN },
         { email: { equals: officer, mode: Prisma.QueryMode.insensitive } },
       ],
     },

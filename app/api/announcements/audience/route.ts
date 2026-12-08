@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -22,7 +22,7 @@ export async function GET() {
   }
   if (
     !hasBackofficePermission(
-      session.user.role as UserRole,
+      session.user.role as PlatformRole,
       "announcements.manage",
     )
   ) {

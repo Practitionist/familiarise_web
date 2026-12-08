@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import { lookupSession } from "@/lib/auth-session-lookup";
@@ -126,15 +126,18 @@ export async function requireOnboarded(options: GuardOptions = {}) {
 }
 
 /**
- * Require an onboarded user whose `UserRole` is in the allowed set.
+ * Require an onboarded user whose `PlatformRole` is in the allowed set.
  */
 export async function requireUserRole(
-  allowed: UserRole | UserRole[],
+  allowed: PlatformRole | PlatformRole[],
   options: GuardOptions = {},
 ) {
   const session = await requireOnboarded(options);
   const roles = Array.isArray(allowed) ? allowed : [allowed];
-  if (!session.user.role || !roles.includes(session.user.role as UserRole)) {
+  if (
+    !session.user.role ||
+    !roles.includes(session.user.role as PlatformRole)
+  ) {
     redirect("/dashboard");
   }
   return session;

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import type { z } from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -85,13 +85,13 @@ export function AddPeopleDialog({
   const { role: viewerRole } = useOrgRole(orgId);
   const roleOptions = getInvitableRoles(viewerRole, canSponsor, canHost);
   // Default to the org's common consumer role so the Select is never blank.
-  let defaultRole: MemberRole = "MANAGER";
+  let defaultRole: OrgRole = "MANAGER";
   if (canSponsor) defaultRole = "LEARNER";
   else if (canHost) defaultRole = "EXPERT";
 
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<MemberRole>(defaultRole);
+  const [role, setRole] = useState<OrgRole>(defaultRole);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -148,10 +148,7 @@ export function AddPeopleDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="add-people-role">Role</Label>
-              <Select
-                value={role}
-                onValueChange={(v) => setRole(v as MemberRole)}
-              >
+              <Select value={role} onValueChange={(v) => setRole(v as OrgRole)}>
                 <SelectTrigger id="add-people-role">
                   <SelectValue />
                 </SelectTrigger>

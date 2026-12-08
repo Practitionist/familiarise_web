@@ -315,8 +315,8 @@ Both functions fail gracefully: if `BETTERSTACK_API_KEY` is missing or the API c
 
 ### `app/api/admin/maintenance/route.ts`
 
-- **POST** (start maintenance): If phase is `OFFLINE`, calls `createIncident()`. Stores the returned `incidentId` in Redis as part of the maintenance config JSON (`maintenance:config`).
-- **DELETE** (end maintenance): Reads `betterstackIncidentId` from the current state and calls `resolveIncident()`.
+- **POST** (start maintenance) and **PATCH** into OFFLINE: once the transition commits, call `createIncident()` and record the returned id on the platform window (`MaintenanceWindow.betterstackIncidentId`, set only while it is still null). A transition that rolls back opens no incident; one that committed but failed to publish its Redis mirror still opens it.
+- **DELETE** (end maintenance) and **PATCH** out of OFFLINE: once the transition commits, read `betterstackIncidentId` from the state read before it and call `resolveIncident()`. A rolled-back transition leaves the incident open.
 - **GET** (read state and history): the route is gated on the matrix key `maintenance.manage` (ADMIN only) through `requireBackofficeSurface`. `state` is the active window, so it carries the active window's `bypassSecret` and `betterstackIncidentId` (the controls panel needs both), with a signed `bypassCookieToken`. `history` is the last 20 platform windows through an explicit `select` (`historySelect`) that leaves out `bypassSecret` and `betterstackIncidentId`, so an ended window's secret never leaves the server. A window that is still active appears in `history` without its secret too. The shape:
 
 ```json
@@ -354,14 +354,13 @@ Every mutation of the route passes the signed-in operator as the required `actor
 
 ### `lib/maintenance.ts`
 
-`MaintenanceState` interface includes `betterstackIncidentId: string | null`. The Redis config JSON (`maintenance:config`) includes it:
+`MaintenanceState` interface includes `betterstackIncidentId: string | null`, read from the window row. The Redis config JSON (`maintenance:config`) carries only what the edge reads, so it leaves the incident id out:
 
 ```json
 {
   "reason": "...",
   "estimatedEnd": "...",
-  "bypassSecret": "...",
-  "betterstackIncidentId": "12345"
+  "bypassSecret": "..."
 }
 ```
 

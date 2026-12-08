@@ -13,7 +13,7 @@ import {
   OfferingFormat,
   StaffProfile,
   User,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
@@ -515,7 +515,7 @@ function createStaffProfileData() {
 function createAdminProfileData(_adminIndex: number): {
   notes: string | null;
 } {
-  // AdminLevel enum was dropped — all admins are full ADMIN via UserRole.ADMIN.
+  // AdminLevel enum was dropped — all admins are full ADMIN via PlatformRole.ADMIN.
   // STAFF vs ADMIN differentiation lives on User.role, not AdminProfile.
   return {
     notes: faker.datatype.boolean({ probability: 0.3 })
@@ -571,7 +571,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   for (let i = 0; i < NUM_USERS; i++) {
     // Determine user role based on index. Overrunning the per-role budget
     // throws rather than falling through to a privileged role.
-    let userRole: UserRole;
+    let userRole: PlatformRole;
     if (consultantIndex < NUM_CONSULTANTS) {
       userRole = "CONSULTANT";
       consultantIndex++;

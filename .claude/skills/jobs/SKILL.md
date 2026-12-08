@@ -82,6 +82,30 @@ handling when confirmation fails. Plan-material removal commits its row first,
 so unresolved vendor cleanup remains a separate obligation; see
 `docs/storage/01-storage-map-and-buckets.md`.
 
+Maintenance phase convergence (`docs/decisions/2026-12-08-maintenance-phase-convergence.md`):
+every cache that enforces the phase uses `MAINTENANCE_CACHE_MS` (15 s, `lib/maintenance-keys.ts`),
+so every instance enforces a published phase within one period (Node gates, which read the
+window, a committed one). Never add a longer phase
+cache or a second constant. `readMaintenancePhase()` reads the Postgres window and the Redis
+mirror together; the window decides and a disagreeing mirror is rewritten through
+`publishMaintenanceMirror()`; the repair's own window snapshot is the answer. A transition
+takes its revision under the `platform-maintenance` lock as one more than the highest of the
+newest `maintenance.transition` audit row's, the mirror's revision and its intent (a counter,
+never a clock), stores it in its audit row, and records it as `maintenance:intent` before
+commit; if the intent cannot be written the transition rolls back. Audit retention keeps the
+newest transition row. Write the mirror only through `publishMaintenanceMirror()`: the
+`-- maintenance-mirror-publish` script refuses a revision below the stored
+one (an equal one is the same transition and may restore a missing key) and reports, from
+the intent it reads in the same step, whether the mirror is current; the setter
+throws `MaintenancePublishError` (committed, not published) when it is refused, not current or fails.
+Change Better Stack incidents only after a transition commits. The edge
+and the money gate treat a mirror behind its intent (`mirrorBehindIntent`) as unreadable, so
+money and booking writes stay closed until a publish confirms it. Keep Redis calls on
+`maintenanceRedis`, never put Upstash's error text in a log (it echoes the bypass secret),
+and gate a money effect with `moneyEffectRefusal`, which requires a current mirror.
+The edge reads phase, config, revision and intent with one `MGET`.
+`__tests__/maintenance/phase-convergence.test.ts` simulates separate instances.
+
 Maintenance bypass cookies remain short-lived HMAC-SHA256 tokens verified via Web
 Crypto. Follow the active maintenance implementation and recovery instructions;
 never infer that a cached phase quiesces work already in flight. See the linked
@@ -93,7 +117,7 @@ PATCH updates require a validated non-empty reason, including ETA-only changes; 
 
 Mocks of `maintenance-cron` must provide both exported error constructors: cleanup error mapping uses `instanceof` to distinguish unreadable state from planned holds.
 
-Health and Redis-outage rules (`docs/decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md`): `/api/health/live` reads no dependency and is the only `HEALTHCHECK` target; `/api/health` answers 503 only when the database probe fails and caches only a healthy answer, never stale. `readMaintenancePhase()` cuts the Redis read off after 1 s and falls back to `getMaintenanceState()` (the Postgres window) when Redis fails, stalls or the key is absent, holds that answer 5 s, and returns null only when both fail; never add a second window query. At the edge, `isFailClosedWhenUnreadable()` must stay equal to `!isMaintenanceExempt && isWriteBlockedInDegraded`; a new money or booking write goes on `WRITE_BLOCKED_IN_DEGRADED`, never on a separate unreadable list; `__tests__/maintenance/money-write-coverage.test.ts` fails on a money-named `app/api` write, or one that directly imports a writer module (`lib/payments/{operations,payouts,webhooks,checkout}`, `lib/backoffice/session-outcomes.ts`, `lib/booking/incident-rebook.ts`), that is neither listed nor on its reasoned exemption list. `/api/admin/system-jobs/fleet-switch` is exempt by exact path (`EXEMPT_PATHS`); never widen it to a prefix. `/api/health` cuts its Redis read off after 1 s. `OPEN_IN_DEGRADED` keeps exactly the two conduct-removal remove patterns open (owner exception); never add a money write to it. A money action the edge cannot tell apart by path (support `DECIDE` `OVERTURNED` on a conduct removal) is gated in its handler before its commit with `moneyEffectRefusal` (`lib/maintenance-money-gate.ts`); an ops door does it through `withOpsAction`'s `precheck`, never with a global-client read inside a `tx` door. The moderation ban and suspension and the Team-page suspend are gated this way. The coverage test also treats modules importing `driveRefundOwed`, and orchestrators in `lib/{moderation,support,booking,api}` one import in front of them, as writers, and a `scripts/` or `jobs/` core a route imports counts as the route's code. A handler-gated write is listed in the test's `HANDLER_GATED` with the file that must keep calling `assertMoneyEffectMayRun` or `moneyEffectRefusal`. `middleware.ts` returns `/api/health/live` before the maintenance read, and lets `/api/cleanup/*` past any unreadable state so its route reads Postgres.
+Health and Redis-outage rules (`docs/decisions/2026-12-07-readiness-redis-fallback-fleet-switch.md`): `/api/health/live` reads no dependency and is the only `HEALTHCHECK` target; `/api/health` answers 503 only when the database probe fails and caches only a healthy answer, never stale. `readMaintenancePhase()` reads `getMaintenanceState()` (the Postgres window) and the Redis mirror together, the mirror through `maintenanceRedis` (`lib/redis.ts`: one attempt, aborted after 1 s); the window decides, the mirror answers only when Postgres cannot (held 5 s), and it returns null only when both fail; never add a second window query. At the edge, `isFailClosedWhenUnreadable()` must stay equal to `!isMaintenanceExempt && isWriteBlockedInDegraded`; a new money or booking write goes on `WRITE_BLOCKED_IN_DEGRADED`, never on a separate unreadable list; `__tests__/maintenance/money-write-coverage.test.ts` fails on a money-named `app/api` write, or one that directly imports a writer module (`lib/payments/{operations,payouts,webhooks,checkout}`, `lib/backoffice/session-outcomes.ts`, `lib/booking/incident-rebook.ts`), that is neither listed nor on its reasoned exemption list. `/api/admin/system-jobs/fleet-switch` is exempt by exact path (`EXEMPT_PATHS`); never widen it to a prefix. `/api/health` cuts its Redis read off after 1 s. `OPEN_IN_DEGRADED` keeps exactly the two conduct-removal remove patterns open (owner exception); never add a money write to it. A money action the edge cannot tell apart by path (support `DECIDE` `OVERTURNED` on a conduct removal) is gated in its handler before its commit with `moneyEffectRefusal` (`lib/maintenance-money-gate.ts`); an ops door does it through `withOpsAction`'s `precheck`, never with a global-client read inside a `tx` door. The moderation ban and suspension and the Team-page suspend are gated this way. The coverage test also treats modules importing `driveRefundOwed`, and orchestrators in `lib/{moderation,support,booking,api}` one import in front of them, as writers, and a `scripts/` or `jobs/` core a route imports counts as the route's code. A handler-gated write is listed in the test's `HANDLER_GATED` with the file that must keep calling `assertMoneyEffectMayRun` or `moneyEffectRefusal`. `middleware.ts` returns `/api/health/live` before the maintenance read, and lets `/api/cleanup/*` past any unreadable state so its route reads Postgres.
 
 Tests that mock `with-cron-lock` for recording retention must also provide `readJobCheckpoint` (usually resolving `null`); the retention core reads its saved cursor before scanning.
 

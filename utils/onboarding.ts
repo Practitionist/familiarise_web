@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
   ScheduleType,
-  UserRole,
+  PlatformRole,
   Gender,
   OfferingFormat,
   AchievementType,
@@ -230,12 +230,12 @@ const OnboardingSubmitBaseSchema = OnboardingBaseSchema.merge(
 
 export const OnboardingDataSchema = z.discriminatedUnion("role", [
   OnboardingSubmitBaseSchema.extend({
-    role: z.literal(UserRole.CONSULTANT),
+    role: z.literal(PlatformRole.CONSULTANT),
     consultantProfile: ConsultantProfileCreateObjectSchema,
     learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
-    role: z.literal(UserRole.CONSULTEE),
+    role: z.literal(PlatformRole.CONSULTEE),
     consultantProfile: z.undefined().optional(),
     learnerProfile: ConsulteeProfileCreateObjectSchema,
   }),
@@ -250,7 +250,7 @@ export const PersonalInfoAndRoleFormSchema = z.object({
   email: z.string().email("Invalid email address"),
   phone: z.string().optional(),
   address: z.string().optional(),
-  role: z.nativeEnum(UserRole),
+  role: z.nativeEnum(PlatformRole),
   onlineStatus: z.boolean().optional(),
   onboardingCompleted: z.boolean().optional(),
   dateOfBirth: DateOfBirthSchema,
@@ -301,7 +301,7 @@ const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
 });
 
 const consultantFormFields = sharedFormFields.extend({
-  role: z.literal(UserRole.CONSULTANT),
+  role: z.literal(PlatformRole.CONSULTANT),
   // Consultant profile fields (from single source)
   ...consultantScalarFields.shape,
   // Loosened to optional for progressive step state; the cap still applies.
@@ -339,7 +339,7 @@ const consultantFormFields = sharedFormFields.extend({
 });
 
 const consulteeFormFields = sharedFormFields.extend({
-  role: z.literal(UserRole.CONSULTEE),
+  role: z.literal(PlatformRole.CONSULTEE),
   ...ConsulteeProfileSchema.shape,
 });
 
@@ -379,7 +379,7 @@ export type ConsulteeProfileCreateData = z.infer<
 
 // OnboardingFormData — flat type with all possible fields (for page-level form state).
 // Individual steps use role-specific schemas for stricter validation.
-// Omit `role` from each branch before intersecting, then add it back as UserRole,
+// Omit `role` from each branch before intersecting, then add it back as PlatformRole,
 // because the literal role types ("CONSULTANT" & "CONSULTEE" & ...) would collapse to `never`.
 export type OnboardingFormData = Omit<
   z.infer<typeof consultantFormFields>,
@@ -387,7 +387,7 @@ export type OnboardingFormData = Omit<
 > &
   Partial<Omit<z.infer<typeof consulteeFormFields>, "role">> &
   Partial<Omit<z.infer<typeof orgWorkspaceFormFields>, "role">> & {
-    role: UserRole;
+    role: PlatformRole;
   };
 
 // ============================================================================
@@ -475,18 +475,18 @@ export function transformOnboardingFormToServerData(
   const base = pickUserFields(formData);
 
   switch (formData.role) {
-    case UserRole.CONSULTANT:
+    case PlatformRole.CONSULTANT:
       return {
         ...base,
-        role: UserRole.CONSULTANT,
+        role: PlatformRole.CONSULTANT,
         consultantProfile: { create: buildConsultantServerProfile(formData) },
         learnerProfile: undefined,
       };
 
-    case UserRole.CONSULTEE:
+    case PlatformRole.CONSULTEE:
       return {
         ...base,
-        role: UserRole.CONSULTEE,
+        role: PlatformRole.CONSULTEE,
         consultantProfile: undefined,
         learnerProfile: {
           create: {

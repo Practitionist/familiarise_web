@@ -4,7 +4,7 @@
  * Note: Disputes are primarily created via webhooks when payment gateways notify us
  */
 
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
@@ -103,7 +103,7 @@ export async function GET(req: NextRequest) {
     }
     const limit = parsedLimit.data;
 
-    const callerRole = z.nativeEnum(UserRole).safeParse(session.user.role);
+    const callerRole = z.nativeEnum(PlatformRole).safeParse(session.user.role);
     const canManageDisputes =
       callerRole.success &&
       hasBackofficePermission(callerRole.data, "disputes.manage");
