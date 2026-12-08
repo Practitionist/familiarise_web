@@ -11,7 +11,7 @@
  * from drifting against the Prisma enum.
  */
 
-import { MemberRole } from "@prisma/client";
+import { OrgRole } from "@prisma/client";
 
 import {
   MemberRoleSchema,
@@ -22,7 +22,7 @@ import {
 describe("member-role schema drift (#817)", () => {
   it("MemberRoleSchema mirrors the Prisma enum exactly", () => {
     const zod = [...MemberRoleSchema.options].sort();
-    const prisma = Object.values(MemberRole).sort();
+    const prisma = Object.values(OrgRole).sort();
     expect(zod).toEqual(prisma);
   });
 

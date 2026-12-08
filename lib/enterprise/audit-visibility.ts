@@ -1,4 +1,4 @@
-import type { MemberRole, OrgAuditCategory, Prisma } from "@prisma/client";
+import type { OrgRole, OrgAuditCategory, Prisma } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
@@ -44,7 +44,7 @@ const DRAFT_INVOICE_ROW: Prisma.OrgAuditLogWhereInput = {
  * A role that cannot see draft invoices never reads a draft's generation row.
  */
 export function auditRowScope(
-  role: MemberRole,
+  role: OrgRole,
 ): Prisma.OrgAuditLogWhereInput | null {
   const ops = hasOrgPermission(role, "audit.read.ops");
   const money = hasOrgPermission(role, "audit.read.money");
@@ -61,7 +61,7 @@ export function auditRowScope(
 
 /** Category filter options a role can usefully pick on the Audit page. */
 export function visibleAuditCategories(
-  role: MemberRole,
+  role: OrgRole,
   all: readonly OrgAuditCategory[],
 ): OrgAuditCategory[] {
   const ops = hasOrgPermission(role, "audit.read.ops");

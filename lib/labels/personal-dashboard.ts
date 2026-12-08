@@ -1,4 +1,4 @@
-import type { MemberRole, MemberStatus, OrgStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus, OrgStatus } from "@prisma/client";
 
 import {
   MEMBER_ROLE_LABEL,
@@ -16,7 +16,7 @@ export const PERSONAL_SIDE_LABEL = {
   consultee: "Learner",
 } as const;
 
-/** A `UserRole` for display: Expert / Learner for the two personal sides. */
+/** A `PlatformRole` for display: Expert / Learner for the two personal sides. */
 export function userRoleLabel(role: string | null | undefined): string {
   if (role === "CONSULTANT") return PERSONAL_SIDE_LABEL.consultant;
   if (role === "CONSULTEE") return PERSONAL_SIDE_LABEL.consultee;
@@ -88,7 +88,7 @@ export interface DashboardFacetMembership {
   organizationId: string;
   organizationName: string;
   organizationLogo?: string | null;
-  role: MemberRole;
+  role: OrgRole;
   /** Membership status; the session only carries ACTIVE ones. */
   status?: MemberStatus;
   orgStatus?: OrgStatus;
@@ -135,7 +135,7 @@ function membershipStatusLabel(m: DashboardFacetMembership): string | null {
 /**
  * Every dashboard a user can switch to, grouped You / Organizations / Platform
  * (#1527 Q1). Facets follow capability (which profiles exist), not the single
- * UserRole, so a consultant who also booked sessions sees Learner too. Org
+ * PlatformRole, so a consultant who also booked sessions sees Learner too. Org
  * links go to the bare org route, which lands each role on its own page.
  */
 export function resolveDashboardFacets(

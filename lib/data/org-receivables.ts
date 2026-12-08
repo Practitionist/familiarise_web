@@ -22,7 +22,7 @@
 
 import type {
   LedgerTransactionKind,
-  MemberRole,
+  OrgRole,
   OrgInvoiceStatus,
 } from "@prisma/client";
 
@@ -89,7 +89,7 @@ const EMPTY: OrgReceivablesPayload = {
 
 export async function getOrgReceivables(
   orgId: string,
-  viewerRole: MemberRole,
+  viewerRole: OrgRole,
   limit: number = ORG_RECEIVABLES_PAGE_SIZE,
 ): Promise<OrgReceivablesPayload> {
   // The account id is deterministic, so no lookup by scope is needed and an

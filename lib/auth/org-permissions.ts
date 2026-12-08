@@ -1,8 +1,8 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 /**
  * Org-dashboard permission matrix — the single source of truth for which
- * MemberRole may do what. The sidebar (visibility), the page guards
+ * OrgRole may do what. The sidebar (visibility), the page guards
  * (useRequireOrgAccess), and the API routes (requireOrgAccess) all consume
  * THIS map, so a surface can no longer drift into "tab shown, page
  * redirects, API 403s" states (the 2026-07 role audit found nine of those).
@@ -132,8 +132,8 @@ export type OrgSurface =
   | "myProgram.read"
   | "myArrangement.read";
 
-const roles = (...list: MemberRole[]): ReadonlySet<MemberRole> =>
-  new Set<MemberRole>(list);
+const roles = (...list: OrgRole[]): ReadonlySet<OrgRole> =>
+  new Set<OrgRole>(list);
 
 const ALL_MEMBERS = roles(
   "OWNER",
@@ -161,7 +161,7 @@ const AUDIT_MONEY_READERS = roles("OWNER", "MAINTAINER", "BILLING_ADMIN");
 const OWNER_ONLY = roles("OWNER");
 const NOBODY = roles();
 
-export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>> = {
+export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>> = {
   // People & governance — BILLING_ADMIN is operator-blind by design.
   "members.directory": ALL_MEMBERS,
   "members.read": OPERATIONS_READERS,
@@ -276,16 +276,13 @@ export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>> = {
   "myArrangement.read": roles("EXPERT"),
 };
 
-export function hasOrgPermission(
-  role: MemberRole,
-  surface: OrgSurface,
-): boolean {
+export function hasOrgPermission(role: OrgRole, surface: OrgSurface): boolean {
   return ORG_PERMISSIONS[surface].has(role);
 }
 
 /** Any-of form for surfaces two grants open (e.g. Settings GET, #1527). */
 export function hasAnyOrgPermission(
-  role: MemberRole,
+  role: OrgRole,
   surfaces: OrgSurface | readonly OrgSurface[],
 ): boolean {
   const list: readonly OrgSurface[] =
@@ -297,6 +294,6 @@ export function hasAnyOrgPermission(
  * The roles holding `surface`, for queries that filter memberships by role
  * (for example "who else may approve this payout", #1851 decision 4).
  */
-export function rolesWithOrgPermission(surface: OrgSurface): MemberRole[] {
+export function rolesWithOrgPermission(surface: OrgSurface): OrgRole[] {
   return [...ORG_PERMISSIONS[surface]];
 }

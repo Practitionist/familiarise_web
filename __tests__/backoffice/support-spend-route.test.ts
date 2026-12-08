@@ -8,10 +8,10 @@
  * `since` and refuses a bad date.
  */
 
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 
-const mockViewer: { id: string; role: UserRole } = {
+const mockViewer: { id: string; role: PlatformRole } = {
   id: "staff-1",
   role: "STAFF",
 };

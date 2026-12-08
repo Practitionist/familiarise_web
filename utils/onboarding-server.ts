@@ -5,7 +5,7 @@ import {
 } from "@/utils/scheduling-engine/mergeAdjacentWeeklyRows";
 import * as Sentry from "@sentry/nextjs";
 import { Prisma } from "@prisma/client";
-import { UserRole, ScheduleType } from "@prisma/client";
+import { PlatformRole, ScheduleType } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   resolveWeeklyTimezone,
@@ -318,7 +318,7 @@ export async function addConsultantIdentity(
       );
     }
     const validatedBody = validationResult.data;
-    if (validatedBody.role !== UserRole.CONSULTANT) {
+    if (validatedBody.role !== PlatformRole.CONSULTANT) {
       return {
         success: false,
         error:
@@ -372,8 +372,8 @@ export async function addConsultantIdentity(
           where: { id: userId, consultantProfileId: null },
           data: {
             consultantProfileId: profileFkData.consultantProfileId,
-            ...(current.role === UserRole.CONSULTEE
-              ? { role: UserRole.CONSULTANT }
+            ...(current.role === PlatformRole.CONSULTEE
+              ? { role: PlatformRole.CONSULTANT }
               : {}),
             ...(current.timezone ? {} : { timezone: validatedBody.timezone }),
             ...(validatedBody.linkedinUrl
@@ -400,7 +400,7 @@ export async function addConsultantIdentity(
       userId,
       updatedUser,
       body,
-      UserRole.CONSULTANT,
+      PlatformRole.CONSULTANT,
     );
     return {
       success: true,
@@ -426,14 +426,14 @@ async function upsertProfileByRole(
   consulteeProfileId?: string;
 }> {
   switch (validatedBody.role) {
-    case UserRole.CONSULTANT:
+    case PlatformRole.CONSULTANT:
       return upsertConsultantProfile(
         userId,
         validatedBody.consultantProfile.create,
         tx,
         validatedBody.timezone,
       );
-    case UserRole.CONSULTEE:
+    case PlatformRole.CONSULTEE:
       return upsertConsulteeProfile(
         userId,
         validatedBody.consulteeProfile.create,
@@ -809,7 +809,7 @@ async function maybeSubmitConsultantVerification(
   body: unknown,
   role: OnboardingData["role"],
 ): Promise<{ warning?: string; deferred?: boolean } | undefined> {
-  if (role !== UserRole.CONSULTANT || !updatedUser.consultantProfileId) {
+  if (role !== PlatformRole.CONSULTANT || !updatedUser.consultantProfileId) {
     return undefined;
   }
 

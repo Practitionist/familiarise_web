@@ -19,7 +19,7 @@ import type {
   FundingSource,
   Organization,
   Membership,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   hasBackofficePermission,
@@ -136,14 +136,14 @@ export function isPrivileged(role: string | undefined | null): boolean {
 }
 
 async function requireRoleGate(
-  predicate: (role: UserRole | undefined) => boolean,
+  predicate: (role: PlatformRole | undefined) => boolean,
   message: string,
   { expectUser = false }: ApiAuthOptions = {},
   code?: string,
 ): Promise<ApiAuthResult> {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
-  if (!predicate(auth.session.user.role as UserRole | undefined)) {
+  if (!predicate(auth.session.user.role as PlatformRole | undefined)) {
     return { error: forbiddenResponse(message, code) };
   }
   const changed = expectUser && (await identityChanged(auth.session.user.id));

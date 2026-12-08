@@ -20,11 +20,11 @@ document is the argument against that, because the three are not three views of
 one thing — they are three different questions that happen to arrive in the same
 request.
 
-| #   | Matrix                           | Cardinality | Key               | Source                                                                           |
-| --- | -------------------------------- | ----------- | ----------------- | -------------------------------------------------------------------------------- |
-| 1   | `UserRole`                       | 5 values    | `User.role`       | `prisma/schema.prisma:6618`                                                      |
-| 2   | `MemberRole` × `OrgSurface`      | 7 × 57      | `Membership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
-| 3   | `UserRole` × `BackofficeSurface` | 5 × 49      | `User.role`       | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
+| #   | Matrix                               | Cardinality | Key               | Source                                                                           |
+| --- | ------------------------------------ | ----------- | ----------------- | -------------------------------------------------------------------------------- |
+| 1   | `PlatformRole`                       | 5 values    | `User.role`       | `prisma/schema.prisma:6618`                                                      |
+| 2   | `OrgRole` × `OrgSurface`             | 7 × 57      | `Membership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
+| 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`       | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 
 A fourth axis exists and is **not** in this folder: the session count, which is
 a property of one _purchased subscription_ and is owned by
@@ -41,7 +41,7 @@ become one.
 | Why a matrix beat a rank ladder                                                       | The `Refusal` rail — see [`docs/errors/01-refusals.md`](../errors/01-refusals.md) |
 | The capability gates and the 401/403/404/409 conventions ([`README.md`](./README.md)) |                                                                                   |
 
-## 3. Matrix 1 — `UserRole`: the platform axis
+## 3. Matrix 1 — `PlatformRole`: the platform axis
 
 | Value           | What it means                                                            |
 | --------------- | ------------------------------------------------------------------------ |
@@ -62,7 +62,7 @@ inside a handler (for example, an operator recording their own consent, or a
 read that widens its scope for an operator). It never guards a back-office
 route: every `/api/admin/**` and `/api/staff/**` route asks matrix 3.
 
-## 4. Matrix 2 — `MemberRole`: the organisation axis
+## 4. Matrix 2 — `OrgRole`: the organisation axis
 
 7 roles, 57 surfaces, and a rank ladder that is **display order only**.
 
@@ -74,7 +74,7 @@ route: every `/api/admin/**` and `/api/staff/**` route asks matrix 3.
 | `MANAGER`       | 60   |           |      |
 
 **What it authorises.** What a member of one organisation may do inside it.
-`ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>>` is the single
+`ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>>` is the single
 source of truth; the sidebar, the page guards and the API routes all read it, so
 a surface cannot drift into the "tab shown, page redirects, API 403s" state the
 2026-07 role audit found nine of.
@@ -295,9 +295,9 @@ WALLET-only endpoint on an INVOICE org gets a **404**, because that endpoint
 genuinely does not exist for that org shape. Authority to look is not authority
 to call a route that does not apply.
 
-### Worked permutations of `UserRole`, organisation capability and `MemberRole`
+### Worked permutations of `PlatformRole`, organisation capability and `OrgRole`
 
-Every user has one global `User.role` (`UserRole`), independent global profile links (`consultantProfileId`, `consulteeProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`MemberRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
+Every user has one global `User.role` (`PlatformRole`), independent global profile links (`consultantProfileId`, `consulteeProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
 
 ```mermaid
 flowchart LR
@@ -315,7 +315,7 @@ flowchart LR
     IN["INERT (false, false) - REJECTED AT CREATE"]
   end
 
-  subgraph RoleLayer["Layer 3: Per-Org Membership (MemberRole)"]
+  subgraph RoleLayer["Layer 3: Per-Org Membership (OrgRole)"]
     OPS["Operator Roles: OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT (no profile link)"]
     EXP["EXPERT (links ConsultantProfile, payoutRecipient = SELF | ORGANIZATION)"]
     LRN["LEARNER (links LearnerProfile, receives ProgramAssignment)"]
@@ -329,9 +329,9 @@ flowchart LR
   HY -->|"Allows"| OPS & EXP & LRN
 ```
 
-#### Exhaustive Permutation Table (`UserRole × Org Capability × MemberRole`)
+#### Exhaustive Permutation Table (`PlatformRole × Org Capability × OrgRole`)
 
-| Global `User.role`  | Org Capability (`SPONSOR` / `HOST` / `HYBRID`) | Target `MemberRole`                                              | Status & Exact System Behavior                                                                                                                                                                                                                                    | Real Seeded / Concrete Example                                                                                                                                 |
+| Global `User.role`  | Org Capability (`SPONSOR` / `HOST` / `HYBRID`) | Target `OrgRole`                                                 | Status & Exact System Behavior                                                                                                                                                                                                                                    | Real Seeded / Concrete Example                                                                                                                                 |
 | :------------------ | :--------------------------------------------- | :--------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`ORG_WORKSPACE`** | `SPONSOR` / `HOST` / `HYBRID`                  | `OWNER` / `MAINTAINER` / `BILLING_ADMIN` / `MANAGER` / `SUPPORT` | **Allowed** (Canonical operator setup). Only `ORG_WORKSPACE` and `ADMIN` can call `POST /api/organizations` to create an org. Profile links on `Membership` are cleared.                                                                                          | **Charlotte Anderson** (`charlotte.anderson@gmail.com`) is `ORG_WORKSPACE` + `OWNER` of **IIT Madras** (`HYBRID`).                                             |
 | **`ORG_WORKSPACE`** | `HOST` / `HYBRID`                              | `EXPERT`                                                         | **Refused (`400 NOT_A_CONSULTANT`)** unless the user first completes the onboarding wizard's Add-Consultant mode (`/form/onboarding?add=CONSULTANT`), which creates a `ConsultantProfile` while keeping `User.role = ORG_WORKSPACE`.                              | Operator adding a consulting practice to their account.                                                                                                        |

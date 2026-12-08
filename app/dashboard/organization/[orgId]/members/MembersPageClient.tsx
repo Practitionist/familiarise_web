@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { Trash2, Pencil, Users } from "lucide-react";
 
-import type { MemberRole, MemberStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus } from "@prisma/client";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
   MEMBER_ROLE_LABEL,
@@ -77,10 +77,10 @@ import { fetchWithIdentity } from "@/lib/auth/identity-header";
 // only on canSponsor orgs. Server enforces the symmetric gates
 // (EXPERT_REQUIRES_CANHOST + LEARNER_REQUIRES_CANSPONSOR).
 function selectableRoles(
-  viewerRole: MemberRole,
+  viewerRole: OrgRole,
   canSponsor: boolean,
   canHost: boolean,
-): Array<{ value: MemberRole; label: string }> {
+): Array<{ value: OrgRole; label: string }> {
   return getInvitableRoles(viewerRole, canSponsor, canHost).map((value) => ({
     value,
     label: MEMBER_ROLE_LABEL[value],
@@ -89,13 +89,13 @@ function selectableRoles(
 
 // #1527 — chip order; a role only gets a chip while it has members.
 /** #1851 decision 6 — roles only an OWNER grants or takes away. */
-const OWNER_ONLY_ROLES: ReadonlySet<MemberRole> = new Set([
+const OWNER_ONLY_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
 ]);
 
-const ROLE_CHIPS: MemberRole[] = [
+const ROLE_CHIPS: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "MANAGER",
@@ -172,7 +172,7 @@ async function updateMember(
   orgId: string,
   memberId: string,
   payload: {
-    role?: MemberRole;
+    role?: OrgRole;
     status?: MemberStatus;
     payoutRecipient?: "SELF" | "ORGANIZATION";
   },
@@ -283,12 +283,12 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
   // #1854 — the dialog reads the member's open obligations before confirming.
   const [memberToRemove, setMemberToRemove] = useState<MemberRow | null>(null);
 
-  // Edit member state. We narrow to the MemberRole / MemberStatus unions
+  // Edit member state. We narrow to the OrgRole / MemberStatus unions
   // so the Select onValueChange handlers can't push a typo into the
   // outbound payload — the schema would reject it but this catches it
   // at compile time.
   const [editMember, setEditMember] = useState<MemberRow | null>(null);
-  const [editRole, setEditRole] = useState<MemberRole>("LEARNER");
+  const [editRole, setEditRole] = useState<OrgRole>("LEARNER");
   const [editStatus, setEditStatus] = useState<MemberStatus>("ACTIVE");
   const [editPayoutRecipient, setEditPayoutRecipient] = useState<
     "SELF" | "ORGANIZATION"
@@ -330,7 +330,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     can("members.payoutRecipient.change") &&
     editMember?.payoutRecipient !== undefined;
   // #1851 decision 6 — only an OWNER grants or removes these roles.
-  const ownerOnly = (r: MemberRole) =>
+  const ownerOnly = (r: OrgRole) =>
     OWNER_ONLY_ROLES.has(r) && !can("members.role.grant.governance");
   const removeBlockedReason = (m: MemberRow): string | undefined => {
     if (isOwnRow(m)) return "You cannot remove yourself";
@@ -535,7 +535,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                   allowed; only role changes are blocked. */}
               <Select
                 value={editRole}
-                onValueChange={(v) => setEditRole(v as MemberRole)}
+                onValueChange={(v) => setEditRole(v as OrgRole)}
                 disabled={editMember !== null && isOwnRow(editMember)}
               >
                 <SelectTrigger id="edit-role">

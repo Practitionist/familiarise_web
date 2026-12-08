@@ -186,7 +186,7 @@ describe("the recordings permission matrix", () => {
   });
 
   it("treats every non-operator role as no grant at all", () => {
-    // Including the shapes that are not UserRole values. A session minted
+    // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
     for (const role of ["CONSULTANT", "CONSULTEE", "", null, undefined]) {

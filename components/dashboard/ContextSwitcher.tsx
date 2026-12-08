@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import type { MemberRole, MemberStatus, OrgStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus, OrgStatus } from "@prisma/client";
 import {
   Briefcase,
   Building2,
@@ -50,7 +50,7 @@ interface AllMembershipsRow {
   orgName: string;
   orgLogo: string | null;
   orgStatus: OrgStatus;
-  role: MemberRole;
+  role: OrgRole;
   status: MemberStatus;
 }
 

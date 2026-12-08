@@ -160,7 +160,7 @@ erDiagram
         string email
         string name
         string phone
-        UserRole role
+        PlatformRole role
         boolean emailVerified
         boolean onboardingCompleted
         string timezone
@@ -242,7 +242,7 @@ One `User` can hold multiple profile types. `ConsultantProfile` and `LearnerProf
 erDiagram
     User {
         string id
-        UserRole role
+        PlatformRole role
         string consultantProfileId
         string consulteeProfileId
         string staffProfileId
@@ -1277,7 +1277,7 @@ erDiagram
         string organizationId
         string consulteeProfileId
         string consultantProfileId
-        MemberRole role
+        OrgRole role
         MemberStatus status
         PayoutRecipient payoutRecipient
         string rateCardOverrideId
@@ -1297,7 +1297,7 @@ erDiagram
         string id
         string organizationId
         boolean enforceSSO
-        MemberRole defaultRoleForAutoJoin
+        OrgRole defaultRoleForAutoJoin
         int version
     }
     OrgDomainClaim {
@@ -1863,8 +1863,8 @@ Every enum in the schema and its values.
 
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UserRole`                          | CONSULTANT, CONSULTEE, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                         |
-| `MemberRole`                        | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
+| `PlatformRole`                      | CONSULTANT, CONSULTEE, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                         |
+| `OrgRole`                           | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
 | `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                        |
 | `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                       |
 | `OrgSizeBucket`                     | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                            |

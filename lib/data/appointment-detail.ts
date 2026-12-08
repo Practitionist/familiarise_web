@@ -453,7 +453,7 @@ export type TAppointmentDetail = NonNullable<
 
 /** Every party to the appointment: the requesting consultee (or trial consultee,
  *  or a slot participant), the plan's consultant, and ACCEPTED collaborators.
- *  Capability-based — participation, not UserRole (#org-appts). Platform
+ *  Capability-based — participation, not PlatformRole (#org-appts). Platform
  *  ADMIN/STAFF are handled by the caller via isPrivileged. */
 /**
  * #705 — which side of the session this user is on, or null if neither.

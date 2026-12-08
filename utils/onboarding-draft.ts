@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";
 
@@ -168,7 +168,7 @@ function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
 export const OnboardingDraftPayloadSchema = z.object(buildDraftPayloadShape());
 
 export interface OnboardingDraftSnapshot {
-  role: UserRole | null;
+  role: PlatformRole | null;
   currentStep: number;
   payload: Record<string, unknown>;
   /** CAS base for the next save (`OnboardingDraft.version`). */
@@ -187,9 +187,9 @@ export interface OnboardingDraftSnapshot {
  *  keeps the stored role forever incapable of looking like an authorization
  *  signal for a privileged surface. */
 const DraftableRoleSchema = z.union([
-  z.literal(UserRole.CONSULTANT),
-  z.literal(UserRole.CONSULTEE),
-  z.literal(UserRole.ORG_WORKSPACE),
+  z.literal(PlatformRole.CONSULTANT),
+  z.literal(PlatformRole.CONSULTEE),
+  z.literal(PlatformRole.ORG_WORKSPACE),
 ]);
 
 export const SaveOnboardingDraftInputSchema = z
@@ -203,10 +203,10 @@ export const SaveOnboardingDraftInputSchema = z
   .strict();
 
 export type SaveOnboardingDraftInput = {
-  /** Static type stays the full UserRole enum because the wizard's local
+  /** Static type stays the full PlatformRole enum because the wizard's local
    *  state may transiently hold any role value; the runtime schema narrows
    *  persistence to DraftableRoleSchema (the three public flows). */
-  role: UserRole | null;
+  role: PlatformRole | null;
   currentStep: number;
   payload: Record<string, unknown>;
   baseVersion: number;
