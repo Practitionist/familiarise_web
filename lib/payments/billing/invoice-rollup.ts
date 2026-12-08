@@ -246,7 +246,7 @@ export async function rollupOrgInvoiceAccruals(params: {
           subtotalPaise: subtotal,
           taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0),
           supplierStateCode: supplierState,
-          buyerStateCode,
+          buyerStateCode: parties.buyerStateCode,
           buyerGstin: parties.buyerGstin,
           buyerCountry,
           hsnCode: org.taxInfo?.hsnDefault,

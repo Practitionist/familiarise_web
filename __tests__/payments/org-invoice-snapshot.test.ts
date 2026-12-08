@@ -82,7 +82,6 @@ const dueSub = {
       slug: "wipro",
       invoiceNumberPrefix: "WIPRO",
       requiresPO: false,
-      taxInfo: { gstStateCode: "29" },
     },
   },
 };
@@ -125,6 +124,10 @@ it("issues with the eleven party columns as they stand inside the transaction", 
 
   expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
     status: "ISSUED",
+    // The tax heads come from the same read: Karnataka buyer, Haryana supplier.
+    placeOfSupply: "29",
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
     buyerGstin: "29AABCW1234K1Z5",
     buyerLegalName: "Wipro Limited",
     buyerAddressLine1: "Doddakannelli, Sarjapur Road",

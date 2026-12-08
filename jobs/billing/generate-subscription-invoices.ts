@@ -130,7 +130,6 @@ async function generateSubscriptionInvoices(
               slug: true,
               invoiceNumberPrefix: true,
               requiresPO: true,
-              taxInfo: { select: { gstStateCode: true } },
             },
           },
         },
@@ -178,13 +177,6 @@ async function generateSubscriptionInvoices(
       skipped++;
       continue;
     }
-
-    const gst = deriveGstBreakdown({
-      subtotalPaise: subtotal,
-      supplierStateCode: supplierState,
-      buyerStateCode: sub.contract.organization.taxInfo?.gstStateCode ?? null,
-      buyerCountry: "IN",
-    });
 
     const dueDate = new Date(now);
     dueDate.setDate(dueDate.getDate() + sub.contract.paymentTermsDays);
@@ -241,6 +233,19 @@ async function generateSubscriptionInvoices(
           );
           competingInvoiceNumber = invoiceNumber;
 
+          // One read of the buyer for the tax heads and the copy on the invoice.
+          const parties = await snapshotInvoiceParties(
+            tx,
+            sub.contract.organization.id,
+          );
+          const gst = deriveGstBreakdown({
+            subtotalPaise: subtotal,
+            supplierStateCode: supplierState,
+            buyerStateCode: parties.buyerStateCode,
+            buyerGstin: parties.buyerGstin,
+            buyerCountry: "IN",
+          });
+
           // An org that requires a PO gets a DRAFT for an admin to issue with one.
           const purchaseOrderId = sub.contract.organization.requiresPO
             ? await drawCoveringPurchaseOrder(tx, {
@@ -252,10 +257,6 @@ async function generateSubscriptionInvoices(
             : null;
           const poCovered =
             !sub.contract.organization.requiresPO || purchaseOrderId !== null;
-          const parties = await snapshotInvoiceParties(
-            tx,
-            sub.contract.organization.id,
-          );
           const addressComplete = buyerAddressComplete(parties);
           const issue = poCovered && addressComplete;
 

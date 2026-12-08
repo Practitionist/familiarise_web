@@ -145,7 +145,9 @@ it("two concurrent initiations with one key leave one order on the row", async (
   });
   expect(rows).toHaveLength(1);
   expect(rows[0].gatewayOrderId).toMatch(/^order_race/);
-  for (const answer of answers.filter((a) => a.status < 300)) {
+  const served = answers.filter((a) => a.status < 300);
+  expect(served.length).toBeGreaterThan(0);
+  for (const answer of served) {
     expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
   }
 }, 30_000);

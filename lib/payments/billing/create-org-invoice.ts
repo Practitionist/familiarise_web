@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
+import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
@@ -162,10 +163,6 @@ export async function createOrgInvoice(
     }
   }
 
-  // A draft carries what the organisation has now; issuing needs every particular.
-  const parties = invoiceParties(org, getPlatformSupplier());
-  if (input.issueImmediately) assertIssuableParties(parties);
-
   // INR-only: the GST breakdown below sums in displayCurrency with no FX conversion.
   if (input.displayCurrency !== "INR") {
     throw new OpsRefusal(
@@ -203,10 +200,13 @@ export async function createOrgInvoice(
       403,
     );
   }
+  // A draft carries what the organisation has now; issuing needs every particular.
+  const parties = invoiceParties(org, getPlatformSupplier());
+  if (input.issueImmediately) assertIssuableParties(parties);
   const gst = deriveGstBreakdown({
     subtotalPaise: subtotal,
     supplierStateCode: supplierState,
-    buyerStateCode,
+    buyerStateCode: parties.buyerStateCode,
     buyerGstin: parties.buyerGstin,
     buyerCountry: orgBuyerCountry(org),
     hsnCode: org.taxInfo?.hsnDefault,
@@ -436,6 +436,7 @@ export async function issueDraftOrgInvoice(
       dueDate: true,
       createdAt: true,
       contractId: true,
+      placeOfSupply: true,
       organization: { select: { name: true, requiresPO: true } },
     },
   });
@@ -473,6 +474,15 @@ export async function issueDraftOrgInvoice(
 
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties);
+  // The draft's tax heads were derived for its place of supply; a buyer that has
+  // since moved state would issue with heads that contradict the copied state.
+  const draftState = numericStateCode(null, invoice.placeOfSupply);
+  if (draftState && draftState !== parties.buyerStateCode) {
+    throw new OpsRefusal(
+      "INVOICE_BUYER_STATE_CHANGED",
+      "The organisation's GST state changed after this draft was raised. Cancel the draft and raise a new invoice.",
+    );
+  }
 
   const issuedAt = new Date();
   if (drawNew && purchaseOrderId) {

@@ -169,6 +169,7 @@ describe("issueDraftOrgInvoice", () => {
     dueDate: new Date("2027-03-04T00:00:00Z"),
     createdAt: new Date("2027-02-02T05:00:00Z"),
     contractId: null,
+    placeOfSupply: "29",
     organization: { name: "Wipro", requiresPO: false },
   };
 
@@ -183,6 +184,23 @@ describe("issueDraftOrgInvoice", () => {
         actorMembershipId: "m-1",
       }),
     ).rejects.toMatchObject({ code: "ORG_ADDRESS_REQUIRED" });
+    expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a draft whose buyer has moved state since it was raised", async () => {
+    const tx = txFor(wipro(ADDRESS));
+    tx.organizationInvoice.findFirst.mockResolvedValue({
+      ...draft,
+      placeOfSupply: "27",
+    });
+    await expect(
+      issueDraftOrgInvoice(tx as unknown as Tx, {
+        orgId: "org-wipro",
+        invoiceId: "inv-1",
+        purchaseOrderId: null,
+        actorMembershipId: "m-1",
+      }),
+    ).rejects.toMatchObject({ code: "INVOICE_BUYER_STATE_CHANGED" });
     expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
   });
 
