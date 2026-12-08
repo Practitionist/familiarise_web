@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
   const listQuery = parseRequestListQueryOrRespond(searchParams);
   if (listQuery.response) return listQuery.response;
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     // Authorization: filter by ownership for non-privileged users.
     // #org-appts — profile ids are carried independently of the singular
-    // platform role. An explicit ?consultant/consulteeProfileId= narrows to THAT
+    // platform role. An explicit ?consultant/learnerProfileId= narrows to THAT
     // side — validated against the session so a caller can only request their
     // OWN profile. With no filter, union whichever profiles the session carries,
     // so a dual-profile user sees both sides; a single-identity user matches one
@@ -71,11 +71,11 @@ export async function GET(request: NextRequest) {
         }
         ownershipArms.push({ subscriptionPlan: { consultantProfileId } });
       }
-      if (consulteeProfileId) {
-        if (consulteeProfileId !== session.user.consulteeProfileId) {
+      if (learnerProfileId) {
+        if (learnerProfileId !== session.user.learnerProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ requestedById: consulteeProfileId });
+        ownershipArms.push({ requestedById: learnerProfileId });
       }
       if (ownershipArms.length === 0) {
         // No explicit side → union whichever profiles the session carries.
@@ -86,9 +86,9 @@ export async function GET(request: NextRequest) {
             },
           });
         }
-        if (session.user.consulteeProfileId) {
+        if (session.user.learnerProfileId) {
           ownershipArms.push({
-            requestedById: session.user.consulteeProfileId,
+            requestedById: session.user.learnerProfileId,
           });
         }
       }
@@ -105,8 +105,8 @@ export async function GET(request: NextRequest) {
         };
       }
 
-      if (consulteeProfileId) {
-        whereClause.requestedById = consulteeProfileId;
+      if (learnerProfileId) {
+        whereClause.requestedById = learnerProfileId;
       }
     }
 
@@ -329,7 +329,7 @@ export async function PATCH(request: NextRequest) {
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.consulteeProfileId;
+      existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only modify subscriptions you are a participant in",

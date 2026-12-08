@@ -36,7 +36,7 @@ Key characteristics:
 | `id`                        | `String` (cuid)    | auto     | Primary key                                                                 |
 | `status`                    | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
 | `notes`                     | `String?` (Text)   | null     | Consultee's questions or goals for the trial                                |
-| `consulteeProfileId`        | `String`           | required | FK to LearnerProfile                                                        |
+| `learnerProfileId`          | `String`           | required | FK to LearnerProfile                                                        |
 | `consultantProfileId`       | `String`           | required | FK to ConsultantProfile                                                     |
 | `subscriptionPlanId`        | `String`           | required | FK to SubscriptionPlan (must have trial enabled)                            |
 | `agreedPricePaise`          | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |
@@ -63,11 +63,11 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 
 ### Indexes
 
-| Index                                       | Purpose                                     |
-| ------------------------------------------- | ------------------------------------------- |
-| `[consulteeProfileId, consultantProfileId]` | Read a pair's trials (eligibility, history) |
-| `consultantProfileId`                       | Filter trials by consultant                 |
-| `subscriptionPlanId`                        | Filter trials by plan                       |
+| Index                                     | Purpose                                     |
+| ----------------------------------------- | ------------------------------------------- |
+| `[learnerProfileId, consultantProfileId]` | Read a pair's trials (eligibility, history) |
+| `consultantProfileId`                     | Filter trials by consultant                 |
+| `subscriptionPlanId`                      | Filter trials by plan                       |
 
 ### TrialStatus Enum
 
@@ -346,7 +346,7 @@ Users can disable trial notifications via `NotificationPreference.trialNotificat
 
 ## Deprecated & Superseded Approaches
 
-- **One trial row per pair (`@@unique([consulteeProfileId, consultantProfileId])`), deleted on re-request.** A request after a cancelled trial deleted the earlier row so the insert could pass the unique, leaving its appointment with no trial. Superseded by the partial unique index and a new row per request ([decision record](../decisions/2026-11-15-trial-history-many-per-pair.md)).
+- **One trial row per pair (`@@unique([learnerProfileId, consultantProfileId])`), deleted on re-request.** A request after a cancelled trial deleted the earlier row so the insert could pass the unique, leaving its appointment with no trial. Superseded by the partial unique index and a new row per request ([decision record](../decisions/2026-11-15-trial-history-many-per-pair.md)).
 - **A trial request with no time ("the expert will contact you to schedule").** The learner now picks the time on the trial step of the mentorship dialog; `POST /api/trials` requires `slot`.
 - **Charging a paid trial at request against a session-less placeholder, then the consultant accepting it.** A paid trial now holds the learner's picked time as `AWAITING_PAYMENT` and the capture confirms it.
 - **A `PENDING` "awaiting the expert" trial, its accept and decline (`REJECTED`), and the 48-hour `TRIAL_UNANSWERED` refund.** A trial is created directly as `SCHEDULED` or `AWAITING_PAYMENT`, so nothing waits on the expert; `PENDING` and `REJECTED` were removed from `TrialStatus`, with `TrialAcceptDialog` and the inbox's "Pick a time" and "Decline" trial actions.

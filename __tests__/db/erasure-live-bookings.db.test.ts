@@ -83,7 +83,7 @@ describe("an expert's hosted bookings and erasure", () => {
     });
     await prisma.trial.create({
       data: {
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
         subscriptionPlanId: plan.id,
         status: "SCHEDULED",

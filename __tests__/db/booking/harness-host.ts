@@ -58,7 +58,7 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
 export async function seedBuyer(): Promise<SeededConsultee> {
   const buyer = await seedConsultee();
   await prisma.learnerProfile.update({
-    where: { id: buyer.consulteeProfileId },
+    where: { id: buyer.learnerProfileId },
     data: { billingStateCode: "29" },
   });
   return buyer;
@@ -76,7 +76,7 @@ export async function seedPaidTrialHold(
   const startsAt = futureAt(5, 10);
   const trial = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
       subscriptionPlanId,
       organizationId: null,
@@ -156,7 +156,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
   const startsAt = hoursAhead(24 * 5);
   const trial = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
       subscriptionPlanId: plan.id,
       organizationId: null,
@@ -180,7 +180,7 @@ export async function seedRequest(
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: consultee.consulteeProfileId,
+      requestedById: consultee.learnerProfileId,
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },

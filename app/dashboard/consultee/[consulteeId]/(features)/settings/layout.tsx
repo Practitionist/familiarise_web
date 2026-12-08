@@ -12,7 +12,7 @@ export default function ConsulteeSettingsLayout({
 }: Readonly<{ children: ReactNode }>) {
   const { consulteeId } = useParams<{ consulteeId: string }>();
   const { userDetails } = useUser();
-  const ownsProfile = userDetails?.consulteeProfileId === consulteeId;
+  const ownsProfile = userDetails?.learnerProfileId === consulteeId;
   const basePath = `/dashboard/consultee/${consulteeId}/settings`;
   return (
     <SettingsLayout

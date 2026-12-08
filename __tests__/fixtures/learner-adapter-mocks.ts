@@ -16,7 +16,7 @@ export function learnerNavigationModule(): object {
 export function learnerSessionModule(): object {
   return {
     useSession: () => ({
-      data: { user: { id: "u-l", consulteeProfileId: "cee-1", role: "USER" } },
+      data: { user: { id: "u-l", learnerProfileId: "cee-1", role: "USER" } },
     }),
   };
 }

@@ -174,7 +174,7 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
   const check = (rows: unknown[], limit: number | null, buyer: string) =>
     assertPlanClientRoom(fakeDb(rows, limit).db, {
       consultantProfileId: "cp-1",
-      consulteeProfileId: buyer,
+      learnerProfileId: buyer,
       now: NOW,
     });
 

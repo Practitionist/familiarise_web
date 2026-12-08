@@ -52,14 +52,14 @@ async function seedPlan(
 
 async function seedSubscription(
   planId: string,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   data: Partial<Prisma.SubscriptionUncheckedCreateInput> = {},
 ) {
   const start = new Date("2026-01-05T12:30:00.000Z");
   return prisma.subscription.create({
     data: {
       subscriptionPlanId: planId,
-      requestedById: consulteeProfileId,
+      requestedById: learnerProfileId,
       status: "APPROVED",
       schedulingPeriodStartsAt: start,
       schedulingPeriodEndsAt: new Date(start.getTime() + 7 * 86_400_000),
@@ -94,22 +94,22 @@ describe("sidecar constraints", () => {
     const consultee = await seedConsultee();
     const plan = await seedPlan(host);
     await expect(
-      seedSubscription(plan.id, consultee.consulteeProfileId, {
+      seedSubscription(plan.id, consultee.learnerProfileId, {
         sessionsTotal: 8,
         sessionsRefunded: 9,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, consultee.consulteeProfileId, {
+      seedSubscription(plan.id, consultee.learnerProfileId, {
         sessionsRefunded: -1,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, consultee.consulteeProfileId, {
+      seedSubscription(plan.id, consultee.learnerProfileId, {
         sessionsPerWeek: 0,
       }),
     ).rejects.toThrow(/subscription_frozen_terms_positive/);
-    const ok = await seedSubscription(plan.id, consultee.consulteeProfileId, {
+    const ok = await seedSubscription(plan.id, consultee.learnerProfileId, {
       sessionsTotal: 8,
       sessionsRefunded: 8,
       sessionsPerWeek: 2,
@@ -122,7 +122,7 @@ describe("sidecar constraints", () => {
     const host = await seedHost();
     const consultee = await seedConsultee();
     const plan = await seedPlan(host);
-    const sub = await seedSubscription(plan.id, consultee.consulteeProfileId);
+    const sub = await seedSubscription(plan.id, consultee.learnerProfileId);
     const row = (data: Partial<Prisma.RegularTimeUncheckedCreateInput> = {}) =>
       prisma.regularTime.create({
         data: {
@@ -157,7 +157,7 @@ describe("sidecar constraints", () => {
     const choice = async (
       data: Partial<Prisma.PlanEndChoiceUncheckedCreateInput>,
     ) => {
-      const sub = await seedSubscription(plan.id, consultee.consulteeProfileId);
+      const sub = await seedSubscription(plan.id, consultee.learnerProfileId);
       return prisma.planEndChoice.create({
         data: {
           subscriptionId: sub.id,
@@ -243,7 +243,7 @@ describe("frozen purchase terms", () => {
       handleSubscriptionCheckout(
         tx,
         input,
-        consultee.consulteeProfileId,
+        consultee.learnerProfileId,
         true,
         null,
         policyId,
@@ -269,19 +269,12 @@ describe("frozen purchase terms", () => {
       sessionDurationInHours: 1,
       totalSessions: 8,
     });
-    const legacy = await seedSubscription(
-      plan.id,
-      consultee.consulteeProfileId,
-    );
-    const frozen = await seedSubscription(
-      plan.id,
-      consultee.consulteeProfileId,
-      {
-        sessionsPerWeek: 1,
-        sessionMinutes: 30,
-        sessionsTotal: 4,
-      },
-    );
+    const legacy = await seedSubscription(plan.id, consultee.learnerProfileId);
+    const frozen = await seedSubscription(plan.id, consultee.learnerProfileId, {
+      sessionsPerWeek: 1,
+      sessionMinutes: 30,
+      sessionsTotal: 4,
+    });
     await prisma.$transaction(async (tx) => {
       await freezeSoldTerms(tx, plan.id);
       await tx.subscriptionPlan.update({

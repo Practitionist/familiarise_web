@@ -382,7 +382,7 @@ async function requestReschedule(
                   id: true,
                   status: true,
                   consultantProfileId: true,
-                  consulteeProfileId: true,
+                  learnerProfileId: true,
                 },
               },
             },
@@ -393,7 +393,7 @@ async function requestReschedule(
           }
 
           const consultantProfileId = session.user.consultantProfileId;
-          const consulteeProfileId = session.user.consulteeProfileId;
+          const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
@@ -406,8 +406,8 @@ async function requestReschedule(
                 consultantProfileId === consultationConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.consultation.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.subscription) {
@@ -418,8 +418,8 @@ async function requestReschedule(
                 consultantProfileId === subscriptionConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.subscription.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.subscription.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.webinar) {
@@ -443,8 +443,8 @@ async function requestReschedule(
               Boolean(consultantProfileId) &&
               consultantProfileId === appointment.trial.consultantProfileId;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.trial.consulteeProfileId;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.trial.learnerProfileId;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
             if (!initiatorRole) {

@@ -324,7 +324,7 @@ const libraryBookingSelect = {
     select: {
       status: true,
       updatedAt: true,
-      consulteeProfileId: true,
+      learnerProfileId: true,
       consultantProfileId: true,
       subscriptionPlan: { select: { title: true } },
     },
@@ -360,7 +360,7 @@ async function partiesOf(
     .flatMap((r) => [
       r.consultation?.requestedById ?? [],
       r.subscription?.requestedById ?? [],
-      r.trial?.consulteeProfileId ?? [],
+      r.trial?.learnerProfileId ?? [],
     ])
     .flat();
   const parties = new Map<string, ProfileRow>();
@@ -454,7 +454,7 @@ function toBookingRow(
     };
   }
   if (t) {
-    const learnerProfile = party(t.consulteeProfileId);
+    const learnerProfile = party(t.learnerProfileId);
     const consultantProfile = party(t.consultantProfileId);
     if (!learnerProfile || !consultantProfile) return null;
     return {

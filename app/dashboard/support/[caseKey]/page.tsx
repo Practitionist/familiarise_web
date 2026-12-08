@@ -46,9 +46,9 @@ export default async function CaseLink({
     redirect(
       `/dashboard/consultant/${user.consultantProfileId}/support/requests/${key}`,
     );
-  if (user.consulteeProfileId)
+  if (user.learnerProfileId)
     redirect(
-      `/dashboard/consultee/${user.consulteeProfileId}/support/requests/${key}`,
+      `/dashboard/consultee/${user.learnerProfileId}/support/requests/${key}`,
     );
   redirect("/dashboard");
 }

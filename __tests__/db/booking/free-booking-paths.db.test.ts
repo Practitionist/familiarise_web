@@ -200,7 +200,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -211,7 +211,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
         subscriptionPlanId: plan.id,
         slot: {

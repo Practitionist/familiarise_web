@@ -247,7 +247,7 @@ describe("a trial", () => {
       sessionUser.current = {
         id: buyer.userId,
         role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: null,
         name: "Buyer",
       };
@@ -260,7 +260,7 @@ describe("a trial", () => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            consulteeProfileId: buyer.consulteeProfileId,
+            learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: host.consultantProfileId,
             subscriptionPlanId: planId,
             slot: {

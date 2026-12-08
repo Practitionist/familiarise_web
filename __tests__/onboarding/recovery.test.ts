@@ -68,7 +68,7 @@ function storedUser(overrides: Record<string, unknown> = {}) {
     role: "CONSULTEE",
     onboardingCompleted: true,
     consultantProfileId: null,
-    consulteeProfileId: "cee_1",
+    learnerProfileId: "cee_1",
     staffProfileId: null,
     ...overrides,
   };
@@ -270,7 +270,7 @@ describe("processOnboardingData result handed to the browser", () => {
     expect(result.user).toEqual({
       id: USER_ID,
       consultantProfileId: "cp_1",
-      consulteeProfileId: "cee_1",
+      learnerProfileId: "cee_1",
     });
   });
 

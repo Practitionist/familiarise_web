@@ -77,8 +77,8 @@ Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every name the schema 
 | Pull request | Surface                                                                                                                                                                                    | State  |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
 | 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names              | Merged |
-| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Built  |
-| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | Next   |
+| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Merged |
+| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | Built  |
 | 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `UserRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last   |
 
 The schema has no `consulteeId` column: the foreign keys are all `consulteeProfileId`, and `consulteeId` is only a route parameter and a variable name, so it follows the post-cutover sweep below.
@@ -112,6 +112,22 @@ None change in pull request 1. The interface already says "Learner" for the role
 | JSON keys that mirror the relation                       | `consulteeProfile` in a response that returns a `User`, `Membership`, `ConsultantReview` or `Trial` row               | `learnerProfile`                 |
 
 The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it (about 60 jest suites, the rest readers, seeds and docs); it is the same atomic exception as #3278. Local variables that held a relation (`const consulteeProfile = ...`) are renamed with it, because a shorthand property makes the key and the variable one token. Foreign keys (`consulteeProfileId`), the role values, route params and URLs are unchanged.
+
+### Pull request 3: what changed
+
+| Kind                                                                                | Old                                                                                                       | New                             |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Foreign keys (column kept by `@map("consulteeProfileId")`)                          | `User`, `Membership`, `ConsultantReview` and `Trial` `.consulteeProfileId`                                | `learnerProfileId`              |
+| Session field (Better Auth `additionalFields` and `customSession`)                  | `session.user.consulteeProfileId`                                                                         | `session.user.learnerProfileId` |
+| Query parameter on the seven list and eligibility routes that filter by the learner | `?consulteeProfileId=`                                                                                    | `?learnerProfileId=`            |
+| JSON keys that mirror a foreign key                                                 | `consulteeProfileId` in a `User`, `Trial`, `ConsultantReview` or `Membership` row and in dashboard-facets | `learnerProfileId`              |
+| Zod keys, types, mocks and every `where`, `select` and `data` key                   | `consulteeProfileId`                                                                                      | `learnerProfileId`              |
+
+The sidecar `prisma/sql/check-constraints.sql`, the `"ConsulteeProfile"` raw SQL and the index names in `__tests__/db/preflight-push.test.ts` keep the column name `consulteeProfileId`, because the shared database still has it. A raw query that reads the column aliases it (`u."consulteeProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index names (`User_consulteeProfileId_key`, `Trial_consulteeProfileId_consultantProfileId_idx`) follow the mapped column, so the schema diff stays empty.
+
+The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it; it is the same atomic exception as pull request 2. The route params `consulteeId`, the URLs and the identifiers that contain `Consultee` (`ensureConsulteeProfile`) wait for the post-cutover sweep.
+
+Sessions: the cookie cache is off (`cookieCache: { enabled: false }` in `lib/auth.ts`), so Better Auth re-reads the user row and rebuilds the session object on every request. No server-side session holds the old key, and nothing needs a re-login. A browser tab opened before the deploy keeps the old client bundle until it reloads, and that bundle reads `session.user.consulteeProfileId`, which is now `undefined` until the tab reloads.
 
 ## Alternatives not chosen
 

@@ -20,7 +20,7 @@ interface AnonymisableReview {
    * public reads all use a bare top-level `include:`, so nulling only the
    * nested relation left this scalar in the payload — and it is the join key.
    */
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   /**
    * Provenance. Harmless to a stranger, decisive to the reviewed consultant:
    * they know their own appointment ids, so this names the reviewer to the one
@@ -47,10 +47,10 @@ interface AnonymisableReview {
  */
 export type SanitisedReview<T extends AnonymisableReview> = Omit<
   T,
-  "learnerProfile" | "consulteeProfileId" | "appointmentId" | "ratingUnitId"
+  "learnerProfile" | "learnerProfileId" | "appointmentId" | "ratingUnitId"
 > & {
   learnerProfile: T["learnerProfile"] | null;
-  consulteeProfileId: T["consulteeProfileId"] | null;
+  learnerProfileId: T["learnerProfileId"] | null;
   appointmentId: T["appointmentId"] | null;
   ratingUnitId: T["ratingUnitId"] | null;
 };
@@ -71,7 +71,7 @@ export function stripAnonymousReviewer<T extends AnonymisableReview>(
   return {
     ...review,
     learnerProfile: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     appointmentId: null,
     ratingUnitId: null,
   };

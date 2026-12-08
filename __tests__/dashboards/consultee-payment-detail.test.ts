@@ -40,7 +40,7 @@ it("binds the charge to the payer and answers null for anyone else's", async () 
   ).toEqual({
     id: "pay-1",
     userId: "user-1",
-    user: { consulteeProfileId: "ce-1" },
+    user: { learnerProfileId: "ce-1" },
     parentPaymentId: null,
     deletedAt: null,
   });

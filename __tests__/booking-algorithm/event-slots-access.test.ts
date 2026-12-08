@@ -46,14 +46,14 @@ describe("canReadEventSlots", () => {
   it("admits the consultant whose fresh profile id matches the filter", async () => {
     userFindUnique.mockResolvedValue({
       consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      learnerProfileId: null,
     });
     await expect(
       canReadEventSlots({
         userId: "u1",
         filter: {
           consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          learnerProfileId: null,
         },
         eventIds: noEvent,
       }),
@@ -63,14 +63,14 @@ describe("canReadEventSlots", () => {
   it("admits the requesting consultee of a named subscription", async () => {
     userFindUnique.mockResolvedValue({
       consultantProfileId: null,
-      consulteeProfileId: "consultee-1",
+      learnerProfileId: "consultee-1",
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
           consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          learnerProfileId: null,
         },
         eventIds: { ...noEvent, subscriptionId: "sub-1" },
       }),
@@ -80,14 +80,14 @@ describe("canReadEventSlots", () => {
   it("refuses a stranger, and refuses the consultee without an event id", async () => {
     userFindUnique.mockResolvedValue({
       consultantProfileId: "consultant-9",
-      consulteeProfileId: "consultee-9",
+      learnerProfileId: "consultee-9",
     });
     await expect(
       canReadEventSlots({
         userId: "u3",
         filter: {
           consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          learnerProfileId: null,
         },
         eventIds: { ...noEvent, subscriptionId: "sub-1" },
       }),
@@ -95,14 +95,14 @@ describe("canReadEventSlots", () => {
 
     userFindUnique.mockResolvedValue({
       consultantProfileId: null,
-      consulteeProfileId: "consultee-1",
+      learnerProfileId: "consultee-1",
     });
     await expect(
       canReadEventSlots({
         userId: "u2",
         filter: {
           consultantProfileId: "consultant-1",
-          consulteeProfileId: null,
+          learnerProfileId: null,
         },
         eventIds: noEvent,
       }),
@@ -112,7 +112,7 @@ describe("canReadEventSlots", () => {
   it("admits the named expert of an organisation's webinar only while an active expert of that organisation", async () => {
     userFindUnique.mockResolvedValue({
       consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      learnerProfileId: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
@@ -124,7 +124,7 @@ describe("canReadEventSlots", () => {
     const read = () =>
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, consulteeProfileId: null },
+        filter: { consultantProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       });
 
@@ -146,7 +146,7 @@ describe("canReadEventSlots", () => {
   it("reads no membership for a personal plan's expert", async () => {
     userFindUnique.mockResolvedValue({
       consultantProfileId: "consultant-1",
-      consulteeProfileId: null,
+      learnerProfileId: null,
     });
     (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
       webinarPlan: {
@@ -157,7 +157,7 @@ describe("canReadEventSlots", () => {
     await expect(
       canReadEventSlots({
         userId: "u1",
-        filter: { consultantProfileId: null, consulteeProfileId: null },
+        filter: { consultantProfileId: null, learnerProfileId: null },
         eventIds: { ...noEvent, webinarId: "web-1" },
       }),
     ).resolves.toBe(true);

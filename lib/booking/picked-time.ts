@@ -52,14 +52,14 @@ export function requestForApprovalBody(args: {
 }
 
 export function trialCreateBody(args: {
-  consulteeProfileId: string;
+  learnerProfileId: string;
   consultantProfileId: string;
   subscriptionPlanId: string;
   notes?: string;
   pick: PickedTime;
 }) {
   return {
-    consulteeProfileId: args.consulteeProfileId,
+    learnerProfileId: args.learnerProfileId,
     consultantProfileId: args.consultantProfileId,
     subscriptionPlanId: args.subscriptionPlanId,
     notes: args.notes,

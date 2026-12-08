@@ -48,7 +48,7 @@ describe("webinar re-time", () => {
     await seedOneToOne(
       "consultation",
       other,
-      { userId: buyer.userId, consulteeProfileId: profile.id },
+      { userId: buyer.userId, learnerProfileId: profile.id },
       { startsAt: newStart, endsAt: new Date(newStart.getTime() + HOUR_MS) },
       {
         status: "APPROVED",
@@ -128,7 +128,7 @@ describe("webinar re-time", () => {
     await seedOneToOne(
       "consultation",
       await seedHost(),
-      { userId: busy.userId, consulteeProfileId: profile.id },
+      { userId: busy.userId, learnerProfileId: profile.id },
       { startsAt: newStart, endsAt: new Date(newStart.getTime() + HOUR_MS) },
       {
         status: "APPROVED",

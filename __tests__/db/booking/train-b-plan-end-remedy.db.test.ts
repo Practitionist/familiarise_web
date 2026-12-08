@@ -54,7 +54,7 @@ async function seedPlanCase() {
   const subscription = await prisma.subscription.create({
     data: {
       subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,

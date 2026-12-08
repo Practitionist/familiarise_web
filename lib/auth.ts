@@ -388,7 +388,7 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
-      consulteeProfileId: {
+      learnerProfileId: {
         type: "string",
         required: false,
         input: false,
@@ -701,7 +701,7 @@ export const auth = betterAuth({
         address?: string | null;
         timezone?: string | null;
         consultantProfileId?: string | null;
-        consulteeProfileId?: string | null;
+        learnerProfileId?: string | null;
         staffProfileId?: string | null;
         adminProfileId?: string | null;
         orgWorkspaceProfileId?: string | null;
@@ -784,7 +784,7 @@ export const auth = betterAuth({
           address: user.address ?? undefined,
           timezone: user.timezone ?? undefined,
           consultantProfileId: user.consultantProfileId ?? undefined,
-          consulteeProfileId: user.consulteeProfileId ?? undefined,
+          learnerProfileId: user.learnerProfileId ?? undefined,
           staffProfileId: user.staffProfileId ?? undefined,
           adminProfileId: user.adminProfileId ?? undefined,
           orgWorkspaceProfileId: user.orgWorkspaceProfileId ?? undefined,

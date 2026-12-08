@@ -75,14 +75,14 @@ const session: {
     id: string;
     role: string;
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -135,7 +135,7 @@ beforeEach(() => {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
 });

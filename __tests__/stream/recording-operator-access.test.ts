@@ -136,7 +136,7 @@ const sessionFor = (role: string) => ({
     // No consultant profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 });
 

@@ -204,7 +204,7 @@ export async function assertPlanClientRoom(
   tx: Pick<Tx, "consultantProfile" | "subscription">,
   params: {
     consultantProfileId: string;
-    consulteeProfileId: string;
+    learnerProfileId: string;
     now?: Date;
   },
 ): Promise<void> {
@@ -219,7 +219,7 @@ export async function assertPlanClientRoom(
     params.consultantProfileId,
     params.now,
   );
-  if (clients.includes(params.consulteeProfileId)) return;
+  if (clients.includes(params.learnerProfileId)) return;
   if (clients.length >= limit) {
     throw new BookingRuleError("PLAN_CLIENTS_FULL", PLAN_CLIENTS_FULL_MESSAGE);
   }

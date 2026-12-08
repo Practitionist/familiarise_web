@@ -524,7 +524,7 @@ export async function syncUserEventChannels(userId: string): Promise<{
       where: { id: userId },
       select: {
         consultantProfileId: true,
-        consulteeProfileId: true,
+        learnerProfileId: true,
       },
     });
 
@@ -691,13 +691,13 @@ async function collectConsultantDmPairs(
 
 async function collectConsulteeDmPairs(
   userId: string,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   pairMap: Map<string, DmPair>,
 ): Promise<void> {
   const [consultations, subscriptions] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
       },
@@ -714,7 +714,7 @@ async function collectConsulteeDmPairs(
     }),
     prisma.subscription.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
       },
@@ -758,7 +758,7 @@ async function getDmPairsForUser(
   userId: string,
   user: {
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   },
 ): Promise<DmPair[]> {
   const pairMap = new Map<string, DmPair>();
@@ -766,8 +766,8 @@ async function getDmPairsForUser(
   if (user.consultantProfileId) {
     await collectConsultantDmPairs(userId, user.consultantProfileId, pairMap);
   }
-  if (user.consulteeProfileId) {
-    await collectConsulteeDmPairs(userId, user.consulteeProfileId, pairMap);
+  if (user.learnerProfileId) {
+    await collectConsulteeDmPairs(userId, user.learnerProfileId, pairMap);
   }
 
   return Array.from(pairMap.values());
@@ -990,7 +990,7 @@ async function getWebinarDataForUser(
   userId: string,
   user: {
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   },
 ): Promise<{ ids: string[]; collabChannelIds: string[]; dmPairs: DmPair[] }> {
   const webinarRetentionSelect = {
@@ -1039,7 +1039,7 @@ async function getWebinarDataForUser(
       ])
     : [[], []];
 
-  const attendedWebinars = user.consulteeProfileId
+  const attendedWebinars = user.learnerProfileId
     ? await prisma.webinar.findMany({
         where: {
           appointment: {
@@ -1066,7 +1066,7 @@ async function getClassDataForUser(
   userId: string,
   user: {
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   },
 ): Promise<{ ids: string[]; collabChannelIds: string[]; dmPairs: DmPair[] }> {
   const classRetentionSelect = {
@@ -1118,7 +1118,7 @@ async function getClassDataForUser(
       ])
     : [[], []];
 
-  const attendedClasses = user.consulteeProfileId
+  const attendedClasses = user.learnerProfileId
     ? await prisma.class.findMany({
         where: {
           appointment: {

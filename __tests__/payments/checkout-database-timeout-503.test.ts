@@ -19,7 +19,7 @@ const PRICED = {
   taxAmount: 0,
   currency: "INR",
   creditsApplied: 0,
-  consulteeProfileId: "cp-1",
+  learnerProfileId: "cp-1",
   gstRegime: "UNREGISTERED",
 };
 // The real price derivation unless a case resolves it, so its own transaction can expire.

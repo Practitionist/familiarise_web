@@ -294,7 +294,7 @@ Every valid combination of `UserRole × org capability kind × MemberRole`.
 | Admin dashboard                              | `/dashboard/admin/…`                                     |
 | Staff dashboard                              | `/dashboard/staff/[staffProfileId]/…`                    |
 | Consultant dashboard                         | `/dashboard/consultant/[consultantProfileId]/…`          |
-| Consultee dashboard                          | `/dashboard/consultee/[consulteeProfileId]/…`            |
+| Consultee dashboard                          | `/dashboard/consultee/[learnerProfileId]/…`              |
 | Org-admin dashboard                          | `/dashboard/org-workspace/[orgWorkspaceProfileId]/…`     |
 | Org dashboard (any member)                   | `/dashboard/organization/[orgId]` → routes by MemberRole |
 | Org OWNER/MAINTAINER/MANAGER/SUPPORT landing | `/dashboard/organization/[orgId]/home`                   |

@@ -51,7 +51,7 @@ const session = {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({

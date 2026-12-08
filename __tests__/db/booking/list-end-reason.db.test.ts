@@ -65,7 +65,7 @@ async function seed(shape: {
 async function lines(s: Awaited<ReturnType<typeof seed>>) {
   const now = new Date();
   const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(s.consultee.consulteeProfileId, {
+    await readConsulteeEvents(s.consultee.learnerProfileId, {
       kind: "personal",
     }),
     now,

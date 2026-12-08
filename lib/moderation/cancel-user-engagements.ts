@@ -159,7 +159,7 @@ export async function cancelFutureEngagementsForUser(
 
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { consulteeProfileId: true, consultantProfileId: true },
+    select: { learnerProfileId: true, consultantProfileId: true },
   });
   if (!target) return summary;
 
@@ -169,10 +169,10 @@ export async function cancelFutureEngagementsForUser(
   };
 
   const work: WorkItem[] = [];
-  if (target.consulteeProfileId) {
+  if (target.learnerProfileId) {
     work.push(
       ...(await collectConsulteeWork(
-        target.consulteeProfileId,
+        target.learnerProfileId,
         targetUserId,
         futureSlot,
       )),
@@ -207,14 +207,14 @@ export async function cancelFutureEngagementsForUser(
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsulteeWork(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
   const [consultations, subscriptions, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -222,7 +222,7 @@ async function collectConsulteeWork(
     }),
     prisma.subscription.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },

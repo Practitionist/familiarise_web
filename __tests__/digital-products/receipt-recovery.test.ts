@@ -81,7 +81,7 @@ jest.mock("../../lib/prisma", () => {
           };
         },
       },
-      user: { findUnique: async () => ({ consulteeProfileId: "cc_1" }) },
+      user: { findUnique: async () => ({ learnerProfileId: "cc_1" }) },
     },
   };
 });

@@ -81,14 +81,14 @@ const session: {
     id: string;
     role: string;
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -145,7 +145,7 @@ beforeEach(() => {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
 });
@@ -261,7 +261,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
       id: "u-buyer",
       role: "CONSULTEE",
       consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      learnerProfileId: "cee-1",
     };
     db.consultation.findUnique.mockResolvedValue(
       consultationRow("APPROVED_PENDING_PAYMENT"),

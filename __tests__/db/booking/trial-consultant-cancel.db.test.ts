@@ -52,7 +52,7 @@ async function scheduledPaidTrial() {
   const startsAt = futureAt(4, 10);
   const held = await prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
       subscriptionPlanId: plan.id,
       organizationId: null,
@@ -101,7 +101,7 @@ describe("expert cancels a paid trial", () => {
       id: host.userId,
       role: "CONSULTANT",
       consultantProfileId: host.consultantProfileId,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       name: "Expert",
     };
     refundDoor.refundBookingPayment.mockClear();
