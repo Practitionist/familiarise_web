@@ -30,7 +30,7 @@ The capture webhook finds a top-up by searching `notes` for `razorpay_order=<id>
 
 ### 3. A `DATE` column is written with the IST day
 
-Postgres keeps only the UTC day of an instant written into a `DATE` column. A capture at 02:00 IST on 8 December (20:30 UTC on the 7th) was therefore received on 7 December. `applyOrgInvoiceCapture` now writes `new Date(istDateKey(paidAt))`, which is UTC midnight of the IST day, and Prisma stores that day exactly. The bank-transfer receipt stores the day the operator typed, which was already right.
+Postgres keeps only the UTC day of an instant written into a `DATE` column. A capture at 02:00 IST on 8 December (20:30 UTC on the 7th) was therefore received on 7 December. `applyOrgInvoiceCapture` now writes `new Date(istDateKey(paidAt))`, which is UTC midnight of the IST day, and Prisma stores that day exactly. The bank-transfer receipt stores the day the operator typed, which was already right, but its "not in the future" check compared that day's UTC midnight with the current instant, so between 00:00 and 05:30 IST it refused today's date. The owner decided on 8 December to compare the typed day with today's IST date instead (`receivedOnSchema` in `schemas/backoffice/invoice-receipt.ts`, pinned by `__tests__/backoffice/invoice-receipt-received-on.test.ts`). Which instant a gateway receipt's day comes from, capture or processing, is a separate follow-up issue.
 
 ### 4. A day bucket must not depend on the column's type
 
