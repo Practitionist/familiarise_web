@@ -3,6 +3,7 @@ import { z } from "zod";
 import { OrgInvoiceStatus, type Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { searchId, searchUserId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
     const sp = request.nextUrl.searchParams;
     const scope = sp.get("scope") ?? sp.get("tab") ?? "b2b";
     const q = sp.get("q")?.trim() ?? sp.get("search")?.trim() ?? "";
+    const qId = searchId(q);
+    const qUserId = searchUserId(q);
     const rawStatus = sp.get("status")?.trim() ?? "";
     // An unknown status is a 400, as on the other money lists.
     const b2cStatus = B2C_STATUS.safeParse(rawStatus);
@@ -54,8 +57,8 @@ export async function GET(request: NextRequest) {
             { invoiceNumber: { contains: q, mode: "insensitive" } },
             { buyerName: { contains: q, mode: "insensitive" } },
             { buyerEmail: { contains: q, mode: "insensitive" } },
-            { paymentId: { contains: q, mode: "insensitive" } },
-            { userId: { contains: q, mode: "insensitive" } },
+            ...(qId ? [{ paymentId: qId }] : []),
+            ...(qUserId ? [{ userId: qUserId }] : []),
           ],
         });
       }
@@ -152,7 +155,7 @@ export async function GET(request: NextRequest) {
       andConditions.push({
         OR: [
           { invoiceNumber: { contains: q, mode: "insensitive" } },
-          { id: { contains: q, mode: "insensitive" } },
+          ...(qId ? [{ id: qId }] : []),
           { gstin: { contains: q, mode: "insensitive" } },
           { organization: { name: { contains: q, mode: "insensitive" } } },
           {

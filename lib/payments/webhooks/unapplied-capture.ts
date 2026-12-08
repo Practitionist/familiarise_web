@@ -68,7 +68,7 @@ export async function materialiseParkedCaptures(
   if (keys.length === 0) return;
   await tx.$executeRaw`
     INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt")
-    SELECT DISTINCT ON (e."correlationId") gen_random_uuid()::text,
+    SELECT DISTINCT ON (e."correlationId") gen_random_uuid(),
       substring(e."correlationId" FROM ${Prisma.raw(String(UNAPPLIED_CAPTURE_PREFIX.length + 1))}),
       COALESCE(e."context"->>'orderId', ''), e."context"->>'paymentId',
       (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency',

@@ -27,6 +27,7 @@ import {
 import { isPrivileged } from "@/lib/auth-helpers";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { apiError } from "@/lib/errors/api-error";
+import { malformedIdResponse } from "@/lib/api/parse";
 import { Refusal } from "@/lib/errors/refusal";
 import {
   availabilityGridEtag,
@@ -202,6 +203,8 @@ export async function GET(
 ) {
   try {
     const { consultantId } = await params;
+    const malformed = malformedIdResponse(consultantId);
+    if (malformed) return malformed;
     const { searchParams } = new URL(req.url);
 
     // Support both old and new parameter names for backward compatibility

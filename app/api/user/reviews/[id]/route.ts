@@ -20,7 +20,7 @@ import { purgeReviewSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRateLimit, reviewWriteLimiter } from "@/lib/rate-limit";
 import { UpdateReviewSchema } from "@/schemas/feedbacks";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 
 export async function GET(
   req: NextRequest,
@@ -28,6 +28,8 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     const review = await prisma.expertReview.findFirst({
       where: { id, deletedAt: null },
