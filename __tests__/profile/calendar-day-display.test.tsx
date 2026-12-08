@@ -32,8 +32,12 @@ describe("calendar-day readers", () => {
 
   it("keep a day current through the whole of that day in India", () => {
     const lastDay = new Date("2026-12-31T00:00:00.000Z");
-    expect(isPastCalendarDay(lastDay, new Date("2026-12-31T12:00:00.000Z"))).toBe(false);
-    expect(isPastCalendarDay(lastDay, new Date("2026-12-31T20:00:00.000Z"))).toBe(true);
+    expect(
+      isPastCalendarDay(lastDay, new Date("2026-12-31T12:00:00.000Z")),
+    ).toBe(false);
+    expect(
+      isPastCalendarDay(lastDay, new Date("2026-12-31T20:00:00.000Z")),
+    ).toBe(true);
   });
 
   it("shows a certification as valid on its last day, with its UTC months", () => {

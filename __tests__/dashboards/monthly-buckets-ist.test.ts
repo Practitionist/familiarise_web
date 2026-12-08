@@ -37,7 +37,10 @@ it("names the last IST months, oldest first", () => {
 it("buckets consultant earnings by IST month from 00:00 IST on the first month's 1st", async () => {
   jest.useFakeTimers({ now: AT_0130_IST_DEC_1 });
   findMany.mockResolvedValue([
-    { createdAt: new Date("2026-11-30T19:00:00.000Z"), consultantSharePaise: 500 },
+    {
+      createdAt: new Date("2026-11-30T19:00:00.000Z"),
+      consultantSharePaise: 500,
+    },
   ]);
 
   const months = await getConsultantMonthlyEarnings("cp-1", 2);
@@ -63,11 +66,18 @@ describe("org analytics", () => {
   const model = (name: string) => ({
     findUnique: jest.fn(async () =>
       name === "organization"
-        ? { status: "ACTIVE", canSponsor: true, canHost: false, billingAccount: null }
+        ? {
+            status: "ACTIVE",
+            canSponsor: true,
+            canHost: false,
+            billingAccount: null,
+          }
         : null,
     ),
     findFirst: jest.fn(async () => null),
-    findMany: jest.fn(async () => (name === "bookingUtilization" ? [utilization] : [])),
+    findMany: jest.fn(async () =>
+      name === "bookingUtilization" ? [utilization] : [],
+    ),
     groupBy: jest.fn(async () => []),
     count: jest.fn(async () => 0),
     aggregate: jest.fn(async () => ({ _sum: {}, _count: { _all: 0 } })),
@@ -94,9 +104,8 @@ describe("org analytics", () => {
 
     const analytics = await getOrgAnalytics("org-1");
 
-    const where = models.get("bookingUtilization")!.findMany.mock.calls[0] as unknown as [
-      { where: { createdAt: unknown } },
-    ];
+    const where = models.get("bookingUtilization")!.findMany.mock
+      .calls[0] as unknown as [{ where: { createdAt: unknown } }];
     expect(where[0].where.createdAt).toEqual({
       gte: new Date("2026-06-30T18:30:00.000Z"),
     });

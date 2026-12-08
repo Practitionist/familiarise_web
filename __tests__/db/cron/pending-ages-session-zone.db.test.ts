@@ -45,7 +45,10 @@ async function gaugesOn(zone: string, receivedAt: "plain" | "timestamptz") {
     });
     await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE '${zone}'`);
     const ages = await readPendingAges(tx, NOW);
-    return { webhookEvents: ages.webhookEvents, emailRetries: ages.emailRetries };
+    return {
+      webhookEvents: ages.webhookEvents,
+      emailRetries: ages.emailRetries,
+    };
   });
 }
 

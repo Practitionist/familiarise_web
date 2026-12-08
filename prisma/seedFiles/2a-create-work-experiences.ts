@@ -47,7 +47,9 @@ export async function createWorkExperiences(
           Date.UTC(startYear, faker.number.int({ min: 0, max: 11 }), 1),
         );
         const endDate = endYear
-          ? new Date(Date.UTC(endYear, faker.number.int({ min: 0, max: 11 }), 28))
+          ? new Date(
+              Date.UTC(endYear, faker.number.int({ min: 0, max: 11 }), 28),
+            )
           : null;
 
         const companyName = generateCompanyName();

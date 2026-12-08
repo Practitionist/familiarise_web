@@ -29,10 +29,16 @@ it.each([
   const tx = { purchaseOrder: { updateMany, findMany } };
   const now = new Date(at);
 
-  await drawPurchaseOrder(tx as never, { ...input, purchaseOrderId: "po-1", now });
+  await drawPurchaseOrder(tx as never, {
+    ...input,
+    purchaseOrderId: "po-1",
+    now,
+  });
   await drawCoveringPurchaseOrder(tx as never, { ...input, now });
 
-  const valid = { OR: [{ validUntil: null }, { validUntil: { gte: new Date(day) } }] };
+  const valid = {
+    OR: [{ validUntil: null }, { validUntil: { gte: new Date(day) } }],
+  };
   expect(updateMany.mock.calls[0][0]).toMatchObject({ where: valid });
   expect(findMany.mock.calls[0][0]).toMatchObject({ where: valid });
 });
