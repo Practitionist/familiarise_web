@@ -280,7 +280,7 @@ export async function recordBookingUtilization(
           },
           creditPoolConfig: {
             select: {
-              creditBudgetPerCycle: true,
+              creditBudgetPaise: true,
               priceCapPerEngagementPaise: true,
               overageBehavior: true,
             },
@@ -334,7 +334,7 @@ export async function recordBookingUtilization(
 
   // LICENSED_SEAT meters by engagement COUNT against
   // `coveredEngagementsPerCycle`; CREDIT_POOL meters by PAISE against
-  // `creditBudgetPerCycle × 100` (1 credit = ₹1). Pick the unit + behavior source.
+  // `creditBudgetPaise`. Pick the unit + behavior source.
   const programType: ProgramType = assignment.program.type ?? "LICENSED_SEAT";
   const isCredit = programType === "CREDIT_POOL";
   const cap = isCredit
@@ -342,7 +342,7 @@ export async function recordBookingUtilization(
     : (assignment.program.licensedSeatConfig?.coveredEngagementsPerCycle ??
       null);
   const creditBudgetPaise = isCredit
-    ? (assignment.program.creditPoolConfig?.creditBudgetPerCycle ?? 0) * 100
+    ? (assignment.program.creditPoolConfig?.creditBudgetPaise ?? 0)
     : null;
   const behavior = isCredit
     ? (assignment.program.creditPoolConfig?.overageBehavior ?? "BLOCK")
