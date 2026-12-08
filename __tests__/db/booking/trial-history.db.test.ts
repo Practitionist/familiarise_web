@@ -24,7 +24,7 @@ async function seedPair() {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial history plan",
       pricePaise: BigInt(400_000),

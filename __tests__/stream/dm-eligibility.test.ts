@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...args: unknown[]) => mockConsultationFindFirst(...args),
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
-    subscription: {
+    mentorship: {
       findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
       findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
     },

@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     $transaction: jest.fn(),
@@ -333,7 +333,7 @@ function makeMockTx(appointmentData: unknown = null) {
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
       // B2 — the cancel/reschedule CAS guards use updateMany.
@@ -496,7 +496,7 @@ describe("authorizeEventAccess", () => {
 
   describe("subscription", () => {
     it("should allow consultant who owns the plan", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
         subscriptionPlan: { consultantProfileId: "cp-001" },
       });
@@ -511,7 +511,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should allow consultee who requested the subscription", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
         subscriptionPlan: { consultantProfileId: "cp-001" },
       });
@@ -526,7 +526,7 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
         subscriptionPlan: { consultantProfileId: "cp-001" },
       });
@@ -702,7 +702,7 @@ describe("authorizeEventAccess", () => {
       );
 
       expect(prisma.consultation.findUnique).toHaveBeenCalledTimes(1);
-      expect(prisma.subscription.findUnique).not.toHaveBeenCalled();
+      expect(prisma.mentorship.findUnique).not.toHaveBeenCalled();
       expect(prisma.webinar.findUnique).not.toHaveBeenCalled();
       expect(prisma.class.findUnique).not.toHaveBeenCalled();
     });
@@ -721,7 +721,7 @@ describe("authorizeEventAccess", () => {
 
       expect(prisma.webinar.findUnique).toHaveBeenCalledTimes(1);
       expect(prisma.consultation.findUnique).not.toHaveBeenCalled();
-      expect(prisma.subscription.findUnique).not.toHaveBeenCalled();
+      expect(prisma.mentorship.findUnique).not.toHaveBeenCalled();
       expect(prisma.class.findUnique).not.toHaveBeenCalled();
     });
   });

@@ -33,7 +33,7 @@ export async function resolveSubscriptionPurchase(
   learnerProfileId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
 ) {
-  const plan = await db.subscriptionPlan.findUnique({
+  const plan = await db.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
       consultantProfile: {

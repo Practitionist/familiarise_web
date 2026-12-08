@@ -269,7 +269,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const host = await seedHost();
     const buyer = await seedConsultee();
     const now = Date.now();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked plan",
         pricePaise: BigInt(100_000),
@@ -279,7 +279,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
         consultantProfileId: host.consultantProfileId,
       },
     });
-    const subscription = await prisma.subscription.create({
+    const subscription = await prisma.mentorship.create({
       data: {
         subscriptionPlanId: plan.id,
         requestedById: buyer.learnerProfileId,
@@ -307,7 +307,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
       occurrenceId: occ.id,
       status: async () =>
         (
-          await prisma.subscription.findUniqueOrThrow({
+          await prisma.mentorship.findUniqueOrThrow({
             where: { id: subscription.id },
           })
         ).status,
@@ -316,7 +316,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
   async trial() {
     const host = await seedHost();
     const buyer = await seedConsultee();
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked trial plan",
         pricePaise: BigInt(100_000),
@@ -594,7 +594,7 @@ async function parkedPlan(planEnded: boolean) {
       },
     });
   }
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: seeded.subscriptionId! },
     data: {
       planEndsAt: new Date(Date.now() + (planEnded ? -1 : 20) * DAY_MS),

@@ -196,7 +196,7 @@ export async function calculateAmountAndValidate(
         break;
 
       case "SUBSCRIPTION":
-        plan = await tx.subscriptionPlan.findUnique({
+        plan = await tx.mentorshipPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
             consultantProfile: {

@@ -107,7 +107,7 @@ export async function GET(req: NextRequest) {
             })
           : 0,
       user.consultantProfileId
-        ? prisma.subscription.count({
+        ? prisma.mentorship.count({
             where: {
               subscriptionPlan: {
                 consultantProfileId: user.consultantProfileId,
@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
             },
           })
         : user.learnerProfileId
-          ? prisma.subscription.count({
+          ? prisma.mentorship.count({
               where: {
                 requestedById: user.learnerProfileId,
                 status: "APPROVED",

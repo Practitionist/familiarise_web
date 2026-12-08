@@ -12,10 +12,10 @@ import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
  * the plan row changes; the null predicates make a concurrent edit a no-op.
  */
 export async function freezeSoldTerms(
-  tx: Pick<Tx, "subscription" | "subscriptionPlan">,
+  tx: Pick<Tx, "mentorship" | "mentorshipPlan">,
   subscriptionPlanId: string,
 ): Promise<void> {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: subscriptionPlanId },
     select: {
       sessionsPerWeek: true,
@@ -28,7 +28,7 @@ export async function freezeSoldTerms(
   if (!plan) return;
   // A row with no stored end derives it from the plan's length; fix it from
   // the length it was sold at before the edit can move it.
-  const unended = await tx.subscription.findMany({
+  const unended = await tx.mentorship.findMany({
     where: { subscriptionPlanId, planEndsAt: null },
     select: {
       id: true,
@@ -39,7 +39,7 @@ export async function freezeSoldTerms(
   // Each row's end depends on its own start and zone, so each is its own CAS
   // write; an interactive transaction runs them one at a time on one connection.
   for (const row of unended) {
-    await tx.subscription.updateMany({
+    await tx.mentorship.updateMany({
       where: { id: row.id, planEndsAt: null },
       data: {
         planEndsAt:
@@ -57,15 +57,15 @@ export async function freezeSoldTerms(
       },
     });
   }
-  await tx.subscription.updateMany({
+  await tx.mentorship.updateMany({
     where: { subscriptionPlanId, sessionsPerWeek: null },
     data: { sessionsPerWeek: plan.sessionsPerWeek },
   });
-  await tx.subscription.updateMany({
+  await tx.mentorship.updateMany({
     where: { subscriptionPlanId, sessionMinutes: null },
     data: { sessionMinutes: Math.round(plan.sessionDurationInHours * 60) },
   });
-  await tx.subscription.updateMany({
+  await tx.mentorship.updateMany({
     where: { subscriptionPlanId, sessionsTotal: null },
     data: { sessionsTotal: plan.totalSessions },
   });
@@ -95,10 +95,10 @@ export async function freezeConsultationPrice(
  * from the plan; same tx and ordering as freezeSoldTerms.
  */
 export async function freezeTrialPrice(
-  tx: Pick<Tx, "trial" | "subscriptionPlan">,
+  tx: Pick<Tx, "trial" | "mentorshipPlan">,
   subscriptionPlanId: string,
 ): Promise<void> {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: subscriptionPlanId },
     select: { trialPricePaise: true },
   });
@@ -132,7 +132,7 @@ export function activeClientCount(
   db: PrismaLike,
   subscriptionPlanId: string,
 ): Promise<number> {
-  return db.subscription.count({
+  return db.mentorship.count({
     where: {
       subscriptionPlanId,
       deletedAt: null,

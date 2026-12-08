@@ -179,7 +179,7 @@ function makeMockTx(appointment: unknown) {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -379,7 +379,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
       }),
     );
     // A partial release leaves the plan's own status alone.
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith(
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { updatedAt: expect.any(Date) } }),
     );
     expect(mockOpsRows[0]).toMatchObject({

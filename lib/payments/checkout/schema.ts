@@ -14,7 +14,7 @@ export type SubscriptionCheckoutResult = {
   // Extended-client reads return pricePaise/trialPricePaise as number;
   // GetPayload says bigint.
   plan: Omit<
-    Prisma.SubscriptionPlanGetPayload<{
+    Prisma.MentorshipPlanGetPayload<{
       include: {
         consultantProfile: {
           include: { user: true };
@@ -24,7 +24,7 @@ export type SubscriptionCheckoutResult = {
     "pricePaise" | "trialPricePaise"
   > & { pricePaise: number; trialPricePaise: number };
   amount: number;
-  subscription: Prisma.SubscriptionGetPayload<Record<string, never>>;
+  subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
   appointment: Prisma.AppointmentGetPayload<Record<string, never>>;
   isSchedulingPeriodRequest: boolean;
 };

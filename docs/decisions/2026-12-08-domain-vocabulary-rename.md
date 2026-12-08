@@ -1,6 +1,6 @@
 # ADR: The domain vocabulary rename (rename C): one name per concept in the schema, the code and the wire, with the database names kept until the cutover
 
-- **Status**: Accepted (owner decisions 2026-12-07). Built one word at a time; word 1 (the newsletter list) was the first pull request, and each later word fills its own section when it merges. Word 2 (the learner) is split into four pull requests by Prisma surface.
+- **Status**: Accepted (owner decisions 2026-12-07). Built one word at a time; word 1 (the newsletter list) was the first pull request, and each later word fills its own section when it merges. Words 2 (the learner) and 3 (the mentorship) are each split into four pull requests by Prisma surface.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
 - **Related**: issue #3034 (the vocabulary rename); issue #3265 (the infrastructure tracker); issue #3156 (the mobile repository, which reads our JSON); `docs/decisions/2026-12-07-money-fields-paise-suffix.md` (rename B, whose mechanism this record reuses); `prisma/AGENTS.md`
@@ -128,6 +128,40 @@ The sidecar `prisma/sql/check-constraints.sql`, the `"ConsulteeProfile"` raw SQL
 The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it; it is the same atomic exception as pull request 2. The route params `consulteeId`, the URLs and the identifiers that contain `Consultee` (`ensureConsulteeProfile`) wait for the post-cutover sweep.
 
 Sessions: the cookie cache is off (`cookieCache: { enabled: false }` in `lib/auth.ts`), so Better Auth re-reads the user row and rebuilds the session object on every request. No server-side session holds the old key, and nothing needs a re-login. A browser tab opened before the deploy keeps the old client bundle until it reloads, and that bundle reads `session.user.consulteeProfileId`, which is now `undefined` until the tab reloads.
+
+## Word 3: the mentorship
+
+Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `Mentorship`, `MentorshipPlan` and `MentorshipContent`. It follows the same split by Prisma surface as word 2, each pull request is compiler-atomic and green on its own, and the wire rule above applies: a JSON or query key moves in the pull request that renames the schema field it mirrors, and URLs wait for the post-cutover sweep.
+
+| Pull request | Surface                                                                                                                                                                         | State |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 1            | The three models and their accessors: `prisma.subscription` becomes `prisma.mentorship`, and likewise for the plan and the content, with the generated type names and the mocks | Built |
+| 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Next  |
+| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | After |
+| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Last  |
+
+### Pull request 1: what changed
+
+| Kind                            | Old                                                                                                     | New                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Models (tables kept by `@@map`) | `Subscription`, `SubscriptionPlan`, `SubscriptionContent`                                               | `Mentorship`, `MentorshipPlan`, `MentorshipContent`                                |
+| Prisma accessors                | `prisma.subscription`, `tx.subscriptionPlan`, `db.subscriptionContent`                                  | `prisma.mentorship`, `tx.mentorshipPlan`, `db.mentorshipContent`                   |
+| Money result extension key      | `subscriptionPlan` in `moneyResultExtensions`, which is keyed by accessor name                          | `mentorshipPlan`                                                                   |
+| Generated types                 | `Prisma.SubscriptionWhereInput`, `Prisma.SubscriptionPlanGetPayload`, the `SubscriptionPlan` model type | `Prisma.MentorshipWhereInput`, `Prisma.MentorshipPlanGetPayload`, `MentorshipPlan` |
+
+No enum is named after the model, so no enum moves in this pull request. The relation fields, the foreign keys, the relation names such as `SubscriptionCancelledBy`, the enum values, the string `"subscription"` that labels an appointment or inbox type, routes, file names, variables and prose keep their names in this pull request.
+
+### Wire keys in word 3
+
+No model name is a JSON or query key, so pull request 1 changes nothing on the wire. The keys that mirror a schema field follow their field: the relation-field keys (`subscription`, `subscriptionPlan`, `subscriptionPlans`) move in pull request 2, the foreign-key keys (`subscriptionId`, `subscriptionPlanId`) in pull request 3, and the enum value `SUBSCRIPTION` in pull request 4, each with its zod schema and every caller and each with an old-to-new table for the mobile repository in its body. URL paths and route params keep their names until the post-cutover sweep.
+
+### What is not the mentorship
+
+`BillingSubscription` and its enum `SubscriptionModel` are the recurring-billing record for an organisation and keep their names. A Novu or Resend "subscriber" is the vendor's own term and is not renamed.
+
+### What stays old on purpose
+
+The database. Every sidecar, `$queryRaw` string and migration fixture that spells `"Subscription"`, `"SubscriptionPlan"` or `"SubscriptionContent"` keeps the old table name, because the shared database still has it. Prose and code comments that say "subscription" for the product's recurring mentorship plan keep the word until the post-cutover sweep.
 
 ## Alternatives not chosen
 

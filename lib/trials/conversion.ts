@@ -18,7 +18,7 @@ export async function convertCompletedTrial(
   subscriptionId: string,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const subscription = await tx.subscription.findUnique({
+  const subscription = await tx.mentorship.findUnique({
     where: { id: subscriptionId },
     select: {
       requestedById: true,

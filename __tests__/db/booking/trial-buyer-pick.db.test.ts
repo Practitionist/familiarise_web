@@ -26,7 +26,7 @@ jest.mock("../../../lib/novu", () => {
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
 
 async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
-  return prisma.subscriptionPlan.create({
+  return prisma.mentorshipPlan.create({
     data: {
       title: "Trial pick plan",
       pricePaise: BigInt(400_000),

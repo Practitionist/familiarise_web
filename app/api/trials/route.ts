@@ -404,7 +404,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.subscriptionPlan.findUnique({
+    const subscriptionPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: {
         consultantProfile: {

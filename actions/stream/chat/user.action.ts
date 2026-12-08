@@ -471,7 +471,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
         // window used to make this disagree with the search routes about who
         // counts as connected. Same set everywhere now — see
         // lib/stream/dm-eligibility.ts.
-        prisma.subscription
+        prisma.mentorship
           .findMany({
             where: {
               subscriptionPlan: {
@@ -525,7 +525,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
                 );
             }),
           ),
-        prisma.subscription
+        prisma.mentorship
           .findMany({
             where: {
               subscriptionPlan: {

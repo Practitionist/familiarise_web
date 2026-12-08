@@ -236,7 +236,7 @@ async function authorizeOneToOneEvent(
             },
           },
         })
-      : await prisma.subscription.findUnique({
+      : await prisma.mentorship.findUnique({
           where: { id: eventId },
           select: {
             requestedById: true,
@@ -603,7 +603,7 @@ async function findEventPlanOwner(
       return row?.consultationPlan ?? null;
     }
     case "subscription": {
-      const row = await prisma.subscription.findUnique({
+      const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: { subscriptionPlan: planSelect },
       });

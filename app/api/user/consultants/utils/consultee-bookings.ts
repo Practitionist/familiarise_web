@@ -25,7 +25,7 @@ export interface ConsulteeActiveBookingsResult {
 type ConsulteeBookingsDb = Pick<
   Tx,
   | "consultation"
-  | "subscription"
+  | "mentorship"
   | "trial"
   | "rescheduleRequest"
   | "appointmentParticipant"
@@ -55,7 +55,7 @@ export async function checkConsulteeActiveBookings(
         status: { in: CANCELLABLE_FROM },
       },
     }),
-    db.subscription.count({
+    db.mentorship.count({
       where: {
         requestedById: learnerProfileId,
         status: { in: CANCELLABLE_FROM },

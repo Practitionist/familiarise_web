@@ -136,7 +136,7 @@ describe.each([
             })
           ).status
         : (
-            await prisma.subscription.findUniqueOrThrow({
+            await prisma.mentorship.findUniqueOrThrow({
               where: { id },
               select: { status: true },
             })

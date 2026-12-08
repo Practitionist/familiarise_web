@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
     $queryRaw: jest.fn(),
   },
@@ -131,7 +131,7 @@ beforeEach(() => {
         : 0,
     ),
   );
-  for (const model of ["subscription", "trial"]) {
+  for (const model of ["mentorship", "trial"]) {
     m[model].findMany.mockResolvedValue([]);
     m[model].count.mockResolvedValue(0);
   }
@@ -249,7 +249,7 @@ describe("inbox pool bound", () => {
       };
     m.consultation.findMany.mockImplementation(slow(findMany));
     m.consultation.count.mockImplementation(slow(async () => 0));
-    for (const model of ["subscription", "trial"]) {
+    for (const model of ["mentorship", "trial"]) {
       m[model].findMany.mockImplementation(slow(async () => []));
       m[model].count.mockImplementation(slow(async () => 0));
     }

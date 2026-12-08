@@ -55,7 +55,7 @@ const tx = {
   },
   rescheduleRequest: { findFirst: jest.fn(async () => null) },
   dispute: { findFirst: jest.fn(async () => null) },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn(async () => ({ count: state.spentCount })),
   },
   bookingStatusHistory: { create: jest.fn(async () => ({})) },
@@ -170,8 +170,8 @@ describe("returning a subscription session to the plan", () => {
       completionStatus: { in: ["SCHEDULED"] },
     });
     expect(cas[0].data).toEqual({ completionStatus: "CANCELLED" });
-    expect(tx.subscription.updateMany).toHaveBeenCalledTimes(1);
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith({
+    expect(tx.mentorship.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith({
       where: {
         id: "sub-1",
         status: "APPROVED",
@@ -267,7 +267,7 @@ describe("the return route", () => {
     expect(second.status).toBe(200);
     expect(second.headers.get("Idempotent-Replay")).toBe("true");
     expect(await second.json()).toEqual(await first.json());
-    expect(tx.subscription.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 

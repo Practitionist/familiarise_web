@@ -118,7 +118,7 @@ function fetchDirectBookings(directions: Direction[]) {
         appointment: { select: { organizationId: true } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
@@ -545,7 +545,7 @@ async function hasSubscriptionLink(
   const directions = buildDirections(a, b);
   if (directions.length === 0) return false;
 
-  const found = await prisma.subscription.findFirst({
+  const found = await prisma.mentorship.findFirst({
     where: {
       status: dmEligibleStatusFilter(),
       ...excludeNonDmDirectBooking(),

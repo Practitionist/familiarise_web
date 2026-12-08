@@ -331,7 +331,7 @@ describe("a paid trial that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Trial plan",
           pricePaise: BigInt(400_000),

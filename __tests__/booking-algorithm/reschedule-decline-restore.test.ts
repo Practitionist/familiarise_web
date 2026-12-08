@@ -143,7 +143,7 @@ function makeTx() {
         return { count: 1 };
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
         state.subscription && state.subscription.id === where.id
           ? { status: state.subscription.status }

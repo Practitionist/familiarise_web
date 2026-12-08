@@ -138,7 +138,7 @@ export async function GET(
       }),
 
       // Source 2: Subscriptions with APPROVED_PENDING_PAYMENT status
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         relationLoadStrategy: "join",
         where: {
           requestedById: consulteeId,

@@ -132,7 +132,7 @@ function makeMockTx() {
     },
     // Each transition helper reads the from-status before its CAS and appends
     // one BookingStatusHistory row after it.
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       count: jest.fn().mockResolvedValue(1),

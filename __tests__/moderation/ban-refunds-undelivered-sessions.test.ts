@@ -113,7 +113,7 @@ const mockTx = {
     ]),
   },
   refund: { findMany: jest.fn(async () => []) },
-  subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
+  mentorship: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
   referralCreditUsage: {
     aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
@@ -152,7 +152,7 @@ jest.mock("@/lib/prisma", () => ({
   ALLOCATION_TX_TIMEOUT_MS: 30_000,
   default: {
     user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
-    subscription: {
+    mentorship: {
       findMany: (a: { where: Where }) => mockSubscriptionFindMany(a),
       findUnique: async () => ({ ...ENGAGEMENT, subscriptionPlan: PLAN_ROW }),
     },

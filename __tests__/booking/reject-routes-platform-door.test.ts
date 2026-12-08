@@ -40,7 +40,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => requestRow()),
       findUniqueOrThrow: jest.fn(async () => requestRow()),
     },
-    subscription: { findUnique: jest.fn(async () => requestRow()) },
+    mentorship: { findUnique: jest.fn(async () => requestRow()) },
     $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },
 }));

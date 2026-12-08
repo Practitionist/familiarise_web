@@ -458,7 +458,7 @@ describe("Request again closes the old order first", () => {
   it("a paid trial's lapsed order closes, the trial is cancelled and its time is announced", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Request again trial plan",
         pricePaise: BigInt(400_000),

@@ -28,7 +28,7 @@ export async function recordSubscriptionAllocationCap(
   newOccurrenceIds: string[],
 ): Promise<PendingOverageNotification | null> {
   // Find the original signup Payment via the purchase wrapper (#1554).
-  const subscription = await tx.subscription.findUnique({
+  const subscription = await tx.mentorship.findUnique({
     where: { id: subscriptionId },
     include: {
       subscriptionPlan: { select: { totalSessions: true, pricePaise: true } },

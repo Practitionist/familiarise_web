@@ -47,7 +47,7 @@ jest.mock("@/lib/prisma", () => {
       }),
     },
     consultationPlan: none,
-    subscriptionPlan: none,
+    mentorshipPlan: none,
     webinarPlan: none,
     classPlan: none,
     // The owner's share lock reads no row once the owner is erased.

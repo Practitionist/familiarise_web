@@ -322,7 +322,7 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
 it("a cancelled credit-funded plan of three sessions gets every paisa back over two returns", async () => {
   const host = await seedHost();
   const buyer = await seedConsultee();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier plan",
       pricePaise: BigInt(100_000),
@@ -333,7 +333,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     },
     select: { id: true },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
       requestedById: buyer.learnerProfileId,

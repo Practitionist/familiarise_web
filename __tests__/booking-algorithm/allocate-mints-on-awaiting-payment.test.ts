@@ -172,7 +172,7 @@ describe("mintApprovalPaymentAfterCommit — a live link is reused (#1775 B-9)",
       __esModule: true,
       default: {
         consultation: { findUnique, updateMany: jest.fn() },
-        subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+        mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
       },
     }));
     const createApprovalPaymentIntent = jest.fn();

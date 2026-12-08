@@ -20,7 +20,7 @@ async function seedPlanWithLearnerAbsence() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Twice-weekly mentoring",
       pricePaise: BigInt(PRICE),
@@ -30,7 +30,7 @@ async function seedPlanWithLearnerAbsence() {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
       requestedById: buyer.learnerProfileId,

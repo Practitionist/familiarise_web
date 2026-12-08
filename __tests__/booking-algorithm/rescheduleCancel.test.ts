@@ -364,7 +364,7 @@ function makeMockTx() {
       // Paid unless a case says otherwise (the proposal lead reads it).
       count: jest.fn().mockResolvedValue(1),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       count: jest.fn().mockResolvedValue(1),
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
@@ -986,7 +986,7 @@ describe("Reschedule Route Handler - POST", () => {
       );
 
       // Should update subscription status
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
           status: { in: ["APPROVED"] },
@@ -1054,7 +1054,7 @@ describe("Reschedule Route Handler - POST", () => {
       // to commit; a zero count means a sweep terminalised the parent first.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
-      mockTx.subscription.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
       const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
         slotIds: ["slot-1"],
@@ -1062,7 +1062,7 @@ describe("Reschedule Route Handler - POST", () => {
       const res = await rescheduleHandler(req, makeParams("apt-1"));
 
       expect(res.status).toBe(409);
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: { id: "sub-1", status: "APPROVED" },
         data: { updatedAt: expect.any(Date) },
       });
@@ -1467,7 +1467,7 @@ describe("Cancel Route Handler - POST", () => {
       const res = await cancelHandler(req, makeParams("apt-1"));
 
       expect(res.status).toBe(200);
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
           status: {

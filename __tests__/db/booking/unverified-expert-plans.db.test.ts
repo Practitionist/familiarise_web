@@ -97,7 +97,7 @@ async function seedPlans(host: SeededHost, organizationId: string | null) {
         ...owner,
       },
     }),
-    prisma.subscriptionPlan.create({
+    prisma.mentorshipPlan.create({
       data: {
         title: "Plan",
         pricePaise: BigInt(400_000),
@@ -276,7 +276,7 @@ describe("an unverified expert's plans", () => {
 
   it("are not offered by the trial eligibility check, with or without the plan", async () => {
     const rejected = await seedExpert("REJECTED");
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Hidden trial plan",
         pricePaise: BigInt(400_000),
@@ -321,7 +321,7 @@ describe("an unverified expert's plans", () => {
     expect(named.body).not.toContain(plan.id);
 
     const verified = await seedExpert("VERIFIED");
-    await prisma.subscriptionPlan.create({
+    await prisma.mentorshipPlan.create({
       data: {
         title: "Listed trial plan",
         pricePaise: BigInt(400_000),
@@ -342,7 +342,7 @@ describe("an unverified expert's plans", () => {
       data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
     });
     const expert = await seedExpert("VERIFIED");
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Members' trial plan",
         pricePaise: BigInt(400_000),

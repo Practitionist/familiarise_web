@@ -415,11 +415,11 @@ describe("a release spanning two plan weeks", () => {
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: booking.subscriptionId! },
       select: { subscriptionPlanId: true },
     });
-    await prisma.subscriptionPlan.update({
+    await prisma.mentorshipPlan.update({
       where: { id: sub.subscriptionPlanId },
       data: { sessionsPerWeek: 1, durationInMonths: 1, totalSessions: 4 },
     });

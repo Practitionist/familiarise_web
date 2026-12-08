@@ -663,7 +663,7 @@ async function collectConsultantDmPairs(
         appointment: { select: { organizationId: true } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         subscriptionPlan: { consultantProfileId },
         status: dmEligibleStatusFilter(),
@@ -712,7 +712,7 @@ async function collectConsulteeDmPairs(
         appointment: { select: { organizationId: true } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         requestedById: learnerProfileId,
         status: dmEligibleStatusFilter(),

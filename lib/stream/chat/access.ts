@@ -100,7 +100,7 @@ export async function verifyEventAccess(
       return !!consultation;
     }
     case "subscription": {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: eventId,
           status: dmEligibleStatusFilter(),

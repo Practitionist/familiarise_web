@@ -178,7 +178,7 @@ function makeMockTx(appointmentData: unknown) {
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       // Each transition helper reads the from-status before its CAS.
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),

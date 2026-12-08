@@ -11,7 +11,7 @@ const findMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    subscription: {
+    mentorship: {
       findMany: (...a: unknown[]) => findMany(...a),
       count: jest.fn(async () => 2),
     },

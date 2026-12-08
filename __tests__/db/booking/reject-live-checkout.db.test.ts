@@ -104,7 +104,7 @@ describe.each(["consultation", "subscription"] as const)(
               })
             ).status
           : (
-              await prisma.subscription.findUniqueOrThrow({
+              await prisma.mentorship.findUniqueOrThrow({
                 where: { id: booking.subscriptionId ?? "" },
                 select: { status: true },
               })

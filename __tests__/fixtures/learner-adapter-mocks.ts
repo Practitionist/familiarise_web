@@ -49,7 +49,7 @@ export function learnerListPrismaModule(): object {
         findUnique: () => Promise.resolve({ userId: "u-l" }),
       },
       consultation: { findMany: find("consultation") },
-      subscription: { findMany: find("subscription") },
+      mentorship: { findMany: find("subscription") },
       webinar: { findMany: find("webinar") },
       class: { findMany: find("class") },
       trial: { findMany: find("trial") },

@@ -16,7 +16,7 @@ jest.mock("../../lib/prisma", () => ({
     consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
-    subscription: { findFirst: jest.fn() },
+    mentorship: { findFirst: jest.fn() },
     appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
     class: { findFirst: jest.fn() },
   },
@@ -40,7 +40,7 @@ const HALF_HOUR = 30 * 60 * 1000;
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
 const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
-const mockedSubscription = prisma.subscription.findFirst as jest.Mock;
+const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
 const mockedMembership = prisma.membership.findFirst as jest.Mock;
 const mockedOccurrenceStats = prisma.appointmentOccurrence
   .aggregate as jest.Mock;

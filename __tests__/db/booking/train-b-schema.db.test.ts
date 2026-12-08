@@ -38,9 +38,9 @@ import {
 
 async function seedPlan(
   host: SeededHost,
-  data: Partial<Prisma.SubscriptionPlanUncheckedCreateInput> = {},
+  data: Partial<Prisma.MentorshipPlanUncheckedCreateInput> = {},
 ) {
-  return prisma.subscriptionPlan.create({
+  return prisma.mentorshipPlan.create({
     data: {
       title: "Train B plan",
       pricePaise: BigInt(1_560_000),
@@ -53,10 +53,10 @@ async function seedPlan(
 async function seedSubscription(
   planId: string,
   learnerProfileId: string,
-  data: Partial<Prisma.SubscriptionUncheckedCreateInput> = {},
+  data: Partial<Prisma.MentorshipUncheckedCreateInput> = {},
 ) {
   const start = new Date("2026-01-05T12:30:00.000Z");
-  return prisma.subscription.create({
+  return prisma.mentorship.create({
     data: {
       subscriptionPlanId: planId,
       requestedById: learnerProfileId,
@@ -249,7 +249,7 @@ describe("frozen purchase terms", () => {
         policyId,
       ),
     );
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: result.subscription.id },
     });
     expect(sub.sessionsPerWeek).toBe(3);
@@ -277,7 +277,7 @@ describe("frozen purchase terms", () => {
     });
     await prisma.$transaction(async (tx) => {
       await freezeSoldTerms(tx, plan.id);
-      await tx.subscriptionPlan.update({
+      await tx.mentorshipPlan.update({
         where: { id: plan.id },
         data: {
           sessionsPerWeek: 5,
@@ -287,7 +287,7 @@ describe("frozen purchase terms", () => {
         },
       });
     });
-    const rows = await prisma.subscription.findMany({
+    const rows = await prisma.mentorship.findMany({
       where: { id: { in: [legacy.id, frozen.id] } },
       select: {
         id: true,
@@ -350,7 +350,7 @@ describe("sessionsRefunded CAS", () => {
     expect(fulfilled.filter((r) => !r.ok)).toEqual([
       expect.objectContaining({ ok: false, reason: "RACED" }),
     ]);
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(sub.sessionsRefunded).toBe(5);
@@ -376,7 +376,7 @@ describe("sessionsRefunded CAS", () => {
     );
     await prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 3));
     await prisma.$transaction((tx) => restorePlanSessions(tx, payment.id, 3));
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(sub.sessionsRefunded).toBe(0);
@@ -417,7 +417,7 @@ describe("support partial refund priced in sessions", () => {
       releaseSeat: false,
       sessions: 3,
     });
-    const before = await prisma.subscription.findUniqueOrThrow({
+    const before = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(before.sessionsRefunded).toBe(0);
@@ -430,7 +430,7 @@ describe("support partial refund priced in sessions", () => {
       reason: "Checked the session log",
       expectedRefundablePaise: 400_000,
     });
-    const after = await prisma.subscription.findUniqueOrThrow({
+    const after = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(after.sessionsRefunded).toBe(3);
@@ -483,7 +483,7 @@ describe("support partial refund priced in sessions", () => {
     });
     expect(
       (
-        await prisma.subscription.findUniqueOrThrow({
+        await prisma.mentorship.findUniqueOrThrow({
           where: { id: subscriptionId },
         })
       ).sessionsRefunded,
@@ -497,7 +497,7 @@ describe("support partial refund priced in sessions", () => {
       reason: "Gateway refused; refunding by bank transfer",
     });
 
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(sub.sessionsRefunded).toBe(0);
@@ -531,7 +531,7 @@ describe("support partial refund priced in sessions", () => {
     ["ended", { planEndsAt: new Date(Date.now() - 3_600_000) }],
   ])("refuses a session count on a %s plan", async (_label, change) => {
     const { subscriptionId, paymentId, caseId } = await planCase();
-    await prisma.subscription.update({
+    await prisma.mentorship.update({
       where: { id: subscriptionId },
       data: change,
     });
@@ -559,7 +559,7 @@ describe("support partial refund priced in sessions", () => {
       2,
       100_000,
     );
-    await prisma.subscription.update({
+    await prisma.mentorship.update({
       where: { id: subscriptionId },
       data: { planEndsAt: new Date(Date.now() - 3_600_000) },
     });
@@ -574,7 +574,7 @@ describe("support partial refund priced in sessions", () => {
         expectedRefundablePaise: 400_000,
       }),
     ).rejects.toEqual(expect.objectContaining({ code: "INVALID_SESSIONS" }));
-    const sub = await prisma.subscription.findUniqueOrThrow({
+    const sub = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     });
     expect(sub.sessionsRefunded).toBe(0);

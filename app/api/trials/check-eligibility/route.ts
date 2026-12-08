@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     let planNotPublished = false;
 
     if (subscriptionPlanId) {
-      const plan = await prisma.subscriptionPlan.findFirst({
+      const plan = await prisma.mentorshipPlan.findFirst({
         where: { id: subscriptionPlanId, consultantProfileId },
         select: {
           trialEnabled: true,
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all plans with trial enabled for this consultant
-    const plansWithTrialEnabled = await prisma.subscriptionPlan.findMany({
+    const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
         consultantProfileId,
         trialEnabled: true,

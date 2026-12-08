@@ -43,7 +43,7 @@ async function seedPlan(shape: {
     periodStart,
     { sessionsPerWeek: 2, totalSessions: shape.totalSessions },
   );
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },
   });
