@@ -26,7 +26,7 @@ import { DATE_OF_BIRTH_HELPER } from "@/lib/compliance/age";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import { useSession } from "@/lib/auth-client";
 import { z } from "zod";
-import { UserRole, Gender } from "@prisma/client";
+import { PlatformRole, Gender } from "@prisma/client";
 
 type FormData = z.infer<typeof PersonalInfoAndRoleFormSchema>;
 // DateOfBirthSchema accepts a Date OR a `YYYY-MM-DD` string (the wizard
@@ -167,7 +167,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       email: session?.user?.email || "",
       onlineStatus: false,
       onboardingCompleted: false,
-      role: lockedRole ?? UserRole.CONSULTEE,
+      role: lockedRole ?? PlatformRole.CONSULTEE,
       gender: null,
       city: "",
       country: "",
@@ -190,7 +190,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           email: session?.user?.email || "",
           onlineStatus: false,
           onboardingCompleted: false,
-          role: lockedRole ?? UserRole.CONSULTEE,
+          role: lockedRole ?? PlatformRole.CONSULTEE,
           gender: null,
           city: "",
           country: "",
@@ -587,7 +587,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                         name={field.name}
                         value={role}
                         checked={selected}
-                        onChange={() => field.onChange(role as UserRole)}
+                        onChange={() => field.onChange(role as PlatformRole)}
                         onBlur={field.onBlur}
                         ref={field.ref}
                         className="sr-only"

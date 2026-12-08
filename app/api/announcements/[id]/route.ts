@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
@@ -34,7 +34,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {
@@ -126,7 +126,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {

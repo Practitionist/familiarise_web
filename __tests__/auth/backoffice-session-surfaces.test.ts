@@ -22,10 +22,10 @@ import {
   type BackofficeSurface,
 } from "../../lib/auth/backoffice-permissions";
 
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
-/** Every value of the real `UserRole` enum — no invented roles. */
-const ROLES: UserRole[] = [
+/** Every value of the real `PlatformRole` enum — no invented roles. */
+const ROLES: PlatformRole[] = [
   "CONSULTANT",
   "CONSULTEE",
   "STAFF",
@@ -33,7 +33,7 @@ const ROLES: UserRole[] = [
   "ORG_WORKSPACE",
 ];
 
-function allowedRoles(surface: BackofficeSurface): UserRole[] {
+function allowedRoles(surface: BackofficeSurface): PlatformRole[] {
   return ROLES.filter((role) => hasBackofficePermission(role, surface));
 }
 

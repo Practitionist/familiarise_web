@@ -26,7 +26,7 @@ import type {
   ContractSupersessionReason,
   CoveredPlanType,
   FundingSource,
-  MemberRole,
+  OrgRole,
   MemberStatus,
   OrgAuditCategory,
   OrgDirectoryType,
@@ -242,12 +242,12 @@ export const PROGRAM_STATUS_TONE: Record<ProgramStatus, Tone> = {
   CANCELLED: "neutral",
 };
 
-// ───────────────────────────── MemberRole ─────────────────────────────
+// ───────────────────────────── OrgRole ─────────────────────────────
 
 // UI labels mirror the enum values 1:1 — one vocabulary across code,
 // logs, and user-facing copy. Avoids the "enum says MAINTAINER, UI says
 // Admin" mismatch that makes support tickets confusing.
-export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = {
+export const MEMBER_ROLE_LABEL: Record<OrgRole, string> = {
   OWNER: "Owner",
   MAINTAINER: "Maintainer",
   BILLING_ADMIN: "Billing admin",
@@ -266,7 +266,7 @@ export function rolesHoldingLabel(surface: OrgSurface): string {
   return `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`;
 }
 
-// Zod enum mirroring the prisma MemberRole enum; exported for callers that
+// Zod enum mirroring the prisma OrgRole enum; exported for callers that
 // need to narrow a string coming from the API / DB at a boundary where
 // typescript can't prove the type.
 export const MemberRoleSchema = z.enum([
@@ -279,7 +279,7 @@ export const MemberRoleSchema = z.enum([
   "SUPPORT",
 ]);
 
-export const MEMBER_ROLE_DESCRIPTION: Record<MemberRole, string> = {
+export const MEMBER_ROLE_DESCRIPTION: Record<OrgRole, string> = {
   OWNER: "Full control: billing, members, settings, deletion.",
   // #1527 — descriptions follow lib/auth/org-permissions.ts.
   MAINTAINER:
@@ -337,7 +337,7 @@ export function expertVerificationLabel(isVerified: boolean): string {
 // updates all three.
 //
 // Why subsets?
-//   - Prisma's full `MemberRole` enum includes CONSULTANT and SUPPORT.
+//   - Prisma's full `OrgRole` enum includes CONSULTANT and SUPPORT.
 //     Self-service wizards shouldn't let a founder pick those (CONSULTANT
 //     needs canHost=true and the apply flow; SUPPORT is an operator role).
 //   - Prisma's full `FundingSource` enum includes PROJECT, which is v2
@@ -431,11 +431,11 @@ export const HOST_INVITABLE_MEMBER_ROLES =
  * offers a role the server would refuse.
  */
 export function getInvitableRoles(
-  viewerRole: MemberRole,
+  viewerRole: OrgRole,
   canSponsor: boolean,
   canHost: boolean,
-): MemberRole[] {
-  const roles: MemberRole[] = hasOrgPermission(
+): OrgRole[] {
+  const roles: OrgRole[] = hasOrgPermission(
     viewerRole,
     "members.role.grant.governance",
   )
@@ -541,7 +541,7 @@ export function orgSizeBucketLabel(bucket: string): string {
 export interface FallbackOrgCandidate {
   organizationId: string;
   organizationSlug?: string | null;
-  role: MemberRole | string;
+  role: OrgRole | string;
 }
 
 /**
@@ -561,9 +561,9 @@ export function selectFallbackOrgMembership<T extends FallbackOrgCandidate>(
   let best = memberships[0];
   for (const candidate of memberships) {
     const rank =
-      ORG_ROLE_RANK[candidate.role as MemberRole] ?? Number.NEGATIVE_INFINITY;
+      ORG_ROLE_RANK[candidate.role as OrgRole] ?? Number.NEGATIVE_INFINITY;
     const bestRank =
-      ORG_ROLE_RANK[best.role as MemberRole] ?? Number.NEGATIVE_INFINITY;
+      ORG_ROLE_RANK[best.role as OrgRole] ?? Number.NEGATIVE_INFINITY;
     if (
       rank > bestRank ||
       (rank === bestRank &&

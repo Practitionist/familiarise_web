@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
 import { z } from "zod";
@@ -9,7 +9,7 @@ import { z } from "zod";
 const UsersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(10),
-  role: z.nativeEnum(UserRole, { message: "Unknown role" }).optional(),
+  role: z.nativeEnum(PlatformRole, { message: "Unknown role" }).optional(),
 });
 
 export async function GET(req: NextRequest) {

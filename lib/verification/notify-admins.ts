@@ -6,7 +6,7 @@
  */
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { notifyNewConsultantApplication, type StagedTrigger } from "@/lib/novu";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
@@ -30,7 +30,7 @@ export async function stageNewApplicationBells(
   const run = async () => {
     const [admins, user] = await Promise.all([
       db.user.findMany({
-        where: { role: { in: [UserRole.ADMIN, UserRole.STAFF] } },
+        where: { role: { in: [PlatformRole.ADMIN, PlatformRole.STAFF] } },
         select: { id: true, role: true },
       }),
       db.user.findUnique({
@@ -45,7 +45,7 @@ export async function stageNewApplicationBells(
     const byQueue = new Map<string, string[]>();
     for (const a of admins) {
       const queue =
-        a.role === UserRole.ADMIN
+        a.role === PlatformRole.ADMIN
           ? "/dashboard/admin/verification"
           : "/dashboard/staff/verification";
       const bucket = byQueue.get(queue);

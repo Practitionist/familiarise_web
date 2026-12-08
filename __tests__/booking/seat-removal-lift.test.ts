@@ -33,7 +33,7 @@ jest.mock("../../lib/auth-helpers", () => ({
       .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
         "../../lib/auth/backoffice-permissions",
       )
-      .hasBackofficePermission(mockViewer.role as UserRole, surface)
+      .hasBackofficePermission(mockViewer.role as PlatformRole, surface)
       ? { session: { user: { ...mockViewer } } }
       : {
           error: jest
@@ -169,7 +169,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { POST as staffLift } from "@/app/api/staff/appointments/[appointmentId]/seats/lift/route";
@@ -214,12 +214,12 @@ beforeEach(() => {
 
 describe("the staff lift door", () => {
   it("is granted to support and admin only", () => {
-    for (const role of ["STAFF", "ADMIN"] as UserRole[]) {
+    for (const role of ["STAFF", "ADMIN"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(true);
     }
-    for (const role of ["CONSULTANT", "CONSULTEE"] as UserRole[]) {
+    for (const role of ["CONSULTANT", "CONSULTEE"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(false);

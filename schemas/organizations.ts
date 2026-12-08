@@ -298,7 +298,7 @@ const InvitationStatusSchema = z.enum([
 export const InvitationRowSchema = z.object({
   id: z.string(),
   email: z.string().email(),
-  // A MemberRole; kept loose so a future role addition doesn't crash the table.
+  // A OrgRole; kept loose so a future role addition doesn't crash the table.
   role: z.string(),
   status: InvitationStatusSchema,
   expiresAt: z.string(),

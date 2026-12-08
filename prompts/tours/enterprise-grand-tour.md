@@ -164,7 +164,7 @@ of the above — the org has a sponsor arm (any of the above rows) PLUS
 a host arm (RateCard + EXPERT memberships + payouts). T.10.5 / T.10.6
 / T.10.7 walk three real Hybrid shapes.
 
-### Role lenses (`MemberRole`)
+### Role lenses (`OrgRole`)
 
 | Role       | Stop | What we tour                                        |
 | ---------- | ---- | --------------------------------------------------- |
@@ -1266,7 +1266,7 @@ those two stops.
 
 # Chapter 3 — The six role lenses
 
-The enterprise layer has 6 `MemberRole` values. The dashboard chrome
+The enterprise layer has 6 `OrgRole` values. The dashboard chrome
 adapts to each: a LEARNER sees almost nothing in the org admin
 section; an OWNER sees everything; a SUPPORT role can read but can't
 write. This chapter creates one tour user per role and tours the
@@ -1290,7 +1290,7 @@ actions are gated.
 later role lens is "OWNER minus restrictions". You need to remember
 this baseline.
 
-**Coverage.** `MemberRole.OWNER`.
+**Coverage.** `OrgRole.OWNER`.
 
 **Drive.**
 
@@ -1328,7 +1328,7 @@ everything except delete the org and finalize budget moves.
 ops staff at the customer site. They run the org day-to-day; the
 OWNER (typically an exec) only signs off on contract-level changes.
 
-**Coverage.** `MemberRole.MAINTAINER`.
+**Coverage.** `OrgRole.MAINTAINER`.
 
 **Drive.**
 
@@ -1375,7 +1375,7 @@ and programs but not billing or contracts.
 org — they curate which programs apply to which members but don't
 touch the money side.
 
-**Coverage.** `MemberRole.MANAGER`.
+**Coverage.** `OrgRole.MANAGER`.
 
 **Drive.**
 
@@ -1406,7 +1406,7 @@ to know exactly how the org splits revenue with them and where their
 payouts land (SELF vs ORGANIZATION). Before the consolidation, this
 data was buried with no UI surface.
 
-**Coverage.** `MemberRole.EXPERT` + `/my-arrangement` consumer page.
+**Coverage.** `OrgRole.EXPERT` + `/my-arrangement` consumer page.
 
 **Drive.**
 
@@ -1445,7 +1445,7 @@ that's a privacy bug — the "fix it" rule (Standing Rule #3) kicks
 in immediately. The /my-program page must show ONLY the caller's
 own ProgramAssignment rows, never other members'.
 
-**Coverage.** `MemberRole.LEARNER` + `/my-program` consumer page.
+**Coverage.** `OrgRole.LEARNER` + `/my-program` consumer page.
 
 **Drive.**
 
@@ -1489,7 +1489,7 @@ It's the role we'd give to a CS rep who needs to look up "what
 happened with this customer's invoice" without being able to refund
 or void anything themselves.
 
-**Coverage.** `MemberRole.SUPPORT`.
+**Coverage.** `OrgRole.SUPPORT`.
 
 **Drive.**
 

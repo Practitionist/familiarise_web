@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import type { FundingSource, MemberRole } from "@prisma/client";
+import type { FundingSource, OrgRole } from "@prisma/client";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
@@ -73,7 +73,7 @@ interface OrgAnalytics {
   members: {
     total: number;
     active: number;
-    byRole: Array<{ role: MemberRole; count: number }>;
+    byRole: Array<{ role: OrgRole; count: number }>;
   };
   programs: {
     total: number;
@@ -101,7 +101,7 @@ interface OrgAnalytics {
   }> | null;
 }
 
-type RoleRow = { role: MemberRole; count: number };
+type RoleRow = { role: OrgRole; count: number };
 type WalletRow = NonNullable<OrgAnalytics["wallet"]>["recent"][number];
 
 const MONTH_FORMATTER = new Intl.DateTimeFormat("en-IN", {

@@ -510,7 +510,7 @@ The flat intersection type used by `OnboardingWizard.tsx` for cumulative form st
 ```typescript
 type OnboardingFormData = Omit<consultantFormFields, "role"> & // all consultant fields
   Partial<Omit<consulteeFormFields, "role">> & // optional consultee fields
-  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: UserRole };
+  Partial<Omit<orgWorkspaceFormFields, "role">> & { role: PlatformRole };
 ```
 
 This is an intersection, not a union — it has ALL possible fields. The discriminated union is only used for validation.
@@ -779,7 +779,7 @@ Runs **after** the main transaction commits, through the one submission writer i
 id             String    @id @default(cuid())
 name           String
 email          String    @unique
-role           UserRole? @default(CONSULTEE)
+role           PlatformRole? @default(CONSULTEE)
 onboardingCompleted  Boolean?  @default(false)
 timezone       String?
 dateOfBirth    DateTime?
@@ -996,7 +996,7 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 
 | Enum                           | Values                                                                            |
 | ------------------------------ | --------------------------------------------------------------------------------- |
-| `UserRole`                     | `CONSULTANT`, `CONSULTEE`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                      |
+| `PlatformRole`                 | `CONSULTANT`, `CONSULTEE`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                      |
 | `ScheduleType`                 | `WEEKLY`, `CUSTOM`                                                                |
 | `DayOfWeek`                    | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
 | `Gender`                       | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |

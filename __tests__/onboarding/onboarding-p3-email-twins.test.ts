@@ -38,7 +38,7 @@ describe("verificationDecidedSubject", () => {
 });
 
 describe("memberRoleLabel", () => {
-  it("labels every MemberRole in words, not enum caps", () => {
+  it("labels every OrgRole in words, not enum caps", () => {
     expect(memberRoleLabel("OWNER")).toBe("Owner");
     expect(memberRoleLabel("MAINTAINER")).toBe("Maintainer");
     expect(memberRoleLabel("BILLING_ADMIN")).toBe("Billing admin");
