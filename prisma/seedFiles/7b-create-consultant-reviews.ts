@@ -121,7 +121,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },
         select: {
           userId: true,
-          user: { select: { consulteeProfile: { select: { id: true } } } },
+          user: { select: { learnerProfile: { select: { id: true } } } },
         },
       },
     },
@@ -163,7 +163,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           ratingUnitId,
           consultantProfileId,
           userId: seat.userId,
-          consulteeProfileId: seat.user.consulteeProfile?.id ?? null,
+          consulteeProfileId: seat.user.learnerProfile?.id ?? null,
         });
       }
     }

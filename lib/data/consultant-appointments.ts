@@ -414,7 +414,7 @@ export async function readConsultantAppointmentsPage(
   const groupEventPayer: Prisma.PaymentWhereInput[] = [
     ...(userId ? [{ userId }] : []),
     ...(consulteeProfileId
-      ? [{ user: { consulteeProfile: { id: consulteeProfileId } } }]
+      ? [{ user: { learnerProfile: { id: consulteeProfileId } } }]
       : []),
   ];
 

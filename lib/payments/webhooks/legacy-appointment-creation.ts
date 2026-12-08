@@ -94,11 +94,11 @@ export async function createAppointmentFromWebhook(
     notes,
   } = metadata;
 
-  if (!payment.user.consulteeProfile) {
+  if (!payment.user.learnerProfile) {
     throw new Error("User profile not found for payment");
   }
 
-  const consulteeProfileId = payment.user.consulteeProfile.id;
+  const consulteeProfileId = payment.user.learnerProfile.id;
   const userId = payment.user.id;
 
   let appointment;

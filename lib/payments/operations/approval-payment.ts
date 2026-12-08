@@ -342,14 +342,14 @@ export async function createApprovalPaymentIntent(
     // BUG-D: Validate user has consultee profile (required for webhook to succeed)
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
-      include: { consulteeProfile: true },
+      include: { learnerProfile: true },
     });
 
     if (!user) {
       throw new Error("User not found");
     }
 
-    if (!user.consulteeProfile) {
+    if (!user.learnerProfile) {
       throw new Error(
         "User does not have a consultee profile. Please complete profile setup first.",
       );
@@ -360,7 +360,7 @@ export async function createApprovalPaymentIntent(
     const buyerCountry = detectBuyerCountry({ userCountry: user.country });
     // A domestic buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
     const savedState = consumerStateCodeSchema.safeParse(
-      user.consulteeProfile.billingStateCode,
+      user.learnerProfile.billingStateCode,
     );
     const consumerStateCode =
       buyerCountry === "IN" && savedState.success ? savedState.data : null;

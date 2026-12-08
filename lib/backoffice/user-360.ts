@@ -44,7 +44,7 @@ async function readProfile(userId: string) {
       consultantProfile: {
         select: { id: true, headline: true, verificationStatus: true },
       },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
       staffProfile: { select: { id: true, department: true, position: true } },
       memberships: {
         take: TAKE,

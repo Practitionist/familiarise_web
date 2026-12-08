@@ -219,12 +219,12 @@ export async function GET(request: NextRequest) {
     if (search) {
       whereClause.OR = [
         {
-          consulteeProfile: {
+          learnerProfile: {
             user: { name: { contains: search, mode: "insensitive" } },
           },
         },
         {
-          consulteeProfile: {
+          learnerProfile: {
             user: { email: { contains: search, mode: "insensitive" } },
           },
         },
@@ -236,7 +236,7 @@ export async function GET(request: NextRequest) {
       requestedAt: { requestedAt: sortOrder as "asc" | "desc" },
       status: { status: sortOrder as "asc" | "desc" },
       name: {
-        consulteeProfile: { user: { name: sortOrder as "asc" | "desc" } },
+        learnerProfile: { user: { name: sortOrder as "asc" | "desc" } },
       },
       plan: { subscriptionPlan: { title: sortOrder as "asc" | "desc" } },
     };
@@ -246,7 +246,7 @@ export async function GET(request: NextRequest) {
       prisma.trial.findMany({
         where: whereClause,
         include: {
-          consulteeProfile: {
+          learnerProfile: {
             include: {
               user: {
                 select: {
@@ -318,7 +318,7 @@ export async function GET(request: NextRequest) {
         )
           ? {
               ...trial,
-              consulteeProfile: publicRequester(trial.consulteeProfile),
+              learnerProfile: publicRequester(trial.learnerProfile),
             }
           : trial,
       );
@@ -522,7 +522,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Get consultee info for activity log
-    const consulteeProfile = await prisma.learnerProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeProfileId },
       include: {
         user: {
@@ -535,7 +535,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -563,7 +563,7 @@ export async function POST(request: NextRequest) {
       resolvedOrgId = organizationId;
     }
 
-    const consulteeUserId = consulteeProfile.user.id;
+    const consulteeUserId = learnerProfile.user.id;
     const consultantUserId = subscriptionPlan.consultantProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
     const buyerConsultantProfile = await prisma.consultantProfile.findUnique({
@@ -621,7 +621,7 @@ export async function POST(request: NextRequest) {
           : await prepareTrialScheduledNotices({
               consulteeUserId,
               consultantUserId,
-              consulteeName: consulteeProfile.user.name || "User",
+              consulteeName: learnerProfile.user.name || "User",
               consultantName:
                 subscriptionPlan.consultantProfile.user.name || "Consultant",
               planTitle: subscriptionPlan.title,

@@ -57,7 +57,7 @@ function paidSeatWhere(userId?: string) {
 /** A trial is the plan's front door: once its call is confirmed or held, the consultee reads what a subscriber does. */
 function heldTrialWhere(userId?: string) {
   return {
-    ...(userId ? { consulteeProfile: { userId } } : {}),
+    ...(userId ? { learnerProfile: { userId } } : {}),
     status: { in: TRIAL_ACCESS_STATUSES },
     appointment: { is: { deletedAt: null } },
   };

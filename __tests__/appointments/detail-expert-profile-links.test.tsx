@@ -99,7 +99,7 @@ const trialRow = (profile: ReturnType<typeof expert>) => ({
   trial: {
     id: "t_1",
     status: "COMPLETED",
-    consulteeProfile: {
+    learnerProfile: {
       id: "ce_daniel",
       userId: "u_daniel",
       user: user("u_daniel", "Daniel Brown"),

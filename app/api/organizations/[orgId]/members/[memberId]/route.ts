@@ -127,7 +127,7 @@ export async function GET(
       user: {
         select: { id: true, name: true, email: true, image: true },
       },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
       consultantProfile: { select: { id: true } },
     },
   });

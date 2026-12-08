@@ -334,7 +334,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         privacyAcceptedAt: now,
         razorpayCustomerId: null,
         consultantProfile: null,
-        consulteeProfile: {
+        learnerProfile: {
           id: "cp_1",
           aboutMe: "Learning distributed systems",
           preferredLanguage: "en",
