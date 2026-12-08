@@ -174,7 +174,7 @@ const pay = (over: Row = {}): Row => ({
 const seat = (userId: string, status: string, payment: Row | null): Row => ({
   appointmentId: "appt-1",
   userId,
-  role: "CONSULTEE",
+  role: "LEARNER",
   status,
   paymentId: payment ? `pay-${userId}` : null,
   payment,
@@ -250,7 +250,7 @@ function arrange(kind: "WEBINAR" | "CLASS", seats: Row[]) {
         appointmentType: kind,
         // Every buyer's payment is still SUCCEEDED, as it is after a leave or a refund.
         payment: seats
-          .filter((s) => s.role === "CONSULTEE")
+          .filter((s) => s.role === "LEARNER")
           .map((s) => ({ userId: s.userId })),
         participants: pick(args.select.participants.where),
       };

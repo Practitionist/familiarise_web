@@ -191,7 +191,7 @@ export async function createPlatformFeedback(
 
   // Filter to users who can submit feedback (consultees and consultants)
   const eligibleUsers = users.filter(
-    (user) => user.role === "CONSULTEE" || user.role === "CONSULTANT",
+    (user) => user.role === "LEARNER" || user.role === "CONSULTANT",
   );
 
   if (eligibleUsers.length === 0) {

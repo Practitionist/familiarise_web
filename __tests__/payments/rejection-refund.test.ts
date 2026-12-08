@@ -97,7 +97,7 @@ async function rejectAndRefund(args: {
   kind: "consultation" | "subscription";
   requestId: string;
   initiatedByUserId: string;
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "CONSULTANT" | "PLATFORM" | "LEARNER";
 }) {
   const plan = await stampRejectionRefundOwed(tx, args);
   return refundRejectedRequest({ ...args, plan });
@@ -150,7 +150,7 @@ describe("who is allowed to trigger a rejection refund", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultee-1",
-      actor: "CONSULTEE",
+      actor: "LEARNER",
     });
 
     expect(result).toBeNull();

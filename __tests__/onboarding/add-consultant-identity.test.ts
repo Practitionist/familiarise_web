@@ -12,7 +12,7 @@ describe("canAddConsultantIdentity", () => {
   it("admits an onboarded learner or org operator with no consultant profile", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTEE",
+        role: "LEARNER",
         onboardingCompleted: true,
         consultantProfileId: null,
       }),
@@ -29,7 +29,7 @@ describe("canAddConsultantIdentity", () => {
   it("refuses a user still in onboarding — the normal wizard owns them", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTEE",
+        role: "LEARNER",
         onboardingCompleted: false,
         consultantProfileId: null,
       }),

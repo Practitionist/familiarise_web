@@ -430,7 +430,7 @@ describe("the window-close pass", () => {
         appointmentParticipations: [
           {
             appointmentId: "apt-removed",
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: "CANCELLED",
             createdAt: at(-600),
           },
@@ -630,7 +630,7 @@ function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
 const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({
   appointmentParticipations: [
-    { appointmentId, role: "CONSULTEE", status: "CONFIRMED", createdAt },
+    { appointmentId, role: "LEARNER", status: "CONFIRMED", createdAt },
   ],
 });
 

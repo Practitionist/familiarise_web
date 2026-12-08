@@ -251,7 +251,7 @@ export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
   return (
     user.onboardingCompleted === true &&
     !user.consultantProfileId &&
-    (user.role === "CONSULTEE" || user.role === "ORG_WORKSPACE")
+    (user.role === "LEARNER" || user.role === "ORG_WORKSPACE")
   );
 }
 

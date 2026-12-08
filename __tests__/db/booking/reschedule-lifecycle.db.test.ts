@@ -86,7 +86,7 @@ async function paidConsultation(startsAt = hoursAhead(24 * 5)) {
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
@@ -337,7 +337,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
     );
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
@@ -438,7 +438,7 @@ describe("a release spanning two plan weeks", () => {
     });
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",

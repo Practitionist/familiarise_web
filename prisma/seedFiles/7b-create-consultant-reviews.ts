@@ -137,7 +137,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
       null;
     if (!consultantProfileId) continue;
     // The roster holds the consultant too; `appointmentRaterRole` ranks them
-    // PROVIDER, never CONSULTEE.
+    // PROVIDER, never LEARNER.
     const consultantUserId =
       a.consultation?.consultationPlan?.consultantProfile?.userId ??
       a.subscription?.subscriptionPlan?.consultantProfile?.userId ??
@@ -253,7 +253,7 @@ async function createAppointmentFeedback(held: HeldSlot[]): Promise<number> {
       comment: faker.datatype.boolean({ probability: 0.6 })
         ? faker.lorem.sentence()
         : null,
-      raterRole: "CONSULTEE" as const,
+      raterRole: "LEARNER" as const,
       ratingCause:
         rating <= 2 ? faker.helpers.arrayElement(LOW_SCORE_CAUSES) : null,
       createdAt: faker.date.between({ from: h.endsAt, to: new Date() }),

@@ -188,7 +188,7 @@ export interface OnboardingDraftSnapshot {
  *  signal for a privileged surface. */
 const DraftableRoleSchema = z.union([
   z.literal(PlatformRole.CONSULTANT),
-  z.literal(PlatformRole.CONSULTEE),
+  z.literal(PlatformRole.LEARNER),
   z.literal(PlatformRole.ORG_WORKSPACE),
 ]);
 

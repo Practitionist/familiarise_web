@@ -34,7 +34,7 @@ export type OrgQualityLevel = "occurrence" | "appointment";
 
 /**
  * The attendee-rating rows one organisation's quality signal may see, at one
- * level. #705 — CONSULTEE only, so a consultant's rating of their own session
+ * level. #705 — LEARNER only, so a consultant's rating of their own session
  * never lands in the average and an unattributed row fails closed. #1300 — and
  * only rows that still count: a moderated-away comment's rating goes with it.
  */
@@ -45,7 +45,7 @@ export function orgQualitySignalWhere(
   return {
     deletedAt: null,
     organizationId,
-    raterRole: "CONSULTEE" as const,
+    raterRole: "LEARNER" as const,
     excludedFromAggregateAt: null,
     appointmentOccurrenceId: level === "occurrence" ? { not: null } : null,
   };

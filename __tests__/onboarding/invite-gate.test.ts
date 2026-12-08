@@ -5,7 +5,7 @@
 /**
  * One onboarding gate for invitees: accept refuses a not-yet-onboarded user
  * (every role) with a link to the gate; once the gate has run, the default
- * CONSULTEE row with no profile passes `requireOnboarded`, and a new EXPERT
+ * LEARNER row with no profile passes `requireOnboarded`, and a new EXPERT
  * invitee can reach add mode. Org members never land in the B2C wizard.
  */
 
@@ -83,7 +83,7 @@ function sessionUser(overrides: Record<string, unknown> = {}) {
     email: EMAIL,
     emailVerified: true,
     name: "New Person",
-    role: "CONSULTEE",
+    role: "LEARNER",
     banned: false,
     onboardingCompleted: false,
     consultantProfileId: null,

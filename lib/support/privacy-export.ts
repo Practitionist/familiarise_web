@@ -33,7 +33,7 @@ const order = [{ createdAt: "asc" as const }, { id: "asc" as const }];
  * Internal staff notes, operator identities and chat content are excluded.
  */
 export async function readSupportExport(userId: string) {
-  const access = await visibleCaseAccess({ userId, role: "CONSULTEE" });
+  const access = await visibleCaseAccess({ userId, role: "LEARNER" });
   const cases = await readAllPages((cursor) =>
     prisma.supportCase.findMany({
       where: {

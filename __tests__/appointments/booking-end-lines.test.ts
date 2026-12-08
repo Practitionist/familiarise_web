@@ -57,11 +57,11 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
       source: "DIRECT_CHECKOUT",
       names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC", now: NOW },
   );
 
-const closedHold = (viewer: "CONSULTEE" | "CONSULTANT") =>
+const closedHold = (viewer: "LEARNER" | "CONSULTANT") =>
   bookingStatus(
     {
       kind: "CONSULTATION",
@@ -76,7 +76,7 @@ const closedHold = (viewer: "CONSULTEE" | "CONSULTANT") =>
 
 describe("a hold closed by Request again", () => {
   it("says so on the header, and the expert side names the learner by role in both places", () => {
-    expect(closedHold("CONSULTEE").line).toBe(
+    expect(closedHold("LEARNER").line).toBe(
       "You closed this payment link and requested again.",
     );
     expect(closedHold("CONSULTANT").line).toBe(

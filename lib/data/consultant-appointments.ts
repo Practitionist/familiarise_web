@@ -422,7 +422,7 @@ export async function readConsultantAppointmentsPage(
     // Live buyer seats gate the host's Timings action on a webinar or class.
     _count: {
       select: {
-        participants: { where: { ...liveParticipant(), role: "CONSULTEE" } },
+        participants: { where: { ...liveParticipant(), role: "LEARNER" } },
         // A session parked for ops: the row reads "Waiting on a decision".
         ...PARKED_SESSIONS_COUNT,
       },

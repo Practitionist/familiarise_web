@@ -93,7 +93,7 @@ describe("the refund step on a ₹0 booking", () => {
         holdExpiresAt: null,
         names: { payer: "Rachel", consultant: "Ethan" },
       } as BookingPresentationInput,
-      "CONSULTEE",
+      "LEARNER",
       { viewerZone: "UTC", now: NOW },
     ).timeline.filter((e) => e.kind === "refund-completed");
 

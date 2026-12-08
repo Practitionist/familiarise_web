@@ -103,7 +103,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
     },

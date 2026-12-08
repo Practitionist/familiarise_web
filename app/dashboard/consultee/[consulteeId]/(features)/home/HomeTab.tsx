@@ -142,12 +142,12 @@ function awaitingLabel(reason: NeedsActionReason | null): string {
     case "PAY_NOW":
       return bookingStatus(
         { kind: "CONSULTATION", status: "APPROVED_PENDING_PAYMENT" },
-        "CONSULTEE",
+        "LEARNER",
       ).label;
     case "PENDING_APPROVAL":
       return bookingStatus(
         { kind: "CONSULTATION", status: "PENDING" },
-        "CONSULTEE",
+        "LEARNER",
       ).label;
     default:
       return noSessionLabel(reason);

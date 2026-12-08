@@ -3,7 +3,7 @@
  */
 
 // The learner arm of material access and the erasure predicate share one seat
-// rule: a live CONSULTEE row. A host's own row or a collaborator's old row
+// rule: a live LEARNER row. A host's own row or a collaborator's old row
 // passes neither; the owner and an accepted co-host read through the host arm.
 import type { Prisma } from "@prisma/client";
 
@@ -56,8 +56,8 @@ const rows: Record<string, Participant> = {
     role: "COLLABORATOR",
     status: "ATTENDED",
   },
-  learner: { userId: "learner", role: "CONSULTEE", status: "CONFIRMED" },
-  heldLearner: { userId: "held", role: "CONSULTEE", status: "HELD" },
+  learner: { userId: "learner", role: "LEARNER", status: "CONFIRMED" },
+  heldLearner: { userId: "held", role: "LEARNER", status: "HELD" },
 };
 
 describe("the learner seat rule", () => {

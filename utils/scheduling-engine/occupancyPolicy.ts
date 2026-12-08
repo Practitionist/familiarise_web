@@ -372,7 +372,7 @@ export function seatHoldingParticipant(
 ): Prisma.AppointmentParticipantWhereInput {
   return {
     ...liveParticipant(),
-    role: "CONSULTEE",
+    role: "LEARNER",
     NOT: buildDeadSeatFilter(now),
   };
 }

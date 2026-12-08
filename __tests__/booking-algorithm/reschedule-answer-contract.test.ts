@@ -29,10 +29,10 @@ const proposal = (initiatorRole: RescheduleSide, times = 1) => ({
 
 describe("reschedule answers: what each viewer may send", () => {
   it.each([
-    ["learner", "CONSULTEE", "CONSULTANT", ["accept", "decline"]],
+    ["learner", "LEARNER", "CONSULTANT", ["accept", "decline"]],
     ["expert", "CONSULTANT", "CONSULTANT", ["withdraw"]],
-    ["expert", "CONSULTANT", "CONSULTEE", ["accept", "decline"]],
-    ["learner", "CONSULTEE", "CONSULTEE", ["withdraw"]],
+    ["expert", "CONSULTANT", "LEARNER", ["accept", "decline"]],
+    ["learner", "LEARNER", "LEARNER", ["withdraw"]],
     ["operator", null, "CONSULTANT", []],
   ] as const)(
     "%s (%s) on a %s proposal may send %j",
@@ -60,7 +60,7 @@ describe("reschedule answers: what each viewer may send", () => {
   it("a preference-only proposal can be declined, not accepted; a suspended member sends nothing", () => {
     const input = {
       viewerId: "learner",
-      viewerSide: "CONSULTEE" as const,
+      viewerSide: "LEARNER" as const,
       proposal: proposal("CONSULTANT", 0),
     };
     expect(rescheduleAnswersFor(input)).toEqual(["decline"]);

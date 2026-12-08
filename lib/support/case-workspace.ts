@@ -117,7 +117,7 @@ export async function readCaseBooking(
       _count: { select: PARKED_SESSIONS_COUNT },
       // The requester's own seat: a removed or departed attendee's booking is not the event's.
       participants: {
-        where: { userId: requester.id, role: "CONSULTEE" },
+        where: { userId: requester.id, role: "LEARNER" },
         select: { status: true },
         take: 1,
       },

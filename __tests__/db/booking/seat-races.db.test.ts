@@ -236,7 +236,7 @@ async function heldOrConfirmedSeats(appointmentId: string): Promise<number> {
   return prisma.appointmentParticipant.count({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED"] },
     },
   });
@@ -506,7 +506,7 @@ describe("rejoining a free seat", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CANCELLED",
         paymentId: payment.id,
       },

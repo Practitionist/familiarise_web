@@ -60,7 +60,7 @@ async function lapsedRequest() {
       },
     },
   );
-  sessionUser.current = { id: consultee.userId, role: "CONSULTEE" };
+  sessionUser.current = { id: consultee.userId, role: "LEARNER" };
   return request;
 }
 
@@ -233,7 +233,7 @@ describe("the status poll after a payment lands past its hold", () => {
     const request = await lapsedRequest();
     sessionUser.current = {
       id: (await seedConsultee()).userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
     };
 
     const { status, body } = await poll(request.payment!.paymentIntent);

@@ -89,7 +89,7 @@ async function paidConsultation(
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",

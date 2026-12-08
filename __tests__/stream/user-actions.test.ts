@@ -172,7 +172,7 @@ describe("User Actions", () => {
         name: null,
         email: "noname@example.com",
         image: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
       };
 
       mockUserCache.isUserSynced.mockReturnValue(false);
@@ -214,7 +214,7 @@ describe("User Actions", () => {
           name: "User 2",
           email: "u2@test.com",
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       ];
 
@@ -338,7 +338,7 @@ describe("User Actions", () => {
           name: "Bob",
           email: "bob@test.com",
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
           consultantProfileId: null,
           learnerProfileId: "ce-1",
         },
@@ -390,7 +390,7 @@ describe("User Actions", () => {
           name: "Zara",
           email: "zara@test.com",
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
           consultantProfileId: null,
           learnerProfileId: "ce-1",
         },

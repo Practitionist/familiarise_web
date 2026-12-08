@@ -153,7 +153,7 @@ export async function handleWebinarCheckout(
     await recordParticipants(
       tx,
       appointment.id,
-      [{ userId, role: "CONSULTEE" }],
+      [{ userId, role: "LEARNER" }],
       {
         holdStartedAt: heldAt,
         status: _skipPayment ? "CONFIRMED" : "HELD",

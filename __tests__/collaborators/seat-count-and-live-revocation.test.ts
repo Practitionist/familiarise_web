@@ -77,8 +77,8 @@ describe("learner seat counts and live-room revocation", () => {
     jest.clearAllMocks();
   });
 
-  describe("learner seat count exclusion (role: CONSULTEE vs COLLABORATOR)", () => {
-    it("filters appointment participant counts strictly to role CONSULTEE", async () => {
+  describe("learner seat count exclusion (role: LEARNER vs COLLABORATOR)", () => {
+    it("filters appointment participant counts strictly to role LEARNER", async () => {
       (prisma.consultationPlan.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.mentorshipPlan.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.webinarPlan.findMany as jest.Mock)
@@ -130,7 +130,7 @@ describe("learner seat counts and live-room revocation", () => {
                 _count: {
                   select: {
                     participants: {
-                      where: expect.objectContaining({ role: "CONSULTEE" }),
+                      where: expect.objectContaining({ role: "LEARNER" }),
                     },
                   },
                 },

@@ -56,7 +56,7 @@ import {
 
 export type { HistoryEdgeInput, OpenRescheduleInput };
 
-export type Viewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN";
+export type Viewer = "CONSULTANT" | "LEARNER" | "ORG_ADMIN";
 
 // The tones moved to lib/ui/tone.ts (#1527); re-exported so importers keep working.
 export { TONE_CLASS, type Tone } from "@/lib/ui/tone";
@@ -550,7 +550,7 @@ function deriveMoney(
 ): MoneyState {
   const c = input.names.consultant;
   const p = input.names.payer;
-  const you = viewer === "CONSULTEE";
+  const you = viewer === "LEARNER";
   const paid = input.payments.find((x) => x.paymentStatus === "SUCCEEDED");
   const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
   // A gateway order that existed can still capture late, and that capture is
@@ -784,7 +784,7 @@ function deriveNext(
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
       (move.by === "REQUESTER" && viewer === "CONSULTANT") ||
-      (move.by === "CONSULTANT" && viewer === "CONSULTEE");
+      (move.by === "CONSULTANT" && viewer === "LEARNER");
     return counterparty
       ? {
           kind: "RESPOND_TO_MOVE",
@@ -820,7 +820,7 @@ function deriveNext(
       return { kind: "JOIN", label: "Join" };
     return none;
   }
-  if (viewer === "CONSULTEE") {
+  if (viewer === "LEARNER") {
     if (booking === "AWAITING_PAYMENT" && moneyState.state === "DUE") {
       const pending = input.payments.find((x) => x.paymentStatus === "PENDING");
       let amount = "";
@@ -889,7 +889,7 @@ function lapsedTimelineEvent(
     at: toDateOrNull(again.createdAt),
     actor: p,
     label:
-      viewer === "CONSULTEE" ? "You requested again" : `${p} requested again`,
+      viewer === "LEARNER" ? "You requested again" : `${p} requested again`,
     done: true,
   };
 }
@@ -907,7 +907,7 @@ function deriveTimeline(
   const c = input.names.consultant;
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
-  const payer = me(p, viewer === "CONSULTEE");
+  const payer = me(p, viewer === "LEARNER");
   const consultant = me(c, viewer === "CONSULTANT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
@@ -917,7 +917,7 @@ function deriveTimeline(
   const requested: TimelineEvent = {
     at: requestedAt,
     actor: p,
-    label: viewer === "CONSULTEE" ? "Requested (you)" : `Requested by ${p}`,
+    label: viewer === "LEARNER" ? "Requested (you)" : `Requested by ${p}`,
     done: true,
   };
   // "Approved" only when the history shows the expert approving a request.
@@ -990,7 +990,7 @@ function deriveTimeline(
   // A trial or a pay-first checkout is booked by the learner: no request, no approval.
   const booked: TimelineEvent = {
     ...requested,
-    label: viewer === "CONSULTEE" ? "Booked (you)" : `Booked by ${p}`,
+    label: viewer === "LEARNER" ? "Booked (you)" : `Booked by ${p}`,
   };
   const payFirst =
     normalizeStatus(input.appointmentType) === "TRIAL" ||

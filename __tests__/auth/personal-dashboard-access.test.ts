@@ -39,7 +39,7 @@ beforeEach(() => mockGetSession.mockReset());
 
 describe("requirePersonalProfileAccess", () => {
   it("lets a learner open their own consultee profile", async () => {
-    session({ role: "CONSULTEE", learnerProfileId: "ce1" });
+    session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
@@ -70,7 +70,7 @@ describe("requirePersonalProfileAccess", () => {
   });
 
   it("sends a non-owner back to the dashboard router", async () => {
-    session({ role: "CONSULTEE", learnerProfileId: "ce1" });
+    session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
       requirePersonalProfileAccess("consultee", "ce2"),
     ).rejects.toThrow("REDIRECT /dashboard");
@@ -91,7 +91,7 @@ describe("requirePersonalProfileAccess", () => {
   });
 
   it("refuses a banned session even for the owner", async () => {
-    session({ role: "CONSULTEE", learnerProfileId: "ce1", banned: true });
+    session({ role: "LEARNER", learnerProfileId: "ce1", banned: true });
     await expect(
       requirePersonalProfileAccess("consultee", "ce1"),
     ).rejects.toThrow("REDIRECT /auth/signin");

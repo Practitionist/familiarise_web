@@ -191,7 +191,7 @@ export function documentRowData(args: {
     fileUrl: getDocumentViewerUrl(id),
     storagePath: args.storagePath,
     description: args.description,
-    uploadedByRole: byExpert ? ("CONSULTANT" as const) : ("CONSULTEE" as const),
+    uploadedByRole: byExpert ? ("CONSULTANT" as const) : ("LEARNER" as const),
     responseToDocumentId: args.parentDocumentId,
     rootDocumentId: args.rootDocumentId,
     versionNo: args.versionNo,
@@ -284,7 +284,7 @@ export async function commitDocumentUpload(args: {
               appointmentId,
               parentDocumentId,
               uploadedByRole:
-                party.role === "expert" ? "CONSULTANT" : "CONSULTEE",
+                party.role === "expert" ? "CONSULTANT" : "LEARNER",
             });
             const document = await tx.appointmentDocument.create({
               data: documentRowData({

@@ -14,7 +14,7 @@ const DAY = 86_400_000;
 const EXPERT = "u-expert";
 const LEARNER = "u-learner";
 
-const proposal = (initiatorRole: "CONSULTANT" | "CONSULTEE") => ({
+const proposal = (initiatorRole: "CONSULTANT" | "LEARNER") => ({
   id: "rr-1",
   status: "PENDING_REVIEW",
   reason: null,
@@ -54,7 +54,7 @@ const consultation = {
   consultationPlan: plan,
   requestedBy: { user: { id: LEARNER, name: "Charlotte", image: null } },
 };
-const appointment = (initiatorRole: "CONSULTANT" | "CONSULTEE") => ({
+const appointment = (initiatorRole: "CONSULTANT" | "LEARNER") => ({
   id: "appt-1",
   organizationId: null,
   occurrences: [released],
@@ -70,7 +70,7 @@ const appointment = (initiatorRole: "CONSULTANT" | "CONSULTEE") => ({
   rescheduleRequests: [proposal(initiatorRole)],
 });
 
-const learnerRow = (by: "CONSULTANT" | "CONSULTEE", viewerId?: string) =>
+const learnerRow = (by: "CONSULTANT" | "LEARNER", viewerId?: string) =>
   mapConsulteeEvents(
     {
       consultations: [{ ...consultation, appointment: appointment(by) }],
@@ -80,7 +80,7 @@ const learnerRow = (by: "CONSULTANT" | "CONSULTEE", viewerId?: string) =>
     viewerId,
   )[0];
 
-const expertRow = (by: "CONSULTANT" | "CONSULTEE", viewerUserId?: string) =>
+const expertRow = (by: "CONSULTANT" | "LEARNER", viewerUserId?: string) =>
   mapConsultantAppointments(
     {
       consultantId: "cp-1",
@@ -98,7 +98,7 @@ const expertRow = (by: "CONSULTANT" | "CONSULTEE", viewerUserId?: string) =>
 
 describe("a pending move is filed by who answers next", () => {
   it("the learner's own move waits on the expert", () => {
-    expect(learnerRow("CONSULTEE", LEARNER)).toMatchObject({
+    expect(learnerRow("LEARNER", LEARNER)).toMatchObject({
       bucket: "waiting",
     });
   });
@@ -117,7 +117,7 @@ describe("a pending move is filed by who answers next", () => {
   });
 
   it("the learner's move needs the expert, to answer it", () => {
-    expect(expertRow("CONSULTEE", EXPERT)).toMatchObject({
+    expect(expertRow("LEARNER", EXPERT)).toMatchObject({
       bucket: "needsAction",
       needsActionReason: "ANSWER_MOVE",
     });

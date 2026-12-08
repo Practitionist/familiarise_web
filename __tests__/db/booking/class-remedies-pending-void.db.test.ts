@@ -74,7 +74,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: SHAPE.sessions,

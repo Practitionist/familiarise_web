@@ -55,7 +55,7 @@ const buySeat = async (tx: Tx) => {
   await recordParticipants(
     tx,
     APPOINTMENT,
-    [{ userId: BUYER, role: "CONSULTEE" }],
+    [{ userId: BUYER, role: "LEARNER" }],
     { status: "HELD", organizationId: "payer-org" },
   );
   await linkParticipantsToPayment(tx, APPOINTMENT, "pay-new", BUYER);
@@ -74,7 +74,7 @@ describe("a former collaborator buys a seat", () => {
       expect(event.buyerRows()).toEqual([
         expect.objectContaining({
           id: "staff-row",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
           paymentId: "pay-new",
           organizationId: "payer-org",
@@ -118,7 +118,7 @@ describe("a former collaborator buys a seat", () => {
     await recordParticipants(
       tx,
       APPOINTMENT,
-      [{ userId: BUYER, role: "CONSULTEE" }],
+      [{ userId: BUYER, role: "LEARNER" }],
       {
         status: "CONFIRMED",
         seatRegistration: { actorUserId: BUYER, reviveReason: "registered" },
@@ -128,7 +128,7 @@ describe("a former collaborator buys a seat", () => {
     expect(event.buyerRows()).toEqual([
       expect.objectContaining({
         id: "staff-row",
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
       }),
     ]);

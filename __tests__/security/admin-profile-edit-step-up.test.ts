@@ -105,7 +105,7 @@ it("audits a fresh admin edit in the same transaction as the write", async () =>
 
 it("lets the owner edit their own profile on an old session, unaudited", async () => {
   caller.current = {
-    user: { id: "u-learner", role: "CONSULTEE" },
+    user: { id: "u-learner", role: "LEARNER" },
     session: { createdAt: STALE },
   };
   const res = await call("PATCH", { workExperiences: [] });

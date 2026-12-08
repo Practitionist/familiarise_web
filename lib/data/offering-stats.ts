@@ -100,7 +100,7 @@ const SEAT_COUNTS = {
   select: {
     _count: {
       select: {
-        participants: { where: { ...liveParticipant(), role: "CONSULTEE" } },
+        participants: { where: { ...liveParticipant(), role: "LEARNER" } },
       },
     },
   },

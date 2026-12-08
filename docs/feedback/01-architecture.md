@@ -24,7 +24,7 @@ Eligibility is `heldOccurrence(userId)` from `lib/reviews.ts`, the same predicat
 
 The `POST` authorizes any participant, so without a role column a consultant's rating of their own session was indistinguishable from an attendee's and landed in the organisation's quality average. `appointmentRaterRole(userId, detail)` in `lib/data/appointment-detail.ts` decides which side the caller is on, and `PROVIDER` wins a tie: a consultant who is somehow also on the attendee list must not be counted as an attendee, because their CSAT would then be a rating of their own work. A caller who is neither is refused with a 403.
 
-`raterRole` is nullable and never backfilled. Rows written before the column cannot be attributed, and asserting `CONSULTEE` over them would re-admit exactly the self-ratings being excluded. Every aggregate therefore filters _on_ `CONSULTEE` rather than excluding `PROVIDER`, so a row of unknown provenance fails closed. The same call is made for `ConsultantReview.track`, where a legacy row contributes to neither published score.
+`raterRole` is nullable and never backfilled. Rows written before the column cannot be attributed, and asserting `LEARNER` over them would re-admit exactly the self-ratings being excluded. Every aggregate therefore filters _on_ `LEARNER` rather than excluding `PROVIDER`, so a row of unknown provenance fails closed. The same call is made for `ConsultantReview.track`, where a legacy row contributes to neither published score.
 
 Staff can read a rating and must not be able to author one. Read access is never write access, and the role derivation is what enforces it: platform staff are not participants, so they have no `raterRole`.
 

@@ -67,7 +67,7 @@ const openSeatIntents = (appointmentId: string, userId: string) =>
 const seatStatus = async (appointmentId: string, userId: string) =>
   (
     await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
+      where: { appointmentId, userId, role: "LEARNER" },
       select: { status: true },
     })
   ).status;

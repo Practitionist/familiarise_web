@@ -29,7 +29,7 @@ type Occ = {
 };
 
 type Request = {
-  initiatorRole: "CONSULTEE" | "CONSULTANT";
+  initiatorRole: "LEARNER" | "CONSULTANT";
   status: string;
   createdAt: Date;
   releasedSessions: { ordinal: number; startsAt: string }[] | null;
@@ -62,7 +62,7 @@ function move(
 ): Request {
   const createdAt = new Date(Date.now() - 12 * 24 * HOUR);
   return {
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     status: "ACCEPTED",
     createdAt,
     releasedSessions: [

@@ -47,7 +47,7 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
     { trial: { learnerProfile: { userId } } },
     {
       participants: {
-        some: { userId, role: "CONSULTEE", status: { in: [...ENTITLED_SEAT] } },
+        some: { userId, role: "LEARNER", status: { in: [...ENTITLED_SEAT] } },
       },
     },
   ];

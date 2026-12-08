@@ -25,7 +25,7 @@ import {
 
 const PAGE_SIZE = 20; // the route's fixed page size
 
-const ROLE_OPTIONS = ["CONSULTANT", "CONSULTEE", "STAFF", "ADMIN"].map(
+const ROLE_OPTIONS = ["CONSULTANT", "LEARNER", "STAFF", "ADMIN"].map(
   (value) => ({ value, label: userRoleLabel(value) }),
 );
 

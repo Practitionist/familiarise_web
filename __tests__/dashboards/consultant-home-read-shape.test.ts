@@ -141,7 +141,7 @@ describe("consultant Home read shape", () => {
       reason: null,
       // Live against the real clock: a lapsed move is no longer open.
       expiresAt: new Date(Date.now() + 2 * 86_400_000),
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "u-learner",
       proposedTimes: [
         {

@@ -14,7 +14,7 @@ This document describes the booking system as it is on `dev` today, then marks w
 ## 1. End-to-end pipeline
 
 ```text
- EXPERT SIDE                                   CONSULTEE SIDE
+ EXPERT SIDE                                   LEARNER SIDE
  ───────────                                   ──────────────
  Publish availability                          Explore expert page
   ├ Weekly rows (local clock + IANA zone)            │

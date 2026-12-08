@@ -49,9 +49,9 @@ export async function getPlatformTotals(
     prisma.user.count({
       where: { role: PlatformRole.CONSULTANT, onboardingCompleted: true },
     }),
-    prisma.user.count({ where: { role: PlatformRole.CONSULTEE } }),
+    prisma.user.count({ where: { role: PlatformRole.LEARNER } }),
     prisma.user.count({
-      where: { role: PlatformRole.CONSULTEE, onboardingCompleted: true },
+      where: { role: PlatformRole.LEARNER, onboardingCompleted: true },
     }),
     prisma.user.count({ where: { role: PlatformRole.STAFF } }),
     prisma.appointment.count(),

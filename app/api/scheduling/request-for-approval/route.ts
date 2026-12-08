@@ -466,7 +466,7 @@ export async function POST(req: NextRequest) {
       `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
       `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
 
-    // DISTRIBUTED LOCKS: serialize on the CONSULTEE first, then the slot
+    // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
     // atoms. Order matters: direct checkout takes consultee → slot atoms
     // (lib/payments/checkout/orchestrate.ts), so this route must use the same
     // order — the reverse would let a checkout holding the consultee lock
@@ -782,7 +782,7 @@ export async function POST(req: NextRequest) {
                     userId: consultationPlan.consultantProfile.user.id,
                     role: "CONSULTANT",
                   },
-                  { userId: session.user.id, role: "CONSULTEE" },
+                  { userId: session.user.id, role: "LEARNER" },
                 ],
                 { organizationId: organizationId ?? null, status: "HELD" },
               );

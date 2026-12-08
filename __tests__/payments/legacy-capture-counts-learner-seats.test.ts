@@ -39,7 +39,7 @@ function eventWorld() {
   const participants = memTable(
     [
       seat("host-user", "CONSULTANT"),
-      seat("learner-user", "CONSULTEE"),
+      seat("learner-user", "LEARNER"),
       seat("collaborator-user", "COLLABORATOR"),
     ],
     "seat",
@@ -101,9 +101,7 @@ describe("a recovery capture counts learner seats only", () => {
       expect(appointment).toMatchObject({ id: "apt-1" });
       expect(
         world.participants.rows.filter((row) => row.userId === BUYER),
-      ).toEqual([
-        expect.objectContaining({ role: "CONSULTEE", status: "HELD" }),
-      ]);
+      ).toEqual([expect.objectContaining({ role: "LEARNER", status: "HELD" })]);
     },
   );
 });

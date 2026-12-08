@@ -69,7 +69,7 @@ export function toLibraryThread(
       id: v.id,
       versionNo: v.versionNo,
       originalName: v.originalName,
-      uploadedByRole: v.by === "learner" ? "CONSULTEE" : "CONSULTANT",
+      uploadedByRole: v.by === "learner" ? "LEARNER" : "CONSULTANT",
       uploadedBy: nameOf(v.by),
       isExpertReply: v.label === "Expert reply",
       reviewStatus: versionStatus(v),

@@ -54,7 +54,7 @@ export function resolveDashboardLanding(
   // Consumer identities: the onboarding role's home, then any personal facet,
   // then the highest-ranked org (deterministic across logins).
   let roleHome: string | null = null;
-  if (user.role === "CONSULTEE" && user.learnerProfileId) {
+  if (user.role === "LEARNER" && user.learnerProfileId) {
     roleHome = `/dashboard/consultee/${user.learnerProfileId}/home`;
   } else if (user.role === "CONSULTANT" && user.consultantProfileId) {
     roleHome = `/dashboard/consultant/${user.consultantProfileId}/home`;

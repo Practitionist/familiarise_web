@@ -45,9 +45,9 @@ const sorted = (set: ReadonlySet<string>) => [...set].sort();
 
 describe("receivableSwitches", () => {
   it.each([
-    ["CONSULTEE", false, PERSONAL],
+    ["LEARNER", false, PERSONAL],
     ["CONSULTANT", false, PERSONAL],
-    ["CONSULTEE", true, [...PERSONAL, ...ORG]],
+    ["LEARNER", true, [...PERSONAL, ...ORG]],
     ["ORG_WORKSPACE", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     ["ADMIN", false, Object.values(EMAIL_CATEGORY_COLUMN)],
@@ -64,14 +64,14 @@ describe("receivableSwitches", () => {
     ).toBe(true);
     expect(
       showsQuietHours({
-        role: "CONSULTEE",
+        role: "LEARNER",
         consultantProfileId: "cp1",
         hasOrgMembership: false,
       }),
     ).toBe(true);
-    expect(
-      showsQuietHours({ role: "CONSULTEE", hasOrgMembership: false }),
-    ).toBe(false);
+    expect(showsQuietHours({ role: "LEARNER", hasOrgMembership: false })).toBe(
+      false,
+    );
     expect(showsQuietHours({ role: "ADMIN", hasOrgMembership: true })).toBe(
       false,
     );
@@ -124,7 +124,7 @@ describe("alwaysSentNotices", () => {
   });
 
   it("a learner sees no expert, reviewer or co-hosting notices", () => {
-    const list = text({ role: "CONSULTEE", hasOrgMembership: false });
+    const list = text({ role: "LEARNER", hasOrgMembership: false });
     expect(list).toContain("Account and security notices");
     expect(list).toContain("moderation decisions");
     expect(list).toContain("Changes someone else makes to your booking:");

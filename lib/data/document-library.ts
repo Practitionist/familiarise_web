@@ -112,19 +112,19 @@ const STATUS_PREFILTER: Record<
   (role: DocumentPartyRole) => Prisma.AppointmentDocumentWhereInput
 > = {
   "your-turn": (role) => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: {
       in: role === "expert" ? ["PENDING", "IN_REVIEW"] : ["NEEDS_REVISION"],
     },
   }),
   waiting: (role) => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: {
       in: role === "expert" ? ["NEEDS_REVISION"] : ["PENDING", "IN_REVIEW"],
     },
   }),
   done: () => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: { in: ["APPROVED", "REJECTED"] },
   }),
   shared: () => ({ uploadedByRole: "CONSULTANT", rootDocumentId: null }),

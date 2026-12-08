@@ -242,7 +242,7 @@ export async function createAppointmentDocuments(): Promise<void> {
           reviewNotes,
           reviewedAt,
           reviewedById: reviewedBy,
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           versionNo: 1,
           appointmentId: appointment.id,
           uploadedAt: faker.date.recent({ days: 30 }),

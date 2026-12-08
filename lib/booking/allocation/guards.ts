@@ -132,7 +132,7 @@ export async function assertGroupEventUnsoldInTx(
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
       ...liveParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,
