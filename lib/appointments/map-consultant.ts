@@ -39,7 +39,7 @@ export interface ConsultantTrialLike {
   status: string;
   /** When a paid trial's held time releases unpaid. */
   paymentDueAt?: Date | string | null;
-  consulteeProfile: {
+  learnerProfile: {
     id: string;
     user: { id: string; name: string; image: string | null };
   };
@@ -113,7 +113,7 @@ type AppointmentWithTrial = TAppointment & {
     id?: string;
     status?: string | null;
     subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
@@ -183,7 +183,7 @@ function eventFacts(
     case "TRIAL":
       return {
         title: appt.trial?.subscriptionPlan?.title ?? "Trial",
-        counterpart: person(appt.trial?.consulteeProfile?.user),
+        counterpart: person(appt.trial?.learnerProfile?.user),
         status: normalizeStatus(appt.trial?.status?.toString()),
       };
     default:
@@ -436,7 +436,7 @@ function mapTrial(
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
     title: t.subscriptionPlan.title,
-    counterpart: person(t.consulteeProfile.user),
+    counterpart: person(t.learnerProfile.user),
     status,
     ...deriveBucket(
       { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },

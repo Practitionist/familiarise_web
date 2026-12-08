@@ -33,7 +33,7 @@ export async function resolveCheckoutTaxContext(params: {
     where: { id: params.userId },
     select: {
       country: true,
-      consulteeProfile: { select: { billingStateCode: true } },
+      learnerProfile: { select: { billingStateCode: true } },
     },
   });
 
@@ -49,6 +49,6 @@ export async function resolveCheckoutTaxContext(params: {
     isInternational,
     exportZeroRated: isInternational && hasValidPlatformLut(),
     gstRegistered,
-    billingStateCode: userRecord?.consulteeProfile?.billingStateCode ?? null,
+    billingStateCode: userRecord?.learnerProfile?.billingStateCode ?? null,
   };
 }

@@ -548,7 +548,7 @@ export async function syncAllUserChannels() {
   const users = await prisma.user.findMany({
     where: {
       OR: [
-        { consulteeProfile: { isNot: null } },
+        { learnerProfile: { isNot: null } },
         { consultantProfile: { isNot: null } },
       ],
     },

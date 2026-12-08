@@ -24,7 +24,7 @@ const profileIncludes = {
       totalMenteesHelped: true,
     },
   },
-  consulteeProfile: {
+  learnerProfile: {
     select: {
       id: true,
       aboutMe: true,

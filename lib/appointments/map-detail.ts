@@ -75,7 +75,7 @@ function eventOf(appointment: TDetailAppointment): {
       ),
       consultantProfileId:
         trial.subscriptionPlan?.consultantProfile?.id ?? null,
-      consultee: person(trial.consulteeProfile?.user, "Unknown User"),
+      consultee: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
     };

@@ -57,7 +57,7 @@ const BOOKING_SELECT = {
   trial: {
     select: {
       status: true,
-      consulteeProfile: { select: { user: { select: { name: true } } } },
+      learnerProfile: { select: { user: { select: { name: true } } } },
       subscriptionPlan: {
         select: {
           title: true,
@@ -176,7 +176,7 @@ export async function readCaseBooking(
   const learner =
     a.consultation?.requestedBy.user?.name ??
     a.subscription?.requestedBy.user?.name ??
-    a.trial?.consulteeProfile.user?.name ??
+    a.trial?.learnerProfile.user?.name ??
     (a.class || a.webinar ? requesterName : null);
   return {
     appointmentId: a.id,

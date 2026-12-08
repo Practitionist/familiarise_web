@@ -250,7 +250,7 @@ prismaMockRef.paymentLeg.updateMany = mockedLegUpdate;
 
 function freshState(): State {
   return {
-    user: { id: CUID, consulteeProfile: { id: "consultee-1" } },
+    user: { id: CUID, learnerProfile: { id: "consultee-1" } },
     consultationPlan: {
       title: "Career Clarity",
       pricePaise: 500_000,
@@ -892,7 +892,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "IN",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     const result = await createApprovalPaymentIntent(mintParams());
@@ -918,7 +918,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "GB",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     await createApprovalPaymentIntent(mintParams());
@@ -1003,7 +1003,7 @@ describe("the approval mint snapshots the buyer's saved GST state", () => {
   const buyer = (country: string, billingStateCode: string | null) => ({
     id: CUID,
     country,
-    consulteeProfile: { id: "consultee-1", billingStateCode },
+    learnerProfile: { id: "consultee-1", billingStateCode },
   });
 
   it.each([

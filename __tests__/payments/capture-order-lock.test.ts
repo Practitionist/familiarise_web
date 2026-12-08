@@ -35,7 +35,7 @@ const pendingRow = {
   userId: "u1",
   appointmentId: null,
   appointment: null,
-  user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+  user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,

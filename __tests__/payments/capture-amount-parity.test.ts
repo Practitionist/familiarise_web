@@ -198,7 +198,7 @@ beforeEach(() => {
     userId: "u1",
     currency: "INR",
     appointmentId: "appt1",
-    user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+    user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
   });
 });
 
@@ -310,7 +310,7 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     refundBookingPayment.mockResolvedValue({ rail: "GATEWAY" });
 
@@ -350,7 +350,7 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
 
     await handlePaymentSuccess("order1", { appointmentType: "CONSULTATION" });
@@ -459,7 +459,7 @@ describe("#1582 B-P1-02 — in-tx system events ride the transaction client", ()
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     // The CAS on EXPIRED misses: another writer moved the row first.
     paymentUpdateMany.mockResolvedValue({ count: 0 });
@@ -497,7 +497,7 @@ describe("a capture rejected for its amount opens no group room", () => {
       description: null,
       refundOwedKey: null,
       refunds: [],
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     };
     paymentFindUnique.mockResolvedValue(payment);
     // Both writers land on the one row the seat links to, as Postgres would.

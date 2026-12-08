@@ -29,7 +29,7 @@ export function userRoleLabel(role: string | null | undefined): string {
  * Priority order:
  *   orgWorkspaceProfile  → /dashboard/org-workspace/:id/home
  *   consultantProfile → /dashboard/consultant/:id/home
- *   consulteeProfile  → /dashboard/consultee/:id/home
+ *   learnerProfile  → /dashboard/consultee/:id/home
  *   (none)            → null
  *
  * Operator identity wins over consumer identity so an org-owner who

@@ -16,14 +16,14 @@ jest.mock("../../lib/prisma", () => ({
     user: {
       findUnique: jest.fn(async () => ({
         consultantProfile: null,
-        consulteeProfile: { id: "cp-l" },
+        learnerProfile: { id: "cp-l" },
       })),
       findMany: jest.fn(async () => [
         {
           id: "u-host",
           name: "Ananya Anderson",
           consultantProfile: { id: "host" },
-          consulteeProfile: null,
+          learnerProfile: null,
         },
       ]),
     },
@@ -476,7 +476,7 @@ describe("co-host playback scope", () => {
       .mockResolvedValue([]);
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       consultantProfile: { id: "host" },
-      consulteeProfile: { id: "cp-l" },
+      learnerProfile: { id: "cp-l" },
     });
 
     const webinarBooking = {
@@ -556,7 +556,7 @@ describe("the recordings list's 1:1 previews", () => {
     (prisma.appointment.findFirst as jest.Mock).mockReset();
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       consultantProfile: null,
-      consulteeProfile: { id: "cp-l" },
+      learnerProfile: { id: "cp-l" },
     });
     (prisma.appointment.findMany as jest.Mock).mockImplementation(
       async (args: { distinct?: unknown; select: Record<string, unknown> }) =>

@@ -75,7 +75,7 @@ export interface TrialPayLinkSubject {
   pendingPaymentUrl: string | null;
   paymentDueAt: Date | null;
   subscriptionPlanId: string;
-  consulteeProfile: { userId: string };
+  learnerProfile: { userId: string };
   appointment: {
     id: string;
     occurrences: { startsAt: Date; endsAt: Date }[];
@@ -138,7 +138,7 @@ export async function remintTrialPayLink(
       const live = await prisma.payment.findFirst({
         where: {
           appointmentId,
-          userId: trial.consulteeProfile.userId,
+          userId: trial.learnerProfile.userId,
           paymentGateway: PaymentGateway.RAZORPAY,
           paymentStatus: PaymentStatus.PENDING,
           deletedAt: null,
@@ -155,7 +155,7 @@ export async function remintTrialPayLink(
             checkoutUrl: live.paymentIntent,
           }
         : await createApprovalPaymentIntent({
-            userId: trial.consulteeProfile.userId,
+            userId: trial.learnerProfile.userId,
             appointmentType: "TRIAL",
             trialId: trial.id,
             appointmentId,

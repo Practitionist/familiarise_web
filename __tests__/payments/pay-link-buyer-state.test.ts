@@ -54,7 +54,7 @@ function pendingOrder(extra: Record<string, unknown> = {}) {
     paymentStatus: "PENDING",
     buyerCountry: "IN",
     consumerStateCode: null,
-    user: { consulteeProfile: { billingStateCode: null } },
+    user: { learnerProfile: { billingStateCode: null } },
     ...extra,
   };
 }
