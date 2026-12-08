@@ -8291,7 +8291,7 @@ model NotificationOutbox {
   id             String                 @id @default(cuid())
   workflowId     String
   kind           NotificationOutboxKind
-  // #1654 — subscriber ids.
+  // Subscriber ids.
   recipients     String[]
   payload        Json
   // #1654 — Novu's dedupe key, derived at stage time so a re-drained row cannot ring twice.
