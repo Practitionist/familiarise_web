@@ -223,6 +223,10 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
   keeps a PO whose `validUntil` is on or after `istCalendarDay(now)`, and
   `isPastCalendarDay` does the same for a certification's expiry: valid until
   31 December draws at 17:30 IST that day and lapses at 00:00 IST on 1 January.
+- **"Today" is the IST date** wherever a person or a form sees it: the 18+
+  gate (`ageInYears`), the default dates of the PO and contract dialogs
+  (`istDateKey()`). A plan's weeks are cut in its own `schedulingTimezone`
+  (`countWeeks`), which defaults to `Asia/Kolkata`.
 - **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
   `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
   server.

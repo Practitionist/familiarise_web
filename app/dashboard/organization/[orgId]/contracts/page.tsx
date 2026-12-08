@@ -38,6 +38,7 @@ import {
 } from "@/lib/labels/org-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { istDateKey } from "@/lib/compliance/ist-period";
 import {
   Card,
   CardContent,
@@ -674,7 +675,7 @@ function CreateContractDialog({
 }>) {
   const queryClient = useQueryClient();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateKey();
   const [effectiveFrom, setEffectiveFrom] = useState(today);
   const [effectiveTo, setEffectiveTo] = useState("");
   const [paymentTermsDays, setPaymentTermsDays] = useState("60");
@@ -849,7 +850,7 @@ function SupersedeContractDialog({
   const queryClient = useQueryClient();
   const isLicense = contract.billingAccount?.fundingSource === "LICENSE";
   const termsApply = paymentTermsApply(contract.billingAccount?.fundingSource);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateKey();
 
   const [reason, setReason] = useState<"AMENDMENT" | "RENEWAL">("AMENDMENT");
   const [effectiveFrom, setEffectiveFrom] = useState(today);
@@ -889,7 +890,7 @@ function SupersedeContractDialog({
     if (!open) return;
     const current = contractRef.current;
     setReason("AMENDMENT");
-    setEffectiveFrom(new Date().toISOString().slice(0, 10));
+    setEffectiveFrom(istDateKey());
     setEffectiveTo(current.effectiveTo ? current.effectiveTo.slice(0, 10) : "");
     setPaymentTermsDays(String(current.paymentTermsDays));
     setAutoRenew(current.autoRenew);
