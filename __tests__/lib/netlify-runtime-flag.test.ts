@@ -27,8 +27,10 @@ it("detects Netlify from the inlined NETLIFY or the runtime SITE_ID, both litera
   expect(host).toMatch(/process\.env\.SITE_ID\b/);
 });
 
-it("lib/prisma.ts keys its Netlify behaviour on onNetlify()", () => {
-  expect(read("lib/prisma.ts")).toMatch(/onNetlify\(\)/);
+it("the pool contract keys Netlify on onNetlify() and Vercel on the literal VERCEL", () => {
+  const poolSize = read("lib/db/pool-size.ts");
+  expect(poolSize).toMatch(/onNetlify\(\)/);
+  expect(poolSize).toMatch(/process\.env\.VERCEL === "1"/);
 });
 
 it("lib/cron/with-cron-lock.ts gives every host the same lease, with no host test", () => {
