@@ -26,7 +26,7 @@ model User {
   address             String?
   onlineStatus        Boolean      @default(false)
   timezone            String?
-  onboardingCompleted Boolean? @default(false)
+  onboardingCompleted Boolean?     @default(false)
   role                PlatformRole @default(LEARNER)
 
   // New fields for enhanced user profile
@@ -826,7 +826,7 @@ model AppointmentFeedback {
 }
 
 enum AppointmentFeedbackRole {
-  LEARNER @map("CONSULTEE")
+  LEARNER  @map("CONSULTEE")
   PROVIDER
 }
 
@@ -5106,7 +5106,7 @@ model AppointmentParticipant {
 
 enum ParticipantRole {
   CONSULTANT
-  LEARNER @map("CONSULTEE")
+  LEARNER      @map("CONSULTEE")
   COLLABORATOR
 }
 
@@ -5365,7 +5365,7 @@ model RescheduleProposedTime {
 }
 
 enum RescheduleInitiatorRole {
-  LEARNER @map("CONSULTEE")
+  LEARNER    @map("CONSULTEE")
   CONSULTANT
   OPERATOR
 }
@@ -5510,7 +5510,7 @@ enum DocumentReviewStatus {
 }
 
 enum DocumentUploadRole {
-  LEARNER @map("CONSULTEE")
+  LEARNER    @map("CONSULTEE")
   CONSULTANT
 }
 
@@ -7865,7 +7865,7 @@ enum PlanEmailSupport {
 
 enum PlatformRole {
   CONSULTANT
-  LEARNER @map("CONSULTEE")
+  LEARNER       @map("CONSULTEE")
   ADMIN
   STAFF
   ORG_WORKSPACE // Enterprise org operator — manages orgs, no booking/consulting
