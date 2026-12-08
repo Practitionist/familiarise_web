@@ -89,8 +89,8 @@ jest.mock("../../lib/prisma", () => {
         update: jest.fn(async () => ({})),
       },
       membership: { findMany: jest.fn(async () => []) },
-      consultantPayout: zero,
-      consultantEarnings: zero,
+      expertPayout: zero,
+      expertEarnings: zero,
       dispute: zero,
       organizationInvoice: zero,
       // The learner's own bookings name the requester; the hosted ones name the plan or the expert.
@@ -109,7 +109,7 @@ jest.mock("../../lib/prisma", () => {
           "consultantProfileId" in where ? hosted.trials : live.trials,
         ),
       },
-      consultantProfile: {
+      expertProfile: {
         findFirst: jest.fn(async () =>
           hosted.profile ? { id: "expert-profile" } : null,
         ),

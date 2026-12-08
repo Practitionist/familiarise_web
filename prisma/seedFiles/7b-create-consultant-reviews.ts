@@ -192,7 +192,7 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
       ? faker.date.between({ from: createdAt, to: new Date() })
       : null;
 
-    const review = await prisma.consultantReview.create({
+    const review = await prisma.expertReview.create({
       data: {
         rating,
         reviewDescription: faker.lorem.paragraph(),
@@ -217,7 +217,7 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
     });
 
     if (edited && review.editedAt) {
-      await prisma.consultantReviewRevision.create({
+      await prisma.expertReviewRevision.create({
         data: {
           reviewId: review.id,
           revisionNo: 1,
@@ -276,7 +276,7 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   const held = (await loadHeldSlots(now)).filter((h) =>
     seedProfileIds.includes(h.consultantProfileId),
   );
-  await prisma.consultantReview.deleteMany({
+  await prisma.expertReview.deleteMany({
     where: { consultantProfileId: { in: seedProfileIds } },
   });
   // Also by appointment: a row with a NULL consultantProfileId still holds the (appointment, occurrence, user) unique.
@@ -297,7 +297,7 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   );
 
   const result = await recomputeAllConsultantRatings({ now });
-  const published = await prisma.consultantProfile.count({
+  const published = await prisma.expertProfile.count({
     where: {
       OR: [
         { publishedRatingOneToOne: { not: null } },

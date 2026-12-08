@@ -66,7 +66,7 @@ export async function extendRetimeLeave(
  * fixed number of queries: one over every seat, one per attendee who also hosts.
  */
 export async function attendeeClashes(
-  db: Pick<Tx, "appointment" | "appointmentParticipant" | "consultantProfile">,
+  db: Pick<Tx, "appointment" | "appointmentParticipant" | "expertProfile">,
   appointmentId: string,
   userIds: readonly string[],
   window: { startsAt: Date; endsAt: Date },
@@ -99,7 +99,7 @@ export async function attendeeClashes(
       select: { userId: true },
       distinct: ["userId"],
     }),
-    db.consultantProfile.findMany({
+    db.expertProfile.findMany({
       where: { userId: { in: [...userIds] } },
       select: { id: true, userId: true },
     }),

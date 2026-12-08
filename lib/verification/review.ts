@@ -193,7 +193,7 @@ export async function reviewVerificationTx(
       "Pick a reason for every document you mark invalid so the applicant knows what to fix",
     );
   }
-  const verification = await tx.consultantProfileVerification.findUnique({
+  const verification = await tx.expertProfileVerification.findUnique({
     where: { id: input.verificationId },
     select: {
       status: true,
@@ -223,7 +223,7 @@ export async function reviewVerificationTx(
   // decision but not asked again.
   const allowedFrom: ("PENDING" | "NEEDS_INFO")[] =
     input.status === "NEEDS_INFO" ? ["PENDING"] : ["PENDING", "NEEDS_INFO"];
-  const decided = await tx.consultantProfileVerification.updateMany({
+  const decided = await tx.expertProfileVerification.updateMany({
     where: { id: input.verificationId, status: { in: allowedFrom } },
     data: {
       status: input.status,
@@ -250,7 +250,7 @@ export async function reviewVerificationTx(
   );
 
   const profileStatus = PROFILE_STATUS_FOR_DECISION[input.status];
-  await tx.consultantProfile.update({
+  await tx.expertProfile.update({
     where: { id: verification.consultantProfileId },
     data: {
       verificationStatus: profileStatus,

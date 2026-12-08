@@ -88,7 +88,7 @@ function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
         .fn()
         .mockResolvedValue(overrides.alreadyPosted ? { id: "ltx-1" } : null),
     },
-    consultantPayout: {
+    expertPayout: {
       findUnique: jest
         .fn()
         .mockResolvedValue(
@@ -204,7 +204,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       reason: "r",
       refundId: "dispute:disp_1",
     });
-    const update = tx.consultantPayout.update;
+    const update = tx.expertPayout.update;
     expect(update).toHaveBeenCalledTimes(1);
     const arg = update.mock.calls[0][0];
     expect(arg.where).toEqual({ id: "cpay-1" });
@@ -226,7 +226,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       reason: "r",
       refundId: "dispute:disp_2",
     });
-    const arg = tx.consultantPayout.update.mock.calls[0][0];
+    const arg = tx.expertPayout.update.mock.calls[0][0];
     expect(arg.data.clawbackAmountPaise).toEqual({ increment: 1_000 });
     expect(arg.data.clawbackInitiatedAt).toBeUndefined();
   });
@@ -242,7 +242,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       refundId: "dispute:disp_1",
     });
     expect(res.clawbackPosted).toBe(false);
-    expect(tx.consultantPayout.update).not.toHaveBeenCalled();
+    expect(tx.expertPayout.update).not.toHaveBeenCalled();
     expect(mockedPost).not.toHaveBeenCalled();
   });
 });

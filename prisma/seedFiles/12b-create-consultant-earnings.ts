@@ -173,7 +173,7 @@ export async function createConsultantEarnings(): Promise<void> {
       });
 
       await prisma.$transaction(async (tx) => {
-        await tx.consultantEarnings.create({
+        await tx.expertEarnings.create({
           data: {
             consultantProfileId,
             paymentId: payment.id,
@@ -218,7 +218,7 @@ export async function createConsultantEarnings(): Promise<void> {
   console.log(`  Created: ${created}`);
   console.log(`  Skipped: ${skipped}`);
 
-  const statusSummary = await prisma.consultantEarnings.groupBy({
+  const statusSummary = await prisma.expertEarnings.groupBy({
     by: ["status"],
     _count: true,
     _sum: {

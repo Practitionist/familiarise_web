@@ -32,7 +32,7 @@ jest.mock("../../lib/prisma", () => ({
     // The allocator counts what the event already holds to record how it was scheduled.
     appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
@@ -185,7 +185,7 @@ const mockTx = {
     findUnique: jest.fn(),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },

@@ -32,7 +32,7 @@ const tx = {
   referralCode: { updateMany: jest.fn(), findUnique: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn(), findUnique: jest.fn() },
   platformFeeSchedule: { findFirst: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn(), updateMany: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn(), updateMany: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
   payment: {
     updateMany: jest.fn(),
@@ -144,7 +144,7 @@ describe("take rate", () => {
   };
 
   it("charges the own-link rate and stamps the bps on the Payment", async () => {
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+    tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
     const fee = await settleB2cPlatformFeePaise(T, payment, "cp-1", 150_000, {
       allowWaiver: true,
     });
@@ -156,13 +156,13 @@ describe("take rate", () => {
   });
 
   it("spends a live waiver by CAS and charges 0", async () => {
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
-    tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 1 });
+    tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+    tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 1 });
     const fee = await settleB2cPlatformFeePaise(T, payment, "cp-1", 150_000, {
       allowWaiver: true,
     });
     expect(fee).toBe(0);
-    expect(tx.consultantFeeWaiver.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertFeeWaiver.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: "w-1",
         sessionsRemaining: { gt: 0 },

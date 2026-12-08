@@ -95,7 +95,7 @@ function chatDb(appointment: Record<string, unknown> | null) {
         { userId: "u-host" },
       ]),
     },
-    consultantProfile: {
+    expertProfile: {
       findMany: jest.fn(async () => [
         { id: "cp-host", user: { id: "u-host" } },
         { id: "cp-presenter", user: { id: "u-presenter" } },

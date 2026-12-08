@@ -4,7 +4,7 @@ import {
   AdminProfile,
   BudgetPreference,
   CareerStage,
-  ConsultantProfile,
+  ExpertProfile,
   ConsultantVerificationStatus,
   LearnerProfile,
   Gender,
@@ -51,7 +51,7 @@ const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
-  consultantProfile?: ConsultantProfile | null;
+  consultantProfile?: ExpertProfile | null;
   learnerProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;

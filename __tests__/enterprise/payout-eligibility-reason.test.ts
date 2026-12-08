@@ -12,9 +12,9 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: { aggregate: jest.fn() },
+    expertEarnings: { aggregate: jest.fn() },
     payoutAccount: { findFirst: jest.fn() },
-    consultantTaxInfo: { findUnique: jest.fn() },
+    expertTaxInfo: { findUnique: jest.fn() },
   },
 }));
 jest.mock("../../lib/feature-flags", () => ({
@@ -156,9 +156,9 @@ describe("Y2-1 payoutEligibilityReason", () => {
   });
 
   it("checkPayoutEligibility relays the reason and null when eligible", async () => {
-    const aggregate = prisma.consultantEarnings.aggregate as jest.Mock;
+    const aggregate = prisma.expertEarnings.aggregate as jest.Mock;
     const findFirst = prisma.payoutAccount.findFirst as jest.Mock;
-    const findUnique = prisma.consultantTaxInfo.findUnique as jest.Mock;
+    const findUnique = prisma.expertTaxInfo.findUnique as jest.Mock;
     aggregate.mockResolvedValue({
       _sum: {
         consultantSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),

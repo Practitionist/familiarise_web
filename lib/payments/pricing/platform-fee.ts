@@ -61,7 +61,7 @@ export function feeBpsForSource(
 export function liveFeeWaiverWhere(
   consultantProfileId: string,
   now: Date,
-): Prisma.ConsultantFeeWaiverWhereInput {
+): Prisma.ExpertFeeWaiverWhereInput {
   return {
     consultantProfileId,
     sessionsRemaining: { gt: 0 },
@@ -110,13 +110,13 @@ export async function consumeFeeWaiver(
   now: Date = new Date(),
 ): Promise<boolean> {
   const live = liveFeeWaiverWhere(consultantProfileId, now);
-  const waiver = await tx.consultantFeeWaiver.findFirst({
+  const waiver = await tx.expertFeeWaiver.findFirst({
     where: live,
     orderBy: { expiresAt: "asc" },
     select: { id: true },
   });
   if (!waiver || (await carriesPromo(tx, paymentId))) return false;
-  const claimed = await tx.consultantFeeWaiver.updateMany({
+  const claimed = await tx.expertFeeWaiver.updateMany({
     where: { id: waiver.id, ...live },
     data: { sessionsRemaining: { decrement: 1 } },
   });

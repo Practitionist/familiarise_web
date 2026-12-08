@@ -43,7 +43,7 @@ const tx = {
   organizationEarnings: {
     updateMany: (...a: unknown[]) => orgEarningsUpdateMany(...a),
   },
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: (...a: unknown[]) => consultantEarningsUpdateMany(...a),
   },
   platformIncident: { findMany: jest.fn(async () => []) },

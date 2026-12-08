@@ -936,7 +936,7 @@ async function retryUnpaidSalesEnding(
 
   let profile;
   try {
-    profile = await prisma.consultantProfile.findUnique({
+    profile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: publicProfileFacts,
     });

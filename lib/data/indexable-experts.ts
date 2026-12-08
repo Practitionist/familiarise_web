@@ -5,7 +5,7 @@ const MAX_EXPERTS = 5_000;
 
 /** Verified, not erased: the same gate the public profile page applies. */
 export async function listIndexableExpertIds(): Promise<string[]> {
-  const rows = await prisma.consultantProfile.findMany({
+  const rows = await prisma.expertProfile.findMany({
     where: { verificationStatus: "VERIFIED", deletedAt: null },
     select: { id: true },
     orderBy: { createdAt: "desc" },

@@ -45,7 +45,7 @@ it.each(["ORG", "CONSULTANT"] as const)(
       organizationPayout: {
         findMany: jest.fn(async () => [{ id: "payout-1" }]),
       },
-      consultantPayout: { findMany: jest.fn(async () => [{ id: "payout-1" }]) },
+      expertPayout: { findMany: jest.fn(async () => [{ id: "payout-1" }]) },
     });
     expect(
       await staleClawbackFindings(

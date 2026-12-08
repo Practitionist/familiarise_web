@@ -101,7 +101,7 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 
 /** A whole published week, so checkout's coverage check passes for any future hour. */
 async function publishEveryHour(host: SeededHost) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });

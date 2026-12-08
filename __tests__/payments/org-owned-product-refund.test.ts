@@ -119,7 +119,7 @@ function txStub() {
       findUnique: jest.fn(async () => payment),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -131,7 +131,7 @@ function txStub() {
       findUnique: jest.fn().mockResolvedValue(null),
     },
     organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-    consultantPayout: { update: jest.fn().mockResolvedValue({}) },
+    expertPayout: { update: jest.fn().mockResolvedValue({}) },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
     consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -190,7 +190,7 @@ describe("a full refund of an organisation's product sale", () => {
       where: { id: "oe-1" },
       data: expect.objectContaining({ refundedAmountPaise: ORG_SHARE }),
     });
-    expect(tx.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertEarnings.updateMany).not.toHaveBeenCalled();
 
     expect(mockPostLedgerTxn.mock.calls[0][1]).toEqual(
       expect.objectContaining({

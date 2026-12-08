@@ -124,7 +124,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
 
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
 export async function seedLateJoinClass(host: SeededHost, price: number) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED" },
   });

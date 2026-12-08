@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => ({
       create: (...args: unknown[]) => mockCreate(...args),
     },
     user: { findUnique: jest.fn(async () => ({ id: "target" })) },
-    consultantReview: {
+    expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
     membership: { findFirst: (...args: unknown[]) => mockMembership(...args) },

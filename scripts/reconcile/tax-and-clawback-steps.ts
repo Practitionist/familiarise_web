@@ -363,7 +363,7 @@ async function dropLapsedRecoveries(
   };
   const lapsed =
     rail === "CONSULTANT"
-      ? await db.consultantPayout.findMany({ where, select: { id: true } })
+      ? await db.expertPayout.findMany({ where, select: { id: true } })
       : await db.organizationPayout.findMany({
           where,
           select: { id: true },

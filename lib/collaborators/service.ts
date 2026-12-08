@@ -221,7 +221,7 @@ async function readStanding(
   db: PrismaLike,
   consultantProfileId: string,
 ): Promise<Standing> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       deletedAt: true,

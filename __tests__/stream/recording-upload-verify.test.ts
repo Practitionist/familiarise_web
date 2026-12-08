@@ -176,7 +176,7 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: (a: never) => tx.multipartUpload.updateMany(a),
     },
     appointmentOccurrence: { findMany: async () => state.rows },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
     mentorship: { findUnique: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
       events.push("tx:begin");

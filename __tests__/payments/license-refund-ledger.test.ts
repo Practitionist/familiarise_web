@@ -163,7 +163,7 @@ function txStub() {
     // the pre-read). Keep the surface complete so this suite fails on an
     // assertion rather than on `updateMany is not a function`.
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -174,7 +174,7 @@ function txStub() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-    consultantPayout: { update: jest.fn().mockResolvedValue({}) },
+    expertPayout: { update: jest.fn().mockResolvedValue({}) },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
     // #1365 — the B2C sibling mint probes both of these and no-ops when the
@@ -347,8 +347,8 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
       }),
     });
     // The payout's own counter moves with the journal, by the same net figure.
-    expect(tx.consultantPayout.update).toHaveBeenCalledTimes(1);
-    expect(tx.consultantPayout.update).toHaveBeenCalledWith({
+    expect(tx.expertPayout.update).toHaveBeenCalledTimes(1);
+    expect(tx.expertPayout.update).toHaveBeenCalledWith({
       where: { id: "cpo-1" },
       data: {
         clawbackAmountPaise: { increment: 630_000 },

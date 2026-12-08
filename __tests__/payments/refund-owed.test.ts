@@ -215,7 +215,7 @@ const mockDb = {
     }),
   },
   // One tenured payee waiting on the stamp (no new-expert days).
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findMany: jest.fn(async () => [{ consultantProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
@@ -1248,7 +1248,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
       refundOwedAt: longAgo(),
     });
     await retryAutoRefunds();
-    expect(mockDb.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",

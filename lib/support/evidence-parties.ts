@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
-type DeliveringDb = Pick<Tx, "appointment" | "consultantProfile">;
+type DeliveringDb = Pick<Tx, "appointment" | "expertProfile">;
 
 /** A payment that makes its payer and host organization parties to a booking. */
 export const CAPTURED_PAYMENT_WHERE = {
@@ -82,7 +82,7 @@ export async function deliveringPartiesByAppointment(
     ].filter((profileId): profileId is string => Boolean(profileId));
   const allProfileIds = [...new Set(bookings.flatMap(profileIdsOf))];
   const profiles = allProfileIds.length
-    ? await db.consultantProfile.findMany({
+    ? await db.expertProfile.findMany({
         where: { id: { in: allProfileIds }, deletedAt: null },
         select: { id: true, user: { select: { id: true } } },
       })

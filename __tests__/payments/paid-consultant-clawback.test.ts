@@ -44,7 +44,7 @@ beforeEach(() => jest.clearAllMocks());
 
 it("adds the clawback to the payout row and stamps when it began", async () => {
   const update = jest.fn(async (_a: unknown) => ({}));
-  const tx = { consultantPayout: { update } } as unknown as Tx;
+  const tx = { expertPayout: { update } } as unknown as Tx;
 
   await expect(applyPaidConsultantClawbacks(tx, owed(), input)).resolves.toBe(
     true,

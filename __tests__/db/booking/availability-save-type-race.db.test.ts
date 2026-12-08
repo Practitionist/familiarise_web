@@ -59,7 +59,7 @@ async function save(
 it("refuses a Weekly save whose type read predates a committed switch to Custom", async () => {
   const host = await seedHost();
   sessionUser.current = { id: host.userId };
-  const { domainId } = await prisma.consultantProfile.findUniqueOrThrow({
+  const { domainId } = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: host.consultantProfileId },
     select: { domainId: true },
   });
@@ -105,7 +105,7 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
     status: 409,
     body: expect.objectContaining({ code: "SCHEDULE_SWITCH_CONFLICT" }),
   });
-  const profile = await prisma.consultantProfile.findUniqueOrThrow({
+  const profile = await prisma.expertProfile.findUniqueOrThrow({
     where: { id: host.consultantProfileId },
     select: {
       scheduleType: true,

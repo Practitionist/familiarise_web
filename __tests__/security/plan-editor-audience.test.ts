@@ -15,7 +15,7 @@ jest.mock("react", () => ({
 
 const mockEditorDb = {
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -87,7 +87,7 @@ function seedPlan(organizationId: string | null = null) {
             organization: organizationId ? { status: "ACTIVE" } : null,
           },
   );
-  mockEditorDb.consultantProfile.findFirst.mockImplementation(
+  mockEditorDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );

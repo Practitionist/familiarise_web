@@ -33,7 +33,7 @@ import {
   type ConsultationSearchParams,
 } from "@/schemas/checkout";
 
-import type { ConsultantProfile, ConsultationPlan } from "@prisma/client";
+import type { ExpertProfile, ConsultationPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
@@ -52,7 +52,7 @@ import {
 // pricePaise arrives as number: extended client + JSON serialization
 type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile: ConsultantProfile & {
+  consultantProfile: ExpertProfile & {
     user: {
       id: string;
       name: string;

@@ -130,7 +130,7 @@ export class UnbookedProductSaleError extends Error {
  * Sequential, never Promise.all on tx: one connection serves the transaction.
  */
 async function saleIsBooked(tx: Tx, paymentId: string): Promise<boolean> {
-  const consultantRow = await tx.consultantEarnings.findFirst({
+  const consultantRow = await tx.expertEarnings.findFirst({
     where: { paymentId },
     select: { id: true },
   });

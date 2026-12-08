@@ -55,7 +55,7 @@ async function promoCapFor(
   consultantProfileId: string,
   listPaise: number,
 ): Promise<number> {
-  const consultant = await prisma.consultantProfile.findUnique({
+  const consultant = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: { id: true, userId: true },
   });

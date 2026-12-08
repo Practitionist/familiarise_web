@@ -40,7 +40,7 @@ export interface HeldEarnings {
 async function holdableEarningIds(tx: Tx, paymentId: string) {
   const where = { paymentId, status: { in: CASE_HOLDABLE } };
   const [consultant, org] = [
-    await tx.consultantEarnings.findMany({ where, select: { id: true } }),
+    await tx.expertEarnings.findMany({ where, select: { id: true } }),
     await tx.organizationEarnings.findMany({ where, select: { id: true } }),
   ];
   return {
@@ -81,7 +81,7 @@ export async function holdPaymentForCase(
 ): Promise<HeldEarnings & { cancelledPayoutIds: string[] }> {
   const sending = { status: "PROCESSING" as const };
   const inFlight =
-    (await tx.consultantEarnings.findFirst({
+    (await tx.expertEarnings.findFirst({
       where: { paymentId: input.paymentId, payout: sending },
       select: { id: true },
     })) ??
@@ -100,7 +100,7 @@ export async function holdPaymentForCase(
     "Cancelled: linked payment is held for a support case",
   );
   const stillBatched =
-    (await tx.consultantEarnings.findFirst({
+    (await tx.expertEarnings.findFirst({
       where: { paymentId: input.paymentId, status: EarningStatus.BATCHED },
       select: { id: true },
     })) ??

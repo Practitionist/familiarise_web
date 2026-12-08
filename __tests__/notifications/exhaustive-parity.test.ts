@@ -684,7 +684,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         session: {
           deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
         },
-        consultantReview: {
+        expertReview: {
           findUnique: jest.fn().mockResolvedValue(null),
           deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         },
@@ -694,7 +694,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         moderationAction: {
           count: jest.fn().mockResolvedValue(1),
         },
-        consultantProfile: {
+        expertProfile: {
           updateMany: jest.fn().mockResolvedValue({ count: 0 }),
           updateManyAndReturn: jest.fn().mockResolvedValue([]),
         },

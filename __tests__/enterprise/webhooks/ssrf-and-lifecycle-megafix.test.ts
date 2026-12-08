@@ -384,7 +384,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-      consultantProfile: {
+      expertProfile: {
         ...zeroCount(),
         findFirst: jest.fn().mockResolvedValue(null),
       },
