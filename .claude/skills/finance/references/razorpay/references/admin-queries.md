@@ -6,10 +6,9 @@ Read-only SQL queries against this repository's Prisma/PostgreSQL schema (`prism
 
 ## 1. PostgreSQL / Prisma Diagnostic Queries (Read-Only)
 
-All money columns in Postgres are stored in **integer paise (`BigInt`)** (`amount`, `originalAmount`, `taxAmount`, `amountPaise`, `expertSharePaise`, etc.). Divide by `100.0` for display in `₹`.
+All money columns in Postgres are stored in **integer paise (`BigInt`)** (`amount`, `originalAmount`, `taxAmount`, `amountPaise`, `consultantSharePaise`, etc.). Divide by `100.0` for display in `₹`.
 
 ### 1.1 Recent Payments & Gateway Identifiers
-
 ```sql
 SELECT
   id,
@@ -29,7 +28,6 @@ LIMIT 25;
 ```
 
 ### 1.2 Stuck or Deferred Razorpay Webhook Events
-
 ```sql
 SELECT
   "eventId",
@@ -47,7 +45,6 @@ LIMIT 50;
 ```
 
 ### 1.3 Pending / Placeholder / Uncascaded Refunds
-
 ```sql
 SELECT
   r.id,
@@ -68,7 +65,6 @@ ORDER BY r."updatedAt" ASC;
 ```
 
 ### 1.4 Active Disputes Approaching Response Deadline (`respond_by`)
-
 ```sql
 SELECT
   d.id,
@@ -87,7 +83,6 @@ ORDER BY d."dueBy" ASC NULLS LAST;
 ```
 
 ### 1.5 Consultant & Organization Payouts In Flight
-
 ```sql
 SELECT
   'CONSULTANT'          AS payee_type,
@@ -122,7 +117,6 @@ ORDER BY "updatedAt" ASC;
 ```
 
 ### 1.6 Double-Entry Ledger Balance Sanity Check (`SUM(DEBIT) = SUM(CREDIT)`)
-
 ```sql
 SELECT
   lt.id,
