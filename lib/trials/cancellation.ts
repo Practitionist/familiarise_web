@@ -125,6 +125,8 @@ export async function softCancelTrialAppointmentInTx(
  * settled (or when a 0% policy tier owes no refund), so retained earnings on
  * a late cancel do not stay parked with `holdUntil: null` forever while
  * ensuring a failed or pending refund never releases earnings prematurely.
+ * A throw leaves them unstamped: a caller that already cleared the refund
+ * marker must keep a durable report, as `retry-auto-refunds` does.
  */
 export async function stampTrialEarningsOnCancel(
   tx: {
