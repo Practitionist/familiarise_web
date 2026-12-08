@@ -180,7 +180,7 @@ it("lists a live booking or seat a refund made outside the app covered in full",
   expect(await refundedPaise(toppedUp.payment.id)).toBe(PRICE_PAISE);
   expect(items.find((i) => i.id === full.payment.id)).toMatchObject({
     state:
-      "Database tier consultee was refunded ₹500.00 in full outside the app for Database tier consultation, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
+      "Database tier learner was refunded ₹500.00 in full outside the app for Database tier consultation, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
     links: [
       { label: "Booking", path: `appointments?open=${full.appointmentId}` },
       { label: "Payment", path: `payments/${full.payment.id}` },
@@ -191,7 +191,7 @@ it("lists a live booking or seat a refund made outside the app covered in full",
     ],
   });
   expect(items.find((i) => i.id === toppedUp.payment.id)?.state).toBe(
-    "Database tier consultee was refunded ₹500.00 in full for Database tier consultation, ₹300.00 of it outside the app, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
+    "Database tier learner was refunded ₹500.00 in full for Database tier consultation, ₹300.00 of it outside the app, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
   );
   expect(items.find((i) => i.id === seat.payment.id)?.state).toMatch(
     /, and their seat is still confirmed\. If the seat should end, ask the host to remove them; no further refund is due\.$/,
