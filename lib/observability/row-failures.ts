@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
-import { recordSystemEventsTx } from "@/lib/enterprise/system-events";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import {
+  emitSystemEventsTelemetry,
+  insertSystemEventsTx,
+  type SystemEventTxRow,
+} from "@/lib/enterprise/system-events";
 import {
   BATCH_KINDS_EXTRA,
   BUDGET_ADMITTED_TAG,
@@ -14,7 +18,7 @@ import {
 } from "@/lib/observability/report";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 
-/** How long a row's failure is remembered once Sentry accepted its page. */
+/** How long a row's failure is remembered once Sentry accepted its page; an unaccepted one never lapses. */
 export const ROW_FAILURE_MEMORY_MS = 30 * 24 * 60 * 60 * 1000;
 /** How long a claimed, unconfirmed page belongs to its sender; after it, any run may page it. */
 export const ROW_FAILURE_CLAIM_LEASE_MS = 5 * 60 * 1000;
@@ -120,7 +124,31 @@ type Claim = {
   findings: Finding[];
   correlationIds: string[];
   repeatFailures: number;
+  /** The pending rows inserted, for their telemetry once the claim commits. */
+  inserted: SystemEventTxRow[];
 };
+
+/** The job's pending reports whose claim lapsed: due for a page by any run. */
+function dueReportWhere(job: string, now: number) {
+  return {
+    category: PENDING,
+    correlationId: { startsWith: `standing:${job}:row-failure:` },
+    createdAt: { lt: new Date(now - ROW_FAILURE_CLAIM_LEASE_MS) },
+  };
+}
+
+/** True when the job holds a report Sentry has not accepted whose claim lapsed; the idle probes count it as work. */
+export async function hasDueRowFailureReport(
+  db: PrismaLike,
+  job: string,
+  now: Date,
+): Promise<boolean> {
+  const row = await db.systemEvent.findFirst({
+    where: dueReportWhere(job, now.getTime()),
+    select: { id: true },
+  });
+  return row !== null;
+}
 
 /**
  * Claims, under one advisory lock per job, every finding of this run not
@@ -137,11 +165,14 @@ function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const known = await tx.systemEvent.findMany({
       where: {
-        createdAt: {
-          gte: new Date(claimedAt.getTime() - ROW_FAILURE_MEMORY_MS),
-        },
         OR: [
-          { category: SENT, correlationId: { in: [...run.keys()] } },
+          {
+            category: SENT,
+            correlationId: { in: [...run.keys()] },
+            createdAt: {
+              gte: new Date(claimedAt.getTime() - ROW_FAILURE_MEMORY_MS),
+            },
+          },
           {
             category: PENDING,
             correlationId: { startsWith: `standing:${job}:row-failure:` },
@@ -168,56 +199,58 @@ function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
     );
 
     const claimed = new Map<string, Finding>();
-    const reclaim: string[] = [];
-    const insert: Array<[string, Finding]> = [];
+    /** Lapsed pending rows to take over, by row id. */
+    const reclaim = new Map<string, [string, Finding]>();
+    const inserted: SystemEventTxRow[] = [];
     let repeatFailures = 0;
     for (const [cid, finding] of run) {
       const row = pending.get(cid);
       if (sent.has(cid) || (row && row.createdAt >= leaseCutoff)) {
         repeatFailures += 1;
       } else if (row) {
-        reclaim.push(row.id);
-        claimed.set(cid, finding);
+        reclaim.set(row.id, [cid, finding]);
       } else {
-        insert.push([cid, finding]);
         claimed.set(cid, finding);
+        inserted.push({
+          category: PENDING,
+          severity: "WARN",
+          message: `${job}: a row failure is waiting to be paged`,
+          context: { ids: [`${finding.rowId}|${finding.kind}`], ...finding },
+          correlationId: cid,
+          createdAt: claimedAt,
+        });
       }
     }
     // Earlier findings Sentry never accepted, whose rows may not fail again.
     for (const [cid, row] of pending) {
       if (run.has(cid) || row.createdAt >= leaseCutoff) continue;
       const parsed = findingContext.safeParse(row.context);
-      if (!parsed.success) continue;
-      reclaim.push(row.id);
-      claimed.set(cid, parsed.data);
+      if (parsed.success) reclaim.set(row.id, [cid, parsed.data]);
     }
 
-    if (reclaim.length > 0) {
-      await tx.systemEvent.updateMany({
+    if (reclaim.size > 0) {
+      // Only the rows this compare-and-set moved are ours: a sender may have settled one since the read.
+      const taken = await tx.systemEvent.updateManyAndReturn({
         where: {
-          id: { in: reclaim },
+          id: { in: [...reclaim.keys()] },
           category: PENDING,
           createdAt: { lt: leaseCutoff },
         },
         data: { createdAt: claimedAt },
+        select: { id: true },
       });
+      for (const { id } of taken) {
+        const entry = reclaim.get(id);
+        if (entry) claimed.set(...entry);
+      }
     }
-    await recordSystemEventsTx(
-      tx,
-      insert.map(([cid, f]) => ({
-        category: PENDING,
-        severity: "WARN" as const,
-        message: `${job}: a row failure is waiting to be paged`,
-        context: { ids: [`${f.rowId}|${f.kind}`], ...f },
-        correlationId: cid,
-        createdAt: claimedAt,
-      })),
-    );
+    await insertSystemEventsTx(tx, inserted);
     return {
       claimedAt,
       findings: [...claimed.values()],
       correlationIds: [...claimed.keys()],
       repeatFailures,
+      inserted,
     };
   });
 }
@@ -288,8 +321,9 @@ async function deliverPage(
  * run. A new `<id>|<kind>` is claimed as a pending `SystemEvent` in a short
  * transaction under one advisory lock per job, paged outside it, and marked
  * sent only once Sentry accepted the page; until then it stays pending, so a
- * later run pages it even when the row does not fail again. Remembered for 30
- * days once sent. Call it outside any transaction.
+ * later run pages it even when the row does not fail again, and the job's idle
+ * probe counts it as work. Remembered for 30 days once sent. Call it outside
+ * any transaction.
  */
 export async function reportNewRowFailures(args: {
   job: string;
@@ -324,6 +358,7 @@ export async function reportNewRowFailures(args: {
     });
     return { ...none, newFailures: run.size };
   }
+  emitSystemEventsTelemetry(claim.inserted);
   const { findings, repeatFailures } = claim;
   if (findings.length === 0) return { ...none, repeatFailures };
 
@@ -348,20 +383,8 @@ export async function reportNewRowFailures(args: {
 
 /** True when an earlier run left a claim whose lease ran out; a failed read answers false. */
 async function hasLapsedClaim(job: string): Promise<boolean> {
-  const now = Date.now();
   try {
-    const row = await prisma.systemEvent.findFirst({
-      where: {
-        category: PENDING,
-        correlationId: { startsWith: `standing:${job}:row-failure:` },
-        createdAt: {
-          gte: new Date(now - ROW_FAILURE_MEMORY_MS),
-          lt: new Date(now - ROW_FAILURE_CLAIM_LEASE_MS),
-        },
-      },
-      select: { id: true },
-    });
-    return row !== null;
+    return await hasDueRowFailureReport(prisma, job, new Date());
   } catch {
     return false;
   }

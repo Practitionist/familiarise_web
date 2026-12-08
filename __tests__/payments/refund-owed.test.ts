@@ -314,10 +314,11 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemErrorSafe: (...a: unknown[]) =>
     mockRecordSystemError(...(a as [])),
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
-  recordSystemEventsTx: (
+  insertSystemEventsTx: (
     tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
     events: unknown[],
   ) => tx.systemEvent.createMany({ data: events }),
+  emitSystemEventsTelemetry: () => {},
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
@@ -1212,6 +1213,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
     mockDb.consultantEarnings.updateMany.mockRejectedValueOnce(
       new Error("earnings hold write timed out"),
     );
+    mockRecordSystemError.mockClear();
     report().reportSentryMessageDelivered.mockClear();
     resetSentryBudgetState();
     // Ten other faults this hour open the per-process breaker.
@@ -1221,6 +1223,13 @@ describe("retry-auto-refunds: the owed cohort", () => {
 
     const held = await retryAutoRefunds();
     expect(held.heldFailures).toBe(1);
+    // The audit row is kept, and the batch report alone carries it to Sentry.
+    expect(mockRecordSystemError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({ paymentId: "t1" }),
+        skipSentry: true,
+      }),
+    );
     expect(mockRows.get("t1")!.refundOwedKey).toBeNull();
     expect(pages()).toBe(0);
 

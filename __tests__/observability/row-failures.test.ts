@@ -14,13 +14,16 @@ jest.mock("../../lib/prisma", () => {
   const { memTable } = jest.requireActual("../fixtures/mem-db");
   const rows: Array<Record<string, unknown>> = [];
   const table = memTable(rows, "event");
-  const state = { open: 0 };
+  const state: { open: number; afterRead?: () => void } = { open: 0 };
   /** Reads wait a moment, so two overlapping reporters both read before either writes. */
   const systemEvent = {
     ...table,
     findMany: async (args: unknown) => {
       const found = await table.findMany(args);
       await new Promise((resolve) => setTimeout(resolve, 5));
+      const hook = state.afterRead;
+      state.afterRead = undefined;
+      hook?.();
       return found;
     },
   };
@@ -63,6 +66,17 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
+/** Transactions open at each telemetry line the event recorder emits. */
+const mockOpenAtTelemetry: number[] = [];
+jest.mock("../../lib/observability/betterstack-telemetry", () => ({
+  ...jest.requireActual("../../lib/observability/betterstack-telemetry"),
+  emitTelemetryLog: jest.fn(async () => {
+    const { default: client } = jest.requireMock("../../lib/prisma");
+    mockOpenAtTelemetry.push(client.__state.open);
+    return "skipped";
+  }),
+}));
+
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
 import { reportSentryError } from "../../lib/observability/report";
@@ -84,7 +98,7 @@ import {
 
 const db = prisma as unknown as {
   __rows: Array<Record<string, unknown>>;
-  __state: { open: number };
+  __state: { open: number; afterRead?: () => void };
   systemEvent: { updateMany: jest.Mock };
 };
 const script: number[] = [];
@@ -116,6 +130,7 @@ beforeEach(() => {
   script.length = 0;
   seen.length = 0;
   openAtSend.length = 0;
+  mockOpenAtTelemetry.length = 0;
   resetSentryBudgetState();
   jest.spyOn(console, "error").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -262,6 +277,54 @@ it("pages a report its sender abandoned mid-send once the claim's lease runs out
   resetSentryBudgetState();
   expect(await report([])).toMatchObject({ newFailures: 1 });
   expect(accepted()).toBe(1);
+});
+
+it("keeps an undelivered report eligible past the 30-day memory of a sent one", async () => {
+  jest.useFakeTimers({
+    now: new Date("2026-12-08T10:00:00Z"),
+    doNotFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "setImmediate",
+      "clearImmediate",
+      "nextTick",
+      "queueMicrotask",
+      "hrtime",
+      "performance",
+    ],
+  });
+  script.push(503);
+  await report([gatewayFailure("pay-1", 503)]);
+
+  // The ticker never ran the job for 31 days; the trial hold is still unstamped.
+  jest.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
+  expect(await report([])).toMatchObject({ newFailures: 1 });
+  expect(accepted()).toBe(1);
+});
+
+it("pages nothing when another sender settles the lapsed claim before this run reclaims it", async () => {
+  script.push(503);
+  await report([gatewayFailure("pay-1", 503)]);
+  const [pending] = db.__rows;
+  // The first sender's late delivery is confirmed between this run's read and its reclaim.
+  db.__state.afterRead = () => {
+    Object.assign(pending, {
+      category: "STANDING_FINDING",
+      createdAt: new Date(),
+    });
+  };
+
+  expect(await report([])).toMatchObject({ newFailures: 0, heldFailures: 0 });
+  expect(seen).toHaveLength(1);
+});
+
+it("emits the findings' telemetry only after the claim commits", async () => {
+  await report([gatewayFailure("pay-1", 503)]);
+
+  expect(mockOpenAtTelemetry.length).toBeGreaterThan(0);
+  expect(mockOpenAtTelemetry.every((open) => open === 0)).toBe(true);
 });
 
 it("pages once when two overlapping reporters meet the same failure", async () => {

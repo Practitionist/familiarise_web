@@ -7,7 +7,10 @@
 import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
-import { reportNewRowFailures } from "../../lib/observability/row-failures";
+import {
+  hasDueRowFailureReport,
+  reportNewRowFailures,
+} from "../../lib/observability/row-failures";
 import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
 import {
   SYNTHETIC_DSN,
@@ -89,6 +92,8 @@ it("keeps a page Sentry answered 503 pending, and the next run delivers it", asy
 
   expect(await report([failure])).toMatchObject({ heldFailures: 1 });
   expect(await findingCount(job, "STANDING_FINDING_PENDING")).toBe(1);
+  // The released claim is due at once, so the ticker's probe runs the job again.
+  expect(await hasDueRowFailureReport(prisma, job, new Date())).toBe(true);
 
   // A fresh process: the refused run charged its own hourly throttle.
   resetSentryBudgetState();
@@ -96,6 +101,7 @@ it("keeps a page Sentry answered 503 pending, and the next run delivers it", asy
   expect(await report([failure])).toMatchObject({ repeatFailures: 1 });
   expect(accepted()).toBe(1);
   expect(await findingCount(job, "STANDING_FINDING")).toBe(1);
+  expect(await hasDueRowFailureReport(prisma, job, new Date())).toBe(false);
 });
 
 it("pages a 503 and then a 401 in the gateway's text as two failures of one row", async () => {

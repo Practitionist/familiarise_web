@@ -44,6 +44,7 @@ import {
 } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
 import {
+  hasDueRowFailureReport,
   reportNewRowFailures,
   type RowFailure,
 } from "@/lib/observability/row-failures";
@@ -205,7 +206,7 @@ function orphanPendingCandidateWhere(
   };
 }
 
-/** True when either cohort the run reads holds a payment. */
+/** True when a cohort the run reads holds a payment, or a late-capture page Sentry has not accepted is due. */
 export async function hasPaymentStatusReconcileWork(
   db: PrismaLike,
   now: Date,
@@ -228,7 +229,8 @@ export async function hasPaymentStatusReconcileWork(
     },
     select: { id: true },
   });
-  return row !== null;
+  if (row !== null || outOfTime()) return true;
+  return hasDueRowFailureReport(db, "reconcile-payment-status", now);
 }
 
 export interface PaymentReconciliationResult {

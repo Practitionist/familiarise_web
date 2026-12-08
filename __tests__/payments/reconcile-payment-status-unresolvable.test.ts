@@ -100,9 +100,10 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemEvent: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemEventSafe: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemErrorSafe: (...a: unknown[]) => recordSystemEvent(...a),
-    recordSystemEventsTx: async (_tx: unknown, events: unknown[]) => {
+    insertSystemEventsTx: async (_tx: unknown, events: unknown[]) => {
       for (const event of events) await recordSystemEvent(event);
     },
+    emitSystemEventsTelemetry: () => {},
   };
 });
 

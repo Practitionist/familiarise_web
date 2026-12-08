@@ -82,6 +82,7 @@ import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-imp
 import { isMockPaymentId } from "@/lib/payments/operations/mock";
 import { reportSentryError } from "@/lib/observability/report";
 import {
+  hasDueRowFailureReport,
   reportNewRowFailures,
   type RowFailure,
 } from "@/lib/observability/row-failures";
@@ -177,7 +178,7 @@ function agedRefundOwedWhere(now: Date): Prisma.PaymentWhereInput {
   };
 }
 
-/** True when any arm (auto-refund retry, owed drive, aged-marker report) has a row. */
+/** True when any arm (auto-refund retry, owed drive, aged-marker report) has a row, or a row-failure page Sentry has not accepted is due. */
 export async function hasAutoRefundRetryWork(
   db: PrismaLike,
   now: Date,
@@ -194,7 +195,10 @@ export async function hasAutoRefundRetryWork(
     },
     select: { id: true },
   });
-  return row !== null || hasDisputeShareToStamp(db, now);
+  if (row !== null || (await hasDisputeShareToStamp(db, now))) return true;
+  // An undelivered trial-hold page has no payment row left to bring the job back.
+  if (outOfTime()) return true;
+  return hasDueRowFailureReport(db, "retry-auto-refunds", now);
 }
 
 // #476 — one lock for every entry; fail-closed because this sweep refunds.
@@ -393,6 +397,8 @@ async function startTrialHoldIfSettled(
       summary: `Trial refund settled for payment ${marker.paymentId} but its earnings hold was not started`,
       err: error,
       context: { paymentId: marker.paymentId, key: marker.key },
+      // The run's batch report pages it, and keeps it pending until Sentry accepts it.
+      skipSentry: true,
     });
     return error ?? new Error("trial hold stamp failed");
   }

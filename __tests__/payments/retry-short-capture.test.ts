@@ -52,10 +52,11 @@ jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemError: jest.fn(),
   recordSystemErrorSafe: jest.fn(),
   recordSystemEvent: jest.fn(),
-  recordSystemEventsTx: (
+  insertSystemEventsTx: (
     tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
     events: unknown[],
   ) => tx.systemEvent.createMany({ data: events }),
+  emitSystemEventsTelemetry: () => {},
 }));
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
