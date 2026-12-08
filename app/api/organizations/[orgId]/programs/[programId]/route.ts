@@ -56,7 +56,17 @@ const PatchBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPaise: z.coerce.number().int().min(100).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce

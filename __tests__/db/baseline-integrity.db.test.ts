@@ -136,14 +136,14 @@ describe("PlanFaq_single_plan_fk_check", () => {
       data: {
         title: "Database tier class",
         pricePaise: BigInt(50_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const webinarPlan = await prisma.webinarPlan.create({
       data: {
         title: "Database tier webinar",
         pricePaise: BigInt(50_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const faq = (plans: { classPlanId?: string; webinarPlanId?: string }) =>

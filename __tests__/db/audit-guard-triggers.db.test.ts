@@ -9,7 +9,6 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "../../lib/prisma";
 import { createTdsRates } from "../../prisma/seedFiles/15a-create-tds-rates";
 import { inRolledBackTransaction } from "./rollback-harness";
-import { seedCase, seedUser } from "./seed";
 
 const YEAR_MS = 365 * 86_400_000;
 const yearsAgo = (years: number) => new Date(Date.now() - years * YEAR_MS);
@@ -22,6 +21,20 @@ async function refused(tx: Tx, statement: () => Promise<unknown>, op: string) {
   );
   await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT guard");
 }
+
+const txCase = async (tx: Tx) => {
+  const userId = await txUser(tx);
+  return tx.supportCase.create({
+    data: {
+      referenceNumber: `DB-${randomUUID().slice(0, 12)}`,
+      title: "Database tier request",
+      description: "Opened by the database tier",
+      category: "GENERAL",
+      requesterUserId: userId,
+      submitterUserId: userId,
+    },
+  });
+};
 
 const txUser = async (tx: Tx) => {
   const id = randomUUID();
@@ -178,8 +191,7 @@ describe("SupportCaseEvent", () => {
     tx: Tx,
     data: Partial<Prisma.SupportCaseEventUncheckedCreateInput> = {},
   ) => {
-    const { userId } = await seedUser();
-    const supportCase = await seedCase(userId);
+    const supportCase = await txCase(tx);
     return tx.supportCaseEvent.create({
       data: {
         caseId: supportCase.id,
@@ -196,7 +208,7 @@ describe("SupportCaseEvent", () => {
     expect(
       await inRolledBackTransaction(async (tx) => {
         const { id } = await event(tx);
-        const other = await seedCase((await seedUser()).userId);
+        const other = await txCase(tx);
         const change =
           (data: Prisma.SupportCaseEventUncheckedUpdateInput) => () =>
             tx.supportCaseEvent.update({ where: { id }, data });

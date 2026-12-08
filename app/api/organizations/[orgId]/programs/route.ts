@@ -160,7 +160,12 @@ const LicensedSeatConfigSchema = z
 const CreditPoolConfigSchema = z
   .object({
     cycle: BillingCycleSchema,
-    creditBudgetPaise: z.coerce.number().int().min(100),
+    creditBudgetPaise: z.coerce.number().int().min(100).multipleOf(100),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     // #775 — over-budget routing + markup + ceiling (parity with LICENSED_SEAT).
     // Omitted → funding-aware default resolved by the route (see above).
     overageBehavior: OverageBehaviorSchema.optional(),

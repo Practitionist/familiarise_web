@@ -90,8 +90,8 @@ export function validateProgramCommercialFields(params: {
     const cap =
       params.coveredEngagementsPerCycle.trim() === ""
         ? null
-        : parseInt(params.coveredEngagementsPerCycle, 10);
-    if (cap !== null && (!Number.isFinite(cap) || cap < 1)) {
+        : Number(params.coveredEngagementsPerCycle);
+    if (cap !== null && (!Number.isInteger(cap) || cap < 1)) {
       return {
         ok: false,
         error:
