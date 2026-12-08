@@ -450,17 +450,22 @@ export async function reportNewRowFailures(args: {
   }
   emitSystemEventsTelemetry(claim.inserted);
   const counts = { ...none, repeatFailures: claim.repeatFailures };
-  for (const group of claim.groups) {
-    const delivered = await deliverGroup(
-      job,
-      subsystem,
-      claim.claimedAt,
-      group,
-      claim.repeatFailures,
-    );
-    if (delivered) counts.newFailures += group.findings.length;
+  // The groups wait for Sentry together, so a run spends one delivery window, not one per group.
+  const delivered = await Promise.all(
+    claim.groups.map((group) =>
+      deliverGroup(
+        job,
+        subsystem,
+        claim.claimedAt,
+        group,
+        claim.repeatFailures,
+      ),
+    ),
+  );
+  claim.groups.forEach((group, i) => {
+    if (delivered[i]) counts.newFailures += group.findings.length;
     else counts.heldFailures += group.findings.length;
-  }
+  });
   return counts;
 }
 
