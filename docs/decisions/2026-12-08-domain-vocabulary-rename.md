@@ -220,7 +220,7 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 
 Nothing on the wire changed in that pull request. The session and JSON `role` keys carry values and keep their names, and the in-process `userRole` argument that route handlers pass to the scope parser is not a wire key. `UserRoleEnum` in `schemas/user.ts` is a local Zod export, not the Prisma type, and keeps its name until the post-cutover sweep.
 
-This is only the rename. The two axes are still entangled with personas: before the cutover a separate design pull request splits them, so that `PlatformRole` becomes `STAFF`, `ADMIN` and `ORG_OPERATOR` and the expert and learner personas come from the profiles a user holds. That split is not built and not decided here.
+This is only the rename. The two axes are still entangled with personas: before the cutover a separate design pull request splits them, so that `PlatformRole` becomes `STAFF`, `ADMIN` and `ORG_OPERATOR` and the expert and learner personas come from the profiles a user holds. That split is not built and not decided here; its design, with the open decisions, is [the role split record](2026-12-08-role-split-platform-role-persona-seat.md).
 
 ## Word 4: the expert
 
