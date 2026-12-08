@@ -14,6 +14,8 @@
  *
  * A failure throws rather than returning null: null would reach the plugin as
  * the misleading "OIDC provider is not configured".
+ *
+ * `samlConfig` is not decrypted: SAML is disabled and nothing writes it.
  */
 
 import {

@@ -271,7 +271,7 @@ the approval and enforcement doors, domain-check, schemas, crypto and redaction.
 
 | #   | Item                                                                                                                    |
 | --- | ----------------------------------------------------------------------------------------------------------------------- |
-| 1   | SAML: use the plugin's native SAML when a signed deal needs it. The `samlConfig` column returns with it                 |
+| 1   | SAML: use the plugin's native SAML when a signed deal needs it. The `samlConfig` column stays nullable                  |
 | 2   | SCIM and an IdP liveness sweep. Today deprovisioning is membership removal or suspension, plus the session lifetime cap |
 | 3   | OIDC `nonce` (plugin), periodic DNS re-verification of claims, and an AAD-bound `sso:v2` envelope                       |
 | 4   | A provider proven after enforcement is already on starts enforcing its domains without sweeping their existing sessions |

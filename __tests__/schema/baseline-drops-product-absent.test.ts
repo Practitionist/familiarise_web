@@ -141,7 +141,6 @@ describe("dropped columns", () => {
     AppointmentDocument: ["missingDetectedAt", "fileUrl"],
     PlanMaterial: ["missingDetectedAt", "fileUrl"],
     ProfileVerificationDocument: ["fileUrl"],
-    SsoProvider: ["samlConfig"],
     NotificationPreference: [
       "pushEnabled",
       "mentions",

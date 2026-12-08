@@ -8089,6 +8089,7 @@ model SsoProvider {
   id             String        @id
   issuer         String
   oidcConfig     String?
+  samlConfig     String?
   // Org-scoped rows leave userId null; SetNull so deleting the creating
   // user can never take an org's SSO down with it.
   userId         String?

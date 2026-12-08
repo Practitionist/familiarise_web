@@ -29,7 +29,7 @@ Freeze the auth schema at the pre-MVP reset in this shape:
 | `Account`                 | Unchanged columns, unique `(providerId, accountId)`; `timestamptz`.                                                                                                                                       |
 | `Verification`            | `@@index([expiresAt])`; identifiers stored hashed (`verification.storeIdentifier: "hashed"`); `timestamptz`.                                                                                              |
 | `TwoFactor`               | `userId @unique`; `verified` (default true) and `failedVerificationCount` (default 0) NOT NULL; `lockedUntil` `timestamptz`.                                                                              |
-| `SsoProvider`             | Real FK to `Organization` (cascade), `userId` set-null, `domainVerified` (staff approval), `createdAt`/`updatedAt`; `samlConfig` was dropped at the cutover baseline (nothing wrote it).                  |
+| `SsoProvider`             | Real FK to `Organization` (cascade), `userId` set-null, `domainVerified` (staff approval), `createdAt`/`updatedAt`; `samlConfig` kept nullable for later.                                                 |
 | `OrganizationSSOSettings` | `enforceSSO`, `defaultRoleForAutoJoin`, `version`. No domain list: verified `OrgDomainClaim` rows are the only domain truth.                                                                              |
 | `Invitation`              | `role` is `OrgRole`, `status` is `InvitationStatus`.                                                                                                                                                      |
 

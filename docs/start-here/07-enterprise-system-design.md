@@ -614,7 +614,7 @@ flowchart LR
 5. OWNER completes a successful login through the approved provider to stamp `provenAt`. Only an approved, owner-proven provider covering a
    verified domain permits `enforceSSO=true`. Enabling enforcement revokes sessions on affected domains while keeping the acting owner session.
 
-The runtime uses OIDC. The schema has no `samlConfig` field: SAML is not a supported login
+The runtime uses OIDC. Prisma keeps a nullable `samlConfig` field for schema compatibility/future evaluation, but it is not a supported login
 flow today. There is no SCIM deprovisioning integration. The role for uninvited JIT joins is fixed at LEARNER; raising access requires an invite
 role or a later permitted promotion.
 
