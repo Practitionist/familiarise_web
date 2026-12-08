@@ -9,6 +9,9 @@
 -- org-sponsored bookings legitimately write amount = 0 (free_/org_ synthetic
 -- payment intents in lib/payments/checkout/orchestrate.ts).
 --
+-- Every function pins `SET search_path = public, pg_temp`, so its bare names
+-- resolve in public and a session temp table can never stand in for them.
+--
 -- Staged for the #1729 reset (#1771 row 7): ALTER TABLE "OrganizationPayoutAccount"
 -- DROP COLUMN "accountNumberEncrypted"; it is no longer written, as bank data is reference-only.
 
@@ -477,8 +480,6 @@ ALTER TABLE "Contract" ADD CONSTRAINT "contract_payment_terms_nonnegative"
 -- one version number per position within a live thread. The root row joins
 -- the thread via COALESCE(rootDocumentId, id); tombstoned rows are excluded
 -- so the nightly purge can never conflict with itself.
-ALTER TABLE "AppointmentDocument" DROP CONSTRAINT IF EXISTS "appointment_doc_thread_version_unique";
--- SPLIT
 DROP INDEX IF EXISTS "appointment_doc_thread_version_unique";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "appointment_doc_thread_version_unique"
@@ -812,7 +813,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER collaborator_transition_guard
   BEFORE INSERT OR UPDATE ON "Collaborator"
@@ -861,7 +862,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER collaborator_plan_caps
   AFTER INSERT OR UPDATE OF "status", "revenueShareBps" ON "Collaborator"
@@ -885,7 +886,7 @@ BEGIN
   END IF;
   RETURN OLD;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER review_revision_immutable
   BEFORE UPDATE OR DELETE ON "ConsultantReviewRevision"
@@ -917,7 +918,7 @@ CREATE OR REPLACE FUNCTION assert_usage_ledger_entry_immutable() RETURNS trigger
 BEGIN
   RAISE EXCEPTION 'UsageLedgerEntry % is immutable (% refused)', OLD."id", TG_OP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER usage_ledger_entry_immutable
   BEFORE UPDATE OR DELETE ON "UsageLedgerEntry"
@@ -936,7 +937,7 @@ BEGIN
   END IF;
   RAISE EXCEPTION 'BookingStatusHistory % is immutable (% refused)', OLD."id", TG_OP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 -- UPDATE OF lists only the audit columns: the three FKs are ON DELETE SET NULL,
 -- which Postgres runs as an UPDATE of the FK column and must not be refused.
@@ -1498,8 +1499,6 @@ ALTER TABLE "OverageEvent" ADD COLUMN IF NOT EXISTS "batchKey" TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS "OverageEvent_bookingUtilizationId_batchKey_key"
   ON "OverageEvent" ("bookingUtilizationId", "batchKey");
 -- SPLIT
-DROP INDEX IF EXISTS "OverageEvent_bookingUtilizationId_key";
--- SPLIT
 -- An EarningsHold freezes exactly one earning, consultant or organisation.
 ALTER TABLE "EarningsHold" DROP CONSTRAINT IF EXISTS "earnings_hold_one_earning";
 -- SPLIT
@@ -1593,7 +1592,7 @@ CREATE OR REPLACE FUNCTION assert_support_decision_immutable() RETURNS trigger A
 BEGIN
   RAISE EXCEPTION 'Case decisions are immutable; append a new decision instead';
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS support_case_decision_immutable ON "SupportCaseDecision";
 -- SPLIT
@@ -1665,7 +1664,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS support_chat_access_append_only ON "SupportCaseChatAccess";
 -- SPLIT
@@ -1722,8 +1721,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "digital_product_purchase_succeeded_key"
   WHERE "status" = 'SUCCEEDED';
 -- SPLIT
 -- Free, or at least Razorpay's ₹1 order floor (DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE).
-ALTER TABLE "DigitalProduct" DROP CONSTRAINT IF EXISTS "digital_product_price_nonnegative";
--- SPLIT
 ALTER TABLE "DigitalProduct" DROP CONSTRAINT IF EXISTS "digital_product_price_free_or_min_paid";
 -- SPLIT
 ALTER TABLE "DigitalProduct" ADD CONSTRAINT "digital_product_price_free_or_min_paid"
@@ -1810,7 +1807,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER digital_product_review_purchase_matches
   BEFORE INSERT OR UPDATE OF "purchaseId", "buyerId", "productId" ON "DigitalProductReview"
@@ -1955,7 +1952,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER parked_capture_identity_fixed
   BEFORE UPDATE OR DELETE ON "ParkedCapture"
@@ -1978,7 +1975,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER parked_capture_refund_fixed
   BEFORE UPDATE OR DELETE ON "ParkedCaptureRefund"
@@ -2011,7 +2008,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE CONSTRAINT TRIGGER parked_capture_refunded_sum
   AFTER INSERT OR UPDATE ON "ParkedCapture"
