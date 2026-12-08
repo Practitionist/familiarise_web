@@ -11,6 +11,10 @@ import { REGISTERED_OFFICE } from "@/lib/company";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { getPlatformSupplier, type PlatformSupplier } from "@/lib/pdf/supplier";
 import type { Tx } from "@/lib/prisma";
+import {
+  GST_INVOICE_REGISTRATION_MESSAGE,
+  GST_REGISTRATION_REQUIRED,
+} from "@/lib/payments/tax/gst-regime";
 
 export const INVOICE_PARTIES_ORG_SELECT = {
   name: true,
@@ -99,8 +103,11 @@ export function assertIssuableParties(parties: InvoiceParties): void {
     !parties.supplierAddress ||
     !parties.supplierStateCode
   ) {
-    throw new Error(
-      "The platform supplier identity is incomplete; no invoice can be issued.",
+    // An unregistered or misconfigured platform issues no tax invoice.
+    throw new OpsRefusal(
+      GST_REGISTRATION_REQUIRED,
+      GST_INVOICE_REGISTRATION_MESSAGE,
+      403,
     );
   }
 }
