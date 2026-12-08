@@ -244,7 +244,7 @@ function primePhase1() {
     id: "cons-1",
     consultationPlan: {
       consultantProfileId: "consultant-profile-1",
-      consultantProfile: { userId: CONSULTANT_USER },
+      expertProfile: { userId: CONSULTANT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -266,7 +266,7 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
     mentorship: null,

@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const consultantProfileId = searchParams.get("consultantProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const subscriptionPlanId = searchParams.get("subscriptionPlanId");
+  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
   const statusParse = z
     .nativeEnum(TrialStatus)
@@ -183,7 +183,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (subscriptionPlanId) {
-      whereClause.subscriptionPlanId = subscriptionPlanId;
+      whereClause.mentorshipPlanId = subscriptionPlanId;
     }
 
     if (status) {
@@ -232,7 +232,7 @@ export async function GET(request: NextRequest) {
               },
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: {
@@ -368,7 +368,7 @@ export async function POST(request: NextRequest) {
     const {
       learnerProfileId,
       consultantProfileId,
-      subscriptionPlanId,
+      mentorshipPlanId: subscriptionPlanId,
       notes,
       organizationId,
       slot,
@@ -384,7 +384,7 @@ export async function POST(request: NextRequest) {
     const subscriptionPlan = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             acceptingRequests: true,
@@ -398,7 +398,7 @@ export async function POST(request: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!subscriptionPlan || subscriptionPlan.consultantProfile.deletedAt) {
+    if (!subscriptionPlan || subscriptionPlan.expertProfile.deletedAt) {
       return NextResponse.json(
         { error: "Subscription plan not found" },
         { status: 404 },
@@ -431,7 +431,7 @@ export async function POST(request: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(subscriptionPlan.consultantProfile, "This trial");
+      assertExpertVerified(subscriptionPlan.expertProfile, "This trial");
       assertPlanOnSale(subscriptionPlan, "This trial", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
@@ -440,7 +440,7 @@ export async function POST(request: NextRequest) {
     }
 
     // A paused expert takes no new booking, a trial included.
-    if (subscriptionPlan.consultantProfile.acceptingRequests === false) {
+    if (subscriptionPlan.expertProfile.acceptingRequests === false) {
       return bookingRuleResponse(expertPausedError());
     }
 
@@ -535,7 +535,7 @@ export async function POST(request: NextRequest) {
     }
 
     const consulteeUserId = learnerProfile.user.id;
-    const consultantUserId = subscriptionPlan.consultantProfile.user.id;
+    const consultantUserId = subscriptionPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
     const buyerConsultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
@@ -594,7 +594,7 @@ export async function POST(request: NextRequest) {
               consultantUserId,
               consulteeName: learnerProfile.user.name || "User",
               consultantName:
-                subscriptionPlan.consultantProfile.user.name || "Consultant",
+                subscriptionPlan.expertProfile.user.name || "Consultant",
               planTitle: subscriptionPlan.title,
               startsAt,
             });
@@ -627,7 +627,7 @@ export async function POST(request: NextRequest) {
               );
               // The pause and the cap are the locked row's: a change committed
               // while this request waited for its locks decides.
-              const settings = standing ?? subscriptionPlan.consultantProfile;
+              const settings = standing ?? subscriptionPlan.expertProfile;
               if (settings.acceptingRequests === false) {
                 throw expertPausedError();
               }
@@ -666,7 +666,7 @@ export async function POST(request: NextRequest) {
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
                 consultantProfileId,
-                subscriptionPlanId,
+                mentorshipPlanId: subscriptionPlanId,
                 notes,
                 organizationId: resolvedOrgId,
                 consulteeUserId,

@@ -289,7 +289,7 @@ describe("erasure purges the public caches after commit", () => {
       where: {
         OR: [
           { learnerProfile: { userId: "u-erased-1" } },
-          { consultantProfile: { userId: "u-erased-1" } },
+          { expertProfile: { userId: "u-erased-1" } },
         ],
       },
     });

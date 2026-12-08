@@ -47,7 +47,7 @@ function eventHostOrPresenterPlanFilter(consultantProfileId: string) {
             consultantProfileId,
             status: "ACCEPTED" as const,
             tier: "PRESENTER" as const,
-            consultantProfile: { deletedAt: null },
+            expertProfile: { deletedAt: null },
           },
         },
       },
@@ -277,7 +277,7 @@ export async function isDmChannelIdEligible(
 export type ContextAppointmentCollaboratorRow = {
   status?: string;
   tier?: string;
-  consultantProfile?: { userId?: string | null } | null;
+  expertProfile?: { userId?: string | null } | null;
 };
 
 export type ContextAppointmentRow = {
@@ -290,7 +290,7 @@ export type ContextAppointmentRow = {
     requestedBy?: { userId: string } | null;
     consultationPlan?: {
       title: string;
-      consultantProfile?: { userId: string } | null;
+      expertProfile?: { userId: string } | null;
     } | null;
   } | null;
   mentorship?: {
@@ -298,14 +298,14 @@ export type ContextAppointmentRow = {
     requestedBy?: { userId: string } | null;
     mentorshipPlan?: {
       title: string;
-      consultantProfile?: { userId: string } | null;
+      expertProfile?: { userId: string } | null;
     } | null;
   } | null;
   webinar?: {
     status: string;
     webinarPlan?: {
       title: string;
-      consultantProfile?: { userId: string } | null;
+      expertProfile?: { userId: string } | null;
       collaborators?: ContextAppointmentCollaboratorRow[] | null;
     } | null;
   } | null;
@@ -313,7 +313,7 @@ export type ContextAppointmentRow = {
     status: string;
     classPlan?: {
       title: string;
-      consultantProfile?: { userId: string } | null;
+      expertProfile?: { userId: string } | null;
       collaborators?: ContextAppointmentCollaboratorRow[] | null;
     } | null;
   } | null;
@@ -342,7 +342,7 @@ function resolveEventPresenterIds(
   const ids = new Set<string>();
   if (hostId) ids.add(hostId);
   for (const collab of collaborators ?? []) {
-    const uid = collab.consultantProfile?.userId;
+    const uid = collab.expertProfile?.userId;
     if (!uid) continue;
     if (collab.status && collab.status !== "ACCEPTED") continue;
     if (collab.tier && collab.tier !== "PRESENTER") continue;
@@ -424,7 +424,7 @@ export function resolveVerifiedBookingContextTitle(
       appt.consultation.status,
       appt.consultation.consultationPlan?.title,
       "Consultation",
-      appt.consultation.consultationPlan?.consultantProfile?.userId,
+      appt.consultation.consultationPlan?.expertProfile?.userId,
       appt.consultation.requestedBy?.userId,
       userId,
       counterpartyUserId,
@@ -435,7 +435,7 @@ export function resolveVerifiedBookingContextTitle(
       appt.mentorship.status,
       appt.mentorship.mentorshipPlan?.title,
       "Subscription",
-      appt.mentorship.mentorshipPlan?.consultantProfile?.userId,
+      appt.mentorship.mentorshipPlan?.expertProfile?.userId,
       appt.mentorship.requestedBy?.userId,
       userId,
       counterpartyUserId,
@@ -453,7 +453,7 @@ export function resolveVerifiedBookingContextTitle(
       status: appt.webinar.status,
       planTitle: appt.webinar.webinarPlan?.title,
       fallbackTitle: "Webinar",
-      hostUserId: appt.webinar.webinarPlan?.consultantProfile?.userId,
+      hostUserId: appt.webinar.webinarPlan?.expertProfile?.userId,
       collaborators: appt.webinar.webinarPlan?.collaborators,
       learnerIds,
       userId,
@@ -466,7 +466,7 @@ export function resolveVerifiedBookingContextTitle(
       status: appt.class.status,
       planTitle: appt.class.classPlan?.title,
       fallbackTitle: "Class",
-      hostUserId: appt.class.classPlan?.consultantProfile?.userId,
+      hostUserId: appt.class.classPlan?.expertProfile?.userId,
       collaborators: appt.class.classPlan?.collaborators,
       learnerIds,
       userId,

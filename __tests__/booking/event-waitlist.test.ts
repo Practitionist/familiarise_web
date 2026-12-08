@@ -102,7 +102,7 @@ function plan(over: Record<string, unknown> = {}) {
     maxParticipants: 2,
     waitlistEnabled: true,
     waitlistMax: null,
-    consultantProfile: {
+    expertProfile: {
       userId: "u-host",
       verificationStatus: "VERIFIED",
       deletedAt: null,

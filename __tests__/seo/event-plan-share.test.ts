@@ -13,7 +13,7 @@ const plan = {
   title: "5-Day LLD Bootcamp",
   subtitle: null,
   description: "  Design   real systems\n in five evenings.  ",
-  consultantProfile: { user: { name: "Arun" } },
+  expertProfile: { user: { name: "Arun" } },
 };
 
 describe("eventPlanMetadata", () => {

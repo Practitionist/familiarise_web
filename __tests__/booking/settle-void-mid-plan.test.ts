@@ -111,7 +111,7 @@ const settleRead = (p: Plan) => ({
   requestedBy: { user: { id: "u-learner", name: "Asha" } },
   mentorshipPlan: {
     ...p.mentorshipPlan,
-    consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+    expertProfile: { user: { id: "u-expert", name: "Ravi" } },
   },
   appointment: { organizationId: null },
 });

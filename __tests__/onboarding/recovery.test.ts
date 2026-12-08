@@ -276,7 +276,7 @@ describe("processOnboardingData result handed to the browser", () => {
 
   it("reads the consultant profile through an id-only select", async () => {
     await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
-    expect(tx.user.update.mock.calls[0][0].include.consultantProfile).toEqual({
+    expect(tx.user.update.mock.calls[0][0].include.expertProfile).toEqual({
       select: { id: true },
     });
   });

@@ -81,7 +81,7 @@ export async function GET(
       relationLoadStrategy: "join",
       where: { id: subscriptionPlanId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: { ...planConsultantSelect, ...publicProfileFacts },
         },
         topics: true,
@@ -137,9 +137,9 @@ const openEdit = (
     load: (id) =>
       prisma.mentorshipPlan.findUnique({
         where: { id },
-        include: { consultantProfile: PROFILE_OWNER_SELECT },
+        include: { expertProfile: PROFILE_OWNER_SELECT },
       }),
-    ownerUserId: (plan) => plan.consultantProfile.userId,
+    ownerUserId: (plan) => plan.expertProfile.userId,
   });
 
 export async function PUT(
@@ -326,13 +326,15 @@ export async function PUT(
       // If subscriptionContents is provided, delete existing and create new ones
       if (subscriptionContents !== undefined) {
         await tx.mentorshipContent.deleteMany({
-          where: { subscriptionPlanId },
+          where: { mentorshipPlanId: subscriptionPlanId },
         });
       }
       // A sold plan keeps the unit it was sold in; a new unit is a new plan.
       if (
         unitSwitch &&
-        (await tx.mentorship.count({ where: { subscriptionPlanId } })) > 0
+        (await tx.mentorship.count({
+          where: { mentorshipPlanId: subscriptionPlanId },
+        })) > 0
       )
         throw new PlanLengthUnitLockedError();
       if (derived) await freezeSoldTerms(tx, subscriptionPlanId);
@@ -381,7 +383,7 @@ export async function PUT(
               : undefined,
         },
         include: {
-          consultantProfile: PARTY_PROFILE_SELECT,
+          expertProfile: PARTY_PROFILE_SELECT,
           mentorships: {
             include: {
               requestedBy: {
@@ -457,13 +459,13 @@ export async function PATCH(
 
     const found = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
     const owned = planOwnedByUser(found, {
       noun: "subscription plan",
       verb: "update",
       userId: session.user.id,
-      ownerUserId: (plan) => plan.consultantProfile.userId,
+      ownerUserId: (plan) => plan.expertProfile.userId,
     });
     if (!owned.ok) return owned.response;
     const existingPlan = owned.plan;
@@ -510,7 +512,7 @@ export async function DELETE(
     // (lib/booking/offering-delete.ts); a trial counts as history too.
     const ownedPlan = {
       id: subscriptionPlanId,
-      consultantProfile: { userId: session.user.id },
+      expertProfile: { userId: session.user.id },
     };
     const subscriptionPlan = await deleteUntouchedOffering(
       "SUBSCRIPTION",
@@ -519,7 +521,7 @@ export async function DELETE(
         const plan = await tx.mentorshipPlan.findFirst({
           where: ownedPlan,
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
             topics: true,
           },
         });

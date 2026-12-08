@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => {
       mockPlanExists
         ? {
             id: where.id,
-            consultantProfile: { id: "expert-profile", userId: mockOwnerId },
+            expertProfile: { id: "expert-profile", userId: mockOwnerId },
             organizationId: mockPlanOrgId,
           }
         : null,
@@ -174,7 +174,7 @@ function material(overrides: Partial<PlanMaterial> = {}): PlanMaterial {
     description: null,
     order: 0,
     consultationPlanId: "plan-1",
-    subscriptionPlanId: null,
+    mentorshipPlanId: null,
     webinarPlanId: null,
     classPlanId: null,
     sessionOrdinal: null,
@@ -331,7 +331,7 @@ it.each([
   ["different plan", { consultationPlanId: "plan-2" }],
   [
     "different plan type",
-    { consultationPlanId: null, subscriptionPlanId: "plan-1" },
+    { consultationPlanId: null, mentorshipPlanId: "plan-1" },
   ],
   [
     "different object",

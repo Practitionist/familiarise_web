@@ -109,7 +109,7 @@ export async function GET(request: NextRequest) {
       // Privileged users can filter by any profile
       if (consultantProfileId) {
         whereClause.consultationPlan = {
-          consultantProfile: {
+          expertProfile: {
             id: consultantProfileId,
           },
         };
@@ -156,7 +156,7 @@ export async function GET(request: NextRequest) {
               title: true,
               durationInHours: true,
               consultantProfileId: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           requestedBy: PROFILE_WITH_USER_SELECT,
@@ -198,7 +198,7 @@ export async function PATCH(request: NextRequest) {
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: { select: { id: true } },
+            expertProfile: { select: { id: true } },
           },
         },
       },
@@ -213,8 +213,8 @@ export async function PATCH(request: NextRequest) {
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingConsultation.consultationPlan?.consultantProfile?.id &&
-      existingConsultation.consultationPlan.consultantProfile.id ===
+      !!existingConsultation.consultationPlan?.expertProfile?.id &&
+      existingConsultation.consultationPlan.expertProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
@@ -294,7 +294,7 @@ export async function PATCH(request: NextRequest) {
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         ...REQUEST_WITH_BUYER_AND_APPOINTMENT,

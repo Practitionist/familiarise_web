@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const learnerProfileId = searchParams.get("learnerProfileId");
   const consultantProfileId = searchParams.get("consultantProfileId");
-  const subscriptionPlanId = searchParams.get("subscriptionPlanId");
+  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
 
   if (!learnerProfileId || !consultantProfileId) {
     return NextResponse.json(
@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         status: true,
-        subscriptionPlanId: true,
+        mentorshipPlanId: true,
         requestedAt: true,
       },
     });
@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
           visibility: true,
           organizationId: true,
           archivedAt: true,
-          consultantProfile: { select: publicProfileFacts },
+          expertProfile: { select: publicProfileFacts },
         },
       });
 
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
         consultantProfileId,
         trialEnabled: true,
         ...oneOnOnePlanDiscoverableWhere(),
-        ...(isOwner ? {} : { consultantProfile: publicExpertProfileWhere }),
+        ...(isOwner ? {} : { expertProfile: publicExpertProfileWhere }),
       },
       select: {
         id: true,
@@ -142,7 +142,7 @@ export async function GET(request: NextRequest) {
           ? {
               id: blockingTrial.id,
               status: blockingTrial.status,
-              subscriptionPlanId: blockingTrial.subscriptionPlanId,
+              mentorshipPlanId: blockingTrial.mentorshipPlanId,
               requestedAt: blockingTrial.requestedAt,
             }
           : null,

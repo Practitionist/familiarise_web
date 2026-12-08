@@ -296,7 +296,7 @@ async function releaseEarningsFromHoldUnlocked(
         const rows = await tx.expertEarnings.findMany({
           where: releasableEarningsWhere(now, incidents),
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: { select: { name: true, email: true } },
               },
@@ -333,7 +333,7 @@ async function releaseEarningsFromHoldUnlocked(
 
     for (const earning of earningsToRelease) {
       console.log(
-        `✅ Released consultant earning ${earning.id}: ₹${(earning.consultantSharePaise / 100).toFixed(2)} for ${earning.consultantProfile.user.name || "Unknown"}`,
+        `✅ Released consultant earning ${earning.id}: ₹${(earning.consultantSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
       );
     }
 

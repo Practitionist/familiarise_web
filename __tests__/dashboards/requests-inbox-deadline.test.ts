@@ -100,7 +100,7 @@ const subscriptionPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  consultantProfile: consultant,
+  expertProfile: consultant,
 };
 
 function subscription(
@@ -146,7 +146,7 @@ function consultation(
       durationInHours: 1,
       pricePaise: 150000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     requestedBy: learner(`ce-${id}`),
     appointment,
@@ -172,7 +172,7 @@ function trial(
       trialDurationMinutes: 30,
       trialPricePaise: 50000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     appointment: null,
   };

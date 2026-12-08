@@ -133,7 +133,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
             },
           },
         },
-        consultantProfile: {
+        expertProfile: {
           select: {
             ...consultantPublicScalars,
             user: {
@@ -236,7 +236,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { status: 400 },
       );
     }
-    const { status, notes, subscriptionId } = parseResult.data;
+    const { status, notes, mentorshipId: subscriptionId } = parseResult.data;
 
     // Fetch the existing trial session
     const existingTrial = await prisma.trial.findUnique({
@@ -262,7 +262,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             user: { select: { id: true, name: true, image: true } },
           },
         },
-        consultantProfile: {
+        expertProfile: {
           select: { id: true, user: { select: { id: true, name: true } } },
         },
         mentorshipPlan: true,
@@ -435,13 +435,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         afterCommit.push(async () => {
           const staged = await stageTrialCompletedNotices({
             trialId,
-            consultantUserId: existingTrial.consultantProfile.user.id,
+            consultantUserId: existingTrial.expertProfile.user.id,
             consulteeUserId: existingTrial.learnerProfile.user.id,
             consultantName:
-              existingTrial.consultantProfile.user.name || "Consultant",
+              existingTrial.expertProfile.user.name || "Consultant",
             consulteeName: existingTrial.learnerProfile.user.name || "User",
             planTitle: existingTrial.mentorshipPlan.title,
-            subscriptionPlanId: existingTrial.mentorshipPlan.id,
+            mentorshipPlanId: existingTrial.mentorshipPlan.id,
             dashboardUrl: goHref("auto", "appointments"),
           });
           await flushNotificationsAfter(
@@ -457,7 +457,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // Handle cancellation
       if (status === TrialStatus.CANCELLED) {
         const userIds = [
-          existingTrial.consultantProfile.user.id,
+          existingTrial.expertProfile.user.id,
           existingTrial.learnerProfile.user.id,
         ].filter((id) => id !== session.user.id);
         const notice: TrialCancelNotice = {
@@ -469,8 +469,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             isPrivilegedUser,
             userIds,
           ),
-          consultantName:
-            existingTrial.consultantProfile.user.name || "Consultant",
+          consultantName: existingTrial.expertProfile.user.name || "Consultant",
           consulteeName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
@@ -513,7 +512,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           where: { id: subscriptionId },
           select: {
             id: true,
-            subscriptionPlanId: true,
+            mentorshipPlanId: true,
             requestedById: true,
             status: true,
           },
@@ -526,9 +525,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           );
         }
 
-        if (
-          subscription.subscriptionPlanId !== existingTrial.subscriptionPlanId
-        ) {
+        if (subscription.mentorshipPlanId !== existingTrial.mentorshipPlanId) {
           return NextResponse.json(
             {
               error: "Subscription must belong to the same plan as the trial",
@@ -654,7 +651,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               },
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: {
@@ -799,7 +796,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
             }),
       },
       include: {
-        consultantProfile: PROFILE_WITH_USER_SELECT,
+        expertProfile: PROFILE_WITH_USER_SELECT,
         learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
@@ -877,7 +874,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     if (!read.ok) return read.response;
     const { click } = read;
     const noticeUserIds = [
-      existingTrial.consultantProfile.user.id,
+      existingTrial.expertProfile.user.id,
       existingTrial.learnerProfile.user.id,
     ].filter((id) => id !== session.user.id);
     const notice: TrialCancelNotice = {
@@ -889,7 +886,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         isPrivileged(session.user.role),
         noticeUserIds,
       ),
-      consultantName: existingTrial.consultantProfile.user.name || "Consultant",
+      consultantName: existingTrial.expertProfile.user.name || "Consultant",
       consulteeName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.mentorshipPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
@@ -999,7 +996,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         id: trialId,
         consulteeUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.mentorshipPlan.title,
-        consultantName: existingTrial.consultantProfile.user.name,
+        consultantName: existingTrial.expertProfile.user.name,
         required: staffCancel
           ? "REFUND_FROM_STAFF_CANCEL"
           : "REFUND_FROM_HOST_CANCEL",

@@ -77,7 +77,7 @@ jest.mock("../../lib/prisma", () => {
           return {
             slug: "guide",
             title: "Guide",
-            consultantProfile: { user: { name: "Hannah" } },
+            expertProfile: { user: { name: "Hannah" } },
           };
         },
       },

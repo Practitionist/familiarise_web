@@ -700,7 +700,7 @@ export async function POST(
           include: {
             consultationPlan: {
               include: {
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             requestedBy: {
@@ -712,7 +712,7 @@ export async function POST(
           include: {
             mentorshipPlan: {
               include: {
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             requestedBy: {
@@ -724,7 +724,7 @@ export async function POST(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
           },
@@ -733,7 +733,7 @@ export async function POST(
           include: {
             classPlan: {
               include: {
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
           },
@@ -803,20 +803,20 @@ export async function POST(
 
     if (appointment.consultation) {
       consultantUserId =
-        appointment.consultation.consultationPlan?.consultantProfile?.user?.id;
+        appointment.consultation.consultationPlan?.expertProfile?.user?.id;
       consulteeUserId = appointment.consultation.requestedBy?.user?.id;
       consultantName =
-        appointment.consultation.consultationPlan?.consultantProfile?.user
-          ?.name || undefined;
+        appointment.consultation.consultationPlan?.expertProfile?.user?.name ||
+        undefined;
       consulteeName =
         appointment.consultation.requestedBy?.user?.name || undefined;
       planTitle = appointment.consultation.consultationPlan?.title;
     } else if (appointment.mentorship) {
       consultantUserId =
-        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.id;
+        appointment.mentorship.mentorshipPlan?.expertProfile?.user?.id;
       consulteeUserId = appointment.mentorship.requestedBy?.user?.id;
       consultantName =
-        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.name ||
+        appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ||
         undefined;
       consulteeName =
         appointment.mentorship.requestedBy?.user?.name || undefined;
@@ -827,8 +827,8 @@ export async function POST(
       // attendees are gathered after the refund fan-out below.
       const plan =
         appointment.webinar?.webinarPlan ?? appointment.class?.classPlan;
-      consultantUserId = plan?.consultantProfile?.user?.id;
-      consultantName = plan?.consultantProfile?.user?.name || undefined;
+      consultantUserId = plan?.expertProfile?.user?.id;
+      consultantName = plan?.expertProfile?.user?.name || undefined;
       planTitle = plan?.title;
     }
 
@@ -866,7 +866,7 @@ export async function POST(
     const bookingRef = {
       appointmentId,
       consultationId: appointment.consultationId,
-      subscriptionId: appointment.subscriptionId,
+      mentorshipId: appointment.mentorshipId,
     };
 
     // Prepare cancellation data. `status` is NOT here: the transition helpers

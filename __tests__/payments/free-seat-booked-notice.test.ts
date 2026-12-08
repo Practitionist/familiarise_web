@@ -69,7 +69,7 @@ const mockAppointment = {
     webinarPlan: {
       title: "Intro to Python",
       collaborators: [],
-      consultantProfile: { user: { id: "host-1", name: "Arjun" } },
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
 };

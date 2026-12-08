@@ -32,7 +32,7 @@ const plan = (organizationId: string | null) => ({
   visibility: "ORG_ONLY",
   organizationId,
   status: "PUBLISHED",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     deletedAt: null,
     verificationStatus: "VERIFIED",

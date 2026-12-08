@@ -102,7 +102,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           title: "Career Clarity",
           pricePaise: 400_000,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Advisor" } },
+          expertProfile: { user: { name: "Advisor" } },
         },
       },
     ]);
@@ -125,7 +125,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           title: "Career Clarity",
           pricePaise: 400_000,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Advisor" } },
+          expertProfile: { user: { name: "Advisor" } },
         },
       },
     ]);
@@ -149,7 +149,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           title: "Weekly Mentoring",
           pricePaise: 999_999, // repriced down after acceptance
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Mentor" } },
+          expertProfile: { user: { name: "Mentor" } },
         },
       },
     ]);
@@ -174,7 +174,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           title: "Deep Dive",
           trialPricePaise: 200_000, // repriced after acceptance
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Guide" } },
+          expertProfile: { user: { name: "Guide" } },
         },
       },
     ]);
@@ -197,7 +197,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           title: "Taster",
           trialPricePaise: 0,
           priceCurrency: "INR",
-          consultantProfile: { user: { name: "Guide" } },
+          expertProfile: { user: { name: "Guide" } },
         },
       },
     ]);

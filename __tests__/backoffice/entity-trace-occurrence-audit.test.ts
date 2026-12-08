@@ -43,7 +43,7 @@ jest.mock("../../lib/prisma", () => {
         id: BOOKING,
         payment: [],
         consultationId: null,
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         webinarId: null,
         classId: null,
         trial: null,

@@ -24,7 +24,7 @@ import { OPEN_INTEREST } from "@/lib/booking/interest/lifecycle";
 const webinarInclude = {
   webinarPlan: {
     include: {
-      consultantProfile: PROFILE_OWNER_SELECT,
+      expertProfile: PROFILE_OWNER_SELECT,
       topics: true,
     },
   },
@@ -73,7 +73,7 @@ const classInclude = (now: Date) =>
   ({
     classPlan: {
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         classContents: {
           orderBy: {

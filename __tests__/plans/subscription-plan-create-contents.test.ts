@@ -94,7 +94,7 @@ describe("POST /api/plans/subscriptions", () => {
 
     expect(res.status).toBe(201);
     const data = mockCreate.mock.calls[0][0].data;
-    expect(data.consultantProfile).toEqual({ connect: { id: "cp-1" } });
+    expect(data.expertProfile).toEqual({ connect: { id: "cp-1" } });
     expect(
       data.mentorshipContents.create.map(
         (c: { title: string; hoursAllotted: number }) => [

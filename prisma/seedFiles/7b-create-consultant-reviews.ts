@@ -70,7 +70,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           consultationPlan: {
             select: {
               consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -80,7 +80,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           mentorshipPlan: {
             select: {
               consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -90,7 +90,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           webinarPlan: {
             select: {
               consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -100,7 +100,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           classPlan: {
             select: {
               consultantProfileId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -139,10 +139,10 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
     // The roster holds the consultant too; `appointmentRaterRole` ranks them
     // PROVIDER, never LEARNER.
     const consultantUserId =
-      a.consultation?.consultationPlan?.consultantProfile?.userId ??
-      a.mentorship?.mentorshipPlan?.consultantProfile?.userId ??
-      a.webinar?.webinarPlan?.consultantProfile?.userId ??
-      a.class?.classPlan?.consultantProfile?.userId ??
+      a.consultation?.consultationPlan?.expertProfile?.userId ??
+      a.mentorship?.mentorshipPlan?.expertProfile?.userId ??
+      a.webinar?.webinarPlan?.expertProfile?.userId ??
+      a.class?.classPlan?.expertProfile?.userId ??
       null;
     const track = trackForAppointment(a);
     const ratingUnitId = a.webinarId
@@ -271,7 +271,7 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   // review_revision_immutable trigger), so the reviews go first and the
   // Cascade FK takes the revisions with them.
   const seedProfileIds = consultants.flatMap((c) =>
-    c.consultantProfile ? [c.consultantProfile.id] : [],
+    c.expertProfile ? [c.expertProfile.id] : [],
   );
   const held = (await loadHeldSlots(now)).filter((h) =>
     seedProfileIds.includes(h.consultantProfileId),

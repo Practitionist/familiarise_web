@@ -167,7 +167,7 @@ export async function GET(request: NextRequest) {
               sessionDurationInHours: true,
               totalSessions: true,
               consultantProfileId: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           requestedBy: PROFILE_WITH_USER_SELECT,
@@ -222,7 +222,7 @@ export async function PATCH(request: NextRequest) {
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -249,7 +249,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -265,8 +265,8 @@ export async function PATCH(request: NextRequest) {
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
-      existingSubscription.mentorshipPlan.consultantProfile.id ===
+      !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
+      existingSubscription.mentorshipPlan.expertProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
@@ -297,7 +297,7 @@ export async function PATCH(request: NextRequest) {
       const { holdNotices, rejectionPlan } = await prisma.$transaction(
         async (tx) => {
           await assertNoLiveCheckoutHold(tx, "subscription", id);
-          await assertNotBeingMoved(tx, { subscriptionId: id }, "decline");
+          await assertNotBeingMoved(tx, { mentorshipId: id }, "decline");
           await transitionSubscriptionRequest(tx, {
             where: { id, ...NOT_BEING_MOVED },
             to: status,
@@ -316,7 +316,7 @@ export async function PATCH(request: NextRequest) {
             rejectionPlan,
             holdNotices: await releaseDeclinedRequestHold(
               tx,
-              { subscriptionId: id },
+              { mentorshipId: id },
               session.user.id,
             ),
           };
@@ -341,7 +341,7 @@ export async function PATCH(request: NextRequest) {
         include: {
           mentorshipPlan: {
             include: {
-              consultantProfile: PARTY_PROFILE_SELECT,
+              expertProfile: PARTY_PROFILE_SELECT,
             },
           },
           ...REQUEST_WITH_BUYER_AND_APPOINTMENT,

@@ -68,7 +68,7 @@ function consultationWithRow(
     consultationPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType,
         availabilityWindowsWeekly: weekly ? [longWeeklyRow(hours)] : [],

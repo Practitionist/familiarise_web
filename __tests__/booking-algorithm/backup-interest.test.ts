@@ -24,7 +24,7 @@ type Row = {
   notifiedAt: Date | null;
   planKind: string;
   planId: string | null;
-  consultantProfile: { user: { name: string } };
+  expertProfile: { user: { name: string } };
 };
 const rows: Row[] = [];
 type Where = Record<string, unknown>;
@@ -65,14 +65,14 @@ jest.mock("../../lib/prisma", () => {
     upsert: async ({
       create,
     }: {
-      create: Omit<Row, "id" | "status" | "consultantProfile">;
+      create: Omit<Row, "id" | "status" | "expertProfile">;
     }) => {
       const row = {
         ...create,
         id: `bi-${rows.length + 1}`,
         status: "WAITING",
         notifiedAt: null,
-        consultantProfile: { user: { name: "Expert" } },
+        expertProfile: { user: { name: "Expert" } },
       } as Row;
       rows.push(row);
       return row;

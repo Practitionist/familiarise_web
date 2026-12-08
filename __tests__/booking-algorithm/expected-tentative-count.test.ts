@@ -27,7 +27,7 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 const richSubscription = {
   mentorshipPlan: {
     consultantProfileId: "cp-1",
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],

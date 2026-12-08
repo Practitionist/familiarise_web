@@ -82,7 +82,7 @@ function Harness({
   initial = [],
   timesNeeded = 2,
   onChange,
-  subscriptionId,
+  mentorshipId: subscriptionId,
   releasingIds,
   dayCap,
   allowedStart,
@@ -97,7 +97,7 @@ function Harness({
   initial?: DayListPick[];
   timesNeeded?: number;
   onChange?: (next: DayListPick[]) => void;
-  subscriptionId?: string;
+  mentorshipId?: string;
   releasingIds?: string[];
   dayCap?: { perDay: number; zone: string };
   allowedStart?: Date;
@@ -115,7 +115,7 @@ function Harness({
         zone="UTC"
         sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
-        subscriptionId={subscriptionId}
+        mentorshipId={subscriptionId}
         releasingIds={releasingIds}
         dayCap={dayCap}
         allowedStart={allowedStart}
@@ -244,12 +244,12 @@ describe("MobileDayListPicker", () => {
   it("holds a plan to its per-day cap and asks the grid for its limits", async () => {
     await mount({
       timesNeeded: 2,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       releasingIds: ["occ-2", "occ-1"],
       dayCap: { perDay: 1, zone: "UTC" },
     });
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain("subscriptionId=sub-1");
+    expect(url).toContain("mentorshipId=sub-1");
     expect(url).toContain(`releasing=${encodeURIComponent("occ-1,occ-2")}`);
     fireEvent.click(screen.getByRole("button", { name: "9:00 am – 10:00 am" }));
     const sameDay = screen.getByRole("button", { name: /^2:00 pm – 3:00 pm/ });
@@ -498,7 +498,7 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
         { quota: QUOTA },
       ),
     );
-    await mount({ subscriptionId: "sub-1" });
+    await mount({ mentorshipId: "sub-1" });
     expect(screen.getByText("Limit reached")).toBeInTheDocument();
     expect(
       screen.getAllByText(/Week 3 of 26 is set · next opens Mon,? 9 Nov/)

@@ -54,7 +54,7 @@ const open = (
   initiatorRole,
   appointment: {
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     organizationId: null,
     consultation: { requestedBy: { userId: "consultee-user" } },
     mentorship: null,

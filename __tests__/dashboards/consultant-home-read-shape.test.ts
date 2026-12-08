@@ -162,7 +162,7 @@ describe("consultant Home read shape", () => {
           consultationPlan: {
             id: "p-1",
             title: "Call",
-            consultantProfile: null,
+            expertProfile: null,
           },
           requestedBy: { id: "ce-1", user: { name: "Lee", image: null } },
         },

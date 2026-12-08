@@ -84,7 +84,7 @@ const consultationRow = (profile: ReturnType<typeof expert>) => ({
     pendingPaymentUrl: null,
     consultationPlan: {
       title: "Career consultation",
-      consultantProfile: profile,
+      expertProfile: profile,
     },
     requestedBy: {
       id: "ce_daniel",
@@ -104,8 +104,8 @@ const trialRow = (profile: ReturnType<typeof expert>) => ({
       userId: "u_daniel",
       user: user("u_daniel", "Daniel Brown"),
     },
-    consultantProfile: profile,
-    mentorshipPlan: { title: "Trial", consultantProfile: profile },
+    expertProfile: profile,
+    mentorshipPlan: { title: "Trial", expertProfile: profile },
   },
 });
 

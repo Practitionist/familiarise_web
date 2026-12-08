@@ -70,7 +70,7 @@ function consultation(opts: {
     consultationPlan: {
       title: opts.title ?? "Career plan",
       organizationId: null,
-      consultantProfile: {
+      expertProfile: {
         id: `cp-${opts.consultant.id}`,
         user: person(opts.consultant),
       },
@@ -93,13 +93,13 @@ function event(opts: {
     id: opts.id,
     webinarPlan: {
       title: opts.title,
-      consultantProfile: opts.host
+      expertProfile: opts.host
         ? { id: "cp-host", user: person(opts.host) }
         : null,
     },
     classPlan: {
       title: opts.title,
-      consultantProfile: opts.host
+      expertProfile: opts.host
         ? { id: "cp-host", user: person(opts.host) }
         : null,
     },
@@ -202,14 +202,14 @@ describe("what the query asks of the database", () => {
     expect(arms).toContainEqual({
       requestedBy: { userId: "viewer" },
       consultationPlan: {
-        consultantProfile: {
+        expertProfile: {
           user: { name: { contains: "karen", mode: "insensitive" } },
         },
       },
     });
     // Consultant caller: the consultee's name or email, guarded by "I am the host".
     expect(arms).toContainEqual({
-      consultationPlan: { consultantProfile: { userId: "viewer" } },
+      consultationPlan: { expertProfile: { userId: "viewer" } },
       requestedBy: {
         user: {
           OR: [
@@ -228,7 +228,7 @@ describe("what the query asks of the database", () => {
     const arms = mockWebinars.mock.calls[0][0].where.AND[0].OR;
     expect(arms).toContainEqual({
       webinarPlan: {
-        consultantProfile: {
+        expertProfile: {
           userId: { not: "viewer" },
           user: { name: { contains: "karen", mode: "insensitive" } },
         },

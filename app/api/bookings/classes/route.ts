@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: HOST_WITH_CONTACT,
+              expertProfile: HOST_WITH_CONTACT,
               classContents: {
                 orderBy: {
                   order: "asc",
@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: { select: consultantPublicScalars },
+              expertProfile: { select: consultantPublicScalars },
               topics: true,
               classContents: {
                 orderBy: {

@@ -109,7 +109,7 @@ const plan = (over: Record<string, unknown> = {}) => ({
   recordingEnabled: true,
   title: "Career talk",
   organizationId: null,
-  consultantProfile: { user: { name: "Host" } },
+  expertProfile: { user: { name: "Host" } },
   ...over,
 });
 

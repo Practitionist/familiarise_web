@@ -35,7 +35,7 @@ const appointment = {
     consultationPlan: {
       consultantProfileId: "cp-expert",
       organizationId: "org-host",
-      consultantProfile: { user: { id: "u-expert" } },
+      expertProfile: { user: { id: "u-expert" } },
     },
   },
   mentorship: null,

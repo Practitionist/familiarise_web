@@ -92,7 +92,7 @@ function subscriptionFixture(
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [

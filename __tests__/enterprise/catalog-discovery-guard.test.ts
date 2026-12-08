@@ -92,7 +92,7 @@ describe("#726 — ORG_ONLY never reaches a public plan query", () => {
         { title: { contains: "python", mode: "insensitive" } },
         { description: { contains: "python", mode: "insensitive" } },
         {
-          consultantProfile: {
+          expertProfile: {
             user: { name: { contains: "python", mode: "insensitive" } },
           },
         },

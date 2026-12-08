@@ -10,7 +10,7 @@
 
 type Door = {
   run: (ctx: {
-    body: { subscriptionId: string; action: "CANCEL"; reason: string };
+    body: { mentorshipId: string; action: "CANCEL"; reason: string };
     actor: { userId: string };
   }) => Promise<{ status: number; response: unknown }>;
 };
@@ -48,7 +48,7 @@ const m = prisma as unknown as {
 const cancel = () =>
   mockDoors[0].run({
     body: {
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       action: "CANCEL",
       reason: "Duplicate row from a failed import",
     },

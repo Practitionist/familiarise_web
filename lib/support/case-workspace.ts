@@ -36,7 +36,7 @@ const BOOKING_SELECT = {
       consultationPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -49,7 +49,7 @@ const BOOKING_SELECT = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -61,7 +61,7 @@ const BOOKING_SELECT = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -72,7 +72,7 @@ const BOOKING_SELECT = {
       webinarPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -83,7 +83,7 @@ const BOOKING_SELECT = {
       classPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -167,11 +167,11 @@ export async function readCaseBooking(
   // A lapsed open move reads as the original, as the lists restore it.
   const a = withLapsedMoveRestored(stored);
   const expert =
-    a.consultation?.consultationPlan.consultantProfile?.user?.name ??
-    a.mentorship?.mentorshipPlan.consultantProfile?.user?.name ??
-    a.trial?.mentorshipPlan.consultantProfile?.user?.name ??
-    a.webinar?.webinarPlan.consultantProfile?.user?.name ??
-    a.class?.classPlan.consultantProfile?.user?.name ??
+    a.consultation?.consultationPlan.expertProfile?.user?.name ??
+    a.mentorship?.mentorshipPlan.expertProfile?.user?.name ??
+    a.trial?.mentorshipPlan.expertProfile?.user?.name ??
+    a.webinar?.webinarPlan.expertProfile?.user?.name ??
+    a.class?.classPlan.expertProfile?.user?.name ??
     null;
   const learner =
     a.consultation?.requestedBy.user?.name ??

@@ -72,7 +72,7 @@ export function sellerOpensProductWhere(
     status: { in: ["PUBLISHED", "ARCHIVED"] },
     takenDownAt: null,
     OR: [
-      { consultantProfile: { userId: viewerId } },
+      { expertProfile: { userId: viewerId } },
       {
         consultantProfileId: null,
         organization: {

@@ -60,7 +60,7 @@ export const APPROVED = {
     isVerified: true,
     payoutsFrozenAt: null,
   },
-  consultantProfile: {
+  expertProfile: {
     user: { name: "Priya", email: "p@x.com" },
   },
 };

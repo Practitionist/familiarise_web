@@ -352,7 +352,7 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
       originalName: "degree.pdf",
       mimeType: "application/pdf",
       uploadedByUserId: "uploader",
-      verification: { consultantProfile: { userId: "consultant" } },
+      verification: { expertProfile: { userId: "consultant" } },
     });
   });
 

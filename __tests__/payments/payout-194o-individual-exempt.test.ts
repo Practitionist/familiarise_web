@@ -157,7 +157,7 @@ const payout = (id: string, amount: number) => ({
     isVerified: true,
     payoutsFrozenAt: null,
   },
-  consultantProfile: {
+  expertProfile: {
     user: { name: "Priya", email: "p@x.com" },
   },
 });

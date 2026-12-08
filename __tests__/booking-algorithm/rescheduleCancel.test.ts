@@ -235,7 +235,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
       consultationPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
       },
@@ -266,7 +266,7 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
       },
@@ -1539,7 +1539,7 @@ describe("Cancel Route Handler - POST", () => {
           webinarPlan: {
             title: "Intro to X",
             consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1584,7 +1584,7 @@ describe("Cancel Route Handler - POST", () => {
           classPlan: {
             title: "Weekly Cohort",
             consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1617,7 +1617,7 @@ describe("Cancel Route Handler - POST", () => {
           classPlan: {
             title: "Weekly Cohort",
             consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1707,7 +1707,7 @@ describe("Cancel Route Handler - POST", () => {
           classPlan: {
             title: "Weekly Cohort",
             consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },

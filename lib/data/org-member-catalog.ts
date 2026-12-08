@@ -39,9 +39,9 @@ const memberVisibleWhere = (orgId: string) => ({
 });
 
 // A 1:1 plan always has an expert; an org may own a webinar or class plan alone.
-const verifiedExpertWhere = { consultantProfile: publicExpertProfileWhere };
+const verifiedExpertWhere = { expertProfile: publicExpertProfileWhere };
 const verifiedOrNoExpertWhere = {
-  OR: [{ consultantProfile: null }, verifiedExpertWhere],
+  OR: [{ expertProfile: null }, verifiedExpertWhere],
 };
 
 export type OrgCatalogEntry = {

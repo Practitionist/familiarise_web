@@ -68,7 +68,7 @@ type Where = {
   webinarPlanId?: string;
   status?: string | { in: string[] };
   updatedAt?: Date | { lt: Date; gte?: Date };
-  consultantProfile?: { userId: string };
+  expertProfile?: { userId: string };
   /** The keyset cursor of a paged read: rows after `(updatedAt, id)`. */
   OR?: [{ updatedAt: { gt: Date } }, { updatedAt: Date; id: { gt: string } }];
 };
@@ -101,7 +101,7 @@ const onTeam = (over: Partial<Row> = {}) =>
   row({ status: "ACCEPTED", acceptedAt: daysAgo(3), ...over });
 
 function matches(r: Row, where: Where): boolean {
-  const { status, updatedAt, consultantProfile } = where;
+  const { status, updatedAt, expertProfile } = where;
   if (typeof status === "string" && r.status !== status) return false;
   if (typeof status === "object" && !status.in.includes(r.status)) return false;
   if (updatedAt instanceof Date) {
@@ -111,8 +111,8 @@ function matches(r: Row, where: Where): boolean {
     if (updatedAt.gte && r.updatedAt < updatedAt.gte) return false;
   }
   if (
-    consultantProfile &&
-    USER_OF[r.consultantProfileId] !== consultantProfile.userId
+    expertProfile &&
+    USER_OF[r.consultantProfileId] !== expertProfile.userId
   ) {
     return false;
   }
@@ -332,7 +332,7 @@ describe("endCollaborationsForUser", () => {
 
     expect(mockTx.collaborator.findMany).toHaveBeenCalledWith({
       where: {
-        consultantProfile: { userId: "u-guest" },
+        expertProfile: { userId: "u-guest" },
         status: { in: ["PENDING", "ACCEPTED"] },
       },
       select: { id: true },

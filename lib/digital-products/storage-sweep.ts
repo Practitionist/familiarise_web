@@ -133,7 +133,7 @@ type DeadUploadRow = {
     id: string;
     title: string;
     organizationId: string | null;
-    consultantProfile: { userId: string } | null;
+    expertProfile: { userId: string } | null;
   };
   multipartUpload:
     | (Parameters<typeof reconcileExpiredOpenUpload>[0] & {
@@ -237,7 +237,7 @@ async function stageAbandonedFileNotice(
 ): Promise<void> {
   const uploaderId =
     row.multipartUpload?.uploadedById ??
-    row.product.consultantProfile?.userId ??
+    row.product.expertProfile?.userId ??
     null;
   if (!uploaderId) return;
   const organizationId = row.product.organizationId;
@@ -289,7 +289,7 @@ function findDeadUploadCandidates(
           id: true,
           title: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
       multipartUpload: {

@@ -175,7 +175,7 @@ describe("consultant appointments window", () => {
   it("leaves event-scoped reads to their own filter", async () => {
     await getConsultantAppointments({
       ...base,
-      eventIds: { subscriptionId: "sub-1" },
+      eventIds: { mentorshipId: "sub-1" },
     });
     const [args] = findMany.mock.calls[0];
     expect(args.take).toBeUndefined();

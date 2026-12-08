@@ -208,7 +208,7 @@ function makeConsultationAppointment() {
       consultationPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
         },
@@ -237,7 +237,7 @@ function makeSubscriptionAppointment() {
       mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
         },

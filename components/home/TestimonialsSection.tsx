@@ -42,7 +42,7 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
               {review.learnerProfile?.user?.name || "Anonymous"}
             </p>
             <p className="text-xs text-zinc-400">
-              Session with {review.consultantProfile?.user?.name}
+              Session with {review.expertProfile?.user?.name}
             </p>
           </div>
         </div>

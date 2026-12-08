@@ -80,7 +80,7 @@ async function fetchWindow(
     ? `&consulteeUserId=${encodeURIComponent(consulteeUserId)}`
     : "";
   const subscriptionParam = subscriptionId
-    ? `&subscriptionId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
+    ? `&mentorshipId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
     : "";
   const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${consulteeParam}${subscriptionParam}${eventQuery}${leadQuery}`;
 
@@ -273,7 +273,7 @@ interface AvailabilityWindowArgs {
   timezone: string | null;
   consulteeUserId?: string;
   /** Adds the plan's weekly/day limit overlay (`limitReached` cells). */
-  subscriptionId?: string;
+  mentorshipId?: string;
   /** Sessions a reschedule is moving; the overlay counts them as free. */
   releasingIds?: readonly string[];
   /** The event being placed or moved. */
@@ -293,7 +293,7 @@ function useWindowQuery<T>(
     endUtc,
     timezone,
     consulteeUserId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     releasingIds,
     event,
     lead,

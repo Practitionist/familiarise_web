@@ -109,7 +109,7 @@ function makeSubscription(
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,
       totalSessions: 4,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-1", name: "Consultant", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [

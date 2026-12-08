@@ -62,7 +62,7 @@ const REQUESTER_USER_SELECT = {
   requestedBy: { select: { user: { select: { id: true } } } },
 } as const;
 const PLAN_HOST_USER_SELECT = {
-  select: { consultantProfile: { select: { user: { select: { id: true } } } } },
+  select: { expertProfile: { select: { user: { select: { id: true } } } } },
 } as const;
 
 async function requireAuthenticatedStreamActor(
@@ -454,12 +454,12 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
       });
     const addHostIds = (
       plans: ({
-        consultantProfile?: { user?: { id: string } | null } | null;
+        expertProfile?: { user?: { id: string } | null } | null;
       } | null)[],
     ) =>
       plans.forEach((plan) => {
-        if (plan?.consultantProfile?.user?.id)
-          relatedUserIds.add(plan.consultantProfile.user.id);
+        if (plan?.expertProfile?.user?.id)
+          relatedUserIds.add(plan.expertProfile.user.id);
       });
 
     // Build parallel batched relationship queries

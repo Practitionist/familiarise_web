@@ -28,7 +28,7 @@ import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
 const at = (hour: number) => new Date(Date.UTC(2026, 4, 20, hour));
 
-const appointment: Row = { subscriptionId: null, payment: [] };
+const appointment: Row = { mentorshipId: null, payment: [] };
 appointment.occurrences = [
   {
     startsAt: at(10),

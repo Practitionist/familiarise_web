@@ -7,7 +7,7 @@ type SharePlan = {
   title: string;
   subtitle?: string | null;
   description?: string | null;
-  consultantProfile?: { user?: { name?: string | null } | null } | null;
+  expertProfile?: { user?: { name?: string | null } | null } | null;
 };
 
 const PATH_SEGMENT: Record<EventPlanKind, string> = {
@@ -38,7 +38,7 @@ export function eventPlanMetadata(
   plan: SharePlan,
   kind: EventPlanKind,
 ): Metadata {
-  const host = plan.consultantProfile?.user?.name;
+  const host = plan.expertProfile?.user?.name;
   const withHost = host ? ` with ${host}` : "";
   const title = `${plan.title}${withHost} — Familiarise`;
   const description = previewDescription(plan, kind);

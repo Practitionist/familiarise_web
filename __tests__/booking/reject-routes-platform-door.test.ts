@@ -19,7 +19,7 @@ const mockTransaction = jest.fn(async () => {
 });
 const LEARNER_ONLY = { aboutMe: "Private", goals: "Private" };
 const party = {
-  consultantProfile: { id: "cp-1", user: { id: "u-expert" } },
+  expertProfile: { id: "cp-1", user: { id: "u-expert" } },
 };
 const requestRow = () => ({
   id: ID,

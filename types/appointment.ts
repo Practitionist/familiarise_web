@@ -5,7 +5,7 @@ export type TConsultation = Prisma.ConsultationGetPayload<{
   include: {
     consultationPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -37,7 +37,7 @@ export type TSubscription = Prisma.MentorshipGetPayload<{
   include: {
     mentorshipPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -69,7 +69,7 @@ export type TWebinar = Prisma.WebinarGetPayload<{
   include: {
     webinarPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -97,7 +97,7 @@ export type TClass = Prisma.ClassGetPayload<{
   include: {
     classPlan: {
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: {
             user: true;
           };
@@ -132,7 +132,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -150,7 +150,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -170,7 +170,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };
@@ -185,7 +185,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: true;
               };

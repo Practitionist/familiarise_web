@@ -77,7 +77,7 @@ function primeOpenRequest(round = 0, documents = 1) {
   tx.expertProfileVerification.findUnique.mockResolvedValue({
     status: "PENDING",
     consultantProfileId: "cp1",
-    consultantProfile: { userId: "u1" },
+    expertProfile: { userId: "u1" },
     _count: { documents },
   });
   tx.expertProfileVerification.findFirst.mockResolvedValue(null);
@@ -156,7 +156,7 @@ describe("reviewVerification", () => {
     tx.expertProfileVerification.findUnique.mockResolvedValue({
       status: "APPROVED",
       consultantProfileId: "cp1",
-      consultantProfile: { userId: "u1" },
+      expertProfile: { userId: "u1" },
     });
     tx.expertProfileVerification.updateMany.mockResolvedValue({ count: 0 });
     const outcome = await reviewVerification({ ...base, status: "REJECTED" });

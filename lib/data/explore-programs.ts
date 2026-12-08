@@ -64,10 +64,10 @@ const planConsultantInclude = {
 const planCollaboratorsInclude = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: publicExpertProfileWhere,
+    expertProfile: publicExpertProfileWhere,
   },
   select: {
-    consultantProfile: {
+    expertProfile: {
       select: {
         user: {
           select: {
@@ -87,10 +87,7 @@ const planCollaboratorsInclude = {
 // Only a verified, live owner's plans are listed. The owner relation is nullable on
 // Webinar/ClassPlan, so an ownerless plan stays.
 const liveConsultantWhere = {
-  OR: [
-    { consultantProfile: null },
-    { consultantProfile: publicExpertProfileWhere },
-  ],
+  OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
 } satisfies Prisma.ClassPlanWhereInput & Prisma.WebinarPlanWhereInput;
 
 /** What the program catalog lists: discoverable plans of a verified, live owner or none. */
@@ -240,7 +237,7 @@ async function readCuratedPrograms(
             ...liveConsultantWhere,
           }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
             classContents: true,
@@ -259,7 +256,7 @@ async function readCuratedPrograms(
         relationLoadStrategy: "join",
         where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
         include: {
-          consultantProfile: planConsultantInclude,
+          expertProfile: planConsultantInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
           classContents: true,
@@ -299,7 +296,7 @@ async function readCuratedPrograms(
             ...liveConsultantWhere,
           }, // #726
           include: {
-            consultantProfile: planConsultantInclude,
+            expertProfile: planConsultantInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
           },
@@ -315,7 +312,7 @@ async function readCuratedPrograms(
         relationLoadStrategy: "join",
         where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
         include: {
-          consultantProfile: planConsultantInclude,
+          expertProfile: planConsultantInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
         },

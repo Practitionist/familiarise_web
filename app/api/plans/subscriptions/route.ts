@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
         relationLoadStrategy: "join",
         where,
         include: {
-          consultantProfile: { select: planConsultantSelect },
+          expertProfile: { select: planConsultantSelect },
           topics: true,
           mentorshipContents: {
             orderBy: { order: "asc" },
@@ -181,7 +181,7 @@ export async function POST(request: NextRequest) {
         trialEnabled,
         trialDurationMinutes,
         trialPricePaise,
-        consultantProfile: { connect: { id: consultantProfileId } },
+        expertProfile: { connect: { id: consultantProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
             : undefined,
       },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
         mentorshipContents: {

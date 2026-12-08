@@ -39,7 +39,7 @@ const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
   status: "PENDING",
   holdUntil: null,
   createdAt: new Date(Date.UTC(2026, 10, 1, 0, Math.floor(i / 4))),
-  consultantProfile: {
+  expertProfile: {
     userId: "user-2",
     user: { name: "Aarav Anderson", email: "aarav@example.test" },
   },

@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: HOST_WITH_CONTACT,
+              expertProfile: HOST_WITH_CONTACT,
               topics: true,
             },
           },
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: { select: consultantPublicScalars },
+              expertProfile: { select: consultantPublicScalars },
               topics: true,
             },
           },
@@ -127,7 +127,7 @@ export async function GET(request: NextRequest) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: { select: consultantPublicScalars },
+              expertProfile: { select: consultantPublicScalars },
               topics: true,
             },
           },

@@ -202,7 +202,7 @@ export function MyAlerts({ viewerZone }: Readonly<{ viewerZone: ViewerZone }>) {
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">
-                {entry.consultantProfile?.user.name ?? "Your expert"}
+                {entry.expertProfile?.user.name ?? "Your expert"}
               </p>
               <p className="text-xs text-muted-foreground">
                 {windowText(entry, viewerZone)}

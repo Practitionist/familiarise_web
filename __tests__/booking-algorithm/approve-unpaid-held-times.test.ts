@@ -22,7 +22,7 @@ const requestRow = () => ({
   requestedBy: { id: "cee-1", userId: "u-learner", user: { id: "u-learner" } },
   consultationPlan: {
     pricePaise: 1_000,
-    consultantProfile: { id: "cp-1", user: { id: "u-expert" } },
+    expertProfile: { id: "cp-1", user: { id: "u-expert" } },
   },
   appointment: { id: "appt-1", deletedAt: null, payment: [], occurrences: [] },
 });

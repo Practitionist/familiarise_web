@@ -100,13 +100,13 @@ export async function lockExpertPlanSales(
  */
 export async function getPlanDataForLock(
   data: CheckoutInput,
-): Promise<{ consultantProfile?: { id: string } }> {
+): Promise<{ expertProfile?: { id: string } }> {
   // For CONSULTATION and SUBSCRIPTION, we need consultant profile ID for slot locking
   if (data.appointmentType === "CONSULTATION") {
     const plan = await prisma.consultationPlan.findUnique({
       where: { id: data.planId },
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { id: true },
         },
       },
@@ -119,7 +119,7 @@ export async function getPlanDataForLock(
     const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: data.planId },
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { id: true },
         },
       },
@@ -150,7 +150,7 @@ export async function readEventCapacity(
       where: { id: eventId },
       relationLoadStrategy: "join",
       include: {
-        webinarPlan: { include: { consultantProfile: true } },
+        webinarPlan: { include: { expertProfile: true } },
         appointment: {
           include: {
             participants: {
@@ -162,7 +162,7 @@ export async function readEventCapacity(
       },
     });
     if (!webinar) return { isFull: false }; // not-found → let the lock path report it
-    const consultantUserId = webinar.webinarPlan.consultantProfile?.userId;
+    const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
     return getWebinarCapacity({
       webinar,
       plan: webinar.webinarPlan,
@@ -173,7 +173,7 @@ export async function readEventCapacity(
   const classInstance = await prisma.class.findUnique({
     where: { id: eventId },
     include: {
-      classPlan: { include: { consultantProfile: true } },
+      classPlan: { include: { expertProfile: true } },
       appointment: {
         include: {
           participants: {
@@ -185,7 +185,7 @@ export async function readEventCapacity(
     },
   });
   if (!classInstance) return { isFull: false };
-  const ownerUserId = classInstance.classPlan.consultantProfile?.userId;
+  const ownerUserId = classInstance.classPlan.expertProfile?.userId;
   return getClassCapacity({
     classInstance,
     plan: classInstance.classPlan,
@@ -199,7 +199,7 @@ export async function readEventCapacity(
  */
 export async function acquireCheckoutLock(
   data: CheckoutInput,
-  planData: { consultantProfile?: { id: string } },
+  planData: { expertProfile?: { id: string } },
   /** The buyer's own expert profile: an expert booking another expert is busy on both calendars. */
   buyerConsultantProfileId: string | null = null,
   /** The checkout's shared lock deadline across its tiers. */
@@ -216,7 +216,7 @@ export async function acquireCheckoutLock(
       appointmentType === "CONSULTATION" ||
       appointmentType === "SUBSCRIPTION"
     ) {
-      consultantProfileId = planData.consultantProfile!.id;
+      consultantProfileId = planData.expertProfile!.id;
     } else {
       // The schema refuses this first; a direct caller gets the same 400.
       throw new Refusal({
@@ -369,7 +369,7 @@ export async function verifyPlanExistsInsideLock(
   const select = {
     consultantProfileId: true,
     organizationId: true,
-    consultantProfile: {
+    expertProfile: {
       select: {
         verificationStatus: true,
         acceptingRequests: true,
@@ -385,7 +385,7 @@ export async function verifyPlanExistsInsideLock(
     consultantProfileId: string | null;
     organizationId: string | null;
     collaborators?: { consultantProfileId: string }[];
-    consultantProfile: {
+    expertProfile: {
       verificationStatus: ConsultantVerificationStatus;
       acceptingRequests: boolean;
       bookingMode: BookingMode;
@@ -424,9 +424,9 @@ export async function verifyPlanExistsInsideLock(
       "This plan is no longer available. Please refresh and try again.",
     );
   }
-  assertExpertTakesDirectCheckout(appointmentType, plan.consultantProfile);
+  assertExpertTakesDirectCheckout(appointmentType, plan.expertProfile);
   assertExpertVerified(
-    plan.consultantProfile,
+    plan.expertProfile,
     CHECKOUT_LABEL[appointmentType] ?? "This booking",
   );
   // A seat is sold from the event; the plan the self-booking and related-party

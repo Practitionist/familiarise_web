@@ -24,12 +24,11 @@ async function seedTwoCyclePlan() {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { subscriptionId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
-    periodStart,
-    { sessionsPerWeek: 1, totalSessions: 2 },
-  );
+  const { mentorshipId: subscriptionId, appointmentId } =
+    await seedPaidSubscription(host, buyer, periodStart, {
+      sessionsPerWeek: 1,
+      totalSessions: 2,
+    });
   await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },

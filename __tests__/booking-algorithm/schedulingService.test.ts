@@ -154,7 +154,7 @@ function makeConsultationEvent(overrides: Record<string, unknown> = {}) {
     consultationPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     appointment: null,
@@ -176,7 +176,7 @@ function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 4,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -198,7 +198,7 @@ function subscriptionPlanOf(
     sessionsPerWeek,
     sessionDurationInHours: 1,
     totalSessions: sessionsPerWeek * 4,
-    consultantProfile: makeConsultantProfile(),
+    expertProfile: makeConsultantProfile(),
     ...overrides,
   };
 }
@@ -209,7 +209,7 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
     webinarPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     ...overrides,
   };
@@ -223,7 +223,7 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -614,7 +614,7 @@ describe("Manual allocation", () => {
 
     const createCall = mockTx.appointment.create.mock.calls[0][0];
     expect(createCall.data.appointmentType).toBe(AppointmentsType.SUBSCRIPTION);
-    expect(createCall.data.subscriptionId).toBe("sub-1");
+    expect(createCall.data.mentorshipId).toBe("sub-1");
   });
 
   it("creates ONE wrapper with one occurrence per call for a multi-call subscription", async () => {
@@ -1166,7 +1166,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [],
           }),
         },
@@ -1224,7 +1224,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
               makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 9, 10),
@@ -1278,7 +1278,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               // 09:00–11:00: candidate blocks start at 09:00, 09:30 and 10:00.
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1325,7 +1325,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1366,7 +1366,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1422,7 +1422,7 @@ describe("Auto allocation", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1480,7 +1480,7 @@ describe("Auto allocation", () => {
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 8, // authoritative plan count → 8 × 2 slots = 16
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             // Only TWO available days per week for a THREE-per-week class.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1541,7 +1541,7 @@ describe("Auto allocation", () => {
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 3,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             // Mornings Mon–Fri, two sessions' room each day.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1586,7 +1586,7 @@ describe("Auto allocation", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         mentorshipPlan: subscriptionPlanOf(3, {
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
             ],
@@ -1768,7 +1768,7 @@ describe("fetchEventData - config extraction", () => {
       consultationPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInHours: 1,
-        consultantProfile: null, // missing!
+        expertProfile: null, // missing!
       },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: null,
@@ -1809,7 +1809,7 @@ describe("fetchEventData - config extraction", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1.5, // 3 slots needed
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -1907,7 +1907,7 @@ describe("fetchEventData - config extraction", () => {
           durationInMonths: 2,
           sessionsPerWeek: 2,
           sessionDurationInHours: 1.5,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
           // Curriculum items deliberately disagree with the plan (average
           // 1.0h): they describe content coverage, not session length. The
           // allocator must follow the plan — crud-with-plan writes slots at
@@ -2995,7 +2995,7 @@ describe("partial reschedule slot count", () => {
         sessionsPerWeek: 2,
         sessionDurationInHours: 0.5,
         totalSessions: 10,
-        consultantProfile: makeConsultantProfile(),
+        expertProfile: makeConsultantProfile(),
       },
     });
   // Genuine reschedule releases: tentative + RESCHEDULED + live. Bare
@@ -3122,7 +3122,7 @@ describe("Edge cases", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 0.5,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -3146,7 +3146,7 @@ describe("Edge cases", () => {
         webinarPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 2,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -3207,7 +3207,7 @@ describe("Edge cases", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: customConsultant,
+          expertProfile: customConsultant,
         },
       }),
     );
@@ -3403,7 +3403,7 @@ describe("Auto allocation - timezone day shift", () => {
         consultationPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             user: { id: "consultant-1", timezone: "Asia/Kolkata" },
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 3, 11, 330),
@@ -3439,7 +3439,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         mentorshipPlan: subscriptionPlanOf(1, {
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -3494,7 +3494,7 @@ describe("allocation resilience — error codes", () => {
           sessionsPerWeek: 3, // needs 3/week but only 1 hour/week available
           sessionDurationInHours: 1,
           totalSessions: 6,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10), // only 1h/wk
             ],
@@ -3532,7 +3532,7 @@ describe("#1206 partial allocation", () => {
         sessionsPerWeek: 3,
         sessionDurationInHours: 1,
         totalSessions: 6,
-        consultantProfile: makeConsultantProfile({
+        expertProfile: makeConsultantProfile({
           availabilityWindowsWeekly: [
             makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
           ],
@@ -3620,7 +3620,7 @@ describe("class session count, picked by hand", () => {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 2,
-        consultantProfile: makeConsultantProfile(),
+        expertProfile: makeConsultantProfile(),
         classContents: [],
       },
       schedulingPeriodStartsAt: period
@@ -3707,7 +3707,7 @@ describe("manual idempotent replay", () => {
   function stampBatch() {
     mockTx.appointment.findUnique.mockResolvedValue({
       consultationId: "consult-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
     });
@@ -3829,7 +3829,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
         status: "PENDING",
         consultationPlan: {
           title: "Plan",
-          consultantProfile: { user: { id: "consultant-1", name: "Ethan" } },
+          expertProfile: { user: { id: "consultant-1", name: "Ethan" } },
         },
         requestedBy: { user: { id: "consultee-1", name: "Rachel" } },
         appointment: {

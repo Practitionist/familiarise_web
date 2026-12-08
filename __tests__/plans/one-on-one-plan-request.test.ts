@@ -53,7 +53,7 @@ describe("readOneOnOnePlanList", () => {
     visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
     archivedAt: null,
     status: "PUBLISHED",
-    consultantProfile: { verificationStatus: "VERIFIED", deletedAt: null },
+    expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
   };
 
   it("filters as the public marketplace without a consultantId, and never reads the session", async () => {

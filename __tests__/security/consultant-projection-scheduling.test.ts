@@ -65,7 +65,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     const args = mockAppointmentFindUnique.mock.calls[0][0];
     expectNoBareProfile(args);
     const planProfile = (event: string, plan: string) =>
-      args.include[event].include[plan].include.consultantProfile;
+      args.include[event].include[plan].include.expertProfile;
     expect(planProfile("consultation", "consultationPlan")).toEqual(
       PARTY_PROFILE_SELECT,
     );
@@ -75,7 +75,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     expect(planProfile("webinar", "webinarPlan")).toEqual(HOST_PROFILE_SELECT);
     expect(planProfile("class", "classPlan")).toEqual(HOST_PROFILE_SELECT);
     expect(hasKey(HOST_PROFILE_SELECT, "email")).toBe(false);
-    expect(valuesAtKey(args, "consultantProfile")).toHaveLength(4);
+    expect(valuesAtKey(args, "expertProfile")).toHaveLength(4);
   });
 
   it("getConsultantAppointments selects id, userId and a user projection only", async () => {
@@ -86,7 +86,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     });
     const args = mockAppointmentFindMany.mock.calls[0][0];
     expectNoBareProfile(args);
-    const profiles = valuesAtKey(args, "consultantProfile");
+    const profiles = valuesAtKey(args, "expertProfile");
     expect(
       profiles.map((p) => Object.keys((p as { select: object }).select)),
     ).toEqual(profiles.map(() => ["id", "userId", "user"]));
@@ -121,22 +121,18 @@ describe("scheduling consultant projection (source)", () => {
 
   it.each(ROUTES)("$rel uses $constant", ({ rel, constant }) => {
     const src = readSource(rel);
-    expect(src).toContain(`consultantProfile: ${constant}`);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-    expect(src).not.toMatch(
-      /consultantProfile: \{\s*select: \{[^}]*user: true/,
-    );
+    expect(src).toContain(`expertProfile: ${constant}`);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+    expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
   });
 
   it("the appointments reader never fetches the whole profile", () => {
     const src = readSource("lib/data/consultant-appointments.ts");
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-    expect(src).not.toMatch(
-      /consultantProfile: \{\s*select: \{[^}]*user: true/,
-    );
-    expect(src).toMatch(/consultantProfile: \{\s*select: \{\s*id: true,/);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+    expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
+    expect(src).toMatch(/expertProfile: \{\s*select: \{\s*id: true,/);
   });
 
   it.each([

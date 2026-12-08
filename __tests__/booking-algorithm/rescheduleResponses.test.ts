@@ -94,7 +94,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       consultationPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -117,7 +117,7 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
       mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },

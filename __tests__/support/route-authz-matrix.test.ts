@@ -538,7 +538,7 @@ function mockAppointmentDetail() {
       rescheduleRequests: [],
       consultation: {
         requestedBy: { userId: "u-owner" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
     },
   };

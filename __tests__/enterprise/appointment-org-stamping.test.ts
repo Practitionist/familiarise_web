@@ -52,7 +52,7 @@ async function resolveOrg(
 describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("CONSULTATION inherits the existing Appointment org (reschedule-safe)", async () => {
     const base = {
-      consultationPlan: { consultantProfile: CONSULTANT, durationInHours: 1 },
+      consultationPlan: { expertProfile: CONSULTANT, durationInHours: 1 },
       requestedBy: { user: { id: "consultee-1" } },
     };
     await expect(
@@ -73,7 +73,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
 
   it("SUBSCRIPTION inherits the placeholder Appointment org", async () => {
     const event = {
-      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: "wipro-org-id",
@@ -90,7 +90,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     // The exact #768 Comment 5 bug: org-funded booker, placeholder Appointment
     // missing the tag → must recover it from Payment.organizationId.
     const event = {
-      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -105,7 +105,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
 
   it("SUBSCRIPTION stays null for a PERSONAL booking", async () => {
     const event = {
-      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -122,7 +122,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           durationInHours: 1,
           organizationId: "tata-org-id",
         },
@@ -132,7 +132,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           durationInHours: 1,
           organizationId: null,
         },
@@ -148,7 +148,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           classContents: [],
           totalSessions: 4,
           organizationId: "infosys-org-id",
@@ -160,7 +160,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           classContents: [],
           totalSessions: 4,
           organizationId: null,

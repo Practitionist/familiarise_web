@@ -230,7 +230,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      consultantProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "consultant-1" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -410,7 +410,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     appointmentType: "SUBSCRIPTION",
     userId: "user-1",
     planId: "plan-1",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     schedulingPeriodStartsAt: "2026-10-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-11-01T00:00:00.000Z",
   };
