@@ -173,18 +173,21 @@ describe("credit_pool_config_pricing_sane", () => {
     });
 
     const outcome = await inRolledBackTransaction(async (tx) => {
-      const tried: Record<number, "accepted" | "refused"> = {};
+      const tried: Record<number, string> = {};
       for (const creditBudgetPaise of [1, 99, 150, 100, 300]) {
         await tx.$executeRawUnsafe("SAVEPOINT budget");
-        try {
-          await tx.creditPoolConfig.update({
-            where: { programId },
-            data: { creditBudgetPaise },
-          });
-          tried[creditBudgetPaise] = "accepted";
-        } catch (error) {
-          expect(String(error)).toMatch(/credit_pool_config_pricing_sane/);
-          tried[creditBudgetPaise] = "refused";
+        const refusal = await tx.creditPoolConfig
+          .update({ where: { programId }, data: { creditBudgetPaise } })
+          .then(() => null)
+          .catch((error: unknown) => String(error));
+        tried[creditBudgetPaise] = refusal?.includes(
+          "credit_pool_config_pricing_sane",
+        )
+          ? "refused"
+          : refusal === null
+            ? "accepted"
+            : refusal;
+        if (refusal !== null) {
           await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT budget");
         }
       }
