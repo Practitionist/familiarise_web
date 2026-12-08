@@ -1,27 +1,42 @@
 /**
  * PATCH /api/admin/data-breaches/[breachId]
  *
- * Records one notification step of a breach: the Data Protection Board's
- * (`reportedAt` + `dpbReference`) or the affected people's
- * (`principalsNotifiedAt` + channel + note). A step is written once, by a
- * conditional update on the step still being empty; a breach with both
- * recorded is closed.
+ * Records one of a breach's three duties: the Board's first notice
+ * (`boardInitialNoticeAt`), the Board's detailed report (`reportedAt` +
+ * `dpbReference`, due within 72 hours of awareness) or the notice to the
+ * affected people (`principalsNotifiedAt` + channel + note). A step is written
+ * once, by a conditional update on the step still being empty. The breach
+ * stays open, and its deadline alert active, until the detailed report and the
+ * people's notice are both recorded.
  */
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { breachNoticeShape } from "@/schemas/backoffice/data-breach";
+import {
+  BREACH_CLOCK_SKEW_MS,
+  breachStepShape,
+  type BreachStep,
+} from "@/schemas/backoffice/data-breach";
 
-/** A typed time may run this far ahead of the server clock. */
-const CLOCK_SKEW_MS = 5 * 60 * 1000;
+const ACTION: Record<BreachStep, string> = {
+  "board-notice": "data-breach.record-board-notice",
+  "board-report": "data-breach.record-board-report",
+  people: "data-breach.record-people-notice",
+};
+
+const ALREADY_RECORDED: Record<BreachStep, string> = {
+  "board-notice": "The Board's first notice is already recorded.",
+  "board-report": "The Board's detailed report is already recorded.",
+  people: "The notice to affected people is already recorded.",
+};
+
+/** Times are entered to the second, so they are compared to the second. */
+const toSecond = (at: Date) => Math.floor(at.getTime() / 1000);
 
 export const PATCH = withOpsAction(
   "compliance.manage",
-  (body) =>
-    body.step === "board"
-      ? "data-breach.record-board-notice"
-      : "data-breach.record-people-notice",
-  breachNoticeShape,
+  (body) => ACTION[body.step],
+  breachStepShape,
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
@@ -35,22 +50,58 @@ export const PATCH = withOpsAction(
       }
 
       const notifiedAt = new Date(body.notifiedAt);
-      if (notifiedAt.getTime() > Date.now() + CLOCK_SKEW_MS) {
+      if (notifiedAt.getTime() > Date.now() + BREACH_CLOCK_SKEW_MS) {
         throw new OpsRefusal(
           "NOTICE_IN_FUTURE",
-          "The notice time is in the future.",
+          "That time is in the future.",
           400,
         );
       }
-      if (notifiedAt < breach.detectedAt) {
+      if (toSecond(notifiedAt) < toSecond(breach.detectedAt)) {
         throw new OpsRefusal(
-          "NOTICE_BEFORE_DETECTION",
-          "The notice time is before the breach was detected.",
+          "NOTICE_BEFORE_AWARENESS",
+          "That time is before the team became aware of the breach.",
           400,
         );
       }
 
-      if (body.step === "board") {
+      const { step } = body;
+      const at = notifiedAt.toISOString();
+      const target = { kind: "DataBreach", id };
+      const refuseRecorded = (count: number) => {
+        if (count === 0) {
+          throw new OpsRefusal("STEP_RECORDED", ALREADY_RECORDED[step]);
+        }
+      };
+
+      if (step === "board-notice") {
+        const { count } = await tx.dataBreach.updateMany({
+          where: { id, boardInitialNoticeAt: null },
+          data: { boardInitialNoticeAt: notifiedAt },
+        });
+        refuseRecorded(count);
+        // The acknowledgement number, when the Board gave one at first notice,
+        // is kept only while the row has none and no detailed report: the
+        // report's own reference is never replaced.
+        const kept = body.dpbReference
+          ? await tx.dataBreach.updateMany({
+              where: { id, dpbReference: null, reportedAt: null },
+              data: { dpbReference: body.dpbReference },
+            })
+          : { count: 0 };
+        const reference =
+          body.dpbReference && kept.count === 1
+            ? { dpbReference: body.dpbReference }
+            : {};
+        return {
+          target,
+          before: { boardInitialNoticeAt: null },
+          after: { boardInitialNoticeAt: at, ...reference },
+          response: { id, boardInitialNoticeAt: at, ...reference },
+        };
+      }
+
+      if (step === "board-report") {
         if (!body.dpbReference) {
           throw new OpsRefusal(
             "REFERENCE_REQUIRED",
@@ -62,24 +113,12 @@ export const PATCH = withOpsAction(
           where: { id, reportedAt: null },
           data: { reportedAt: notifiedAt, dpbReference: body.dpbReference },
         });
-        if (count === 0) {
-          throw new OpsRefusal(
-            "STEP_RECORDED",
-            "The Board notice is already recorded.",
-          );
-        }
+        refuseRecorded(count);
         return {
-          target: { kind: "DataBreach", id },
+          target,
           before: { reportedAt: null },
-          after: {
-            reportedAt: notifiedAt.toISOString(),
-            dpbReference: body.dpbReference,
-          },
-          response: {
-            id,
-            reportedAt: notifiedAt.toISOString(),
-            dpbReference: body.dpbReference,
-          },
+          after: { reportedAt: at, dpbReference: body.dpbReference },
+          response: { id, reportedAt: at, dpbReference: body.dpbReference },
         };
       }
 
@@ -98,22 +137,17 @@ export const PATCH = withOpsAction(
           principalNotificationNote: body.note ?? null,
         },
       });
-      if (count === 0) {
-        throw new OpsRefusal(
-          "STEP_RECORDED",
-          "The notice to affected people is already recorded.",
-        );
-      }
+      refuseRecorded(count);
       return {
-        target: { kind: "DataBreach", id },
+        target,
         before: { principalsNotifiedAt: null },
         after: {
-          principalsNotifiedAt: notifiedAt.toISOString(),
+          principalsNotifiedAt: at,
           principalNotificationChannel: body.channel,
         },
         response: {
           id,
-          principalsNotifiedAt: notifiedAt.toISOString(),
+          principalsNotifiedAt: at,
           principalNotificationChannel: body.channel,
         },
       };

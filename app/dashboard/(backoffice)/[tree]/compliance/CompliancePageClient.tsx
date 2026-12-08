@@ -38,12 +38,17 @@ import {
   emailReplayRefusalSchema,
 } from "@/lib/email/replay-policy";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import {
+  fromOperatorWallTime,
+  toOperatorWallTime,
+} from "@/lib/time/operator-zone";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import {
   BREACH_NOTICE_CHANNELS,
   BREACH_NOTICE_CHANNEL_LABEL,
+  BREACH_STEPS,
   type BreachNoticeChannel,
+  type BreachStep,
 } from "@/schemas/backoffice/data-breach";
 import { GstRegisterDownload } from "./GstRegisterDownload";
 
@@ -113,6 +118,40 @@ function useInvalidate() {
   };
 }
 
+// ── Open work or history ────────────────────────────────────────────────
+
+/** A queue tab opens on what the nav badge counts; History is everything decided. */
+type QueueView = "open" | "history";
+const QUEUE_VIEWS: { value: QueueView; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "history", label: "History" },
+];
+/** The list routes' `open` parameter for each view. */
+const QUEUE_VIEW_PARAM: Record<QueueView, "1" | "0"> = {
+  open: "1",
+  history: "0",
+};
+
+function QueueViewFilter({
+  view,
+  onChange,
+}: Readonly<{ view: QueueView; onChange: (view: QueueView) => void }>) {
+  return (
+    <FilterBar
+      selects={[
+        {
+          key: "view",
+          label: "Show",
+          value: view,
+          options: QUEUE_VIEWS,
+          onChange: (value) =>
+            onChange(value === "history" ? "history" : "open"),
+        },
+      ]}
+    />
+  );
+}
+
 // ── Erasure requests ────────────────────────────────────────────────────
 
 export const erasureSchema = z.object({
@@ -137,10 +176,16 @@ const ERASURE_TONE: Record<string, Tone> = {
 
 function ErasureTab() {
   const invalidate = useInvalidate();
+  const [view, setView] = useState<QueueView>("open");
   const [page, setPage] = useState(1);
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["compliance-erasure", page],
-    queryFn: () => getPage("/api/admin/erasure-requests", erasureSchema, page),
+    queryKey: ["compliance-erasure", view, page],
+    queryFn: () =>
+      getPage(
+        `/api/admin/erasure-requests?open=${QUEUE_VIEW_PARAM[view]}`,
+        erasureSchema,
+        page,
+      ),
     placeholderData: keepPreviousData,
   });
   const open = (e: Erasure) =>
@@ -187,6 +232,15 @@ function ErasureTab() {
         isLoading={isLoading && !data}
         error={error && !data ? error : undefined}
         onRetry={() => void refetch()}
+        toolbar={
+          <QueueViewFilter
+            view={view}
+            onChange={(next) => {
+              setView(next);
+              setPage(1);
+            }}
+          />
+        }
         rowActions={(e) =>
           open(e) ? (
             <div className="flex gap-2">
@@ -224,7 +278,9 @@ function ErasureTab() {
         }
         empty={
           <p className="py-10 text-center text-sm text-muted-foreground">
-            No erasure requests.
+            {view === "open"
+              ? "No open erasure requests."
+              : "No decided erasure requests."}
           </p>
         }
       />
@@ -238,6 +294,7 @@ function ErasureTab() {
 export const breachSchema = z.object({
   id: z.string(),
   detectedAt: z.string(),
+  boardInitialNoticeAt: z.string().nullable(),
   reportedAt: z.string().nullable(),
   rootCause: z.string(),
   dpbReference: z.string().nullable(),
@@ -254,9 +311,10 @@ const noticeChannelLabel = (value: string) => {
   return known ? BREACH_NOTICE_CHANNEL_LABEL[known] : humanizeEnum(value);
 };
 
-function breachDeadline(b: Breach) {
+/** The Board's detailed report: filed, or how far it is from its 72-hour deadline. */
+function reportDeadline(b: Breach) {
   if (b.reportedAt) {
-    return <StatusBadge label="Board notified" tone="success" />;
+    return <StatusBadge label="Report filed" tone="success" />;
   }
   const due =
     new Date(b.detectedAt).getTime() +
@@ -265,93 +323,122 @@ function breachDeadline(b: Breach) {
   return due < Date.now() ? (
     <StatusBadge label={`Overdue, was due ${when}`} tone="critical" />
   ) : (
-    <StatusBadge label={`Board due ${when}`} tone="warning" />
+    <StatusBadge label={`Report due ${when}`} tone="warning" />
   );
 }
 
-/** Records one notification step of a breach; a step is recorded once. */
-function RecordBreachNotice({
+/** When each of a breach's three duties was done; null while it is open. */
+const stepTime = (b: Breach, step: BreachStep): string | null =>
+  ({
+    "board-notice": b.boardInitialNoticeAt,
+    "board-report": b.reportedAt,
+    people: b.principalsNotifiedAt,
+  })[step];
+
+const STEP_COPY: Record<
+  BreachStep,
+  { button: string; title: string; reasonLabel: string }
+> = {
+  "board-notice": {
+    button: "Record first notice",
+    title: "Record the first notice to the Data Protection Board",
+    reasonLabel: "Note for the audit log",
+  },
+  "board-report": {
+    button: "Record detailed report",
+    title: "Record the detailed report to the Data Protection Board",
+    reasonLabel: "Note for the audit log",
+  },
+  people: {
+    button: "Record notice to people",
+    title: "Record the notice to the affected people",
+    reasonLabel: "What they were told",
+  },
+};
+
+/** An IST date and time, to the second. */
+function WallTimeField({
+  id,
+  label,
+  value,
+  onChange,
+}: Readonly<{
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}>) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="datetime-local"
+        step={1}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
+/** Records one of a breach's three duties; each is recorded once. */
+function RecordBreachStep({
   breach,
   step,
   onRecorded,
 }: Readonly<{
   breach: Breach;
-  step: "board" | "people";
+  step: BreachStep;
   onRecorded: () => void;
 }>) {
   const [wallTime, setWallTime] = useState("");
-  const [reference, setReference] = useState("");
+  const [reference, setReference] = useState(breach.dpbReference ?? "");
   const [channel, setChannel] = useState<BreachNoticeChannel>("EMAIL");
   const fieldId = useId();
-  const board = step === "board";
+  const copy = STEP_COPY[step];
   return (
     <ConfirmDialog
       trigger={
         <Button variant="outline" size="sm">
-          {board ? "Record Board notice" : "Record notice to people"}
+          {copy.button}
         </Button>
       }
-      title={
-        board
-          ? "Record the notice to the Data Protection Board"
-          : "Record the notice to the affected people"
-      }
+      title={copy.title}
       description="This is recorded once and cannot be changed afterwards."
       confirmLabel="Record"
-      requireReason={{
-        label: board ? "Note for the audit log" : "What they were told",
-        minLength: 5,
-      }}
+      requireReason={{ label: copy.reasonLabel, minLength: 5 }}
       onConfirm={async ({ reason }) => {
         const notifiedAt = fromOperatorWallTime(wallTime);
         if (!notifiedAt) {
-          throw new Error("Enter the date and time the notice was given.");
+          throw new Error("Enter the date and time it was given.");
         }
-        if (board && !reference.trim()) {
+        const dpbReference = reference.trim();
+        if (step === "board-report" && !dpbReference) {
           throw new Error("Enter the Board's acknowledgement reference.");
         }
+        const detail =
+          step === "people"
+            ? { channel, note: reason }
+            : dpbReference
+              ? { dpbReference }
+              : {};
         await postJson(
           `/api/admin/data-breaches/${breach.id}`,
-          board
-            ? {
-                step,
-                notifiedAt: notifiedAt.toISOString(),
-                dpbReference: reference.trim(),
-                reason,
-              }
-            : {
-                step,
-                notifiedAt: notifiedAt.toISOString(),
-                channel,
-                note: reason,
-                reason,
-              },
+          { step, notifiedAt: notifiedAt.toISOString(), reason, ...detail },
           "PATCH",
         );
         onRecorded();
       }}
     >
       <div className="space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor={`${fieldId}-at`}>Notice given (IST)</Label>
-          <Input
-            id={`${fieldId}-at`}
-            type="datetime-local"
-            value={wallTime}
-            onChange={(e) => setWallTime(e.target.value)}
-          />
-        </div>
-        {board ? (
-          <div className="space-y-1.5">
-            <Label htmlFor={`${fieldId}-ref`}>Board reference</Label>
-            <Input
-              id={`${fieldId}-ref`}
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              placeholder="The acknowledgement number the Board gave"
-            />
-          </div>
-        ) : (
+        <WallTimeField
+          id={`${fieldId}-at`}
+          label="Given at (IST)"
+          value={wallTime}
+          onChange={setWallTime}
+        />
+        {step === "people" ? (
           <div className="space-y-1.5">
             <Label htmlFor={`${fieldId}-channel`}>How they were told</Label>
             <Select
@@ -373,24 +460,35 @@ function RecordBreachNotice({
               </SelectContent>
             </Select>
           </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${fieldId}-ref`}>
+              {step === "board-report"
+                ? "Board reference"
+                : "Board reference, if one was given"}
+            </Label>
+            <Input
+              id={`${fieldId}-ref`}
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="The acknowledgement number the Board gave"
+            />
+          </div>
         )}
       </div>
     </ConfirmDialog>
   );
 }
 
-function BreachesTab() {
-  const invalidate = useInvalidate();
-  // The breach alert email links `?tab=breaches&id=…`; that row is marked.
-  const highlight = useSearchParams().get("id");
-  const [affected, setAffected] = useState("");
-  const [page, setPage] = useState(1);
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["compliance-breaches", page],
-    queryFn: () => getPage("/api/admin/data-breaches", breachSchema, page),
-    placeholderData: keepPreviousData,
-  });
-  const columns: ResponsiveColumn<Breach>[] = [
+const stamp = (iso: string | null) =>
+  iso ? <OperatorTime value={iso} /> : "Not yet";
+
+/** The breach table's columns; `highlight` is the row an alert email linked to. */
+function breachColumns(
+  highlight: string | null,
+  onRecorded: () => void,
+): ResponsiveColumn<Breach>[] {
+  return [
     {
       key: "cause",
       header: "Breach",
@@ -401,13 +499,22 @@ function BreachesTab() {
             {b.rootCause.slice(0, 80)}
           </p>
           <p className="text-xs text-muted-foreground">
-            Detected <OperatorTime value={b.detectedAt} /> ({ago(b.detectedAt)})
-            · {b.affectedCount} people
+            Aware <OperatorTime value={b.detectedAt} /> ({ago(b.detectedAt)}) ·{" "}
+            {b.affectedCount} people
           </p>
         </div>
       ),
     },
-    { key: "board", header: "Board (72 h)", cell: breachDeadline },
+    {
+      key: "board-notice",
+      header: "Board first notice",
+      cell: (b) => stamp(b.boardInitialNoticeAt),
+    },
+    {
+      key: "board-report",
+      header: "Board report (72 h)",
+      cell: reportDeadline,
+    },
     {
       key: "people",
       header: "People notified",
@@ -430,35 +537,53 @@ function BreachesTab() {
     {
       key: "actions",
       header: "",
-      cell: (b) =>
-        b.reportedAt && b.principalsNotifiedAt ? (
-          <StatusBadge label="Closed" tone="neutral" />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {!b.reportedAt && (
-              <RecordBreachNotice
-                breach={b}
-                step="board"
-                onRecorded={() => invalidate("compliance-breaches")}
-              />
-            )}
-            {!b.principalsNotifiedAt && (
-              <RecordBreachNotice
-                breach={b}
-                step="people"
-                onRecorded={() => invalidate("compliance-breaches")}
-              />
-            )}
-          </div>
-        ),
+      cell: (b) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {b.reportedAt && b.principalsNotifiedAt && (
+            <StatusBadge label="Closed" tone="neutral" />
+          )}
+          {BREACH_STEPS.filter((step) => !stepTime(b, step)).map((step) => (
+            <RecordBreachStep
+              key={step}
+              breach={b}
+              step={step}
+              onRecorded={onRecorded}
+            />
+          ))}
+        </div>
+      ),
     },
   ];
+}
+
+function BreachesTab() {
+  const invalidate = useInvalidate();
+  // The breach alert email links `?tab=breaches&id=…`; that row is marked.
+  const highlight = useSearchParams().get("id");
+  const [affected, setAffected] = useState("");
+  const [awareAt, setAwareAt] = useState("");
+  const [view, setView] = useState<QueueView>("open");
+  const [page, setPage] = useState(1);
+  const awareId = useId();
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["compliance-breaches", view, page],
+    queryFn: () =>
+      getPage(
+        `/api/admin/data-breaches?open=${QUEUE_VIEW_PARAM[view]}`,
+        breachSchema,
+        page,
+      ),
+    placeholderData: keepPreviousData,
+  });
+  const columns = breachColumns(highlight, () =>
+    invalidate("compliance-breaches"),
+  );
   return (
     <div className="space-y-4">
       <ConfirmDialog
         trigger={<Button variant="outline">Report a breach</Button>}
         title="Report a personal-data breach"
-        description={`This starts the ${BREACH_REPORTING_DEADLINE_HOURS}-hour clock to tell the Data Protection Board.`}
+        description={`The Board's detailed report is due ${BREACH_REPORTING_DEADLINE_HOURS} hours after the team became aware, so enter that time, not the time now.`}
         confirmLabel="Record breach"
         tone="destructive"
         requireReason={{ label: "Root cause", minLength: 10 }}
@@ -470,22 +595,47 @@ function BreachesTab() {
           if (ids.length === 0) {
             throw new Error("List at least one affected user id.");
           }
+          const detectedAt = fromOperatorWallTime(awareAt);
+          if (!detectedAt) {
+            throw new Error("Enter when the team became aware of the breach.");
+          }
           await postJson("/api/admin/data-breaches", {
             affectedUserIds: ids,
             rootCause: reason,
+            detectedAt: detectedAt.toISOString(),
           });
           setAffected("");
+          setAwareAt("");
           invalidate("compliance-breaches");
         }}
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="breach-users">Affected user ids</Label>
-          <Input
-            id="breach-users"
-            value={affected}
-            onChange={(e) => setAffected(e.target.value)}
-            placeholder="Comma or space separated"
-          />
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="breach-users">Affected user ids</Label>
+            <Input
+              id="breach-users"
+              value={affected}
+              onChange={(e) => setAffected(e.target.value)}
+              placeholder="Comma or space separated"
+            />
+          </div>
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <WallTimeField
+                id={awareId}
+                label="Team became aware (IST)"
+                value={awareAt}
+                onChange={setAwareAt}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAwareAt(toOperatorWallTime(new Date()))}
+            >
+              Now
+            </Button>
+          </div>
         </div>
       </ConfirmDialog>
       <ResponsiveTable<Breach>
@@ -495,9 +645,18 @@ function BreachesTab() {
         isLoading={isLoading && !data}
         error={error && !data ? error : undefined}
         onRetry={() => void refetch()}
+        toolbar={
+          <QueueViewFilter
+            view={view}
+            onChange={(next) => {
+              setView(next);
+              setPage(1);
+            }}
+          />
+        }
         empty={
           <p className="py-10 text-center text-sm text-muted-foreground">
-            No breaches recorded.
+            {view === "open" ? "No open breaches." : "No closed breaches."}
           </p>
         }
       />

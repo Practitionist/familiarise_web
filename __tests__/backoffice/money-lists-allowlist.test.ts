@@ -23,13 +23,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 }));
 
 const mockPaymentFindMany = jest.fn();
+const mockPaymentCount = jest.fn();
 const mockRefundFindMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
       findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
-      count: async () => 41,
+      count: (...a: unknown[]) => mockPaymentCount(...a),
     },
     refund: {
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
@@ -114,6 +115,7 @@ const call = (route: (r: NextRequest) => Promise<Response>, path: string) =>
 
 beforeEach(() => {
   mockPaymentFindMany.mockReset().mockResolvedValue([paymentRow]);
+  mockPaymentCount.mockReset().mockResolvedValue(41);
   mockRefundFindMany.mockReset().mockResolvedValue([refundRow]);
 });
 
@@ -141,9 +143,20 @@ describe("payments list", () => {
 
   it("finds a payment by the payment id as well as the order id", async () => {
     await call(paymentsGet, "/api/admin/payments?search=pay_1");
+    // A complete id is matched exactly, on the unique column.
     expect(mockPaymentFindMany.mock.calls[0][0].where).toEqual({
-      gatewayPaymentId: { contains: "pay_1", mode: "insensitive" },
+      gatewayPaymentId: "pay_1",
     });
+    expect(mockPaymentCount).toHaveBeenLastCalledWith({
+      where: { gatewayPaymentId: "pay_1" },
+    });
+  });
+
+  it("caps the count of a fragment search, the one search that scans", async () => {
+    await call(paymentsGet, "/api/admin/payments?search=Abc1");
+    expect(mockPaymentCount).toHaveBeenLastCalledWith(
+      expect.objectContaining({ take: 500 }),
+    );
   });
 
   it("orders pages by creation and then id, so tied rows never repeat", async () => {

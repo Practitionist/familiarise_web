@@ -1,16 +1,21 @@
 /**
- * The money lists' search box: a pasted gateway id, the payer's email or an
- * exact rupee amount each find the row, and one input is read one way.
+ * The money lists' search box reads one input one way: an email is an email
+ * whatever it starts with, a complete gateway id or row id is matched exactly
+ * on its indexed column, a number is an amount, and only a fragment scans, and
+ * says so, so the list can cap its count.
  */
 
 import {
-  disputeSearchWhere,
-  paymentSearchWhere,
-  refundSearchWhere,
+  disputeSearch,
+  PARTIAL_SEARCH_COUNT_CAP,
+  paymentSearch,
+  refundSearch,
   searchAmountPaise,
 } from "@/lib/backoffice/money-search";
 
-const like = (value: string) => ({ contains: value, mode: "insensitive" });
+const UUID = "0193A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B";
+const NOTHING = { id: { in: [] } };
+const fragment = (value: string) => ({ contains: value, mode: "insensitive" });
 
 describe("searchAmountPaise", () => {
   it.each([
@@ -32,83 +37,143 @@ describe("searchAmountPaise", () => {
   );
 });
 
-describe("paymentSearchWhere", () => {
-  it("finds a payment by the pay_ id the gateway and the payer quote", () => {
-    expect(paymentSearchWhere(" pay_Abc123 ")).toEqual({
-      gatewayPaymentId: like("pay_Abc123"),
+describe("paymentSearch", () => {
+  it("matches a complete pay_ id exactly, on the unique column", () => {
+    expect(paymentSearch(" pay_Abc123 ")).toEqual({
+      where: { gatewayPaymentId: "pay_Abc123" },
+      partial: false,
     });
   });
 
-  it("finds a payment by its order id", () => {
-    expect(paymentSearchWhere("order_Xyz")).toEqual({
-      paymentIntent: like("order_Xyz"),
+  it("matches a complete order id exactly", () => {
+    expect(paymentSearch("order_Xyz")).toEqual({
+      where: { paymentIntent: "order_Xyz" },
+      partial: false,
     });
   });
 
-  it("finds payments by the payer's email", () => {
-    expect(paymentSearchWhere("asha@example.com")).toEqual({
-      user: { email: like("asha@example.com") },
+  it("matches the payer's email exactly, as typed and lower-cased", () => {
+    expect(paymentSearch("Asha@Example.com")).toEqual({
+      where: {
+        user: { email: { in: ["Asha@Example.com", "asha@example.com"] } },
+      },
+      partial: false,
     });
   });
 
-  it("finds payments of an exact rupee amount", () => {
-    expect(paymentSearchWhere("1,200")).toEqual({ amountPaise: 120_000 });
-  });
-
-  it("tries both gateway ids and the email for free text, never the id column", () => {
-    expect(paymentSearchWhere("abc")).toEqual({
-      OR: [
-        { paymentIntent: like("abc") },
-        { gatewayPaymentId: like("abc") },
-        { user: { email: like("abc") } },
-      ],
+  it("reads an email as an email even when it starts like a gateway id", () => {
+    expect(paymentSearch("pay_asha@example.com").where).toEqual({
+      user: { email: { in: ["pay_asha@example.com"] } },
+    });
+    expect(paymentSearch("order_desk@example.com").where).toEqual({
+      user: { email: { in: ["order_desk@example.com"] } },
     });
   });
 
-  it("also tries the row id when the text is id-shaped, in its stored form", () => {
-    const uuid = "0193A1B2-C3D4-7E5F-8A9B-0C1D2E3F4A5B";
-    expect(paymentSearchWhere(uuid).OR).toContainEqual({
-      id: uuid.toLowerCase(),
+  it("matches nothing by email for a viewer who may not read payer emails", () => {
+    expect(paymentSearch("asha@example.com", { email: false })).toEqual({
+      where: NOTHING,
+      partial: false,
     });
   });
 
-  it("never matches an email for a viewer who may not read it", () => {
-    const where = paymentSearchWhere("asha@example.com", { email: false });
-    expect(JSON.stringify(where)).not.toContain("email");
+  it("matches an exact rupee amount", () => {
+    expect(paymentSearch("1,200").where).toEqual({ amountPaise: 120_000 });
+  });
+
+  it("matches an id-shaped text as the row id, in its stored form", () => {
+    expect(paymentSearch(UUID)).toEqual({
+      where: { id: UUID.toLowerCase() },
+      partial: false,
+    });
+  });
+
+  it("matches a fragment against both gateway ids and says it scans", () => {
+    expect(paymentSearch("Abc123")).toEqual({
+      where: {
+        OR: [
+          { paymentIntent: fragment("Abc123") },
+          { gatewayPaymentId: fragment("Abc123") },
+        ],
+      },
+      partial: true,
+    });
+  });
+
+  it("matches a fragment as typed: LIKE wildcards in it are escaped", () => {
+    const { where } = paymentSearch("ab_c%d");
+    expect(where.OR).toContainEqual({
+      gatewayPaymentId: fragment(String.raw`ab\_c\%d`),
+    });
+  });
+
+  it("matches nothing for a fragment too short to bound", () => {
+    expect(paymentSearch("abc")).toEqual({ where: NOTHING, partial: false });
+  });
+
+  it("caps a fragment search's count at a few hundred rows", () => {
+    expect(PARTIAL_SEARCH_COUNT_CAP).toBe(500);
   });
 });
 
-describe("refundSearchWhere", () => {
-  it("finds a refund by its rfnd_ id", () => {
-    expect(refundSearchWhere("rfnd_1")).toEqual({ refundId: like("rfnd_1") });
+describe("refundSearch", () => {
+  it("matches a complete rfnd_ id exactly", () => {
+    expect(refundSearch("rfnd_1")).toEqual({
+      where: { refundId: "rfnd_1" },
+      partial: false,
+    });
   });
 
-  it("finds a refund by the payment id of the payment it came from", () => {
-    expect(refundSearchWhere("pay_Abc123")).toEqual({
-      OR: [
-        { refundId: like("pay_Abc123") },
-        { payment: { gatewayPaymentId: like("pay_Abc123") } },
-      ],
+  it("finds a refund by the payment id of the payment it came from, exactly", () => {
+    expect(refundSearch("pay_Abc123")).toEqual({
+      where: { payment: { gatewayPaymentId: "pay_Abc123" } },
+      partial: false,
+    });
+  });
+
+  it("finds refunds by a payer email that starts like a refund id", () => {
+    expect(refundSearch("rfnd_team@example.com").where).toEqual({
+      payment: { user: { email: { in: ["rfnd_team@example.com"] } } },
+    });
+  });
+
+  it("matches a row id as the refund or as its payment", () => {
+    const id = UUID.toLowerCase();
+    expect(refundSearch(UUID).where).toEqual({
+      OR: [{ id }, { paymentId: id }],
     });
   });
 
   it("reads an amount as the refunded amount", () => {
-    expect(refundSearchWhere("500")).toEqual({ amountPaise: 50_000 });
+    expect(refundSearch("500").where).toEqual({ amountPaise: 50_000 });
+  });
+
+  it("says a fragment scans", () => {
+    expect(refundSearch("Abc123").partial).toBe(true);
   });
 });
 
-describe("disputeSearchWhere", () => {
-  it("finds a dispute by its disp_ id", () => {
-    expect(disputeSearchWhere("disp_9")).toEqual({ disputeId: like("disp_9") });
+describe("disputeSearch", () => {
+  it("matches a complete disp_ id exactly", () => {
+    expect(disputeSearch("disp_9")).toEqual({
+      where: { disputeId: "disp_9" },
+      partial: false,
+    });
   });
 
-  it("finds a dispute by its payment's id, without the email for a read-only viewer", () => {
-    const where = disputeSearchWhere("asha@example.com", { email: false });
-    expect(JSON.stringify(where)).not.toContain("email");
-    expect(disputeSearchWhere("pay_Abc123")).toMatchObject({
-      OR: expect.arrayContaining([
-        { payment: { gatewayPaymentId: like("pay_Abc123") } },
-      ]),
+  it("finds disputes by a payer email that starts like a dispute id, only for a viewer sent emails", () => {
+    const email = "disp_ops@example.com";
+    expect(disputeSearch(email, { email: true }).where).toEqual({
+      payment: { user: { email: { in: [email] } } },
+    });
+    expect(disputeSearch(email, { email: false }).where).toEqual({
+      payment: NOTHING,
+    });
+  });
+
+  it("finds a dispute by its payment's id", () => {
+    expect(disputeSearch("pay_Abc123").where).toEqual({
+      payment: { gatewayPaymentId: "pay_Abc123" },
     });
   });
 });

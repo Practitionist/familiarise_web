@@ -3,22 +3,46 @@ import type { Prisma } from "@prisma/client";
 import { searchId } from "@/schemas/common/id";
 
 /**
- * What an operator pastes into a money list's search box: a gateway id
- * (`pay_…`, `order_…`, `rfnd_…`, `disp_…`), the row's own id, the payer's
- * email, or an exact amount in rupees. One input is read one way, so a pasted
- * payment id never also matches as an amount. The row id is compared only when
- * the text is id-shaped: free text against an id column is refused, not queried.
+ * What an operator pastes into a money list's search box, read exactly one way:
+ *
+ * - text with `@` is the payer's email, matched exactly and only for a viewer
+ *   who may read payer emails;
+ * - `pay_…`, `order_…`, `rfnd_…` and `disp_…` are complete gateway ids, matched
+ *   exactly on their unique column;
+ * - a number is an exact amount in rupees;
+ * - an id-shaped text is a row id, matched exactly;
+ * - anything else, from `PARTIAL_SEARCH_MIN` characters, is a fragment of a
+ *   gateway id. Only this branch scans, so its result says `partial` and the
+ *   list caps its count at `PARTIAL_SEARCH_COUNT_CAP`.
  */
 
-const contains = (value: string) => ({
-  contains: value,
+export const PARTIAL_SEARCH_MIN = 4;
+export const PARTIAL_SEARCH_COUNT_CAP = 500;
+
+export interface MoneySearch<Where> {
+  where: Where;
+  /** Matched by fragment, which scans: the caller caps the count it runs. */
+  partial: boolean;
+}
+
+const exact = <Where>(where: Where): MoneySearch<Where> => ({
+  where,
+  partial: false,
+});
+
+/** A filter no row passes. */
+const NOTHING = { id: { in: [] } } satisfies Prisma.PaymentWhereInput;
+
+/** `%` and `_` are LIKE wildcards: a fragment is matched as typed, not as a pattern. */
+const fragment = (value: string) => ({
+  contains: value.replace(/[\\%_]/g, (c) => `\\${c}`),
   mode: "insensitive" as const,
 });
 
-const byRowId = (search: string) => {
-  const id = searchId(search);
-  return id ? [{ id }] : [];
-};
+/** As typed and lower-cased, both exact, so the unique email index answers it. */
+const emailIs = (search: string) => ({
+  email: { in: [...new Set([search, search.toLowerCase()])] },
+});
 
 const AMOUNT = /^₹?\s*(\d[\d,]*)(?:\.(\d{1,2}))?$/;
 
@@ -32,56 +56,75 @@ export function searchAmountPaise(search: string): number | null {
   return Number.isSafeInteger(total) ? total : null;
 }
 
-export function paymentSearchWhere(
+export function paymentSearch(
   raw: string,
-  /** False for a viewer who may not read payer emails; the email is then never matched. */
+  /** False for a viewer who may not read payer emails: an email then matches nothing. */
   { email = true }: { email?: boolean } = {},
-): Prisma.PaymentWhereInput {
+): MoneySearch<Prisma.PaymentWhereInput> {
   const search = raw.trim();
-  if (search.startsWith("pay_")) return { gatewayPaymentId: contains(search) };
-  if (search.startsWith("order_")) return { paymentIntent: contains(search) };
-  if (email && search.includes("@")) {
-    return { user: { email: contains(search) } };
+  // Before the id prefixes: "pay_asha@example.com" is an email.
+  if (search.includes("@")) {
+    return exact(email ? { user: emailIs(search) } : NOTHING);
   }
+  if (search.startsWith("pay_")) return exact({ gatewayPaymentId: search });
+  if (search.startsWith("order_")) return exact({ paymentIntent: search });
   const amountPaise = searchAmountPaise(search);
-  if (amountPaise !== null) return { amountPaise };
+  if (amountPaise !== null) return exact({ amountPaise });
+  const id = searchId(search);
+  if (id) return exact({ id });
+  if (search.length < PARTIAL_SEARCH_MIN) return exact(NOTHING);
   return {
-    OR: [
-      ...byRowId(search),
-      { paymentIntent: contains(search) },
-      { gatewayPaymentId: contains(search) },
-      ...(email ? [{ user: { email: contains(search) } }] : []),
-    ],
+    where: {
+      OR: [
+        { paymentIntent: fragment(search) },
+        { gatewayPaymentId: fragment(search) },
+      ],
+    },
+    partial: true,
   };
 }
 
-export function refundSearchWhere(raw: string): Prisma.RefundWhereInput {
+export function refundSearch(
+  raw: string,
+): MoneySearch<Prisma.RefundWhereInput> {
   const search = raw.trim();
-  if (search.startsWith("rfnd_")) return { refundId: contains(search) };
+  if (search.includes("@")) {
+    return exact({ payment: paymentSearch(search).where });
+  }
+  if (search.startsWith("rfnd_")) return exact({ refundId: search });
   const amountPaise = searchAmountPaise(search);
-  if (amountPaise !== null) return { amountPaise };
+  if (amountPaise !== null) return exact({ amountPaise });
+  const id = searchId(search);
+  if (id) return exact({ OR: [{ id }, { paymentId: id }] });
+  const payment = paymentSearch(search);
+  if (!payment.partial) return exact({ payment: payment.where });
   return {
-    OR: [
-      ...byRowId(search),
-      { refundId: contains(search) },
-      { payment: paymentSearchWhere(search) },
-    ],
+    where: {
+      OR: [{ refundId: fragment(search) }, { payment: payment.where }],
+    },
+    partial: true,
   };
 }
 
-export function disputeSearchWhere(
+export function disputeSearch(
   raw: string,
   options: { email?: boolean } = {},
-): Prisma.DisputeWhereInput {
+): MoneySearch<Prisma.DisputeWhereInput> {
   const search = raw.trim();
-  if (search.startsWith("disp_")) return { disputeId: contains(search) };
+  if (search.includes("@")) {
+    return exact({ payment: paymentSearch(search, options).where });
+  }
+  if (search.startsWith("disp_")) return exact({ disputeId: search });
   const amountPaise = searchAmountPaise(search);
-  if (amountPaise !== null) return { amountPaise };
+  if (amountPaise !== null) return exact({ amountPaise });
+  const id = searchId(search);
+  if (id) return exact({ OR: [{ id }, { paymentId: id }] });
+  const payment = paymentSearch(search, options);
+  if (!payment.partial) return exact({ payment: payment.where });
   return {
-    OR: [
-      ...byRowId(search),
-      { disputeId: contains(search) },
-      { payment: paymentSearchWhere(search, options) },
-    ],
+    where: {
+      OR: [{ disputeId: fragment(search) }, { payment: payment.where }],
+    },
+    partial: true,
   };
 }

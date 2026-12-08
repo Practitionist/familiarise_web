@@ -12,7 +12,10 @@ import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { PaymentListItem } from "@/lib/backoffice/money-list-schemas";
-import { paymentSearchWhere } from "@/lib/backoffice/money-search";
+import {
+  PARTIAL_SEARCH_COUNT_CAP,
+  paymentSearch,
+} from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 
 const FiltersSchema = z.object({
@@ -63,10 +66,11 @@ export async function GET(req: NextRequest) {
     const { status, gateway, appointmentType, search, orgId } = filters.data;
     const { page, limit, skip } = readPageParams(searchParams);
 
+    const found = search ? paymentSearch(search) : null;
     const where: Prisma.PaymentWhereInput = {
       ...(status ? { paymentStatus: status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search ? paymentSearchWhere(search) : {}),
+      ...found?.where,
       ...(appointmentType ? { appointment: { appointmentType } } : {}),
       // A support drill into one tenant's payments.
       ...(orgId ? { organizationId: orgId } : {}),
@@ -82,7 +86,11 @@ export async function GET(req: NextRequest) {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: PAYMENT_LIST_SELECT,
       }),
-      prisma.payment.count({ where }),
+      // A fragment search scans, so its count stops at the cap.
+      prisma.payment.count({
+        where,
+        ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+      }),
     ]);
 
     // Field by field, so the body is the allowlist whatever the row carries.
