@@ -1713,7 +1713,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       withOrgEarnings: false,
       organizationId: null,
     });
-    state.expertEarnings.delete("ce-1");
+    state.consultantEarnings.delete("ce-1");
     const holds: (Date | null)[] = [
       new Date("2026-03-20T00:00:00Z"),
       null,
