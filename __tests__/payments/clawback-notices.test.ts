@@ -199,8 +199,8 @@ it("recovery and release ring the payee as bells only, once per new journal", as
           idempotencyKey: "clawback-recovery:next",
           kind: "PAYOUT",
           entries: [
-            side("DEBIT", "CONSULTANT_PAYABLE", 7_000),
-            side("CREDIT", "CONSULTANT_RECEIVABLE", 7_000),
+            side("DEBIT", "EXPERT_PAYABLE", 7_000),
+            side("CREDIT", "EXPERT_RECEIVABLE", 7_000),
           ],
         },
       ]),
@@ -236,7 +236,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       direction: "DEBIT",
       amountPaise: paise,
       account: {
-        kind: "CONSULTANT_RECEIVABLE",
+        kind: "EXPERT_RECEIVABLE",
         expertProfileId: "profile",
         organizationId: null,
       },
@@ -245,7 +245,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       direction: "CREDIT",
       amountPaise: paise,
       account: {
-        kind: "CONSULTANT_PAYABLE",
+        kind: "EXPERT_PAYABLE",
         expertProfileId: "profile",
         organizationId: null,
       },

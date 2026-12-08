@@ -22,11 +22,11 @@ import {
 import type { PrismaLike } from "@/lib/prisma";
 
 const expert = {
-  kind: "CONSULTANT_PAYABLE" as const,
+  kind: "EXPERT_PAYABLE" as const,
   expertProfileId: "cp_1",
 };
 const otherExpert = {
-  kind: "CONSULTANT_PAYABLE" as const,
+  kind: "EXPERT_PAYABLE" as const,
   expertProfileId: "cp_2",
 };
 const fee = { kind: "PLATFORM_FEE" as const };

@@ -286,7 +286,7 @@ it.each([
   ],
   ["a safety concern", { category: "SAFETY_CONCERN" }],
   ["a quality complaint", { category: "QUALITY_COMPLAINT" }],
-  ["a sensitive issue type", { issueType: "WRONG_CONSULTANT" }],
+  ["a sensitive issue type", { issueType: "WRONG_EXPERT" }],
 ])("refuses a presenter reply on %s", async (_label, overrides) => {
   (cases.findUnique as jest.Mock).mockResolvedValueOnce(
     record({ appointmentId: "appt-1", ...overrides }),

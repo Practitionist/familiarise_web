@@ -22,15 +22,15 @@ enum CancellationReason {
   NO_LONGER_NEEDED         // User no longer needs the service
 
   // Consultant-initiated
-  CONSULTANT_UNAVAILABLE   // Consultant can't make it
-  CONSULTANT_EMERGENCY     // Consultant has an emergency
+  EXPERT_UNAVAILABLE   // Consultant can't make it
+  EXPERT_EMERGENCY     // Consultant has an emergency
 
   // System-initiated
   PAYMENT_FAILED           // Payment couldn't be processed
   EXPIRED                  // Booking expired
 
   // Issue-related
-  CONSULTANT_ISSUE         // Problem with the consultant
+  EXPERT_ISSUE         // Problem with the consultant
   TECHNICAL_ISSUE          // Platform technical problems
 
   // Other
@@ -93,7 +93,7 @@ Content-Type: application/json
 | FINANCIAL_REASONS  | Financial reasons     | I can no longer afford this           |
 | PERSONAL_EMERGENCY | Personal emergency    | An unexpected situation came up       |
 | NO_LONGER_NEEDED   | No longer needed      | I don't need this anymore             |
-| CONSULTANT_ISSUE   | Issue with consultant | I'm having issues with the consultant |
+| EXPERT_ISSUE       | Issue with consultant | I'm having issues with the consultant |
 | TECHNICAL_ISSUE    | Technical issues      | I'm having technical problems         |
 | OTHER              | Other reason          | Another reason not listed             |
 
@@ -108,7 +108,7 @@ enum CancellationReason {
   financialReasons('FINANCIAL_REASONS', 'Financial reasons'),
   personalEmergency('PERSONAL_EMERGENCY', 'Personal emergency'),
   noLongerNeeded('NO_LONGER_NEEDED', 'No longer needed'),
-  consultantIssue('CONSULTANT_ISSUE', 'Issue with consultant'),
+  consultantIssue('EXPERT_ISSUE', 'Issue with consultant'),
   technicalIssue('TECHNICAL_ISSUE', 'Technical issues'),
   other('OTHER', 'Other reason');
 

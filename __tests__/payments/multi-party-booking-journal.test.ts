@@ -10,7 +10,7 @@
  *
  *   Dr funding legs (GATEWAY_CLEARING/…/DISCOUNT plug)
  *     == Cr PLATFORM_FEE (primary fee + settled collabs' org-card fee slices)
- *      + Cr CONSULTANT_PAYABLE per party (settled collabs NET of org cut)
+ *      + Cr EXPERT_PAYABLE per party (settled collabs NET of org cut)
  *      + Cr ORG_PAYABLE per host org (primary + per-collab)
  *      + Cr GST_PAYABLE.
  *

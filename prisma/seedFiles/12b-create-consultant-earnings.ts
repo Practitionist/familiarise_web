@@ -163,7 +163,7 @@ export async function createConsultantEarnings(): Promise<void> {
       });
       push({
         account: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: consultantProfileId,
         },
         direction: "CREDIT",
