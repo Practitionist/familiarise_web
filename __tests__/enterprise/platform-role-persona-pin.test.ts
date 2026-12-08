@@ -24,7 +24,7 @@ const ALLOWLIST: Record<string, string> = {
   "app/form/onboarding/components/PersonalInfoAndRoleForm.tsx":
     "the wizard's role picker",
   "utils/onboarding-shared.ts":
-    "isFullyOnboarded: invite-gate members finish with no profile, so its rule waits for the owner's call",
+    "isFullyOnboarded: pull request B decides it from the membership persona",
 };
 
 const PERSONA = String.raw`["'](?:CONSULTANT|LEARNER)["']`;
