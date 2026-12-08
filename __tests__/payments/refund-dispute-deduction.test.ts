@@ -54,8 +54,6 @@ const PAYMENT = {
   paymentStatus: "SUCCEEDED",
   paymentGateway: "RAZORPAY",
   paymentIntent: "order_1",
-  displayCurrencyAtCheckout: null,
-  exchangeRateAtCheckout: null,
   organizationId: null,
   appointmentId: "apt-1",
   billableToOrgInvoiceId: null,

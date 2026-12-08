@@ -267,6 +267,14 @@ merge. That script runs the preflight, `prisma db push`, `npm run db:sidecars`
 and finally `scripts/ci/check-db-sidecars.ts`, which fails when a sidecar object
 is missing.
 
+**Drops on the cutover baseline.** A column the baseline drops goes in one pull
+request with every reader, writer, seed and test that named it, into
+`feat/cutover-baseline`, never `dev`; the per-column list and live counts are in
+`docs/prisma/04-baseline-drops.md`. A tax fact lives on the encrypted tax-info row
+(`ExpertTaxInfo`, `OrganizationTaxInfo`), never on a profile: the TDS engine reads
+only whether a PAN is on file. No row stores a display currency or an FX rate for
+a buyer, because every amount is charged and shown in INR.
+
 **When the sidecar step times out.** `prisma db push` drops the sidecar-owned
 uniques `appointment_feedback_level_key`, `consultant_earnings_occurrence_key`
 and `organization_earnings_split_key`, and `db:sidecars` re-creates them. On the

@@ -295,9 +295,9 @@ Original note follows.
 pipeline hard-throws for them today. Section 194-O does not apply to
 non-residents, so supporting them means Section 195 withholding, DTAA relief
 against a Tax Residency Certificate and Form 10F, and Form 15CA/15CB per
-remittance. The DTAA engine in `lib/compliance/tds.ts` is already written but
-unreachable, because both callers hardcode `residencyStatus: "RESIDENT"`. This
-is a product decision before it is an engineering one.
+remittance. `lib/compliance/tds.ts` has no treaty or non-resident branch; that
+would be built on `ExpertTaxInfo`. This is a product decision before it is an
+engineering one.
 
 **5. Finish the `PaymentGateway` enum removal.** `LEMON_SQUEEZY` and `XFLOW`
 still exist in the live enum but not in the schema. The reason this was deferred

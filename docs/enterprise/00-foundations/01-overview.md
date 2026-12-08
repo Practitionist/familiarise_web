@@ -49,7 +49,7 @@ that mirrors `StaffProfile` and `AdminProfile`, and it exists for any user who
 operates at least one org. `POST /api/organizations` provisions one inside the
 creation transaction, and `prisma/scripts/backfill-org-workspace-profiles.ts`
 covers existing OWNERs. It stores operator workspace preferences
-(`defaultLandingOrganizationId`, `locale`, `currencyDisplayCode`; the
+(`defaultLandingOrganizationId`, `locale`; the
 `notificationRoutingMode` column is unread until the next schema batch drops it), while public directory and co-branding presentation live on
 `OrgBrandingProfile` (`logo`, `bannerImage`, `primaryColor`, `secondaryColor`,
 `description`, `industry`, `website`, `sizeBucket`, `directoryType`). The profile id surfaces on the BetterAuth
@@ -499,7 +499,6 @@ erDiagram
         string                  defaultLandingOrganizationId
         NotificationRoutingMode notificationRoutingMode
         string                  locale
-        string                  currencyDisplayCode
     }
     OrgDataExportJob {
         string              id                      PK
