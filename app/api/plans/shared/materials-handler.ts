@@ -88,7 +88,7 @@ type MaterialAccess =
 
 interface MaterialPlan {
   id: string;
-  consultantProfile: { id: string; userId: string } | null;
+  expertProfile: { id: string; userId: string } | null;
   organizationId: string | null;
 }
 
@@ -102,16 +102,16 @@ async function resolvePlanAccess(
   plan: MaterialPlan | null,
   planType: PlanType,
 ): Promise<MaterialAccess> {
-  if (!plan?.consultantProfile) {
+  if (!plan?.expertProfile) {
     return { allowed: false, error: "Plan not found" };
   }
   if (
-    plan.consultantProfile.userId === userId &&
+    plan.expertProfile.userId === userId &&
     (!plan.organizationId ||
       (await isActiveOrgExpert(
         prisma,
         plan.organizationId,
-        plan.consultantProfile.id,
+        plan.expertProfile.id,
       )))
   ) {
     return {
@@ -131,7 +131,7 @@ async function resolvePlanAccess(
         orgActor: {
           organizationId: plan.organizationId,
           membershipId: access.member.id,
-          consultantProfileId: plan.consultantProfile.id,
+          consultantProfileId: plan.expertProfile.id,
           planType,
           planId: plan.id,
         },
@@ -146,7 +146,7 @@ async function resolvePlanAccess(
 
 const PLAN_SELECT = {
   id: true,
-  consultantProfile: { select: { id: true, userId: true } },
+  expertProfile: { select: { id: true, userId: true } },
   organizationId: true,
 } as const;
 

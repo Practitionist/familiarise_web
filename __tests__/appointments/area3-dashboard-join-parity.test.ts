@@ -75,7 +75,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
             status: "SCHEDULED",
             mentorshipPlan: {
               title: "Growth Mentorship",
-              consultantProfile: {
+              expertProfile: {
                 user: { name: "Dr. Ada", image: null },
               },
             },
@@ -142,7 +142,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               status: "SCHEDULED",
               consultationPlan: {
                 title: "Architecture Review",
-                consultantProfile: { user: { name: "Expert", image: null } },
+                expertProfile: { user: { name: "Expert", image: null } },
               },
               appointment: {
                 id: "appt-cons-1",
@@ -192,7 +192,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
                 pricePaise: 1000,
                 priceCurrency: "INR",
                 durationInHours: 1,
-                consultantProfile: {
+                expertProfile: {
                   id: "cp-1",
                   user: { id: "u-1", name: "Bob", image: null },
                 },
@@ -237,12 +237,12 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
                 freeTrial: false,
                 trialPrice: 500,
                 trialDurationMinutes: 30,
-                consultantProfile: {
+                expertProfile: {
                   id: "cp-1",
                   user: { id: "u-1", name: "Bob", image: null },
                 },
               },
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-1",
                 user: { id: "u-1", name: "Bob", image: null },
               },

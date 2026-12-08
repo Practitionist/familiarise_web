@@ -592,7 +592,7 @@ async function excludeReviewFromAggregate(
     where: { id: reviewId },
     select: {
       consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) {
@@ -616,7 +616,7 @@ async function excludeReviewFromAggregate(
     );
   }
   await recomputeConsultantRating(tx, review.consultantProfileId);
-  const expertUserId = review.consultantProfile.userId;
+  const expertUserId = review.expertProfile.userId;
   const statementReason = moderationStatementOfReasons({
     actionType: "REVIEW_EXCLUDED_FROM_AGGREGATE",
     reportId: report.id,

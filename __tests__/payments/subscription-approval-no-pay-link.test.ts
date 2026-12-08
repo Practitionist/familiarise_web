@@ -95,7 +95,7 @@ it("the pay page never re-mints a lapsed subscription order", async () => {
         status: "APPROVED_PENDING_PAYMENT",
         pendingPaymentUrl: null,
         mentorshipPlan: {
-          consultantProfile: {
+          expertProfile: {
             verificationStatus: "VERIFIED",
             deletedAt: null,
           },

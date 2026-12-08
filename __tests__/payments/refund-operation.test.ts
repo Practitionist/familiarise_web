@@ -34,7 +34,7 @@ type Store = {
   paymentLegs: Row[];
   refunds: Row[];
   disputes: Row[];
-  consultantEarnings: Map<string, Row>;
+  expertEarnings: Map<string, Row>;
   organizationEarnings: Map<string, Row>;
   organizationPayouts: Map<string, Row>;
   bookingUtilizations: Map<string, Row>; // keyed by paymentId
@@ -55,7 +55,7 @@ function newStore(): Store {
     paymentLegs: [],
     refunds: [],
     disputes: [],
-    consultantEarnings: new Map(),
+    expertEarnings: new Map(),
     organizationEarnings: new Map(),
     organizationPayouts: new Map(),
     bookingUtilizations: new Map(),
@@ -216,7 +216,7 @@ function txStub() {
     },
     expertEarnings: {
       update: jest.fn(async ({ where, data }: any) => {
-        const e = state.consultantEarnings.get(where.id);
+        const e = state.expertEarnings.get(where.id);
         if (!e) throw new Error(`ConsultantEarnings ${where.id} not found`);
         Object.assign(e, data);
         return e;
@@ -228,7 +228,7 @@ function txStub() {
       // `{ count: 0 }` exactly as Postgres would. A permissive stub would let
       // a double-reversal regression pass this suite silently.
       updateMany: jest.fn(async ({ where, data }: any) => {
-        const e = state.consultantEarnings.get(where.id);
+        const e = state.expertEarnings.get(where.id);
         if (!e) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(e.status)) {
           return { count: 0 };
@@ -463,7 +463,7 @@ function hydratePayment(p: Row): Row {
         (a, b) =>
           (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime(),
       ),
-    earnings: Array.from(state.consultantEarnings.values()).filter(
+    earnings: Array.from(state.expertEarnings.values()).filter(
       (e) => e.paymentId === p.id,
     ),
     organizationEarnings: Array.from(state.organizationEarnings.values())
@@ -636,7 +636,7 @@ function seedSinglePartyWalletPayment({
     sourceRef: "asg-1",
     createdAt: new Date(),
   });
-  state.consultantEarnings.set("ce-1", {
+  state.expertEarnings.set("ce-1", {
     id: "ce-1",
     paymentId,
     consultantProfileId: "cp-1",
@@ -703,7 +703,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     // Wallet credited.
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(60000);
     // ConsultantEarnings fully refunded.
-    const ce = state.consultantEarnings.get("ce-1");
+    const ce = state.expertEarnings.get("ce-1");
     expect(ce?.refundedShareAmount).toBe(8000);
     expect(ce?.status).toBe("REFUNDED");
     // OrganizationEarnings fully refunded.
@@ -770,7 +770,7 @@ describe("refundPayment — class series cancel (#1780 D-5)", () => {
       dedupeKey: "series-cancel:pay-1",
     });
 
-    const ce = state.consultantEarnings.get("ce-1");
+    const ce = state.expertEarnings.get("ce-1");
     expect(ce?.refundedShareAmount).toBe(prorate(8000, 5, 8));
     expect(ce?.status).not.toBe("REFUNDED");
   });
@@ -844,7 +844,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
       ["ce-mc-3", "cp-3", 666, "COLLABORATOR"],
     ];
     for (const [id, cp, share, role] of shares) {
-      state.consultantEarnings.set(id, {
+      state.expertEarnings.set(id, {
         id,
         paymentId: "pay-mc",
         consultantProfileId: cp,
@@ -876,13 +876,13 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     expect(result.amountRefundedPaise).toBe(3334);
     expect(result.consultantEarningsReversed).toBe(3);
     expect(
-      state.consultantEarnings.get("ce-mc-1")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-1")?.refundedShareAmount,
     ).toBeGreaterThan(0);
     expect(
-      state.consultantEarnings.get("ce-mc-2")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-2")?.refundedShareAmount,
     ).toBeGreaterThan(0);
     expect(
-      state.consultantEarnings.get("ce-mc-3")?.refundedShareAmount,
+      state.expertEarnings.get("ce-mc-3")?.refundedShareAmount,
     ).toBeGreaterThan(0);
   });
 
@@ -916,8 +916,8 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     // concurrent change; this asserts the ledger/legs/earnings/wallet rollback).
     // ConsultantEarnings.refundedShareAmount back to 0 for all collaborators.
     for (const id of ["ce-mc-1", "ce-mc-2", "ce-mc-3"]) {
-      expect(state.consultantEarnings.get(id)?.refundedShareAmount).toBe(0);
-      expect(state.consultantEarnings.get(id)?.status).toBe("PENDING");
+      expect(state.expertEarnings.get(id)?.refundedShareAmount).toBe(0);
+      expect(state.expertEarnings.get(id)?.status).toBe("PENDING");
     }
     // Wallet credit reversed — balance back to the seeded 50000.
     expect(state.billingAccounts.get("ba-mc")?.walletBalancePaise).toBe(50000);
@@ -1034,7 +1034,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.status).toBe("PENDING");
     expect(row?.cascadedAt ?? null).toBeNull();
     // No money-side effects ran.
-    expect(state.consultantEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(50000);
     expect(state.paymentLegs).toHaveLength(1);
   });
@@ -1117,7 +1117,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.refundId).toBe("rfnd_gw_slow"); // webhook finds it by THIS id
     expect(row?.status).toBe("PENDING");
     expect(row?.cascadedAt ?? null).toBeNull();
-    expect(state.consultantEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
 
     // Webhook-style completion: the cascade applies exactly once against the
     // SAME row — and a second application no-ops on the cascadedAt claim.
@@ -1159,7 +1159,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(row?.status).toBe("FAILED");
     expect(row?.failureReason).toBeTruthy();
     expect(row?.failedAt).toBeTruthy();
-    expect(state.consultantEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
+    expect(state.expertEarnings.get("ce-1")?.refundedShareAmount).toBe(0);
 
     // FAILED rows don't consume the refundable balance — a retry succeeds.
     const retry = await refundPayment({ paymentId: "pay-1", reason: "retry" });
@@ -1184,7 +1184,7 @@ describe("refundPayment — partial 50% refund proportional split", () => {
     expect(result.amountRefundedPaise).toBe(5000);
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(55000);
 
-    const ce = state.consultantEarnings.get("ce-1");
+    const ce = state.expertEarnings.get("ce-1");
     expect(ce?.refundedShareAmount).toBe(4000); // 50% of 8000
     expect(ce?.status).toBe("PENDING"); // not fully refunded
 
@@ -1423,7 +1423,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
       sourceRef: "asg-neg",
       createdAt: new Date(),
     });
-    state.consultantEarnings.set("ce-neg", {
+    state.expertEarnings.set("ce-neg", {
       id: "ce-neg",
       paymentId: "pay-neg",
       consultantProfileId: "cp-neg",
@@ -1496,7 +1496,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
       sourceRef: "asg-1",
       createdAt: new Date(),
     });
-    state.consultantEarnings.set("ce-inv", {
+    state.expertEarnings.set("ce-inv", {
       id: "ce-inv",
       paymentId: "pay-inv",
       consultantProfileId: "cp-1",
@@ -1623,7 +1623,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
     expect(state.refunds).toHaveLength(refundsBefore); // no new Refund row
     expect(result.consultantEarningsReversed).toBe(1);
     expect(result.organizationEarningsReversed).toBe(1);
-    expect(state.consultantEarnings.get("ce-1")?.status).toBe("REFUNDED");
+    expect(state.expertEarnings.get("ce-1")?.status).toBe("REFUNDED");
   });
 
   // #1582 C-P0-03 (owner decision Q3) — the PENDING-then-LOST window: a refund
@@ -1713,14 +1713,14 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       withOrgEarnings: false,
       organizationId: null,
     });
-    state.consultantEarnings.delete("ce-1");
+    state.expertEarnings.delete("ce-1");
     const holds: (Date | null)[] = [
       new Date("2026-03-20T00:00:00Z"),
       null,
       null,
     ];
     for (const k of [0, 1, 2]) {
-      state.consultantEarnings.set(`tr-${k}`, {
+      state.expertEarnings.set(`tr-${k}`, {
         id: `tr-${k}`,
         paymentId: "pay-1",
         consultantProfileId: "cp-1",
@@ -1754,7 +1754,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
     });
 
     // 50% of the 9 000 pool = 4 500, taken from the top down.
-    const row = (k: number) => state.consultantEarnings.get(`tr-${k}`)!;
+    const row = (k: number) => state.expertEarnings.get(`tr-${k}`)!;
     expect(row(2).refundedShareAmount).toBe(3_000);
     expect(row(2).status).toBe("REFUNDED");
     expect(row(1).refundedShareAmount).toBe(1_500);
@@ -1785,9 +1785,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       initiatedByUserId: null,
     });
 
-    expect(state.consultantEarnings.get("ce-1")!.refundedShareAmount).toBe(
-      2_000,
-    );
+    expect(state.expertEarnings.get("ce-1")!.refundedShareAmount).toBe(2_000);
   });
 });
 
@@ -1816,7 +1814,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
       sourceRef: "asg-1",
       createdAt: new Date(),
     });
-    state.consultantEarnings.set("ce-fv", {
+    state.expertEarnings.set("ce-fv", {
       id: "ce-fv",
       paymentId: "pay-fv",
       consultantProfileId: "cp-1",

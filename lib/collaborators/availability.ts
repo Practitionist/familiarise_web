@@ -139,14 +139,14 @@ export async function assertCollaboratorsAvailableForWindows(
   const collaborators = await db.collaborator.findMany({
     where: {
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
       ...(planType === "WEBINAR"
         ? { webinarPlanId: planId }
         : { classPlanId: planId }),
     },
     select: {
       consultantProfileId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -184,11 +184,7 @@ export async function assertCollaboratorsAvailableForWindows(
   const anyClash = await db.appointmentOccurrence.findFirst({
     where: overlapWhere({
       OR: collaborators.flatMap((c) =>
-        commitmentClauses(
-          c.consultantProfileId,
-          c.consultantProfile.user.id,
-          now,
-        ),
+        commitmentClauses(c.consultantProfileId, c.expertProfile.user.id, now),
       ),
     }),
     select: { id: true },
@@ -203,14 +199,14 @@ export async function assertCollaboratorsAvailableForWindows(
       where: overlapWhere({
         OR: commitmentClauses(
           c.consultantProfileId,
-          c.consultantProfile.user.id,
+          c.expertProfile.user.id,
           now,
         ),
       }),
       select: { id: true },
     });
     if (conflict) {
-      clashing.push(c.consultantProfile.user.name ?? c.consultantProfileId);
+      clashing.push(c.expertProfile.user.name ?? c.consultantProfileId);
     }
   }
 

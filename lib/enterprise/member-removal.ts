@@ -107,7 +107,7 @@ async function endOrgCollaborations(
   const rows = await tx.collaborator.findMany({
     where: {
       status: { in: ["PENDING", "ACCEPTED"] },
-      consultantProfile: { userId },
+      expertProfile: { userId },
       OR: [
         { webinarPlan: { organizationId: orgId } },
         { classPlan: { organizationId: orgId } },

@@ -156,7 +156,7 @@ const json = (method: string, body: unknown) =>
 const PLAN_ROW = {
   id: "plan-1",
   consultantProfileId: "cp-1",
-  consultantProfile: { id: "cp-1", userId: "user-1" },
+  expertProfile: { id: "cp-1", userId: "user-1" },
   organizationId: null,
   archivedAt: null,
   topics: [],
@@ -234,7 +234,7 @@ beforeEach(() => {
     classContents: [],
     consultantProfileId: "cp-1",
     organizationId: "org-1",
-    consultantProfile: { id: "cp-1" },
+    expertProfile: { id: "cp-1" },
     faqs: [],
   });
   mockTx.class.create.mockResolvedValue({
@@ -353,7 +353,7 @@ describe("a successful plan write clears the programs tag", () => {
   it("a refused write leaves the tag alone", async () => {
     db.classPlan.findUnique.mockResolvedValue({
       ...PLAN_ROW,
-      consultantProfile: { id: "cp-9", userId: "someone-else" },
+      expertProfile: { id: "cp-9", userId: "someone-else" },
     });
 
     const response = await classArchive(json("PATCH", { archived: true }), {

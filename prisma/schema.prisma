@@ -57,7 +57,7 @@ model User {
   razorpayCustomerId      String?                 @unique // #1771 row 1
 
   // Relations
-  consultantProfile     ExpertProfile?
+  expertProfile     ExpertProfile?
   consultantProfileId   String?              @unique
   learnerProfile        LearnerProfile?
   learnerProfileId      String?              @unique @map("consulteeProfileId")
@@ -1475,7 +1475,7 @@ model Membership {
   learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
-  consultantProfile   ExpertProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // Provider-side knobs
   payoutRecipient    PayoutRecipient @default(SELF)
@@ -1887,7 +1887,7 @@ model Program {
   assignments ProgramAssignment[]
 
   /// ADR 18 — optional curated panel, ENFORCED at checkout (#971); empty = open network.
-  consultantAllowlist ProgramConsultantAllowlist[]
+  expertAllowlist ProgramExpertAllowlist[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2071,17 +2071,18 @@ model BookingUtilization {
 /// once rows exist, an org-sponsored booking's consultant must be listed or
 /// the checkout is rejected under the distributed lock (see the ADR-18
 /// allowlist block in lib/payments/checkout/revalidate.ts).
-model ProgramConsultantAllowlist {
+model ProgramExpertAllowlist {
   id                  String            @id @default(uuid())
   programId           String
   program             Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
   consultantProfileId String
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
   @@unique([programId, consultantProfileId])
   @@index([consultantProfileId])
+  @@map("ProgramConsultantAllowlist")
 }
 
 enum ProgramType {
@@ -2243,7 +2244,7 @@ model OrganizationEarnings {
   payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   consultantProfileId String?
-  consultantProfile   ExpertProfile? @relation("ConsultantOrganizationEarnings", fields: [consultantProfileId], references: [id], onDelete: Restrict)
+  expertProfile   ExpertProfile? @relation("ExpertOrganizationEarnings", fields: [consultantProfileId], references: [id], onDelete: Restrict)
   role                EarningRole        @default(OWNER)
   cycleOrdinal        Int?
 
@@ -3359,7 +3360,7 @@ model ExpertProfile {
   trials Trial[]
 
   // ADR 18 — program curated panels this consultant is listed on (enforced at checkout, #971)
-  programAllowlists ProgramConsultantAllowlist[]
+  programAllowlists ProgramExpertAllowlist[]
 
   // Note: Professional background (workExperiences, certifications, education)
   // has been consolidated to User level for DRY principle
@@ -3372,7 +3373,7 @@ model ExpertProfile {
 
   // Payout relations
   earnings             ExpertEarnings[]
-  organizationEarnings OrganizationEarnings[] @relation("ConsultantOrganizationEarnings")
+  organizationEarnings OrganizationEarnings[] @relation("ExpertOrganizationEarnings")
   payouts              ExpertPayout[]
   payoutAccounts       PayoutAccount[]
 
@@ -3390,7 +3391,7 @@ model ExpertProfile {
 
   // Enterprise: optional org memberships. A consultant can belong to zero or
   // more HOST/HYBRID orgs via typed Membership rows.
-  memberships   Membership[] @relation("ConsultantMembership")
+  memberships   Membership[] @relation("ExpertMembership")
   isIndependent Boolean      @default(true)
 
   // #1703 D1 — INSTANT pays on a free slot; REQUEST routes every slot through
@@ -3467,7 +3468,7 @@ model Domain {
   name               String              @unique
   subDomains         SubDomain[]
   tags               Tag[]
-  consultantProfiles ExpertProfile[]
+  expertProfiles ExpertProfile[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3480,7 +3481,7 @@ model SubDomain {
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
   domainId           String
-  consultantProfiles ExpertProfile[] @relation("ConsultantProfileToSubDomain")
+  expertProfiles ExpertProfile[] @relation("ConsultantProfileToSubDomain")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3494,7 +3495,7 @@ model Tag {
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
   domainId           String
-  consultantProfiles ExpertProfile[] @relation("ConsultantProfileToTag")
+  expertProfiles ExpertProfile[] @relation("ConsultantProfileToTag")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3508,7 +3509,7 @@ model ExpertReview {
   rating            Int     @default(0) @db.SmallInt
   reviewDescription String? @db.Text
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -3665,7 +3666,7 @@ model LearnerProfile {
 
   consultationRequests Consultation[]
   mentorshipRequests   Mentorship[]
-  consultantReviews    ExpertReview[]
+  expertReviews    ExpertReview[]
   trials               Trial[]
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -3938,7 +3939,7 @@ model Achievement {
   imageUrl        String?
   achievementType AchievementType @default(OTHER)
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   createdAt DateTime @default(now())
@@ -3982,7 +3983,7 @@ model AvailabilityWindowWeekly {
   localStartDay     DayOfWeek?
   localEndDay       DayOfWeek?
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   createdAt DateTime @default(now()) @db.Timestamptz
@@ -3996,7 +3997,7 @@ model AvailabilityWindowCustom {
   startsAt DateTime @db.Timestamptz
   endsAt   DateTime @db.Timestamptz
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   createdAt DateTime @default(now()) @db.Timestamptz
@@ -4042,7 +4043,7 @@ model ConsultationPlan {
   slug             String?   @unique
   topics           Topic[]   @relation("TopicToConsultationPlan")
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   // Enterprise: optional org ownership for catalog plans curated at the org level
@@ -4189,7 +4190,7 @@ model MentorshipPlan {
   trialDurationMinutes Int     @default(30) // 30 or 60 minutes
   trialPricePaise      BigInt  @default(0) @map("trialPriceInPaise") // 0 = free trial
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
   // Enterprise: optional org ownership
@@ -4394,7 +4395,7 @@ model Trial {
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
   learnerProfileId   String            @map("consulteeProfileId")
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id])
@@ -4509,7 +4510,7 @@ model WebinarPlan {
   // Nullable by design: org-curated catalog plans may have no single owning
   // consultant (the org is the owner), unlike ConsultationPlan/SubscriptionPlan
   // which always name exactly one expert.
-  consultantProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
+  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String?
 
   // Enterprise: optional org ownership
@@ -4650,7 +4651,7 @@ model ClassPlan {
 
   // Nullable by design: org-curated catalog plans may have no single owning
   // consultant. See the mirror comment on WebinarPlan.
-  consultantProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
+  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String?
 
   // Enterprise: optional org ownership
@@ -4864,7 +4865,7 @@ enum NewsletterMailingListMemberSource {
 model WindowBackupInterest {
   id String @id @default(cuid())
 
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
   consultantProfileId String
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -4971,7 +4972,7 @@ model Appointment {
   supportFeedback   AppointmentFeedback[]
   // #705 — the public reviews this session earned. Distinct from
   // supportFeedback: that is private CSAT, this is a consumer review.
-  consultantReviews ExpertReview[]
+  expertReviews ExpertReview[]
 
   rescheduleRequests RescheduleRequest[]
 
@@ -5998,7 +5999,7 @@ enum DigitalProductPurchaseStatus {
 model DigitalProduct {
   id                  String                 @id @default(cuid())
   // Exactly one owner: a consultant or an organisation (digital_product_single_owner).
-  consultantProfile   ExpertProfile?     @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile?     @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String?
   organization        Organization?          @relation("DigitalProductByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
   organizationId      String?
@@ -6920,7 +6921,7 @@ model ExpertEarnings {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  consultantProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
 
@@ -6942,7 +6943,7 @@ model ExpertEarnings {
 model EarningsHold {
   id                     String                @id @default(uuid())
   consultantEarningsId   String?
-  consultantEarnings     ExpertEarnings?   @relation(fields: [consultantEarningsId], references: [id], onDelete: Restrict)
+  expertEarnings     ExpertEarnings?   @relation(fields: [consultantEarningsId], references: [id], onDelete: Restrict)
   organizationEarningsId String?
   organizationEarnings   OrganizationEarnings? @relation(fields: [organizationEarningsId], references: [id], onDelete: Restrict)
   reason                 EarningsHoldReason
@@ -7051,7 +7052,7 @@ model ExpertPayout {
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String?
 
-  consultantProfile ExpertProfile    @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile    @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
   earnings          ExpertEarnings[]
   tdsRecords        TDSRecord[]
@@ -7094,7 +7095,7 @@ model PayoutAccount {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  consultantProfile ExpertProfile  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payouts           ExpertPayout[]
 
   @@index([consultantProfileId])
@@ -7121,7 +7122,7 @@ model ExpertTaxInfo {
   /// over-withholding the consultant reclaims at assessment.
   taxEntityType       TaxEntityType?
 
-  consultantProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -7169,7 +7170,7 @@ model TDSRecord {
   certificateNumber String?
   ackNumber         String?
 
-  consultantProfile ExpertProfile?  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile?  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   organization      Organization?       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   payout            ExpertPayout?   @relation(fields: [payoutId], references: [id])
   orgPayout         OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
@@ -7340,7 +7341,7 @@ model TdsAdjustment {
   // #1354 — deductee is a consultant XOR a host organisation, mirroring
   // TDSRecord. `tds_adjustment_deductee_xor` enforces the "exactly one".
   consultantProfileId String?
-  consultantProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id], onDelete: Restrict)
+  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id], onDelete: Restrict)
   organizationId      String?
   organization        Organization?      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   // What this adjusts.
@@ -7664,7 +7665,7 @@ model ReferralProgramConfig {
 model ExpertCustomerRelationship {
   id                  String                   @id @default(cuid())
   consultantProfileId String
-  consultantProfile   ExpertProfile        @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
+  expertProfile   ExpertProfile        @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
   buyerUserId         String
   buyer               User                     @relation(fields: [buyerUserId], references: [id], onDelete: Cascade)
   source              PaymentAttributionSource
@@ -7696,7 +7697,7 @@ model PlatformFeeSchedule {
 model ExpertFeeWaiver {
   id                  String                    @id @default(cuid())
   consultantProfileId String
-  consultantProfile   ExpertProfile         @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
+  expertProfile   ExpertProfile         @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
   reason              ConsultantFeeWaiverReason
   sessionsRemaining   Int
   expiresAt           DateTime                  @db.Timestamptz
@@ -7791,7 +7792,7 @@ model Collaborator {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  consultantProfile ExpertProfile  @relation("Collaborator", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile ExpertProfile  @relation("Collaborator", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan       WebinarPlan?       @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan         ClassPlan?         @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   invitedBy         ExpertProfile? @relation("CollaboratorInvitedBy", fields: [invitedById], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -8091,7 +8092,7 @@ model ExpertProfileVerification {
   status ProfileVerificationStatus @default(PENDING)
 
   consultantProfileId String
-  consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Verification details
   submittedAt DateTime @default(now())

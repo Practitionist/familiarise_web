@@ -41,7 +41,7 @@ function arrange(seatStatus: string) {
           pricePaise: 0,
           maxParticipants: 50,
           refundWindowHours: 24,
-          consultantProfile: { userId: "host-1" },
+          expertProfile: { userId: "host-1" },
         },
         appointment: {
           id: APPT,

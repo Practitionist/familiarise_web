@@ -140,7 +140,7 @@ describe("the trial detail read", () => {
 describe("the consultant appointments rows", () => {
   const row = {
     consultation: {
-      consultationPlan: { consultantProfile: { id: "cp-1" } },
+      consultationPlan: { expertProfile: { id: "cp-1" } },
       requestedBy: requester(),
     },
     mentorship: null,

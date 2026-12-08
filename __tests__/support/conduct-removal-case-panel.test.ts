@@ -14,7 +14,7 @@ const mockAppointment = {
     status: "SCHEDULED",
     classPlan: {
       title: "Beginner Class",
-      consultantProfile: { user: { name: "Ananya Anderson" } },
+      expertProfile: { user: { name: "Ananya Anderson" } },
     },
   },
   participants: [

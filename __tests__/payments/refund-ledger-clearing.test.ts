@@ -179,7 +179,7 @@ it("createEarningsFromPayment refuses a parked capture before writing anything",
     appointmentId: null,
     userId: "user-1",
     createdAt: new Date(),
-    appointment: { consultantProfile: { id: "cp-1" } },
+    appointment: { expertProfile: { id: "cp-1" } },
   } as unknown as CreateEarningsParams["payment"];
 
   await expect(

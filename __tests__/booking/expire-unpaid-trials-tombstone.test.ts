@@ -60,7 +60,7 @@ const lapsed = {
   learnerProfile: { user: { id: "u1", name: "Sam" } },
   mentorshipPlan: {
     title: "Plan",
-    consultantProfile: { user: { name: "Olivia" } },
+    expertProfile: { user: { name: "Olivia" } },
   },
   appointment: { occurrences: [{ startsAt: new Date("2030-01-01T10:00Z") }] },
 };

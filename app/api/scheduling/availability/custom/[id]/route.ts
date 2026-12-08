@@ -102,7 +102,7 @@ export async function GET(
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -152,7 +152,7 @@ export async function PUT(
     // Fetch existing slot for authoritative consultantProfileId and ownership
     const currentSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!currentSlot) {
@@ -163,7 +163,7 @@ export async function PUT(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -270,7 +270,7 @@ export async function PATCH(
 
     const currentSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!currentSlot) {
@@ -281,7 +281,7 @@ export async function PATCH(
     }
 
     // Ownership check
-    if (currentSlot.consultantProfile.userId !== session.user.id) {
+    if (currentSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -374,7 +374,7 @@ export async function DELETE(
 
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id },
-      include: { consultantProfile: { select: { userId: true } } },
+      include: { expertProfile: { select: { userId: true } } },
     });
 
     if (!customSlot) {
@@ -385,7 +385,7 @@ export async function DELETE(
     }
 
     // Ownership check
-    if (customSlot.consultantProfile.userId !== session.user.id) {
+    if (customSlot.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this slot" },
         { status: 403 },
@@ -395,7 +395,7 @@ export async function DELETE(
     const deletedSlot = await prisma.availabilityWindowCustom.delete({
       where: { id: id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
       },
     });
     // Shrink notice + completion recompute (allowed, reported — see contract doc).

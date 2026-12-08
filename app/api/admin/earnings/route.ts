@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
         include: {
           // An allowlist: STAFF hold `payouts.read`, so a bare `include:` would
           // hand them the consultant's panNumber and ibanOrAccount.
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: { select: { name: true, email: true } },
@@ -91,11 +91,11 @@ export async function GET(req: NextRequest) {
       consultantSharePaise: r.consultantSharePaise,
       status: r.status,
       holdUntil: r.holdUntil,
-      consultantProfile: {
-        userId: r.consultantProfile.userId,
+      expertProfile: {
+        userId: r.expertProfile.userId,
         user: {
-          name: r.consultantProfile.user.name,
-          email: r.consultantProfile.user.email,
+          name: r.expertProfile.user.name,
+          email: r.expertProfile.user.email,
         },
       },
       payment: {

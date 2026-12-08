@@ -1429,7 +1429,7 @@ erDiagram
         datetime configLockedAt
         datetime archivedAt
     }
-    ProgramConsultantAllowlist {
+    ProgramExpertAllowlist {
         string id
         string programId
         string consultantProfileId

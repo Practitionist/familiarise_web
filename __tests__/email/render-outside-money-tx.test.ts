@@ -237,7 +237,7 @@ it("payout batch: a broken payout template commits every payout with one trace r
     amount: 10_000,
     currency: "INR",
     method: "BANK_TRANSFER",
-    consultantProfile: { userId: "owner-1" },
+    expertProfile: { userId: "owner-1" },
   }));
   mockDb.organizationPayout.updateMany.mockResolvedValue({ count: 1 });
   mockDb.organizationPayout.findUniqueOrThrow.mockImplementation(

@@ -101,12 +101,12 @@ export async function GET(
     prisma.webinarPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
     prisma.classPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
   ]);
 
@@ -155,7 +155,7 @@ export async function POST(
     // #1076 — the named deliverer's zone is what a class's caps bucket on.
     select: {
       id: true,
-      consultantProfile: { select: { user: { select: { timezone: true } } } },
+      expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
   if (!expert) {
@@ -234,7 +234,7 @@ export async function POST(
             status: "DRAFT",
             classPlan: { connect: { id: plan.id } },
             schedulingTimezone: resolveSchedulingTimezone(
-              expert.consultantProfile?.user.timezone,
+              expert.expertProfile?.user.timezone,
             ),
           },
         });

@@ -80,7 +80,7 @@ export interface PublicProduct extends Omit<PublicProductCard, "rating"> {
 }
 
 const SELLER_SELECT = {
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       headline: true,
@@ -105,16 +105,16 @@ type SellerRow = Prisma.DigitalProductGetPayload<{
 }>;
 
 /** The seller a buyer sees; null for a row with no owner. */
-function sellerOf({ consultantProfile, organization }: SellerRow) {
-  if (consultantProfile) {
+function sellerOf({ expertProfile, organization }: SellerRow) {
+  if (expertProfile) {
     return {
       kind: "expert",
-      consultantProfileId: consultantProfile.id,
+      consultantProfileId: expertProfile.id,
       organizationId: null,
-      name: consultantProfile.user.name,
-      image: consultantProfile.user.image,
-      headline: consultantProfile.headline,
-      href: `/explore/experts/${consultantProfile.id}`,
+      name: expertProfile.user.name,
+      image: expertProfile.user.image,
+      headline: expertProfile.headline,
+      href: `/explore/experts/${expertProfile.id}`,
     } satisfies ProductSeller;
   }
   if (!organization) return null;
@@ -285,10 +285,10 @@ async function fetchPublicProductsPage(
 ): Promise<StoredProductsPage> {
   // A topic is its expert's field, so an organisation's product lists only without one.
   const seller: Prisma.DigitalProductWhereInput = domainId
-    ? { consultantProfile: { deletedAt: null, domainId } }
+    ? { expertProfile: { deletedAt: null, domainId } }
     : {
         OR: [
-          { consultantProfile: { deletedAt: null } },
+          { expertProfile: { deletedAt: null } },
           { consultantProfileId: null },
         ],
       };
@@ -299,7 +299,7 @@ async function fetchPublicProductsPage(
             { title: { contains: query.q, mode: "insensitive" } },
             { subtitle: { contains: query.q, mode: "insensitive" } },
             {
-              consultantProfile: {
+              expertProfile: {
                 user: { name: { contains: query.q, mode: "insensitive" } },
               },
             },
@@ -346,13 +346,13 @@ async function fetchPublicProductsPage(
     items: rows.flatMap(
       ({
         _count,
-        consultantProfile,
+        expertProfile,
         organization,
         publishedAt,
         priceChanges,
         ...row
       }) => {
-        const seller = sellerOf({ consultantProfile, organization });
+        const seller = sellerOf({ expertProfile, organization });
         return seller
           ? {
               ...row,
@@ -492,9 +492,8 @@ function findProductPage(where: Prisma.DigitalProductWhereInput) {
 async function toPublicProduct(
   row: NonNullable<Awaited<ReturnType<typeof findProductPage>>>,
 ): Promise<PublicProduct | null> {
-  const { consultantProfile, organization, assets, priceChanges, ...product } =
-    row;
-  const creator = sellerOf({ consultantProfile, organization });
+  const { expertProfile, organization, assets, priceChanges, ...product } = row;
+  const creator = sellerOf({ expertProfile, organization });
   if (!creator) return null;
   const nameOf = await lineageDisplayNames(prisma, assets);
   return {

@@ -217,7 +217,7 @@ const plan = {
   recordingEnabled: true,
   title: "Python",
   organizationId: null,
-  consultantProfile: { user: { name: "Host" } },
+  expertProfile: { user: { name: "Host" } },
 };
 const startsAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
 const endsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);

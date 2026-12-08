@@ -71,7 +71,7 @@ const SUMMARY_SELECT = {
   pricePaise: true,
   status: true,
   takenDownAt: true,
-  consultantProfile: { select: { user: { select: PERSON } } },
+  expertProfile: { select: { user: { select: PERSON } } },
   organization: { select: { name: true } },
   assets: CURRENT_FILES,
   _count: {
@@ -92,7 +92,7 @@ interface SummaryRow {
   pricePaise: number;
   status: DigitalProductStatus;
   takenDownAt: Date | null;
-  consultantProfile: { user: PersonLike } | null;
+  expertProfile: { user: PersonLike } | null;
   organization: { name: string } | null;
   assets: { sizeBytes: number; durationSeconds: number | null }[];
   _count: { purchases: number; reports: number };
@@ -121,7 +121,7 @@ function summaryOf(row: SummaryRow): BackofficeProduct {
   return {
     id: row.id,
     title: row.title,
-    owner: row.consultantProfile?.user ?? null,
+    owner: row.expertProfile?.user ?? null,
     organizationName: row.organization?.name ?? null,
     category: row.category,
     pricePaise: row.pricePaise,

@@ -75,7 +75,7 @@ const DOMAINS = [
     name: "Tech",
     subDomains: [{ id: "s1", name: "Web", domainId: "d1" }],
     tags: [{ id: "t1", name: "React", domainId: "d1" }],
-    _count: { consultantProfiles: 3 },
+    _count: { expertProfiles: 3 },
   },
 ];
 

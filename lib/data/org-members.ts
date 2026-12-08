@@ -51,7 +51,7 @@ export async function getOrgMembers(
         payoutRecipient: true,
         createdAt: true,
         user: { select: { id: true, name: true, email: true, image: true } },
-        consultantProfile: { select: MEMBER_EXPERT_SELECT },
+        expertProfile: { select: MEMBER_EXPERT_SELECT },
       },
       orderBy,
       skip,
@@ -77,7 +77,7 @@ export async function getOrgMembers(
       ...(opts.canSeePayout && { payoutRecipient: r.payoutRecipient }),
       createdAt: r.createdAt.toISOString(),
       user: r.user,
-      consultantProfile: memberExpertOf(r.consultantProfile),
+      expertProfile: memberExpertOf(r.expertProfile),
     })),
   };
 }

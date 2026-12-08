@@ -59,7 +59,7 @@ const booking = {
   consultation: {
     consultationPlan: {
       title: "Career review",
-      consultantProfile: { user: person },
+      expertProfile: { user: person },
     },
   },
   mentorship: null,
@@ -291,7 +291,7 @@ describe("readRecordings", () => {
       webinar: {
         webinarPlan: {
           title: "Systems",
-          consultantProfile: { user: { id: "u-w", name: "W", email: null } },
+          expertProfile: { user: { id: "u-w", name: "W", email: null } },
         },
       },
     };
@@ -301,7 +301,7 @@ describe("readRecordings", () => {
       consultation: null,
       trial: {
         mentorshipPlan: { title: "Coaching" },
-        consultantProfile: { user: { id: "u-t", name: "T", email: null } },
+        expertProfile: { user: { id: "u-t", name: "T", email: null } },
       },
     };
     mockRecordingFindMany.mockResolvedValue([

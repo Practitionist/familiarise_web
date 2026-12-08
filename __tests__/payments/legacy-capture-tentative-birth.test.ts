@@ -230,7 +230,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      consultantProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "consultant-1" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.

@@ -144,7 +144,7 @@ async function isAuthorizedReopenHost(
     where: {
       consultantProfileId: profileId,
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
       ...(webinarPlanId ? { webinarPlanId } : { classPlanId }),
     },
     select: { role: true },

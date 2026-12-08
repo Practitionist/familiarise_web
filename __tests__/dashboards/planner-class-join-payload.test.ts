@@ -438,7 +438,7 @@ afterEach(() => {
 });
 
 // The plan owner's profile reaches collaborators through this payload, so it is ids only.
-describe("planner GET projects consultantProfile", () => {
+describe("planner GET projects expertProfile", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedAuth.mockResolvedValue({
@@ -464,18 +464,18 @@ describe("planner GET projects consultantProfile", () => {
     expect(webinarCalls).toHaveLength(2);
     expect(classCalls).toHaveLength(2);
     for (const [args] of webinarCalls) {
-      expect(args.include.webinarPlan.include.consultantProfile).toEqual(
+      expect(args.include.webinarPlan.include.expertProfile).toEqual(
         PROFILE_OWNER_SELECT,
       );
     }
     for (const [args] of classCalls) {
-      expect(args.include.classPlan.include.consultantProfile).toEqual(
+      expect(args.include.classPlan.include.expertProfile).toEqual(
         PROFILE_OWNER_SELECT,
       );
     }
   });
 
-  it("never passes a bare or included consultantProfile to Prisma", async () => {
+  it("never passes a bare or included expertProfile to Prisma", async () => {
     await GET(new Request("http://localhost/api/x"), {
       params: Promise.resolve({ consultantId: "cp-1" }),
     });
@@ -496,7 +496,7 @@ describe("planner GET projects consultantProfile", () => {
         webinarPlanId: "wp-1",
         webinarPlan: {
           id: "wp-1",
-          consultantProfile: { id: "cp-1", userId: "u-1" },
+          expertProfile: { id: "cp-1", userId: "u-1" },
           topics: [],
         },
         appointment: null,
@@ -512,7 +512,7 @@ describe("planner GET projects consultantProfile", () => {
       "participantCounts",
       "webinars",
     ]);
-    expect(body.data.webinars[0].webinarPlan.consultantProfile).toEqual({
+    expect(body.data.webinars[0].webinarPlan.expertProfile).toEqual({
       id: "cp-1",
       userId: "u-1",
     });

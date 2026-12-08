@@ -113,7 +113,7 @@ function subscriptionDetail(over: {
           pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -405,7 +405,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
           pricePaise: 0,
           priceCurrency: "INR",
           consultantProfileId: "cp-1",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),
@@ -494,7 +494,7 @@ function endedConsultationDetail(): TAppointmentDetail {
           title: "Career strategy",
           pricePaise: 150_000,
           priceCurrency: "INR",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-ethan",
             user: user("u-ethan", "Ethan"),

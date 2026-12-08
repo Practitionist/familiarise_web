@@ -108,10 +108,10 @@ export const NO_LEARNER_ENTITLED = {
 export function hostMaterialWhere(
   userId: string,
 ): Prisma.PlanMaterialWhereInput {
-  const owns = { consultantProfile: { userId } };
+  const owns = { expertProfile: { userId } };
   const cohost = {
     collaborators: {
-      some: { status: "ACCEPTED" as const, consultantProfile: { userId } },
+      some: { status: "ACCEPTED" as const, expertProfile: { userId } },
     },
   };
   return {

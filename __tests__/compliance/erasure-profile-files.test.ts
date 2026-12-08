@@ -338,7 +338,7 @@ describe("scrubUser and the files a profile names", () => {
     );
     expect(planRead?.args[0]).toMatchObject({
       where: {
-        consultantProfile: { userId: USER },
+        expertProfile: { userId: USER },
         organizationId: null,
         collaborators: { none: { status: { in: ["PENDING", "ACCEPTED"] } } },
         webinars: { none: expect.anything() },

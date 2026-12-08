@@ -657,7 +657,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           method: "UPI",
           currency: "INR",
           status: "PROCESSING",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "u_1", email: "c@example.com", name: "C" },
           },
         })),

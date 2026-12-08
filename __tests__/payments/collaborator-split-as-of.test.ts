@@ -90,7 +90,7 @@ function collaborator(over: Row): Row {
     revenueShareBps: 2000,
     acceptedAt: ACCEPTED,
     status: endedAt ? "REMOVED" : "ACCEPTED",
-    consultantProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
+    expertProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
     ...over,
     endedAt,
   };
@@ -134,7 +134,7 @@ function seatPayment(over: Row = {}): Row {
           id: "plan-1",
           consultantProfileId: "cp-host",
           organizationId: null,
-          consultantProfile: { id: "cp-host" },
+          expertProfile: { id: "cp-host" },
         },
       },
     },
@@ -320,7 +320,7 @@ describe("a seat is split among the team as of its capture", () => {
     const db = makeDb({
       collaborators: [
         collaborator({
-          consultantProfile: { userId: "u-cp-collab", deletedAt: REMOVED },
+          expertProfile: { userId: "u-cp-collab", deletedAt: REMOVED },
         }),
       ],
       payments: [seatPayment()],
@@ -454,7 +454,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         webinar: {
           id: "webinar-1",
           webinarPlanId: "plan-org",
-          webinarPlan: { ...ORG_PLAN, consultantProfile: null },
+          webinarPlan: { ...ORG_PLAN, expertProfile: null },
         },
       },
       ...over,

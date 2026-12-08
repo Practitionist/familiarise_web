@@ -166,7 +166,7 @@ export async function GET() {
               budgetPreference: true,
             },
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               headline: true,
@@ -268,7 +268,7 @@ export async function GET() {
       // The user's own invitations and places on other experts' plans, ended
       // ones included. Nothing about the inviter or the rest of the team.
       prisma.collaborator.findMany({
-        where: { consultantProfile: { userId } },
+        where: { expertProfile: { userId } },
         orderBy: { createdAt: "desc" },
         // One row past the listed limit tells a longer history apart.
         take: COLLABORATIONS_LISTED + 1,
@@ -313,7 +313,7 @@ export async function GET() {
     const sentryPseudonymousToken = resolveSentryUserId(userId);
     const hasPayments = payments.length > 0 || Boolean(user.razorpayCustomerId);
     const hasVideoOrBookings =
-      participations.length > 0 || Boolean(user.consultantProfile);
+      participations.length > 0 || Boolean(user.expertProfile);
 
     // DPDP §11(1)(b): Identities of all other Data Fiduciaries and Data
     // Processors with whom the personal data has been shared, along with a
@@ -450,7 +450,7 @@ export async function GET() {
           pseudonymousTelemetryToken: sentryPseudonymousToken,
         },
         learnerProfile: user.learnerProfile,
-        consultantProfile: user.consultantProfile,
+        expertProfile: user.expertProfile,
         professionalBackground: {
           workExperiences: user.workExperiences,
           education: user.education,

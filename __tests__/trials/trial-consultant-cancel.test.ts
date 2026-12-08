@@ -142,7 +142,7 @@ const trialRow = () => ({
   paymentId: state.paid ? "pay-1" : null,
   organizationId: null,
   mentorshipPlanId: "plan-1",
-  consultantProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
+  expertProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
   learnerProfile: { user: { id: "u-learner", name: "Learner" } },
   mentorshipPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,

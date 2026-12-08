@@ -580,7 +580,7 @@ export const FullUserSchema = z.object({
   ...PersonalInfoAndRoleSchema.shape,
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
-  consultantProfile: ConsultantProfileSchema.optional().nullable(),
+  expertProfile: ConsultantProfileSchema.optional().nullable(),
   learnerProfile: ConsulteeProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),

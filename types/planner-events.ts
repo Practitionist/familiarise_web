@@ -74,7 +74,7 @@ export type ConsultationPlanEvent = {
     // From the API; `price` is the editor form's rupees.
     pricePaise: number;
     consultantProfileId: string;
-    consultantProfile?: ConsultantProfileSummary | null;
+    expertProfile?: ConsultantProfileSummary | null;
     consultations?: TConsultation[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
@@ -92,7 +92,7 @@ export type SubscriptionPlanEvent = {
     pricePaise: number;
     trialPricePaise?: number;
     consultantProfileId: string;
-    consultantProfile?: ConsultantProfileSummary | null;
+    expertProfile?: ConsultantProfileSummary | null;
     mentorships?: TSubscription[];
     sessionDurationInHours?: number;
     // trialEnabled/trialDurationMinutes/trialPrice come from

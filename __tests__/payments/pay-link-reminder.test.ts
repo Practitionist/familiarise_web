@@ -108,7 +108,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
     updatedAt: new Date(Date.now() - ageMs),
     pendingPaymentUrl: "https://pay/1",
     requestedBy: { user: consultee },
-    consultationPlan: { consultantProfile: consultantUser },
+    consultationPlan: { expertProfile: consultantUser },
     appointment: {
       payment: [
         {
@@ -197,7 +197,7 @@ describe("remindApprovalPaymentsDue", () => {
     db.mentorship.findMany.mockResolvedValue([
       {
         ...reminderCandidate("sub_mid", 2000),
-        mentorshipPlan: { consultantProfile: consultantUser },
+        mentorshipPlan: { expertProfile: consultantUser },
       },
     ]);
     const result = await remindApprovalPaymentsDue({ limit: 2 });
@@ -229,7 +229,7 @@ describe("the 24 h expiry tells the consultee", () => {
       {
         id: "cons_1",
         requestedBy: { user: consultee },
-        consultationPlan: { title: "Plan", consultantProfile: consultantUser },
+        consultationPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_1",
           organizationId: null,
@@ -269,7 +269,7 @@ describe("the 24 h expiry tells the consultee", () => {
       {
         id: "sub_1",
         requestedBy: { user: consultee },
-        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_s1",
           organizationId: null,
@@ -314,7 +314,7 @@ describe("the 24 h expiry tells the consultee", () => {
       {
         id: "sub_2",
         requestedBy: { user: consultee },
-        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", expertProfile: consultantUser },
         appointment: {
           id: "apt_s2",
           organizationId: null,
@@ -354,7 +354,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       id: "cons_1",
       status,
       requestedBy: { user: consultee },
-      consultationPlan: { title: "Plan", consultantProfile: consultantUser },
+      consultationPlan: { title: "Plan", expertProfile: consultantUser },
     };
     const appointment = {
       id: "apt_1",

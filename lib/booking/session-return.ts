@@ -86,7 +86,7 @@ const RETURN_SELECT = {
             select: {
               title: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -234,7 +234,7 @@ export async function returnSessionToPlan(args: {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
 
-          const expert = sub.mentorshipPlan.consultantProfile?.user;
+          const expert = sub.mentorshipPlan.expertProfile?.user;
           const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";

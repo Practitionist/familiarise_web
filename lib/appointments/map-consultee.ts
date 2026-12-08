@@ -47,7 +47,7 @@ import {
 } from "./view-model";
 
 interface ConsulteeCollaboratorLike {
-  consultantProfile: {
+  expertProfile: {
     user: { id: string; name: string; image: string | null };
   } | null;
   role: string;
@@ -67,8 +67,8 @@ function collaborators(
 ): AppointmentVM["collaborators"] {
   if (!Array.isArray(list)) return [];
   return list.map((c) => ({
-    name: c.consultantProfile?.user?.name ?? "Collaborator",
-    image: c.consultantProfile?.user?.image ?? null,
+    name: c.expertProfile?.user?.name ?? "Collaborator",
+    image: c.expertProfile?.user?.image ?? null,
     role: c.role ?? "",
   }));
 }
@@ -122,8 +122,8 @@ function mapConsultation(
     appointmentId: c.appointment?.id ?? null,
     kind: "CONSULTATION",
     title: c.consultationPlan.title,
-    counterpart: person(c.consultationPlan.consultantProfile?.user),
-    consultantProfileId: c.consultationPlan.consultantProfile?.id ?? null,
+    counterpart: person(c.consultationPlan.expertProfile?.user),
+    consultantProfileId: c.consultationPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -174,8 +174,8 @@ function mapSubscription(
     appointmentId: target?.id ?? null,
     kind: "SUBSCRIPTION",
     title: s.mentorshipPlan.title,
-    counterpart: person(s.mentorshipPlan.consultantProfile?.user),
-    consultantProfileId: s.mentorshipPlan.consultantProfile?.id ?? null,
+    counterpart: person(s.mentorshipPlan.expertProfile?.user),
+    consultantProfileId: s.mentorshipPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -270,8 +270,8 @@ function mapWebinar(
     appointmentId: w.appointment?.id ?? null,
     kind: "WEBINAR",
     title: w.webinarPlan.title,
-    counterpart: person(w.webinarPlan.consultantProfile?.user),
-    consultantProfileId: w.webinarPlan.consultantProfile?.id ?? null,
+    counterpart: person(w.webinarPlan.expertProfile?.user),
+    consultantProfileId: w.webinarPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -314,8 +314,8 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     appointmentId: target?.id ?? null,
     kind: "CLASS",
     title: c.classPlan.title,
-    counterpart: person(c.classPlan.consultantProfile?.user),
-    consultantProfileId: c.classPlan.consultantProfile?.id ?? null,
+    counterpart: person(c.classPlan.expertProfile?.user),
+    consultantProfileId: c.classPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -358,8 +358,8 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
     title: t.mentorshipPlan.title,
-    counterpart: person(t.mentorshipPlan.consultantProfile?.user),
-    consultantProfileId: t.mentorshipPlan.consultantProfile?.id ?? null,
+    counterpart: person(t.mentorshipPlan.expertProfile?.user),
+    consultantProfileId: t.mentorshipPlan.expertProfile?.id ?? null,
     status,
     ...deriveBucket(
       { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },

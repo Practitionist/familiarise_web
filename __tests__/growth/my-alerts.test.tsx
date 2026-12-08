@@ -31,7 +31,7 @@ const backupRow = (over: Record<string, unknown> = {}) => ({
   planKind: "CONSULTATION",
   planId: "cp-1",
   consultantProfileId: "cons-1",
-  consultantProfile: { user: { name: "Asha Rao" } },
+  expertProfile: { user: { name: "Asha Rao" } },
   ...over,
 });
 

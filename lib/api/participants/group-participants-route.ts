@@ -64,13 +64,13 @@ const PARTICIPANT_USER_SELECT = {
 const COLLABORATORS_INCLUDE = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     id: true,
     role: true,
     tier: true,
-    consultantProfile: {
+    expertProfile: {
       select: {
         id: true,
         user: { select: PARTICIPANT_USER_SELECT },
@@ -132,7 +132,7 @@ function buildPlanAccessClauses(
                     session.user.consultantProfileId ?? "__none__",
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },
@@ -489,7 +489,7 @@ async function canRemoveForConduct(
         consultantProfileId: profileId ?? "__none__",
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       select: { id: true },
     },

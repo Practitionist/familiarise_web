@@ -57,7 +57,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
                           select: { consultantProfileId: true, role: true },
                         },
@@ -75,7 +75,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
                           select: { consultantProfileId: true, role: true },
                         },

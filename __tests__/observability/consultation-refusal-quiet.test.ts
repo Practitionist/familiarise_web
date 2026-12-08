@@ -10,7 +10,7 @@ import { BookingRuleError } from "../../lib/booking/booking-rule-error";
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
 const thrown = { current: new Error("unset") as Error };
-const party = { consultantProfile: { id: "cp-1", user: { id: "u-expert" } } };
+const party = { expertProfile: { id: "cp-1", user: { id: "u-expert" } } };
 const requestRow = () => ({
   id: ID,
   requestedById: "cee-1",

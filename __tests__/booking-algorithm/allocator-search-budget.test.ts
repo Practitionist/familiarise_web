@@ -155,7 +155,7 @@ function classWith(rows: ReturnType<typeof customRows>) {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 8,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.CUSTOM,
         availabilityWindowsWeekly: [],

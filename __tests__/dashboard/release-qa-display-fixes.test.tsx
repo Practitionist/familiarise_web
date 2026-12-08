@@ -141,12 +141,12 @@ describe("organisation catalog experts", () => {
     mockFindMany.mockResolvedValue([
       {
         consultantProfileId: "cp_a",
-        consultantProfile: { verificationStatus: "VERIFIED" },
+        expertProfile: { verificationStatus: "VERIFIED" },
         user: { name: "Ananya Anderson", email: "a@example.com" },
       },
       {
         consultantProfileId: "cp_b",
-        consultantProfile: { verificationStatus: "UNDER_REVIEW" },
+        expertProfile: { verificationStatus: "UNDER_REVIEW" },
         user: { name: null, email: "b@example.com" },
       },
     ]);

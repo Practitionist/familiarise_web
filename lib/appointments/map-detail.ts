@@ -70,10 +70,10 @@ function eventOf(appointment: TDetailAppointment): {
       title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
       consultant: person(
-        trial.mentorshipPlan?.consultantProfile?.user,
+        trial.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId: trial.mentorshipPlan?.consultantProfile?.id ?? null,
+      consultantProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
@@ -84,11 +84,11 @@ function eventOf(appointment: TDetailAppointment): {
       title: consultation.consultationPlan?.title ?? "Consultation",
       status: normalizeStatus(consultation.status?.toString()),
       consultant: person(
-        consultation.consultationPlan?.consultantProfile?.user,
+        consultation.consultationPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
       consultantProfileId:
-        consultation.consultationPlan?.consultantProfile?.id ?? null,
+        consultation.consultationPlan?.expertProfile?.id ?? null,
       consultee: person(consultation.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: consultation.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -99,11 +99,11 @@ function eventOf(appointment: TDetailAppointment): {
       title: subscription.mentorshipPlan?.title ?? "Subscription",
       status: normalizeStatus(subscription.status?.toString()),
       consultant: person(
-        subscription.mentorshipPlan?.consultantProfile?.user,
+        subscription.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
       consultantProfileId:
-        subscription.mentorshipPlan?.consultantProfile?.id ?? null,
+        subscription.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(subscription.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -113,14 +113,14 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.consultantProfile?.user, "Unknown Consultant"),
+    consultant: person(plan?.expertProfile?.user, "Unknown Consultant"),
     consultantProfileId:
-      plan?.consultantProfile?.id ?? plan?.consultantProfileId ?? null,
+      plan?.expertProfile?.id ?? plan?.consultantProfileId ?? null,
     consultee: null,
     pendingPaymentUrl: null,
     collaborators: (plan?.collaborators ?? []).map((c) => ({
-      name: c.consultantProfile?.user?.name ?? "Collaborator",
-      image: c.consultantProfile?.user?.image ?? null,
+      name: c.expertProfile?.user?.name ?? "Collaborator",
+      image: c.expertProfile?.user?.image ?? null,
       role: c.role ?? "",
     })),
   };

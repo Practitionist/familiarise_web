@@ -16,7 +16,7 @@ type TeamProfile = {
   user: { id: string };
 };
 
-type TeamRow = { consultantProfile: TeamProfile };
+type TeamRow = { expertProfile: TeamProfile };
 
 /** A profile as a plan page or its by-id GET sends it: no user ids, no deletion stamp. */
 type PublicTeamProfile<P extends TeamProfile> = Omit<
@@ -24,13 +24,13 @@ type PublicTeamProfile<P extends TeamProfile> = Omit<
   "userId" | "deletedAt" | "user"
 > & { user: Omit<P["user"], "id"> };
 
-export type PlanTeamMember<R extends TeamRow> = Omit<R, "consultantProfile"> & {
-  consultantProfile: PublicTeamProfile<R["consultantProfile"]>;
+export type PlanTeamMember<R extends TeamRow> = Omit<R, "expertProfile"> & {
+  expertProfile: PublicTeamProfile<R["expertProfile"]>;
 };
 
 /** Whether the team holds a member whose expert page is not public. */
 export const hidesTeamMembers = (rows: readonly TeamRow[]): boolean =>
-  rows.some((r) => !isPublicExpertProfile(r.consultantProfile));
+  rows.some((r) => !isPublicExpertProfile(r.expertProfile));
 
 /** A plan manager, a member of the plan's team or an operator sees every member. */
 async function seesWholeTeam(ref: PlanRef, session: Session): Promise<boolean> {
@@ -58,8 +58,8 @@ function publicProfile<P extends TeamProfile>(
 }
 
 function toMember<R extends TeamRow>(row: R): PlanTeamMember<R> {
-  const { consultantProfile, ...rest } = row;
-  return { ...rest, consultantProfile: publicProfile(consultantProfile) };
+  const { expertProfile, ...rest } = row;
+  return { ...rest, expertProfile: publicProfile(expertProfile) };
 }
 
 /** The team a plan page lists to this viewer: members with a public expert page, or everyone for the plan's own people. */
@@ -70,6 +70,6 @@ export async function planTeamForViewer<R extends TeamRow>(
 ): Promise<PlanTeamMember<R>[]> {
   const whole = hidesTeamMembers(rows) && (await seesWholeTeam(ref, session));
   return rows
-    .filter((r) => whole || isPublicExpertProfile(r.consultantProfile))
+    .filter((r) => whole || isPublicExpertProfile(r.expertProfile))
     .map(toMember);
 }

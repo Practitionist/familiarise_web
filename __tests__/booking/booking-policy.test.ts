@@ -41,7 +41,7 @@ const tx = {
           mentorshipPlan: {
             title: "Weekly",
             durationInMonths: 1,
-            consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
           },
         },
       },

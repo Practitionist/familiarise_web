@@ -17,7 +17,7 @@ export type TConsulteeProfile = Prisma.LearnerProfileGetPayload<{
     consultationRequests: true;
     mentorshipRequests: true;
     occurrences: true;
-    consultantReviews: true;
+    expertReviews: true;
   };
 }>;
 
@@ -42,6 +42,6 @@ export type TConsulteeProfileWithBackground = Prisma.LearnerProfileGetPayload<{
     consultationRequests: true;
     mentorshipRequests: true;
     occurrences: true;
-    consultantReviews: true;
+    expertReviews: true;
   };
 }>;

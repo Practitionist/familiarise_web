@@ -105,7 +105,7 @@ export const payoutsTable = {
         payoutsAllowedAfter: null,
         payoutsFrozenAt: null,
       },
-      consultantProfile: {
+      expertProfile: {
         payoutAccounts: [],
         user: { name: "E", email: "e@x.co" },
       },

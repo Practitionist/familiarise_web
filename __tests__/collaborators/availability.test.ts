@@ -22,7 +22,7 @@ function makeDb(opts: {
       findMany: jest.fn().mockResolvedValue(
         opts.collaborators.map((c) => ({
           consultantProfileId: c.consultantProfileId,
-          consultantProfile: { user: { name: c.name } },
+          expertProfile: { user: { name: c.name } },
         })),
       ),
     },

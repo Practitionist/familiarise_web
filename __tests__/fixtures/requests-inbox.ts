@@ -77,7 +77,7 @@ export const pendingConsultation = {
     durationInHours: 1,
     pricePaise: 150000,
     priceCurrency: "INR",
-    consultantProfile: consultant,
+    expertProfile: consultant,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
   appointment: wrapper("a-c", {
@@ -105,7 +105,7 @@ const subscriptionPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  consultantProfile: consultant,
+  expertProfile: consultant,
 };
 
 const subscriptionBase = {
@@ -200,7 +200,7 @@ const awaitingTrial = {
     trialDurationMinutes: 30,
     trialPricePaise: 50000,
     priceCurrency: "INR",
-    consultantProfile: consultant,
+    expertProfile: consultant,
   },
   appointment: wrapper("a-t", {
     occurrences: [

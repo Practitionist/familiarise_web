@@ -158,7 +158,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         sessionDurationInHours: 1,
         totalSessions: 24,
         consultantProfileId: "cp-1",
-        consultantProfile: { user: { timezone: "Asia/Kolkata" } },
+        expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
     mentorship: {

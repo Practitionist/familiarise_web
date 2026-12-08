@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
                           select: { consultantProfileId: true, role: true },
                         },
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
                           select: { consultantProfileId: true, role: true },
                         },
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     // Verify the consultant owns this appointment using helper function
     const { isOwner } = getMeetingOwnershipInfo(
       normalizedMeeting,
-      consultantProfile?.id,
+      expertProfile?.id,
     );
 
     if (!isOwner) return fileApiError("FORBIDDEN");

@@ -18,11 +18,11 @@ async function planPayeeUserIds(
   kind: PlanKind,
   planId: string,
 ): Promise<string[]> {
-  const owner = { consultantProfile: { select: { userId: true } } } as const;
+  const owner = { expertProfile: { select: { userId: true } } } as const;
   const coHosts = {
     collaborators: {
       where: { status: "ACCEPTED" as const },
-      select: { consultantProfile: { select: { userId: true } } },
+      select: { expertProfile: { select: { userId: true } } },
     },
   } as const;
   const where = { id: planId };
@@ -42,9 +42,9 @@ async function planPayeeUserIds(
             });
   if (!plan) return [];
   const ids = [
-    plan.consultantProfile?.userId,
+    plan.expertProfile?.userId,
     ...("collaborators" in plan
-      ? plan.collaborators.map((c) => c.consultantProfile.userId)
+      ? plan.collaborators.map((c) => c.expertProfile.userId)
       : []),
   ];
   return ids.filter((id): id is string => !!id);

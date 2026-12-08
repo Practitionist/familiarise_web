@@ -41,7 +41,7 @@ async function readProfile(userId: string) {
       banReason: true,
       banExpires: true,
       erasedAt: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, headline: true, verificationStatus: true },
       },
       learnerProfile: { select: { id: true } },
@@ -158,7 +158,7 @@ export async function readUser360(userId: string) {
       },
     }),
   );
-  const consultantProfileId = profile.consultantProfile?.id;
+  const consultantProfileId = profile.expertProfile?.id;
   const verifications = await section("verifications", () =>
     consultantProfileId
       ? prisma.expertProfileVerification.findMany({

@@ -61,7 +61,7 @@ function wrapperWith(statuses: string[]) {
         totalSessions: 12,
         sessionsPerWeek: 4,
         durationInMonths: 3,
-        consultantProfile: { user: { name: "Asha" } },
+        expertProfile: { user: { name: "Asha" } },
       },
     },
     occurrences: statuses.map((status, i) => row(i, status)),

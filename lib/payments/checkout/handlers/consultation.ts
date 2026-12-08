@@ -38,7 +38,7 @@ export async function handleConsultationCheckout(
   const plan = await tx.consultationPlan.findUnique({
     where: { id: data.planId },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: { user: true },
       },
     },
@@ -48,10 +48,10 @@ export async function handleConsultationCheckout(
     throw new Error("Consultation plan not found");
   }
   // A switch flipped while the order was minted refuses here; the abort tombstones that order.
-  assertExpertTakesDirectCheckout("CONSULTATION", plan.consultantProfile);
+  assertExpertTakesDirectCheckout("CONSULTATION", plan.expertProfile);
 
   // userId is the consultee's user ID (passed by caller — no extra DB lookup needed)
-  const consultantUserId = plan.consultantProfile.user.id;
+  const consultantUserId = plan.expertProfile.user.id;
   const consulteeUserId = userId;
 
   // Validate slot availability
@@ -63,7 +63,7 @@ export async function handleConsultationCheckout(
     consulteeUserId,
     consultantUserId,
     paymentOrganizationId,
-    plan.consultantProfile.id,
+    plan.expertProfile.id,
   );
 
   // Create consultation
