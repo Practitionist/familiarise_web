@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
 import { AppointmentStatus, AppointmentsType } from "@prisma/client";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
-import { resolveOrgScope } from "@/lib/api/scope/parse";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import {
   readConsultantAppointmentsPage,
   withPublicRequesterForStaff,
@@ -124,31 +123,11 @@ export async function GET(request: NextRequest) {
   // a single "Appointments" tab regardless of which org context the
   // dashboard had selected. Filter via the denormalized
   // Appointment.organizationId column populated by the #674 backfill.
-  const callerMembershipsForScope = await prisma.membership.findMany({
-    where: { userId: session.user.id, status: "ACTIVE" },
-    select: {
-      organizationId: true,
-      status: true,
-      role: true,
-      organization: { select: { status: true } },
-    },
+  const scopeResolution = await resolveCallerScope({
+    rawOrgScope: searchParams.get("orgScope"),
+    user: session.user,
   });
-  const scopeResolution = resolveOrgScope({
-    raw: searchParams.get("orgScope"),
-    memberships: callerMembershipsForScope,
-    userRole: session.user.role,
-    userId: session.user.id,
-    // Self-scoped: non-admin callers are already locked to their own
-    // profileId via `hasOwnFilter` above, so `?orgScope=all` here just
-    // means "all of MY data" — safe for any role.
-    allowAllForOwner: true,
-  });
-  if (!scopeResolution.ok) {
-    return NextResponse.json(
-      { error: scopeResolution.message, code: scopeResolution.code },
-      { status: scopeResolution.status },
-    );
-  }
+  if (!scopeResolution.ok) return scopeResolution.response;
   try {
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");

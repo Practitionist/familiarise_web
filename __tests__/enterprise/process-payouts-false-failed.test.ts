@@ -40,47 +40,8 @@ jest.mock("../../lib/prisma", () => {
   db.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
-// #1132 — the consultant rail is now gated on ENABLE_LIVE_PAYOUTS (ADR 11), the
-// same freeze the org rail already had. These tests are about the false-FAILED
-// guard and the CAS claim, both of which only run once the freeze is lifted, so
-// the flag is forced on here. The freeze itself is asserted in
-// __tests__/security/audit-1132-security.test.ts.
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-// #1132 — with ENABLE_LIVE_PAYOUTS forced on above, assertPayoutBalance stops
-// short-circuiting and issues its own RazorpayX balance GET. That is a real
-// behaviour change, but it is not what these tests assert (they check that the
-// PAYOUT submission never reaches the gateway), and leaving it live would make
-// the "fetch never called" assertion measure the wrong call.
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  // processApprovedPayouts now distinguishes "lock held by a concurrent run"
-  // (a clean skip) from "Redis unreachable" (fail closed and page), per ADR
-  // 13's degradation policy — acquireLock returns null for both. These tests
-  // exercise the happy path, so Redis is present and healthy.
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-}));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
-  getFYDateRange: jest.fn().mockReturnValue({
-    start: new Date("2026-04-01T00:00:00+05:30"),
-    end: new Date("2027-04-01T00:00:00+05:30"),
-  }),
-  getIndianFinancialYear: jest.fn().mockReturnValue("2026-27"),
-  recordTDSDeduction: jest.fn(),
-  TDS_THRESHOLD_PAISE: 5_000_000,
-}));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
+import "../fixtures/payout-tds-stub";
+import { APPROVED } from "../fixtures/payout-service-edges";
 import prisma from "../../lib/prisma";
 import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
 
@@ -100,26 +61,6 @@ const ce = (
     expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
   }
 ).expertEarnings;
-
-const APPROVED = {
-  id: "po_1",
-  expertProfileId: "cprof_1",
-  amount: 500000, // ₹5,000 — below the ₹50K FY threshold ⇒ zero TDS, gateway gets the full amount
-  currency: "INR",
-  provider: "RAZORPAY",
-  method: "BANK_TRANSFER",
-  idempotencyKey: null,
-  retryCount: 0,
-  payoutAccount: {
-    razorpayFundAccId: "fa_x",
-    accountType: "BANK_ACCOUNT",
-    isVerified: true,
-    payoutsFrozenAt: null,
-  },
-  expertProfile: {
-    user: { name: "Priya", email: "p@x.com" },
-  },
-};
 
 const unlinkedEarnings = () =>
   ce.updateMany.mock.calls.some(

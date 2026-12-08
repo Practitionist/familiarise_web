@@ -4,6 +4,7 @@
 
 /** A typed refusal inside the approval transaction answers 409 without a Sentry capture; a fault still captures. */
 
+import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 import { IllegalTransitionError } from "../../lib/enterprise/transitions";
 import { BookingRuleError } from "../../lib/booking/booking-rule-error";
@@ -38,15 +39,6 @@ jest.mock("../../lib/auth-helpers", () =>
     learnerProfileId: null,
   })),
 );
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
 const captureException = jest.fn();
 jest.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),

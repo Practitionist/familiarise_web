@@ -6,20 +6,15 @@
  */
 
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
+jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
+  jest
+    .requireActual("../fixtures/requests-inbox-mocks")
+    .clawbackNoticesModule(),
+);
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";

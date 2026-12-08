@@ -113,6 +113,10 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: prismaStub };
 });
 
+import {
+  configureDebitAccount,
+  stubGatewayFetch,
+} from "../fixtures/payout-reconcile-world";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
 
 const prismaStub = (
@@ -121,22 +125,12 @@ const prismaStub = (
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env.RAZORPAY_KEY_ID = "k";
-  process.env.RAZORPAY_SECRET = "s";
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   // Sent under the debit account configured now.
-  payoutRow = {
-    ...STUCK_PAYOUT,
-    debitAccountHash: jest
-      .requireActual("../../lib/payments/payouts/razorpay-payouts")
-      .debitAccountFingerprint(),
-  };
-  (global as unknown as { fetch: jest.Mock }).fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ status: "processed", utr: "UTR1234567890" }),
-    });
+  payoutRow = { ...STUCK_PAYOUT, debitAccountHash: configureDebitAccount() };
+  stubGatewayFetch({
+    ok: true,
+    json: async () => ({ status: "processed", utr: "UTR1234567890" }),
+  });
 });
 
 describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", () => {
@@ -170,12 +164,10 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
   });
 
   it("failed payout → delegates FAILED with the failure reason", async () => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({ status: "reversed", failure_reason: "bounced" }),
-      });
+    stubGatewayFetch({
+      ok: true,
+      json: async () => ({ status: "reversed", failure_reason: "bounced" }),
+    });
 
     await handleStuckPayouts();
 
@@ -195,15 +187,13 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
   // while Stripe's did, so the payout fell through as an unknown status and was
   // skipped: PROCESSING forever, earnings still linked to money that never left.
   it("gateway `failed` → delegates FAILED, not skipped as an unknown status", async () => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          status: "failed",
-          failure_reason: "account closed",
-        }),
-      });
+    stubGatewayFetch({
+      ok: true,
+      json: async () => ({
+        status: "failed",
+        failure_reason: "account closed",
+      }),
+    });
 
     const result = await handleStuckPayouts();
 
@@ -218,12 +208,10 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
   });
 
   it("still-processing payout → no delegation (status unchanged)", async () => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({ status: "processing" }),
-      });
+    stubGatewayFetch({
+      ok: true,
+      json: async () => ({ status: "processing" }),
+    });
 
     await handleStuckPayouts();
 
@@ -241,12 +229,10 @@ describe("#1407 — retry reset loses the CAS", () => {
   // #1846 N1 — a row with no provider id is only re-armed once RazorpayX
   // confirms it holds no payout under the row's reference id.
   beforeEach(() => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({ entity: "collection", count: 0, items: [] }),
-      });
+    stubGatewayFetch({
+      ok: true,
+      json: async () => ({ entity: "collection", count: 0, items: [] }),
+    });
   });
 
   it("count 0 → no second payout is armed and the row is reported skipped", async () => {
@@ -296,18 +282,16 @@ describe("#1407 — retry reset loses the CAS", () => {
 // it once, naming the payout; a read error is a run error, as before.
 describe("a status read never fails a payout", () => {
   it("an unknown id holds the row and reports it once per run", async () => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({
-        ok: false,
-        status: 400,
-        json: async () => ({
-          error: {
-            code: "BAD_REQUEST_ERROR",
-            description: "The id provided does not exist",
-          },
-        }),
-      });
+    stubGatewayFetch({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        error: {
+          code: "BAD_REQUEST_ERROR",
+          description: "The id provided does not exist",
+        },
+      }),
+    });
 
     const first = await handleStuckPayouts();
 
@@ -345,9 +329,7 @@ describe("a status read never fails a payout", () => {
       },
     ],
   ])("%s is a run error and moves nothing", async (_label, status, body) => {
-    (global as unknown as { fetch: jest.Mock }).fetch = jest
-      .fn()
-      .mockResolvedValue({ ok: false, status, json: async () => body });
+    stubGatewayFetch({ ok: false, status, json: async () => body });
 
     const result = await handleStuckPayouts();
 
@@ -369,13 +351,11 @@ it("an unknown id holds a stuck organisation payout too", async () => {
       updatedAt: new Date(0),
     },
   ]);
-  (global as unknown as { fetch: jest.Mock }).fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: false,
-      status: 404,
-      json: async () => ({ error: { description: "not found" } }),
-    });
+  stubGatewayFetch({
+    ok: false,
+    status: 404,
+    json: async () => ({ error: { description: "not found" } }),
+  });
 
   const result = await handleStuckPayouts();
 

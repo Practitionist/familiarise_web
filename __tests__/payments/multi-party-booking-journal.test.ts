@@ -81,8 +81,9 @@ let capturedEarnings: CapturedEarningsCreate[] = [];
 let capturedOrgEarnings: CapturedOrgEarningsCreate[] = [];
 
 jest.mock("../../lib/prisma", () => {
+  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
   const mockTx = {
-    supportCase: { findMany: jest.fn(async () => []) },
+    ...earningsTxBase(),
     ledgerTransaction: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest
@@ -93,25 +94,6 @@ jest.mock("../../lib/prisma", () => {
             return { id: "ltxn-" + capturedLedgerTxns.length };
           },
         ),
-    },
-    ledgerAccount: {
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    // #1458 — only read when an OVERAGE_INVOICE_ACCRUAL leg funded the payment.
-    overageEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -124,10 +106,6 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
-    },
-    organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
     organizationEarnings: {
       create: jest
         .fn()
@@ -138,29 +116,10 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    membership: { findFirst: jest.fn() },
-    // #catalog-archive — resolveOrgSplit now reads plan ownership in-transaction
-    // so an org-published plan settles to the org that SOLD it. These fixtures
-    // use personal plans, so no owner is found and the previous
-    // oldest-membership behaviour (which these assertions encode) still applies.
-    webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
-    classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
   };
-  return {
-    __esModule: true,
-    default: {
-      $transaction: jest
-        .fn()
-        .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
-          return await fn(mockTx);
-        }),
-      __mockTx: mockTx,
-    },
-  };
+  return jest
+    .requireActual("../fixtures/earnings-tx-base")
+    .prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";

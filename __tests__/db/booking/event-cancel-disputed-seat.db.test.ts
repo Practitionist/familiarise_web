@@ -11,6 +11,7 @@ import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
+import { banLearner } from "./harness-ban";
 import {
   hostCancels,
   seatClassBuyer,
@@ -29,7 +30,6 @@ import {
   readOwedAlreadyHeld,
 } from "../../../lib/backoffice/needs-human";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import {
   leaveEventSeat,
   quoteSeatLeave,
@@ -740,25 +740,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: paymentId },
       select: { userId: true },
     });
-    const consultant = await prisma.expertProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    const consultee = await prisma.learnerProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        expertProfileId: consultant?.id ?? null,
-        learnerProfileId: consultee?.id ?? null,
-      },
-    });
-    const admin = await seedHost();
-    return cancelFutureEngagementsForUser(userId, {
-      initiatedByUserId: admin.userId,
-    });
+    return banLearner(userId);
   };
 
   it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
