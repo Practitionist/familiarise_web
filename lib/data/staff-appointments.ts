@@ -67,7 +67,7 @@ const PRICED_TRIAL = {
     { agreedPricePaise: { gt: 0 } },
     {
       agreedPricePaise: null,
-      subscriptionPlan: { trialPricePaise: { gt: 0 } },
+      mentorshipPlan: { trialPricePaise: { gt: 0 } },
     },
   ],
 } satisfies Prisma.TrialWhereInput;
@@ -88,7 +88,7 @@ export function buildStatusWhere(
     return {
       OR: [
         { consultation: { status: "APPROVED" } },
-        { subscription: { status: "APPROVED" } },
+        { mentorship: { status: "APPROVED" } },
         // A lapsed move reads its consultation or plan back at its origin status.
         {
           AND: [
@@ -118,7 +118,7 @@ export function buildStatusWhere(
             {
               OR: [
                 { consultation: { status: "COMPLETED" } },
-                { subscription: { status: "COMPLETED" } },
+                { mentorship: { status: "COMPLETED" } },
                 { webinar: { status: "COMPLETED" } },
                 { class: { status: "COMPLETED" } },
                 { trial: { status: "COMPLETED" } },
@@ -134,7 +134,7 @@ export function buildStatusWhere(
       OR: [
         { deletedAt: { not: null } },
         { consultation: { status: "CANCELLED" } },
-        { subscription: { status: "CANCELLED" } },
+        { mentorship: { status: "CANCELLED" } },
         { webinar: { status: "CANCELLED" } },
         { class: { status: "CANCELLED" } },
         { trial: { status: "CANCELLED" } },
@@ -145,7 +145,7 @@ export function buildStatusWhere(
             {
               OR: [
                 { consultation: { status: { not: "PENDING" } } },
-                { subscription: { status: { not: "PENDING" } } },
+                { mentorship: { status: { not: "PENDING" } } },
                 { webinarId: { not: null } },
                 { classId: { not: null } },
                 { trial: PRICED_TRIAL },
@@ -260,8 +260,8 @@ export async function getStaffAppointments(
       },
       // Subscription search
       {
-        subscription: {
-          subscriptionPlan: {
+        mentorship: {
+          mentorshipPlan: {
             title: { contains: search, mode: "insensitive" },
           },
         },
@@ -285,7 +285,7 @@ export async function getStaffAppointments(
       // Trial search: its plan, its expert and its learner
       {
         trial: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: { contains: search, mode: "insensitive" },
           },
         },
@@ -441,7 +441,7 @@ export async function getStaffAppointments(
       free =
         Number(
           apt.consultation?.consultationPlan.pricePaise ??
-            apt.subscription?.subscriptionPlan.pricePaise ??
+            apt.mentorship?.mentorshipPlan.pricePaise ??
             -1,
         ) === 0;
     // A removed booking is listed as removed, never hidden.
@@ -486,7 +486,7 @@ export async function getStaffAppointments(
       free,
       removed,
       parkedSessions: row._count.occurrences,
-      planEnded: planEndedOf(apt.subscription, now) ?? false,
+      planEnded: planEndedOf(apt.mentorship, now) ?? false,
       hasIssue,
       issueType,
       payment: payment

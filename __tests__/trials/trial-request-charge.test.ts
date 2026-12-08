@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", learnerProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));
@@ -82,7 +82,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     trial: { findFirst: jest.fn(async () => null) },
     membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     mentorshipPlan: {
       findUnique: jest.fn(async () => ({
         id: "plan-1",

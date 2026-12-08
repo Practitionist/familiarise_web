@@ -23,7 +23,7 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const profile = await tx.consultantProfile.findUnique({
+      const profile = await tx.expertProfile.findUnique({
         where: { userId: params.userId },
         select: {
           id: true,
@@ -81,7 +81,7 @@ export const POST = withOpsAction(
       }
 
       // The PAN read above must still be the one on file, so a concurrent change is never verified.
-      const updated = await tx.consultantTaxInfo.updateMany({
+      const updated = await tx.expertTaxInfo.updateMany({
         where: {
           id: taxInfo.id,
           panEncrypted: { equals: taxInfo.panEncrypted },

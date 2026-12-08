@@ -58,7 +58,7 @@ function flatness(name: string, one: number, thirty: number) {
 
 /** The host's unpaid earning on the payment, so a held top-up places its hold. */
 const hostEarning = (consultantProfileId: string, paymentId: string) =>
-  prisma.consultantEarnings.create({
+  prisma.expertEarnings.create({
     data: {
       consultantProfileId,
       paymentId,
@@ -374,7 +374,7 @@ describe("held top-ups settled inside the seats' shares", () => {
           },
         }),
       ).toBe(1);
-      const earning = await prisma.consultantEarnings.findFirstOrThrow({
+      const earning = await prisma.expertEarnings.findFirstOrThrow({
         where: { paymentId: seat.paymentId },
         select: { status: true },
       });

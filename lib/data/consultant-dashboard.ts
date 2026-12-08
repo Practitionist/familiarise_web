@@ -75,7 +75,7 @@ const consultantAppointmentScope = (consultantProfileId: string) =>
         trial: {
           consultantProfileId,
           status: "SCHEDULED" as const,
-          subscriptionPlan: PERSONAL_PLAN_HOST,
+          mentorshipPlan: PERSONAL_PLAN_HOST,
         },
       },
     ],
@@ -90,7 +90,7 @@ const consultantOrgAppointmentScope = (consultantProfileId: string) =>
         trial: {
           consultantProfileId,
           status: "SCHEDULED" as const,
-          subscriptionPlan: READABLE_ORG_PLAN_HOST,
+          mentorshipPlan: READABLE_ORG_PLAN_HOST,
         },
       },
     ],
@@ -102,12 +102,12 @@ const HOST_ORG_SELECT = {
   consultation: {
     select: { consultationPlan: { select: { organization: HOST_ORG } } },
   },
-  subscription: {
-    select: { subscriptionPlan: { select: { organization: HOST_ORG } } },
+  mentorship: {
+    select: { mentorshipPlan: { select: { organization: HOST_ORG } } },
   },
   webinar: { select: { webinarPlan: { select: { organization: HOST_ORG } } } },
   trial: {
-    select: { subscriptionPlan: { select: { organization: HOST_ORG } } },
+    select: { mentorshipPlan: { select: { organization: HOST_ORG } } },
   },
   class: { select: { classPlan: { select: { organization: HOST_ORG } } } },
 } satisfies Prisma.AppointmentSelect;
@@ -115,17 +115,17 @@ const HOST_ORG_SELECT = {
 type HostOrg = { id: string; name: string } | null;
 function hostOrgOf(a: {
   consultation: { consultationPlan: { organization: HostOrg } } | null;
-  subscription: { subscriptionPlan: { organization: HostOrg } } | null;
+  mentorship: { mentorshipPlan: { organization: HostOrg } } | null;
   webinar: { webinarPlan: { organization: HostOrg } } | null;
   class: { classPlan: { organization: HostOrg } } | null;
-  trial: { subscriptionPlan: { organization: HostOrg } } | null;
+  trial: { mentorshipPlan: { organization: HostOrg } } | null;
 }): HostOrg {
   return (
     a.consultation?.consultationPlan.organization ??
-    a.subscription?.subscriptionPlan.organization ??
+    a.mentorship?.mentorshipPlan.organization ??
     a.webinar?.webinarPlan.organization ??
     a.class?.classPlan.organization ??
-    a.trial?.subscriptionPlan.organization ??
+    a.trial?.mentorshipPlan.organization ??
     null
   );
 }
@@ -140,7 +140,7 @@ const EXPERT_NAME = {
 } as const;
 const CLIENT_EXPERT_SELECT = {
   consultation: { select: { consultationPlan: EXPERT_NAME } },
-  subscription: { select: { subscriptionPlan: EXPERT_NAME } },
+  mentorship: { select: { mentorshipPlan: EXPERT_NAME } },
   webinar: { select: { webinarPlan: EXPERT_NAME } },
   class: { select: { classPlan: EXPERT_NAME } },
 } satisfies Prisma.AppointmentSelect;
@@ -150,13 +150,13 @@ type PlanExpert = {
 };
 function expertNameOf(a: {
   consultation: { consultationPlan: PlanExpert } | null;
-  subscription: { subscriptionPlan: PlanExpert } | null;
+  mentorship: { mentorshipPlan: PlanExpert } | null;
   webinar: { webinarPlan: PlanExpert } | null;
   class: { classPlan: PlanExpert } | null;
 }): string | null {
   const plan =
     a.consultation?.consultationPlan ??
-    a.subscription?.subscriptionPlan ??
+    a.mentorship?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   return plan?.consultantProfile?.user.name ?? null;
@@ -176,8 +176,8 @@ const consultantDeliveryArms = (
     },
   },
   {
-    subscription: {
-      subscriptionPlan: { consultantProfileId, ...planHost },
+    mentorship: {
+      mentorshipPlan: { consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
@@ -275,10 +275,10 @@ const appointmentSelect = {
       requestedBy: { select: { id: true, user: { select: userSelectFields } } },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       id: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           id: true,
           title: true,
@@ -332,7 +332,7 @@ const appointmentSelect = {
     select: {
       id: true,
       status: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           id: true,
           title: true,
@@ -405,7 +405,7 @@ export async function getConsultantDashboard(
 ): Promise<TConsultantDashboardResponse> {
   // "Today" and "this month" are the consultant's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       publishedRatingOneToOne: true,
@@ -477,7 +477,7 @@ export async function getConsultantDashboard(
       // Deliberately GLOBAL (no org filter): payouts settle one instrument
       // across every context. Available = READY + BATCHED, net of refunds.
       () =>
-        prisma.consultantEarnings.groupBy({
+        prisma.expertEarnings.groupBy({
           by: ["status"],
           where: { consultantProfileId, status: { in: ["READY", "BATCHED"] } },
           _sum: { consultantSharePaise: true, refundedShareAmount: true },
@@ -497,7 +497,7 @@ export async function getConsultantDashboard(
                   participants: {
                     some: {
                       ...liveParticipant(profile.userId),
-                      role: "CONSULTEE",
+                      role: "LEARNER",
                     },
                   },
                 },
@@ -599,36 +599,33 @@ export async function getConsultantDashboard(
             },
           }
         : undefined,
-      subscription: appointment.subscription
+      mentorship: appointment.mentorship
         ? {
-            id: appointment.subscription.id,
-            subscriptionPlan: {
-              ...appointment.subscription.subscriptionPlan,
+            id: appointment.mentorship.id,
+            mentorshipPlan: {
+              ...appointment.mentorship.mentorshipPlan,
               consultantProfile:
-                appointment.subscription.subscriptionPlan.consultantProfile,
+                appointment.mentorship.mentorshipPlan.consultantProfile,
             },
-            status: appointment.subscription.status,
+            status: appointment.mentorship.status,
             requestedBy: {
-              id: appointment.subscription.requestedBy?.id ?? "",
+              id: appointment.mentorship.requestedBy?.id ?? "",
               user: {
-                name: appointment.subscription.requestedBy?.user?.name ?? null,
-                image:
-                  appointment.subscription.requestedBy?.user?.image ?? null,
+                name: appointment.mentorship.requestedBy?.user?.name ?? null,
+                image: appointment.mentorship.requestedBy?.user?.image ?? null,
               },
             },
             startDate: new Date(
-              appointment.subscription.schedulingPeriodStartsAt,
+              appointment.mentorship.schedulingPeriodStartsAt,
             ).toISOString(),
-            endDate: subscriptionPlanEnd(
-              appointment.subscription,
-            ).toISOString(),
+            endDate: subscriptionPlanEnd(appointment.mentorship).toISOString(),
             // #1766 — the entitlement inputs calculateSessionProgress reads.
-            sessionsTotal: appointment.subscription.sessionsTotal,
-            sessionsPerWeek: appointment.subscription.sessionsPerWeek,
-            sessionsRefunded: appointment.subscription.sessionsRefunded,
+            sessionsTotal: appointment.mentorship.sessionsTotal,
+            sessionsPerWeek: appointment.mentorship.sessionsPerWeek,
+            sessionsRefunded: appointment.mentorship.sessionsRefunded,
             schedulingPeriodStartsAt:
-              appointment.subscription.schedulingPeriodStartsAt,
-            schedulingTimezone: appointment.subscription.schedulingTimezone,
+              appointment.mentorship.schedulingPeriodStartsAt,
+            schedulingTimezone: appointment.mentorship.schedulingTimezone,
           }
         : undefined,
       webinar: appointment.webinar
@@ -659,7 +656,7 @@ export async function getConsultantDashboard(
         ? {
             id: appointment.trial.id,
             status: appointment.trial.status,
-            subscriptionPlan: appointment.trial.subscriptionPlan,
+            mentorshipPlan: appointment.trial.mentorshipPlan,
             learnerProfile: {
               id: appointment.trial.learnerProfile?.id ?? "",
               user: {

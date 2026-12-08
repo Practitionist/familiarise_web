@@ -73,7 +73,7 @@ async function seedCollaborator(
 export async function createCollaborators() {
   console.log("Creating collaborators...");
 
-  const consultantProfiles = await prisma.consultantProfile.findMany({
+  const consultantProfiles = await prisma.expertProfile.findMany({
     select: { id: true },
     take: 30,
   });

@@ -146,7 +146,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
             },
           },
         },
-        subscriptionPlan: true,
+        mentorshipPlan: true,
         appointment: {
           include: {
             occurrences: {
@@ -156,7 +156,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
             },
           },
         },
-        convertedToSubscription: true,
+        convertedToMentorship: true,
       },
     });
 
@@ -265,7 +265,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         consultantProfile: {
           select: { id: true, user: { select: { id: true, name: true } } },
         },
-        subscriptionPlan: true,
+        mentorshipPlan: true,
         appointment: true,
       },
     });
@@ -440,8 +440,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             consultantName:
               existingTrial.consultantProfile.user.name || "Consultant",
             consulteeName: existingTrial.learnerProfile.user.name || "User",
-            planTitle: existingTrial.subscriptionPlan.title,
-            subscriptionPlanId: existingTrial.subscriptionPlan.id,
+            planTitle: existingTrial.mentorshipPlan.title,
+            subscriptionPlanId: existingTrial.mentorshipPlan.id,
             dashboardUrl: goHref("auto", "appointments"),
           });
           await flushNotificationsAfter(
@@ -472,7 +472,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           consultantName:
             existingTrial.consultantProfile.user.name || "Consultant",
           consulteeName: existingTrial.learnerProfile.user.name || "User",
-          planTitle: existingTrial.subscriptionPlan.title,
+          planTitle: existingTrial.mentorshipPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
         };
         cancelNotice = { notice, pre: await prepareTrialCancelNotice(notice) };
@@ -564,7 +564,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }
 
         // Link the subscription to the trial
-        updateData.convertedToSubscription = {
+        updateData.convertedToMentorship = {
           connect: { id: subscriptionId },
         };
       }
@@ -667,7 +667,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               },
             },
           },
-          subscriptionPlan: true,
+          mentorshipPlan: true,
           appointment: {
             include: {
               occurrences: {
@@ -677,7 +677,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
               },
             },
           },
-          convertedToSubscription: true,
+          convertedToMentorship: true,
         },
       });
     });
@@ -803,7 +803,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
-        subscriptionPlan: { select: { title: true } },
+        mentorshipPlan: { select: { title: true } },
       },
     });
 
@@ -891,7 +891,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       ),
       consultantName: existingTrial.consultantProfile.user.name || "Consultant",
       consulteeName: existingTrial.learnerProfile.user.name || "User",
-      planTitle: existingTrial.subscriptionPlan.title,
+      planTitle: existingTrial.mentorshipPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
     };
     const noticePre = await prepareTrialCancelNotice(notice);
@@ -998,7 +998,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
         id: trialId,
         consulteeUserId: existingTrial.learnerProfile.user.id,
-        planTitle: existingTrial.subscriptionPlan.title,
+        planTitle: existingTrial.mentorshipPlan.title,
         consultantName: existingTrial.consultantProfile.user.name,
         required: staffCancel
           ? "REFUND_FROM_STAFF_CANCEL"

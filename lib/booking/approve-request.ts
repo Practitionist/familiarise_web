@@ -51,7 +51,7 @@ export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
         },
       },
     },
-    { subscriptionPlan: { pricePaise: 0 } },
+    { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
 // #1554 — a subscription may have no wrapper yet; then nothing is paid.

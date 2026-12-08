@@ -226,7 +226,7 @@ describe("an incident after the plan was settled", () => {
         data: {
           appointmentId: appointment.id,
           userId: buyer.userId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "CANCELLED",
           paymentId: payment.id,
           sessionsPurchased: 10,

@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
     });
 

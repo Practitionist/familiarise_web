@@ -30,7 +30,7 @@ jest.mock("@/lib/auth-guard", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: unknown) => mockConsultantProfile(args),
     },
     learnerProfile: {
@@ -72,7 +72,7 @@ async function load(dir: string) {
   return mod.default as (props: LayoutProps) => Promise<unknown>;
 }
 
-const OWNER = { id: "u1", role: "CONSULTEE", orgWorkspaceProfileId: "w1" };
+const OWNER = { id: "u1", role: "LEARNER", orgWorkspaceProfileId: "w1" };
 
 const SEGMENTS = [
   {

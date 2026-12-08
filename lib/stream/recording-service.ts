@@ -99,8 +99,8 @@ const syncMeetingInclude = {
       appointment: {
         include: {
           consultation: { include: { consultationPlan: true } },
-          subscription: { include: { subscriptionPlan: true } },
-          trial: { include: { subscriptionPlan: true } },
+          mentorship: { include: { mentorshipPlan: true } },
+          trial: { include: { mentorshipPlan: true } },
           webinar: { include: { webinarPlan: true } },
           class: { include: { classPlan: true } },
         },
@@ -277,8 +277,8 @@ export class RecordingService {
                       ...recordingWithAccessControlInclude.meeting.include
                         .occurrence.include.appointment.include,
                       consultation: { include: { consultationPlan: true } },
-                      subscription: { include: { subscriptionPlan: true } },
-                      trial: { include: { subscriptionPlan: true } },
+                      mentorship: { include: { mentorshipPlan: true } },
+                      trial: { include: { mentorshipPlan: true } },
                       participants: {
                         where: liveParticipant(),
                         select: { userId: true, role: true },
@@ -356,9 +356,9 @@ export class RecordingService {
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   recordingEnabled: true,
                 },
@@ -367,7 +367,7 @@ export class RecordingService {
           },
           trial: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   recordingEnabled: true,
                 },
@@ -403,8 +403,8 @@ export class RecordingService {
         appointment.webinar?.webinarPlan?.recordingEnabled ||
         appointment.class?.classPlan?.recordingEnabled ||
         appointment.consultation?.consultationPlan?.recordingEnabled ||
-        appointment.subscription?.subscriptionPlan?.recordingEnabled ||
-        appointment.trial?.subscriptionPlan?.recordingEnabled,
+        appointment.mentorship?.mentorshipPlan?.recordingEnabled ||
+        appointment.trial?.mentorshipPlan?.recordingEnabled,
       );
     } catch (error) {
       streamLogger.error("Failed to check recording enabled", error, {
@@ -586,8 +586,8 @@ export class RecordingService {
               { class: { classPlan: { consultantProfileId } } },
               { class: { classPlan: { collaborators: accepted } } },
               { consultation: { consultationPlan: { consultantProfileId } } },
-              { subscription: { subscriptionPlan: { consultantProfileId } } },
-              { trial: { subscriptionPlan: { consultantProfileId } } },
+              { mentorship: { mentorshipPlan: { consultantProfileId } } },
+              { trial: { mentorshipPlan: { consultantProfileId } } },
             ],
           },
         },

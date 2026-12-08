@@ -106,7 +106,7 @@ function roleFirst(viewer: GoViewer, path: readonly string[]): string | null {
   }
   if (EXPERT_ONLY.has(path[0] ?? "")) return expertHref(viewer, path);
   if (CLIENT_ONLY.has(path[0] ?? "")) return clientHref(viewer, path);
-  if (viewer.role === "CONSULTEE") {
+  if (viewer.role === "LEARNER") {
     return clientHref(viewer, path) ?? expertHref(viewer, path);
   }
   return expertHref(viewer, path) ?? clientHref(viewer, path);

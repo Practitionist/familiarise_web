@@ -26,7 +26,7 @@ const PRICE = 150_000;
 async function seedParked(opts: {
   startsInHours: number;
   resolvedHoursAgo: number;
-  initiator: "CONSULTEE" | "CONSULTANT";
+  initiator: "LEARNER" | "CONSULTANT";
 }) {
   const host = await seedHost();
   const consultee = await seedConsultee();
@@ -113,7 +113,7 @@ describe("the parked-consultation sweep", () => {
     const { host, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 7 + 1,
-      initiator: "CONSULTEE",
+      initiator: "LEARNER",
     });
 
     await cancelAgedParkedConsultations();
@@ -131,14 +131,14 @@ describe("the parked-consultation sweep", () => {
     const { consultee, booking } = await seedParked({
       startsInHours: 24 * 10,
       resolvedHoursAgo: 24 * 8,
-      initiator: "CONSULTEE",
+      initiator: "LEARNER",
     });
     // Parked again yesterday: the seven days run from this one.
     const recent = new Date(Date.now() - 24 * HOUR_MS);
     await prisma.rescheduleRequest.create({
       data: {
         appointmentId: booking.appointmentId,
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: consultee.userId,
         status: "EXPIRED",
         releasedOccurrenceIds: [booking.occurrenceId],

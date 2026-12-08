@@ -169,7 +169,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects non-privileged direct callers attempting to sync another user", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "caller-1", role: "CONSULTEE" },
+        user: { id: "caller-1", role: "LEARNER" },
       });
 
       const { upsertUserToStream } =
@@ -231,7 +231,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects self-join addUserToEventChannel when caller is not enrolled in the event", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "CONSULTEE" },
+        user: { id: "stranger-1", role: "LEARNER" },
       });
       mockPrisma.webinar.findFirst.mockResolvedValueOnce(null);
 
@@ -245,7 +245,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects non-host/non-self removeUserFromEventChannel calls and allows event host", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "CONSULTEE" },
+        user: { id: "stranger-1", role: "LEARNER" },
       });
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         webinarPlan: {
@@ -288,7 +288,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
   describe("tokenProvider STREAM_DATA_PROCESSING consent check", () => {
     it("blocks token minting without firing unawaited write side effects when STREAM_DATA_PROCESSING consent is missing", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "user-no-consent", role: "CONSULTEE" },
+        user: { id: "user-no-consent", role: "LEARNER" },
       });
       mockPrisma.user.findUnique.mockResolvedValueOnce({
         id: "user-no-consent",
@@ -333,7 +333,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       },
     );
 
-    it.each(["STAFF", "ADMIN", "CONSULTEE"])(
+    it.each(["STAFF", "ADMIN", "LEARNER"])(
       "mints chat and video tokens for a %s caller's own id",
       async (role) => {
         const session = { user: { id: "self-1", role } };
@@ -520,7 +520,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
       const defaultParams = new URLSearchParams("q=test");
       expect(
-        buildBookingOrgScopeWhere(defaultParams, "subscriptionPlan"),
+        buildBookingOrgScopeWhere(defaultParams, "mentorshipPlan"),
       ).toBeUndefined();
     });
   });

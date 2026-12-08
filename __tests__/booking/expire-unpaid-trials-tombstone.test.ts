@@ -58,7 +58,7 @@ const lapsed = {
   id: "trial-1",
   appointmentId: "appt-1",
   learnerProfile: { user: { id: "u1", name: "Sam" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Plan",
     consultantProfile: { user: { name: "Olivia" } },
   },

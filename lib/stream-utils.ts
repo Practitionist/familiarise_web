@@ -111,7 +111,7 @@ export function getDmChannelId(
  */
 export function bookingOrgId(booking: {
   consultationPlan?: { organizationId: string | null } | null;
-  subscriptionPlan?: { organizationId: string | null } | null;
+  mentorshipPlan?: { organizationId: string | null } | null;
   // #1280 PR 7 — event plans too. The precedence is the same rule (plan first,
   // then appointment) and the point of this helper is that there is exactly ONE
   // answer to "which org funded this". A second resolver for webinars and
@@ -123,7 +123,7 @@ export function bookingOrgId(booking: {
 }): string | null {
   return (
     booking.consultationPlan?.organizationId ??
-    booking.subscriptionPlan?.organizationId ??
+    booking.mentorshipPlan?.organizationId ??
     booking.webinarPlan?.organizationId ??
     booking.classPlan?.organizationId ??
     booking.appointment?.organizationId ??

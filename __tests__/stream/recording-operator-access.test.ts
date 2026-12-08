@@ -189,7 +189,7 @@ describe("the recordings permission matrix", () => {
     // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
-    for (const role of ["CONSULTANT", "CONSULTEE", "", null, undefined]) {
+    for (const role of ["CONSULTANT", "LEARNER", "", null, undefined]) {
       expect(resolveOperatorRecordingAccess(role)).toEqual({
         canRead: false,
         canPlay: false,
@@ -239,7 +239,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
       status: "EXPIRED",
     });
     mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
-    mockedGetSession.mockResolvedValue(sessionFor("CONSULTEE"));
+    mockedGetSession.mockResolvedValue(sessionFor("LEARNER"));
     const attendee = await GET(request(), params);
     expect(attendee.status).toBe(410);
 
@@ -257,7 +257,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
 
   it("still refuses an unrelated consultee", async () => {
     // The guard against "fixed it by opening it to everyone".
-    const { res } = await callAs("CONSULTEE");
+    const { res } = await callAs("LEARNER");
     expect(res.status).toBe(403);
     expect(mockedBestUrl).not.toHaveBeenCalled();
   });
@@ -269,20 +269,20 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockResolvedValueOnce({ allowed: true })
       .mockResolvedValueOnce({ allowed: false, code: "FORBIDDEN" });
 
-    const first = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
     expect(first.res.status).toBe(200);
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/play.mp4",
     );
 
-    const second = await callAs("CONSULTEE");
+    const second = await callAs("LEARNER");
     expect(second.res.status).toBe(403);
     expect(second.body).toMatchObject({ code: "FORBIDDEN" });
 
     expect(mockViewerPlaybackAccess).toHaveBeenCalledTimes(2);
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       1,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -292,7 +292,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
     );
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       2,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -309,8 +309,8 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockReturnValueOnce("https://signed.example/one.mp4")
       .mockReturnValueOnce("https://signed.example/two.mp4");
 
-    const first = await callAs("CONSULTEE");
-    const second = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
+    const second = await callAs("LEARNER");
 
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/one.mp4",
@@ -324,7 +324,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
   it("marks the full playback response private and no-store", async () => {
     mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
 
-    const { res, body } = await callAs("CONSULTEE");
+    const { res, body } = await callAs("LEARNER");
 
     expect(res.status).toBe(200);
     expect(body.access.level).toBe("FULL");

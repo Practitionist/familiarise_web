@@ -89,8 +89,8 @@ jest.mock("../../lib/prisma", () => {
         update: jest.fn(async () => ({})),
       },
       membership: { findMany: jest.fn(async () => []) },
-      consultantPayout: zero,
-      consultantEarnings: zero,
+      expertPayout: zero,
+      expertEarnings: zero,
       dispute: zero,
       organizationInvoice: zero,
       // The learner's own bookings name the requester; the hosted ones name the plan or the expert.
@@ -101,7 +101,7 @@ jest.mock("../../lib/prisma", () => {
       },
       mentorship: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "subscriptionPlan" in where ? 0 : live.plans,
+          "mentorshipPlan" in where ? 0 : live.plans,
         ),
       },
       trial: {
@@ -109,7 +109,7 @@ jest.mock("../../lib/prisma", () => {
           "consultantProfileId" in where ? hosted.trials : live.trials,
         ),
       },
-      consultantProfile: {
+      expertProfile: {
         findFirst: jest.fn(async () =>
           hosted.profile ? { id: "expert-profile" } : null,
         ),
@@ -310,7 +310,7 @@ it("refuses a learner who still holds a seat on a class or webinar until its las
       participants: {
         some: expect.objectContaining({
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
         }),
       },
       occurrences: {
@@ -344,7 +344,7 @@ it("refuses a learner whose class or webinar seat checkout is still awaiting pay
       participants: {
         some: {
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
           payment: {
             is: {

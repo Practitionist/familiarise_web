@@ -43,10 +43,10 @@ export async function getVerificationQueue({
   status,
   paging: { page, limit, skip },
 }: OperatorVerificationFilters): Promise<OperatorVerificationResult> {
-  const where: Prisma.ConsultantProfileVerificationWhereInput = { status };
+  const where: Prisma.ExpertProfileVerificationWhereInput = { status };
 
   const [verifications, total, statusCounts] = await Promise.all([
-    prisma.consultantProfileVerification.findMany({
+    prisma.expertProfileVerification.findMany({
       relationLoadStrategy: "join",
       where,
       include: {
@@ -123,8 +123,8 @@ export async function getVerificationQueue({
       take: limit,
       skip,
     }),
-    prisma.consultantProfileVerification.count({ where }),
-    prisma.consultantProfileVerification.groupBy({
+    prisma.expertProfileVerification.count({ where }),
+    prisma.expertProfileVerification.groupBy({
       by: ["status"],
       _count: { id: true },
     }),

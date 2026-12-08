@@ -22,7 +22,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantReview: {
+    expertReview: {
       findMany: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),
@@ -36,9 +36,9 @@ import prisma from "../../lib/prisma";
 import { GET } from "../../app/api/staff/moderation/reviews/route";
 
 const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.consultantReview.findMany as jest.Mock;
-const mockedCount = prisma.consultantReview.count as jest.Mock;
-const mockedGroupBy = prisma.consultantReview.groupBy as jest.Mock;
+const mockedFindMany = prisma.expertReview.findMany as jest.Mock;
+const mockedCount = prisma.expertReview.count as jest.Mock;
+const mockedGroupBy = prisma.expertReview.groupBy as jest.Mock;
 
 function request(query: string) {
   return new NextRequest(

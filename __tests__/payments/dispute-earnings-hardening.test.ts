@@ -310,7 +310,7 @@ function makeTxStub() {
         return { count: 1 };
       },
     },
-    consultantPayout: {
+    expertPayout: {
       updateMany: async ({
         where,
         data,

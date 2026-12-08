@@ -195,7 +195,7 @@ function reset() {
 }
 
 const fileModels: Impl = {
-  consultantProfile: {
+  expertProfile: {
     findUnique: () => ({ id: PROFILE, ...rows.profile }),
     updateMany: () => {
       rows.profile = { coverImagePath: null, videoIntroPath: null };
@@ -283,7 +283,7 @@ describe("scrubUser and the files a profile names", () => {
     expect(calls).toContainEqual({
       inTx: true,
       client: "tx",
-      model: "consultantProfile",
+      model: "expertProfile",
       method: "updateMany",
       args: [
         {
@@ -364,12 +364,12 @@ describe("scrubUser and the files a profile names", () => {
     const inTx = calls.filter((c) => c.client === "tx");
     const marked = inTx.findIndex(
       (c) =>
-        c.model === "consultantProfile" &&
+        c.model === "expertProfile" &&
         c.method === "updateMany" &&
         JSON.stringify(c.args).includes('"deletedAt"'),
     );
     const gate = inTx.findIndex(
-      (c) => c.model === "consultantProfile" && c.method === "findFirst",
+      (c) => c.model === "expertProfile" && c.method === "findFirst",
     );
     const planRead = inTx.findIndex((c) => c.model === "consultationPlan");
     expect(marked).toBeGreaterThan(-1);

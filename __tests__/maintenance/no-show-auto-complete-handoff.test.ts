@@ -111,7 +111,7 @@ jest.mock("../../lib/prisma", () => {
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: { updateMany: async () => ({ count: 1 }) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
     $disconnect: jest.fn(),
@@ -130,7 +130,7 @@ import {
 } from "../../lib/booking/attendance";
 
 const CONSULTANT = "user-consultant";
-const CONSULTEE = "user-consultee";
+const LEARNER = "user-consultee";
 const HOURLY_MINUTES = 60;
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>> & {
@@ -165,7 +165,7 @@ function consultation(
       title: "Career strategy",
       consultantProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
     },
-    requestedBy: { userId: CONSULTEE, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER, user: { name: "Consultee" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -232,7 +232,7 @@ beforeEach(() => {
 
 describe("#1504 the two hourly jobs partition past consultations", () => {
   it("auto-complete leaves an unattended consultation inside the grace window to the detector", async () => {
-    db.consultation.findMany.mockResolvedValue([consultation(90, [CONSULTEE])]);
+    db.consultation.findMany.mockResolvedValue([consultation(90, [LEARNER])]);
 
     const result = await autoCompleteAppointments();
 
@@ -242,7 +242,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
 
   it("the detector then proposes it, parked UNVERIFIED, once it is past the grace window", async () => {
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_GRACE_MINUTES + 30, [CONSULTEE]),
+      consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
     ]);
 
     const result = await detectConsultantNoShows();
@@ -263,7 +263,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
   it("the detector proposes nothing when no live occurrence is left to take", async () => {
     // A concurrent writer took the session first: the proposal's CAS moves zero rows.
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_GRACE_MINUTES + 30, [CONSULTEE]),
+      consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
     ]);
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
 
@@ -275,7 +275,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
 
   it("auto-complete still completes a consultation the consultant attended", async () => {
     db.consultation.findMany.mockResolvedValue([
-      consultation(90, [CONSULTEE, CONSULTANT], "COMPLETED"),
+      consultation(90, [LEARNER, CONSULTANT], "COMPLETED"),
     ]);
 
     const result = await autoCompleteAppointments();
@@ -293,7 +293,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     // cancelled the booking (which removes it from this cohort) or decided not
     // to, and a booking neither job will claim must not exist.
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_HANDOFF_MINUTES + 10, [CONSULTEE], "UNVERIFIED"),
+      consultation(NO_SHOW_HANDOFF_MINUTES + 10, [LEARNER], "UNVERIFIED"),
     ]);
 
     const result = await autoCompleteAppointments();
@@ -318,14 +318,14 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
         sessionsTotal: 12,
         schedulingPeriodStartsAt: minutesAgo(6 * 24 * 60),
         schedulingTimezone: "UTC",
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Intensive",
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
           consultantProfile: { userId: CONSULTANT, user: { name: "C" } },
         },
-        requestedBy: { userId: CONSULTEE, user: { name: "B" } },
+        requestedBy: { userId: LEARNER, user: { name: "B" } },
         appointment: {
           id: "apt-sub",
           organizationId: null,
@@ -362,7 +362,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     "the detector neither refunds nor strikes while Stream's record is $kind",
     async (unsettled) => {
       db.consultation.findMany.mockResolvedValue([
-        consultation(NO_SHOW_GRACE_MINUTES + 30, [CONSULTEE]),
+        consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
       ]);
       settlement.current = unsettled;
 

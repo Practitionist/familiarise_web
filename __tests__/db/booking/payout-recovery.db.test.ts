@@ -133,7 +133,7 @@ async function seedCardPayment(userId: string) {
 /** One READY earning of the expert on a fresh card payment. */
 async function seedReadyEarning(consultantProfileId: string, userId: string) {
   const payment = await seedCardPayment(userId);
-  const row = await prisma.consultantEarnings.create({
+  const row = await prisma.expertEarnings.create({
     data: {
       consultantProfileId,
       paymentId: payment.id,
@@ -151,7 +151,7 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
 async function batch(consultantProfileId: string) {
   const run = await createPayoutBatch([consultantProfileId]);
   expect(run).toMatchObject({ minted: 1, failed: 0 });
-  return prisma.consultantPayout.findFirstOrThrow({
+  return prisma.expertPayout.findFirstOrThrow({
     where: { consultantProfileId, batchId: run.batchId },
   });
 }
@@ -163,7 +163,7 @@ async function stageStuck(
 ) {
   mine.add(payoutId);
   const submittedAt = new Date(Date.now() - TWO_DAYS_MS);
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payoutId },
     data: {
       status: "PROCESSING",
@@ -184,9 +184,9 @@ async function stageStuck(
 }
 
 const payoutOf = (id: string) =>
-  prisma.consultantPayout.findUniqueOrThrow({ where: { id } });
+  prisma.expertPayout.findUniqueOrThrow({ where: { id } });
 const earningOf = (id: string) =>
-  prisma.consultantEarnings.findUniqueOrThrow({ where: { id } });
+  prisma.expertEarnings.findUniqueOrThrow({ where: { id } });
 
 it("a staged payout the gateway never received is sent again in place, with the staged amount under its own key", async () => {
   const { host, buyer } = await seedPayee();
@@ -278,7 +278,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
   const payout = await batch(host.consultantProfileId);
   await stageStuck(payout.id);
   const providerPayoutId = `pout_${randomUUID()}`;
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { providerPayoutId },
   });
@@ -324,11 +324,11 @@ it("a payout the bank returns after it completed freezes the account it was sent
   await seedReadyEarning(host.consultantProfileId, buyer.userId);
   const payout = await batch(host.consultantProfileId);
   const providerPayoutId = `pout_${randomUUID()}`;
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { status: "COMPLETED", providerPayoutId, processedAt: new Date() },
   });
-  await prisma.consultantEarnings.updateMany({
+  await prisma.expertEarnings.updateMany({
     where: { payoutId: payout.id },
     data: { status: "PAID", paidAt: new Date() },
   });
@@ -374,7 +374,7 @@ it("an owed refund leaves alone an open payout that was claimed before, with its
     buyer.userId,
   );
   const payout = await batch(host.consultantProfileId);
-  await prisma.consultantPayout.update({
+  await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { retryCount: 1 },
   });
@@ -625,7 +625,7 @@ describe("the first send's destination is recorded on the payout", () => {
         buyer.userId,
       );
       const payout = await batch(host.consultantProfileId);
-      await prisma.consultantPayout.update({
+      await prisma.expertPayout.update({
         where: { id: payout.id },
         data: { status: "APPROVED", approvedBy: "admin_dbtier" },
         select: { id: true },
@@ -695,7 +695,7 @@ describe("the first send's destination is recorded on the payout", () => {
         }),
       ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_DESTINATION_MISMATCH" });
 
-      await prisma.consultantPayout.update({
+      await prisma.expertPayout.update({
         where: { id: s.payoutId },
         data: { sentFundAccountId: null },
         select: { id: true },

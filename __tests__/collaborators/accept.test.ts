@@ -125,7 +125,7 @@ const mockTx = {
   $queryRaw: mockLock,
   $executeRaw: mockLock,
   webinarPlan: { findUnique: jest.fn(async () => world.plan) },
-  consultantProfile: { findUnique: jest.fn(async () => world.invitee) },
+  expertProfile: { findUnique: jest.fn(async () => world.invitee) },
   appointmentParticipant: {
     findFirst: jest.fn(async () => world.seat),
     create: jest.fn(),

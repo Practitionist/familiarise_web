@@ -260,7 +260,7 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
   it("refuses to touch a customer account", async () => {
     mockDb.user.findUnique.mockResolvedValue({
       id: "op1",
-      role: "CONSULTEE",
+      role: "LEARNER",
       twoFactorEnabled: true,
     });
     const res = await resetTwoFactor(
@@ -310,7 +310,7 @@ describe("POST /api/admin/team/members/[userId]/setup-link", () => {
     mockDb.user.findUnique.mockResolvedValue({
       id: "op1",
       email: "customer@example.com",
-      role: "CONSULTEE",
+      role: "LEARNER",
     });
     const res = await resendSetupLink(request("POST", body), params);
     expect(res.status).toBe(404);

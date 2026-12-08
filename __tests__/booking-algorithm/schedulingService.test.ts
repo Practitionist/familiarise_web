@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => ({
     // The allocator counts what the event already holds to record how it was scheduled.
     appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
@@ -143,7 +143,7 @@ function makeMockTx() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     // #440 — createAppointments denormalizes the consultant onto each slot.
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
@@ -238,7 +238,7 @@ function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
     id: "sub-1",
     sessionsTotal: null,
     sessionsRefunded: 0,
-    subscriptionPlan: {
+    mentorshipPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
@@ -687,7 +687,7 @@ describe("Manual allocation", () => {
 
   it("creates ONE wrapper with one occurrence per call for a multi-call subscription", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ subscriptionPlan: subscriptionPlanOf(2) }),
+      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
     );
 
     // #1554 — 4 slots → one Appointment carrying 2 occurrences (1hr sessions),
@@ -1303,7 +1303,7 @@ describe("Auto allocation", () => {
       }),
     );
 
-    // The CONSULTEE is already booked (with another consultant) every Monday
+    // The LEARNER is already booked (with another consultant) every Monday
     // 09:00 in the search window → auto-allocate must skip Monday and pick the
     // mutually-free Tuesday block.
     const consulteeBusy: unknown[] = [];
@@ -1461,7 +1461,7 @@ describe("Auto allocation", () => {
           id: "expired-hold",
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
-          subscription: null,
+          mentorship: null,
           payment: [
             {
               paymentStatus: "PENDING",
@@ -1513,7 +1513,7 @@ describe("Auto allocation", () => {
           id: "live-hold",
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
-          subscription: null,
+          mentorship: null,
           payment: [
             {
               paymentStatus: "PENDING",
@@ -1653,7 +1653,7 @@ describe("Auto allocation", () => {
   it("still caps subscriptions at one session per day", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: subscriptionPlanOf(3, {
+        mentorshipPlan: subscriptionPlanOf(3, {
           consultantProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
@@ -2205,7 +2205,7 @@ describe("updateEventStatus", () => {
 describe("createAppointments - grouping and validation", () => {
   it("should group 4 slots into 2 occurrences on one wrapper for 1-hour sessions", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ subscriptionPlan: subscriptionPlanOf(2) }),
+      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
     );
 
     await allocate({
@@ -2233,7 +2233,7 @@ describe("createAppointments - grouping and validation", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         // 3 slots per call
-        subscriptionPlan: subscriptionPlanOf(2, {
+        mentorshipPlan: subscriptionPlanOf(2, {
           sessionDurationInHours: 1.5,
         }),
       }),
@@ -2674,14 +2674,14 @@ describe("deleteExistingAppointments", () => {
       }),
     );
     // ...and the consultant is NOT in the reconnect set: createAppointments
-    // seats them as CONSULTANT itself, so the CONSULTEE re-seat names only
+    // seats them as CONSULTANT itself, so the LEARNER re-seat names only
     // the learner.
     const reseatCalls = mockTx.appointmentParticipant.createMany.mock.calls;
     const reseated = reseatCalls.flatMap((c: { data?: SeatRow[] }[]) =>
       (c[0]?.data ?? [])
         .filter(
           (row: SeatRow) =>
-            row.appointmentId === "new-class-apt" && row.role === "CONSULTEE",
+            row.appointmentId === "new-class-apt" && row.role === "LEARNER",
         )
         .map((row: SeatRow) => row.userId),
     );
@@ -2969,8 +2969,7 @@ describe("deleteExistingAppointments", () => {
       (c: { data?: SeatRow[] }[]) =>
         (c[0]?.data ?? []).some(
           (row: SeatRow) =>
-            row.appointmentId === "paid-webinar-apt" &&
-            row.role === "CONSULTEE",
+            row.appointmentId === "paid-webinar-apt" && row.role === "LEARNER",
         ),
     );
     expect(reseat).toBeDefined();
@@ -3058,7 +3057,7 @@ describe("partial reschedule slot count", () => {
   // appointments carry tentative slots → a partial reschedule of 2 sessions.
   const partialReschedSub = () =>
     makeSubscriptionEvent({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 2,
@@ -3507,7 +3506,7 @@ describe("allocation resilience — error codes", () => {
   it("a lapsed first-cycle end is not PERIOD_ENDED while the plan runs (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: subscriptionPlanOf(1, {
+        mentorshipPlan: subscriptionPlanOf(1, {
           consultantProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
@@ -3557,7 +3556,7 @@ describe("allocation resilience — error codes", () => {
   it("SLOT_SHORTAGE when period is future but availability falls short", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInMonths: 1,
           sessionsPerWeek: 3, // needs 3/week but only 1 hour/week available
@@ -3595,7 +3594,7 @@ describe("#1206 partial allocation", () => {
   // week. #1766 — the first CYCLE asks for 3; only one of them fits.
   const shortOnAvailability = () =>
     makeSubscriptionEvent({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 3,

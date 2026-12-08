@@ -151,7 +151,7 @@ export function makeSubscription(overrides: Record<string, unknown> = {}) {
     id: "sub-1",
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00.000Z"), // Monday
     schedulingPeriodEndsAt: new Date("2025-02-02T23:59:59.000Z"), // Sunday
-    subscriptionPlan: makeSubscriptionPlan(),
+    mentorshipPlan: makeSubscriptionPlan(),
     ...SOLD_TERMS_DEFAULTS,
     requestedBy: {
       user: { name: "Test User", id: "user-1" },

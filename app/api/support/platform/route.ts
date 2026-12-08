@@ -162,7 +162,7 @@ async function buildPlatformContext(
       where: { userId, status: "ACTIVE" },
       select: { organizationId: true, role: true },
     }),
-    prisma.consultantProfile.findFirst({
+    prisma.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     }),

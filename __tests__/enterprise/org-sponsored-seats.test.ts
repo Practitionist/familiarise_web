@@ -33,7 +33,7 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
   const where = sponsoredSeatsWhere("sponsor-org");
   expect(where).toMatchObject({
     organizationId: "sponsor-org",
-    role: "CONSULTEE",
+    role: "LEARNER",
     payment: { organizationId: "sponsor-org" },
     user: { memberships: { some: { organizationId: "sponsor-org" } } },
   });

@@ -340,7 +340,7 @@ status intent is limited to DRAFT and SCHEDULED (`EventEditorStatusSchema` in
 owns refunds and history.
 
 A sold webinar or class is never re-planned. Once any buyer seat is live (a
-`CONSULTEE` participant that is HELD, CONFIRMED or ATTENDED; the host's own
+`LEARNER` participant that is HELD, CONFIRMED or ATTENDED; the host's own
 participant row never counts), a manual or auto allocation that would replace its
 sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 (`lib/booking/allocation/guards.ts`) counts the live seats with `tx` right after

@@ -82,7 +82,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
         people.filter((p) => q.where.id.in.includes(p.id)),
       ),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "expert" })),
     },
     membership: {

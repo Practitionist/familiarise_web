@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get user() {
@@ -151,7 +151,7 @@ jest.mock("../../lib/api/appointment-access", () => ({
 }));
 
 jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("CONSULTEE"),
+  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
   heldOccurrence: jest.fn().mockReturnValue({}),
 }));
 

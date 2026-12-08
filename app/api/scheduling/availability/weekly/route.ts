@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership check (also fetch user timezone for offset computation)
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: { userId: true, user: { select: { timezone: true } } },
     });

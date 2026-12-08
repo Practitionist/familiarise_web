@@ -97,11 +97,11 @@ const at = (day: number) => new Date(Date.UTC(2027, 2, day, 10));
 const planWrapper = {
   id: "apt-1",
   organizationId: null,
-  subscription: {
+  mentorship: {
     id: "sub-1",
     status: "APPROVED",
     requestedBy: { user: { id: "u-learner", name: "Learner" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Twelve weeks",
       consultantProfile: { user: { id: "u-expert", name: "Expert" } },
     },
@@ -329,7 +329,7 @@ it("a plan that is no longer live is left alone", async () => {
   const { tx, writeMark } = frozenTx({
     wrapper: {
       ...planWrapper,
-      subscription: { ...planWrapper.subscription, status: "CANCELLED" },
+      mentorship: { ...planWrapper.mentorship, status: "CANCELLED" },
     },
   });
 
@@ -355,7 +355,7 @@ it("with nothing placed: no session is cancelled, no email names one, and the no
 describe("a consultation under a dispute", () => {
   it("keeps its session: the freeze writes nothing", async () => {
     const { tx } = frozenTx({
-      wrapper: { ...planWrapper, subscription: null },
+      wrapper: { ...planWrapper, mentorship: null },
     });
 
     expect(await freeze(tx)).toBeNull();

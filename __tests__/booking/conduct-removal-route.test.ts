@@ -4,7 +4,7 @@
 const mockSession = {
   current: {
     id: "",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null as string | null,
   },
 };
@@ -146,7 +146,7 @@ it.each([
 
 it.each([
   ["a crew collaborator", "CONSULTANT", "profile-crew"],
-  ["another attendee", "CONSULTEE", null],
+  ["another attendee", "LEARNER", null],
 ])("%s may not remove", async (_who, role, profileId) => {
   mockSession.current = { id: "caller", role, consultantProfileId: profileId };
   const response = await post();

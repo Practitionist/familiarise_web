@@ -1314,7 +1314,7 @@ async function placeDisputeHolds(
 
   const hold = { reason: EarningsHoldReason.DISPUTE, sourceRef: disputeRowId };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
       select: { id: true },
     })
@@ -2016,7 +2016,7 @@ async function releaseDisputeHolds(
     sourceRef: dispute.id,
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId: dispute.paymentId },
       select: { id: true },
     })
@@ -2089,7 +2089,7 @@ export async function settleLostDispute(
         )
       : sharePaise;
 
-  const lostConsultantEarnings = await tx.consultantEarnings.findMany({
+  const lostConsultantEarnings = await tx.expertEarnings.findMany({
     where: {
       paymentId: dispute.paymentId,
       status: { in: LOST_REVERSIBLE },

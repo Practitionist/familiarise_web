@@ -101,7 +101,7 @@ describe("refusesOperatorAccount", () => {
   });
 
   it("never refuses a non-operator", () => {
-    expect(refusesOperatorAccount("CONSULTEE", "google")).toBe(false);
+    expect(refusesOperatorAccount("LEARNER", "google")).toBe(false);
     expect(refusesOperatorAccount(null, "sso-acme")).toBe(false);
   });
 });

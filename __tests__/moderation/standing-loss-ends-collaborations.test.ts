@@ -128,11 +128,11 @@ const tx = {
     findMany: jest.fn(async () => []),
     deleteMany: jest.fn(async () => ({ count: 1 })),
   },
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn(async () => []),
     updateMany: jest.fn(async () => ({ count: 0 })),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     updateMany: jest.fn(async () => ({ count: 1 })),
     updateManyAndReturn: jest.fn(async () => [{ id: "cp-1" }]),

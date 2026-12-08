@@ -185,7 +185,7 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
     sessionDurationInHours,
     cadenceText: formatCadence(sessionsPerWeek, sessionDurationInHours),
     topicCount: plan.topics?.length ?? 0,
-    moduleCount: plan.subscriptionContents?.length ?? 0,
+    moduleCount: plan.mentorshipContents?.length ?? 0,
     status,
     isDraft: status === DRAFT,
     isArchived: status === ARCHIVED,

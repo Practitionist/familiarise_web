@@ -89,7 +89,7 @@ async function establish(host: SeededHost) {
       payment: { status: "SUCCEEDED", expiresAt: null },
     },
   );
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: earlier.payment!.id,
@@ -127,7 +127,7 @@ async function paidBooking() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId,
@@ -154,7 +154,7 @@ async function paidBooking() {
   const asBuyer = () => {
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
@@ -171,7 +171,7 @@ async function paidBooking() {
   };
   const holds = async () => {
     const [ce, oe] = await Promise.all([
-      prisma.consultantEarnings.findUniqueOrThrow({
+      prisma.expertEarnings.findUniqueOrThrow({
         where: { id: consultantEarning.id },
         select: { holdUntil: true },
       }),
@@ -339,7 +339,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
   });
   // The first cycle's tranche, stamped when that cycle was delivered.
   const stamped = new Date(Date.now() + 5 * DAY_MS);
-  const tranche = await prisma.consultantEarnings.create({
+  const tranche = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: booking.payment!.id,
@@ -353,14 +353,14 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
   });
   const trancheDate = async () =>
     (
-      await prisma.consultantEarnings.findUniqueOrThrow({
+      await prisma.expertEarnings.findUniqueOrThrow({
         where: { id: tranche.id },
         select: { holdUntil: true },
       })
     ).holdUntil;
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",

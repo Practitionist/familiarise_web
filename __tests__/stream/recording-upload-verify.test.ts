@@ -176,7 +176,7 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: (a: never) => tx.multipartUpload.updateMany(a),
     },
     appointmentOccurrence: { findMany: async () => state.rows },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
     mentorship: { findUnique: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
       events.push("tx:begin");
@@ -243,7 +243,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
     consultationId: null,
     webinarId: null,
     classId: "cls-1",
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ endsAt }],
     webinar: null,

@@ -152,7 +152,7 @@ export interface ReferralsPageProps {
    * and can customise their code; consultees see credit toward their next
    * booking.
    */
-  role: "CONSULTANT" | "CONSULTEE";
+  role: "CONSULTANT" | "LEARNER";
   /**
    * Where the tree already lists credits (the consultee's Billing › Credits);
    * when set, this page links there instead of repeating the credit history.

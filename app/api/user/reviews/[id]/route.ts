@@ -31,7 +31,7 @@ export async function GET(
     const malformed = malformedIdResponse(id);
     if (malformed) return malformed;
 
-    const review = await prisma.consultantReview.findFirst({
+    const review = await prisma.expertReview.findFirst({
       where: { id, deletedAt: null },
       select: publicReviewSelect,
     });
@@ -71,7 +71,7 @@ export async function PUT(
 
     const { id } = await params;
 
-    const review = await prisma.consultantReview.findUnique({
+    const review = await prisma.expertReview.findUnique({
       where: { id: id },
       select: {
         learnerProfileId: true,
@@ -102,7 +102,7 @@ export async function PUT(
     const updatedReview = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const current = await tx.consultantReview.findUnique({
+          const current = await tx.expertReview.findUnique({
             where: { id: id },
             select: {
               deletedAt: true,
@@ -120,12 +120,12 @@ export async function PUT(
               (body.reviewDescription ?? null) !==
                 (current.reviewDescription ?? null));
           if (textChanged) {
-            const bumped = await tx.consultantReview.update({
+            const bumped = await tx.expertReview.update({
               where: { id: id },
               data: { revisionNo: { increment: 1 }, editedAt: new Date() },
               select: { revisionNo: true },
             });
-            await tx.consultantReviewRevision.create({
+            await tx.expertReviewRevision.create({
               data: {
                 reviewId: id,
                 revisionNo: bumped.revisionNo - 1,
@@ -137,7 +137,7 @@ export async function PUT(
             });
           }
 
-          const updated = await tx.consultantReview.update({
+          const updated = await tx.expertReview.update({
             where: { id: id },
             data: {
               rating: body.rating,
@@ -203,7 +203,7 @@ export async function DELETE(
 
     const { id } = await params;
 
-    const review = await prisma.consultantReview.findUnique({
+    const review = await prisma.expertReview.findUnique({
       where: { id: id },
       select: {
         learnerProfileId: true,
@@ -236,7 +236,7 @@ export async function DELETE(
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const removed = await tx.consultantReview.updateMany({
+          const removed = await tx.expertReview.updateMany({
             // Idempotent and race-safe: the second of two concurrent deletes
             // writes nothing rather than overwriting the first one's timestamp
             // and its attribution.

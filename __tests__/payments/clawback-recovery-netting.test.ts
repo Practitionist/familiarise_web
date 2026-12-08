@@ -98,7 +98,7 @@ function fakeLedger(seed: Txn[]) {
         }));
       }),
     },
-    consultantPayout: { findMany: jest.fn().mockResolvedValue([]) },
+    expertPayout: { findMany: jest.fn().mockResolvedValue([]) },
   });
 }
 

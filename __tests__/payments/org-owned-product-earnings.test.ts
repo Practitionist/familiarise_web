@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => {
     },
     ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    consultantFeeWaiver: { findFirst: jest.fn(async () => null) },
+    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
     payment: { updateMany: jest.fn(async () => ({ count: 1 })) },
     paymentLeg: {
@@ -72,7 +72,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => []),
       updateMany: jest.fn(async () => ({ count: 0 })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn(async () => null),
       count: jest.fn(async () => 1),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {

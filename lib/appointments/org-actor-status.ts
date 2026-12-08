@@ -15,7 +15,7 @@ export function orgActorStatusFacts(
     // A settled charge, so a paid plan waiting for its times is not read as unpaid.
     paid: appointment.payment.some((p) => p.paymentStatus === "SUCCEEDED"),
     parkedSessions: appointment.parkedSessions,
-    planEnded: planEndedOf(appointment.subscription, now),
+    planEnded: planEndedOf(appointment.mentorship, now),
   };
 }
 

@@ -124,7 +124,7 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
       holdExpiresAt: payment.expiresAt,
       names: { payer: "you", consultant: payment.consultantName },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
 }

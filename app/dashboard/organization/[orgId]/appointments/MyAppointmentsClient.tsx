@@ -77,9 +77,9 @@ export interface MyAppointmentItem {
     consultationPlan: PlanSide | null;
     requestedBy: RequestedBySide | null;
   } | null;
-  subscription: {
+  mentorship: {
     status?: string | null;
-    subscriptionPlan: PlanSide | null;
+    mentorshipPlan: PlanSide | null;
     requestedBy: RequestedBySide | null;
   } | null;
   webinar: { status?: string | null; webinarPlan: PlanSide | null } | null;
@@ -141,11 +141,11 @@ function resolveIdentity(
       item.consultation.requestedBy,
     );
   }
-  if (item.subscription) {
+  if (item.mentorship) {
     return pick(
-      item.subscription.subscriptionPlan?.title ?? "Subscription",
-      item.subscription.subscriptionPlan,
-      item.subscription.requestedBy,
+      item.mentorship.mentorshipPlan?.title ?? "Subscription",
+      item.mentorship.mentorshipPlan,
+      item.mentorship.requestedBy,
     );
   }
   if (item.webinar) {
@@ -281,7 +281,7 @@ export function MyAppointmentsClient({
           const identity = resolveIdentity(item, viewerId);
           const bookingStatus =
             item.consultation?.status ??
-            item.subscription?.status ??
+            item.mentorship?.status ??
             item.webinar?.status ??
             item.class?.status ??
             "SCHEDULED";

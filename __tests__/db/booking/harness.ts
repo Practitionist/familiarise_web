@@ -27,7 +27,7 @@ export async function seedHost() {
   const domain = await prisma.domain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
-  const profile = await prisma.consultantProfile.create({
+  const profile = await prisma.expertProfile.create({
     data: {
       userId,
       domainId: domain.id,
@@ -40,7 +40,7 @@ export async function seedHost() {
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
 export async function seedConsultee() {
-  const { userId } = await seedUser("CONSULTEE");
+  const { userId } = await seedUser("LEARNER");
   const profile = await prisma.learnerProfile.create({ data: { userId } });
   return { userId, learnerProfileId: profile.id };
 }
@@ -160,7 +160,7 @@ export async function seedOneToOne(
       {
         appointmentId: appointment.id,
         userId: consultee.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: seat,
         createdAt: bookedAt,
       },
@@ -263,7 +263,7 @@ export async function seedPaidSubscription(
       {
         appointmentId: appointment.id,
         userId: subscriber.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
       },
     ],

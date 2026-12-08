@@ -273,7 +273,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
         user: { id: "user-1", name: "John Doe" },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     ...overrides,
@@ -289,11 +289,11 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       makeSlot("slot-2", new Date(FUTURE_DATE.getTime() + 30 * 60 * 1000)),
     ],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
       requestedById: "ce-1",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-1",
         consultantProfile: {
@@ -316,7 +316,7 @@ function makeWebinarAppointment(overrides: Record<string, unknown> = {}) {
     appointmentType: "WEBINAR",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -333,7 +333,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
     appointmentType: "CLASS",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: {
       id: "cls-1",
@@ -1744,8 +1744,8 @@ describe("Cancel Route Handler - POST", () => {
       { id: "seat-9", status: "CONFIRMED" },
     ]);
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
-      { userId: "attendee-9", role: "CONSULTEE" },
-      { userId: "attendee-late", role: "CONSULTEE" },
+      { userId: "attendee-9", role: "LEARNER" },
+      { userId: "attendee-late", role: "LEARNER" },
       { userId: "consultant-1", role: "CONSULTANT" },
     ]);
 
@@ -1965,7 +1965,7 @@ describe("cleanupTentativeOccurrences", () => {
               user: { name: "Test User", email: "test@example.com" },
             },
           },
-          subscription: null,
+          mentorship: null,
         },
       },
     ];
@@ -1996,7 +1996,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-2",
@@ -2006,7 +2006,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-3",
@@ -2016,7 +2016,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
     ];
 

@@ -189,7 +189,7 @@ export async function voidVestedReferralRewards(
     }
     if (outcome.kind === "REVERSED") reversedPaise += outcome.reversedPaise;
   }
-  const waivers = await tx.consultantFeeWaiver.updateMany({
+  const waivers = await tx.expertFeeWaiver.updateMany({
     where: {
       referralId: { in: referrals.map((r) => r.id) },
       sessionsRemaining: { gt: 0 },

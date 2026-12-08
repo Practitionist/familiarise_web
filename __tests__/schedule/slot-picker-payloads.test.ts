@@ -94,7 +94,7 @@ describe("readManageTimingsTarget slot payload", () => {
         participants: [
           {
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
             user: { name: ATTENDEE_NAME },
           },
         ],
@@ -301,7 +301,7 @@ describe("readAllocationRequest subscription entitlement", () => {
       sessionsTotal: 12,
       sessionsRefunded: 0,
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Intensive",
         consultantProfileId: "consultant-1",
         sessionsPerWeek: 4,

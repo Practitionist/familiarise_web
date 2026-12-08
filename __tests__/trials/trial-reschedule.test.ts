@@ -46,7 +46,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findUnique: jest.fn(async () => db.request) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         rescheduleRequest: { findUnique: jest.fn(async () => null) },
@@ -118,7 +118,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
     id: "rr-1",
     status: "PENDING_REVIEW",
     expiresAt: new Date(NOW.getTime() + 48 * 3_600_000),
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     appointmentId: "apt-1",
     releasedOccurrenceIds: ["occ-1"],
     proposedTimes: [atom(NEW_START)],
@@ -128,7 +128,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
         consultantProfileId: "cp-1",
         consultantProfile: { userId: "u-expert" },
         learnerProfile: { userId: "u-learner" },
-        subscriptionPlan: { trialDurationMinutes: 30 },
+        mentorshipPlan: { trialDurationMinutes: 30 },
       },
     },
     ...overrides,

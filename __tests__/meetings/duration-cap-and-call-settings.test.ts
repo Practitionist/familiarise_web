@@ -293,12 +293,12 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
             consultantProfile: {
               id: "cp-host",
@@ -382,12 +382,12 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
             consultantProfile: {
               id: "cp-host",
@@ -450,12 +450,12 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
             consultantProfile: {
               id: "cp-host",
@@ -511,12 +511,12 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
             consultantProfile: {
               id: "cp-host",
@@ -590,12 +590,12 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: {
           status: "SCHEDULED",
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Trial Session",
             consultantProfile: {
               id: "cp-host",
@@ -679,12 +679,12 @@ describe("provisionAppointmentMeeting", () => {
           deletedAt: null,
           participants: [],
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
           trial: {
             status: "SCHEDULED",
-            subscriptionPlan: {
+            mentorshipPlan: {
               title: "Trial Session",
               consultantProfile: {
                 id: "cp-host",
@@ -754,7 +754,7 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         class: null,
         trial: null,
         webinar: {
@@ -808,7 +808,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "stranger-1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         consultantProfileId: null,
         banned: false,
       },
@@ -838,7 +838,7 @@ describe("provisionAppointmentMeeting", () => {
             },
           },
         },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,
@@ -893,7 +893,7 @@ describe("provisionAppointmentMeeting", () => {
         deletedAt: null,
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           status: "SCHEDULED",
           webinarPlan: {

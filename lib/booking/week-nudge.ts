@@ -162,7 +162,7 @@ const NUDGE_PLAN_SELECT = {
   schedulingTimezone: true,
   planEndsAt: true,
   requestedBy: { select: { user: { select: { name: true } } } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       totalSessions: true,
@@ -204,15 +204,15 @@ async function readNudgeablePlans(
   budget: number,
 ): Promise<NudgePlan[]> {
   const plans = nudgeablePlans(now);
-  const where: Prisma.ConsultantProfileWhereInput = {
-    subscriptionPlans: { some: { subscriptions: { some: plans } } },
+  const where: Prisma.ExpertProfileWhereInput = {
+    mentorshipPlans: { some: { mentorships: { some: plans } } },
   };
-  const total = await prisma.consultantProfile.count({ where });
+  const total = await prisma.expertProfile.count({ where });
   const offset = rotationOffset(total, budget, now);
   const pivot =
     offset > 0
       ? (
-          await prisma.consultantProfile.findFirst({
+          await prisma.expertProfile.findFirst({
             where,
             orderBy: { id: "asc" },
             skip: offset,
@@ -220,7 +220,7 @@ async function readNudgeablePlans(
           })
         )?.id
       : undefined;
-  const segments: Prisma.ConsultantProfileWhereInput[] = pivot
+  const segments: Prisma.ExpertProfileWhereInput[] = pivot
     ? [{ id: { gte: pivot } }, { id: { lt: pivot } }]
     : [{}];
   const consultantIds: string[] = [];
@@ -228,7 +228,7 @@ async function readNudgeablePlans(
     let cursor: string | undefined;
     while (consultantIds.length < budget) {
       const take = Math.min(NUDGE_PAGE, budget - consultantIds.length);
-      const page = await prisma.consultantProfile.findMany({
+      const page = await prisma.expertProfile.findMany({
         where: {
           AND: [where, segment, ...(cursor ? [{ id: { gt: cursor } }] : [])],
         },
@@ -246,7 +246,7 @@ async function readNudgeablePlans(
     where: {
       AND: [
         plans,
-        { subscriptionPlan: { consultantProfileId: { in: consultantIds } } },
+        { mentorshipPlan: { consultantProfileId: { in: consultantIds } } },
       ],
     },
     select: NUDGE_PLAN_SELECT,
@@ -264,7 +264,7 @@ function dueNudgeFor(
   zone: string;
   plan: DuePlan;
 } | null {
-  const plan = sub.subscriptionPlan;
+  const plan = sub.mentorshipPlan;
   const consultant = plan.consultantProfile;
   const zone = consultant.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;

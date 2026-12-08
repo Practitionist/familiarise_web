@@ -105,7 +105,7 @@ const webinarContext = {
   },
   class: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
 };
 

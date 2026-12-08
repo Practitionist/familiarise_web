@@ -22,7 +22,7 @@ export function suspendedMemberAttendeeWhere(
   return {
     OR: [
       { consultation: { requestedBy: { user: suspendedHere } } },
-      { subscription: { requestedBy: { user: suspendedHere } } },
+      { mentorship: { requestedBy: { user: suspendedHere } } },
       {
         participants: {
           some: {

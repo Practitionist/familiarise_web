@@ -218,7 +218,7 @@ export async function getMyArrangementData(params: {
 
   const earnings =
     orgEarningPaymentIds.length > 0
-      ? await prisma.consultantEarnings.findMany({
+      ? await prisma.expertEarnings.findMany({
           where: {
             consultantProfileId: consultantProfileId!,
             paymentId: { in: orgEarningPaymentIds },
@@ -271,8 +271,8 @@ export async function getMyArrangementData(params: {
               },
             },
             {
-              subscription: {
-                subscriptionPlan: { consultantProfileId },
+              mentorship: {
+                mentorshipPlan: { consultantProfileId },
               },
             },
             { webinar: { webinarPlan: { consultantProfileId } } },
@@ -300,7 +300,7 @@ export async function getMyArrangementData(params: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
           },
-          subscription: {
+          mentorship: {
             select: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
@@ -324,7 +324,7 @@ export async function getMyArrangementData(params: {
       const slot = a.occurrences[0];
       const learner =
         a.consultation?.requestedBy?.user?.name ??
-        a.subscription?.requestedBy?.user?.name ??
+        a.mentorship?.requestedBy?.user?.name ??
         a.trial?.learnerProfile?.user?.name ??
         "—";
       const startMs = new Date(slot.startsAt).getTime();

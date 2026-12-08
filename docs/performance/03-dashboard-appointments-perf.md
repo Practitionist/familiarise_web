@@ -38,9 +38,9 @@ const [total, items] = await prisma.$transaction([
           requestedBy: { select: { user: { select: { id, name, email } } } },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: { select: { title: true } },
+          mentorshipPlan: { select: { title: true } },
           requestedBy: { select: { user: { select: { id, name, email } } } },
         },
       },

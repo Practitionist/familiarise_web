@@ -113,7 +113,7 @@ export async function createAppointments(
   // overlap guard. The column is nullable for LEGACY rows only — an active
   // allocation without a resolvable profile would silently disable the
   // guard, so it throws instead (review catch on #843).
-  const consultantProfileRow = await tx.consultantProfile.findFirst({
+  const consultantProfileRow = await tx.expertProfile.findFirst({
     where: { user: { id: consultantUserId } },
     select: { id: true },
   });
@@ -245,7 +245,7 @@ export async function createAppointments(
       consulteeUserId
         ? [
             { userId: consultantUserId, role: "CONSULTANT" },
-            { userId: consulteeUserId, role: "CONSULTEE" },
+            { userId: consulteeUserId, role: "LEARNER" },
           ]
         : [{ userId: consultantUserId, role: "CONSULTANT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },

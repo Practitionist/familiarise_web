@@ -12,7 +12,7 @@ const mockPrisma = {
   meeting: { findMany: jest.fn() },
   payment: { count: jest.fn() },
   appointmentOccurrence: { count: jest.fn() },
-  consultantPayout: { count: jest.fn() },
+  expertPayout: { count: jest.fn() },
   dispute: { count: jest.fn() },
 };
 const mockQueryCalls = jest.fn();

@@ -178,7 +178,7 @@ function mockModels() {
         erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
       })),
     },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(
         async (args: { where: { id: string; userId: string } }) =>
           args.where.id === row.id && args.where.userId === row.userId

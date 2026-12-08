@@ -545,13 +545,13 @@ function mockAppointmentDetail() {
 }
 
 const USERS = {
-  owner: { id: "u-owner", role: "CONSULTEE" },
+  owner: { id: "u-owner", role: "LEARNER" },
   expert: { id: "u-expert", role: "CONSULTANT" },
-  other: { id: "u-other", role: "CONSULTEE" },
-  orgOwner: { id: "u-org-owner", role: "CONSULTEE" },
-  orgManager: { id: "u-org-manager", role: "CONSULTEE" },
-  orgBilling: { id: "u-org-billing", role: "CONSULTEE" },
-  orgLearner: { id: "u-org-learner", role: "CONSULTEE" },
+  other: { id: "u-other", role: "LEARNER" },
+  orgOwner: { id: "u-org-owner", role: "LEARNER" },
+  orgManager: { id: "u-org-manager", role: "LEARNER" },
+  orgBilling: { id: "u-org-billing", role: "LEARNER" },
+  orgLearner: { id: "u-org-learner", role: "LEARNER" },
   staff: { id: "u-staff", role: "STAFF", twoFactorEnabled: true },
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff-no2fa", role: "STAFF", twoFactorEnabled: false },

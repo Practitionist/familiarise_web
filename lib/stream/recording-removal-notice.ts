@@ -19,10 +19,10 @@ export async function notifyAttendeesOfRemovedRecording(args: {
     select: {
       organizationId: true,
       consultation: { select: { requestedBy: { select: { userId: true } } } },
-      subscription: { select: { requestedBy: { select: { userId: true } } } },
+      mentorship: { select: { requestedBy: { select: { userId: true } } } },
       trial: { select: { learnerProfile: { select: { userId: true } } } },
       participants: {
-        where: { role: "CONSULTEE", status: { in: ["CONFIRMED", "ATTENDED"] } },
+        where: { role: "LEARNER", status: { in: ["CONFIRMED", "ATTENDED"] } },
         select: { userId: true },
       },
     },
@@ -32,7 +32,7 @@ export async function notifyAttendeesOfRemovedRecording(args: {
     ...new Set(
       [
         appointment.consultation?.requestedBy.userId,
-        appointment.subscription?.requestedBy.userId,
+        appointment.mentorship?.requestedBy.userId,
         appointment.trial?.learnerProfile.userId,
         ...appointment.participants.map((p) => p.userId),
       ].filter((id): id is string => Boolean(id)),

@@ -52,10 +52,10 @@ export type ConsultantTdsPlan = {
 /** Gross of a set of earnings after pro-rated refunds; `fallbackPaise` when no gross is recorded. */
 export async function earningsGrossPaise(
   db: PrismaLike,
-  where: Prisma.ConsultantEarningsWhereInput,
+  where: Prisma.ExpertEarningsWhereInput,
   fallbackPaise: number,
 ): Promise<number> {
-  const agg = await db.consultantEarnings.aggregate({
+  const agg = await db.expertEarnings.aggregate({
     where,
     _sum: {
       grossAmount: true,
@@ -266,8 +266,8 @@ async function loadTdsHistory(
     consultantProfileId: input.consultantProfileId,
     status: { in: LIVE_PAYOUT_STATUSES },
     ...(input.payoutId ? { id: { not: input.payoutId } } : {}),
-  } satisfies Prisma.ConsultantPayoutWhereInput;
-  const rows = await db.consultantPayout.groupBy({
+  } satisfies Prisma.ExpertPayoutWhereInput;
+  const rows = await db.expertPayout.groupBy({
     by: ["tdsFinancialYear", "tdsRateAppliedBps"],
     where: otherLive,
     _sum: { tdsDeducted: true, tdsCarryPaise: true, tdsCreditPaise: true },

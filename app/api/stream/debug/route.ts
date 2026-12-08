@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
       user.consultantProfileId
         ? prisma.mentorship.count({
             where: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 consultantProfileId: user.consultantProfileId,
               },
               status: "APPROVED",

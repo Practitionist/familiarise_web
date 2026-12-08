@@ -412,7 +412,7 @@ export async function quoteSeatLeave(
       where: {
         appointment: eventFilter(kind, eventId),
         ...liveParticipant(userId),
-        role: "CONSULTEE",
+        role: "LEARNER",
       },
       select: {
         id: true,
@@ -513,7 +513,7 @@ export async function leaveEventSeat(args: {
             where: {
               appointment: filter,
               ...liveParticipant(args.userId),
-              role: "CONSULTEE",
+              role: "LEARNER",
             },
             select: {
               id: true,
@@ -570,7 +570,7 @@ export async function leaveEventSeat(args: {
           // The status read above pins the CAS, so the history needs no second read.
           const count = await releaseParticipant(
             tx,
-            { id: seat.id, role: "CONSULTEE" },
+            { id: seat.id, role: "LEARNER" },
             {
               fromIn: [seat.status],
               // An organiser removal marks the seat, which blocks a rejoin until the block is lifted.

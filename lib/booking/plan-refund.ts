@@ -40,7 +40,7 @@ export async function planRefundBasis(
       refundOwedKey: true,
       appointment: {
         select: {
-          subscription: {
+          mentorship: {
             select: {
               id: true,
               status: true,
@@ -50,7 +50,7 @@ export async function planRefundBasis(
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
               planEndsAt: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   totalSessions: true,
                   sessionsPerWeek: true,
@@ -72,7 +72,7 @@ export async function planRefundBasis(
       },
     },
   });
-  const sub = payment?.appointment?.subscription;
+  const sub = payment?.appointment?.mentorship;
   if (!sub || !payment?.appointment) return null;
   const terms = soldTermsOf(sub);
   const live = LIVE_SUBSCRIPTION_STATUSES.includes(sub.status);

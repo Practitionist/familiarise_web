@@ -59,13 +59,12 @@ async function eventParties(
       where: { id: ids.subscriptionId },
       select: {
         requestedById: true,
-        subscriptionPlan: { select: { consultantProfileId: true } },
+        mentorshipPlan: { select: { consultantProfileId: true } },
       },
     });
     return row
       ? {
-          consultantProfileId:
-            row.subscriptionPlan?.consultantProfileId ?? null,
+          consultantProfileId: row.mentorshipPlan?.consultantProfileId ?? null,
           requestedById: row.requestedById,
           groupPlanOrganizationId: null,
         }

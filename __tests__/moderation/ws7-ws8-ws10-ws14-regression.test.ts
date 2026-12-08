@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get membership() {
@@ -219,9 +219,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          consultantReview: mockConsultantReview,
+          expertReview: mockConsultantReview,
           moderationAction: { create: jest.fn() },
-          consultantProfile: { update: jest.fn() },
+          expertProfile: { update: jest.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
@@ -299,7 +299,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "CONSULTEE" },
+      user: { id: "outsider-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -685,7 +685,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: {
         user: {
           id: "consultee-user-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
           learnerProfileId: "consultee-profile-1",
         },
       },
@@ -747,7 +747,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
             consultantProfile: { user: { name: "Expert One" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -766,7 +766,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
             consultantProfile: { user: { name: "Expert Two" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,

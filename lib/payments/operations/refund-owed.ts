@@ -799,7 +799,7 @@ async function holdForHandTopUp(
   owedPaise: number,
 ): Promise<void> {
   const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });

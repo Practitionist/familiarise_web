@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
-type DeliveringDb = Pick<Tx, "appointment" | "consultantProfile">;
+type DeliveringDb = Pick<Tx, "appointment" | "expertProfile">;
 
 /** A payment that makes its payer and host organization parties to a booking. */
 export const CAPTURED_PAYMENT_WHERE = {
@@ -49,7 +49,7 @@ export async function deliveringPartiesByAppointment(
         select: { userId: true },
       },
       consultation: { select: { consultationPlan: { select: plan } } },
-      subscription: { select: { subscriptionPlan: { select: plan } } },
+      mentorship: { select: { mentorshipPlan: { select: plan } } },
       webinar: { select: { webinarPlan: { select: groupPlan } } },
       class: { select: { classPlan: { select: groupPlan } } },
       payment: {
@@ -61,7 +61,7 @@ export async function deliveringPartiesByAppointment(
   const profileIdsOf = (booking: (typeof bookings)[number]) =>
     [
       booking.consultation?.consultationPlan.consultantProfileId,
-      booking.subscription?.subscriptionPlan.consultantProfileId,
+      booking.mentorship?.mentorshipPlan.consultantProfileId,
       booking.webinar?.webinarPlan.consultantProfileId,
       booking.class?.classPlan.consultantProfileId,
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(
@@ -82,7 +82,7 @@ export async function deliveringPartiesByAppointment(
     ].filter((profileId): profileId is string => Boolean(profileId));
   const allProfileIds = [...new Set(bookings.flatMap(profileIdsOf))];
   const profiles = allProfileIds.length
-    ? await db.consultantProfile.findMany({
+    ? await db.expertProfile.findMany({
         where: { id: { in: allProfileIds }, deletedAt: null },
         select: { id: true, user: { select: { id: true } } },
       })

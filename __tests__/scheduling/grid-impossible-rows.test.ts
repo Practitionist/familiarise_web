@@ -15,7 +15,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
     mentorship: { findFirst: jest.fn() },
@@ -47,7 +47,7 @@ const DAY_QUERY =
 const params = Promise.resolve({ consultantId: CONSULTANT_ID });
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 const mockedReport = scheduleAnomalyReport as jest.Mock;
 
@@ -62,7 +62,7 @@ function booking(
   return {
     id,
     consultation: { status: "APPROVED", bookingSource: "DIRECT_CHECKOUT" },
-    subscription: null,
+    mentorship: null,
     payment: [],
     occurrences,
   };

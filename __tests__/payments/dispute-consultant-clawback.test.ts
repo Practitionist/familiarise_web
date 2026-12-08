@@ -223,7 +223,7 @@ function makeTxStub() {
       findMany: async () => [],
       updateMany: async () => ({ count: 0 }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findUnique: async ({ where }: { where: { id: string } }) => {
         const row = store.consultantEarnings.find((e) => e.id === where.id);
         return row ? { ...row } : null;

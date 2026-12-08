@@ -11,7 +11,7 @@
  */
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { consultantPayout: { count: jest.fn() } },
+  default: { expertPayout: { count: jest.fn() } },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn(),

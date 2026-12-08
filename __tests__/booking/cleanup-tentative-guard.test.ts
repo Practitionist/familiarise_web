@@ -53,7 +53,7 @@ const STALE_SLOT = {
   updatedAt: new Date("2026-05-01T00:00:00Z"),
   startsAt: new Date("2026-05-02T10:00:00Z"),
   endsAt: new Date("2026-05-02T11:00:00Z"),
-  appointment: { payment: [], consultation: null, subscription: null },
+  appointment: { payment: [], consultation: null, mentorship: null },
 };
 
 beforeEach(() => jest.clearAllMocks());

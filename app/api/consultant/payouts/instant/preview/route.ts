@@ -24,7 +24,7 @@ export async function GET() {
         { status: 401, headers: NO_STORE },
       );
     }
-    const profile = await prisma.consultantProfile.findUnique({
+    const profile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });

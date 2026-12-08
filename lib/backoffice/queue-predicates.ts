@@ -29,7 +29,7 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
 
 // ── Verification ────────────────────────────────────────────────────────
 
-export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ConsultantProfileVerificationWhereInput =
+export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
   { status: "PENDING" };
 
 /** Waiting on us: submitted, not verified, and not bounced back to the owner. */

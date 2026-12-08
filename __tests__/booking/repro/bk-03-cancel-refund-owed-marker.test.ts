@@ -27,7 +27,7 @@ const makeTx = () => ({
     count: async () => 0,
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
   consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
   // The pending-void gate's read: no void of this booking waits on a verdict.
@@ -53,7 +53,7 @@ const appointmentRow = {
     },
     requestedBy: { user: { id: "u-consultee", name: "E" } },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   occurrences: [{ startsAt: new Date("2030-01-01T10:00:00Z") }],
@@ -77,7 +77,7 @@ jest.mock("../../../lib/auth-helpers", () => ({
     session: {
       user: {
         id: "u-consultee",
-        role: "CONSULTEE",
+        role: "LEARNER",
         learnerProfileId: "consultee-profile",
         consultantProfileId: null,
         name: "E",

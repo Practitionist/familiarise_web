@@ -162,18 +162,18 @@ export function listStatusFacts(
  */
 export function planEndedOf(
   sub:
-    | (Omit<PlanEndShape, "subscriptionPlan"> & {
-        subscriptionPlan: PlanEndShape["subscriptionPlan"] | null;
+    | (Omit<PlanEndShape, "mentorshipPlan"> & {
+        mentorshipPlan: PlanEndShape["mentorshipPlan"] | null;
       })
     | null
     | undefined,
   now: Date,
 ): boolean | undefined {
   if (!sub) return undefined;
-  const { subscriptionPlan } = sub;
+  const { mentorshipPlan: subscriptionPlan } = sub;
   if (!sub.planEndsAt && !subscriptionPlan) return undefined;
   return subscriptionIsOver(
-    { ...sub, subscriptionPlan: subscriptionPlan ?? { durationInMonths: 0 } },
+    { ...sub, mentorshipPlan: subscriptionPlan ?? { durationInMonths: 0 } },
     now,
   );
 }

@@ -118,7 +118,7 @@ describe("#1163 — the consultant inbox answers proposals", () => {
 
   it("only a PENDING_REVIEW consultee-initiated proposal with times is answerable", () => {
     expect(inboxRow).toContain('p?.status !== "PENDING_REVIEW"');
-    expect(inboxRow).toContain('p.initiatorRole !== "CONSULTEE"');
+    expect(inboxRow).toContain('p.initiatorRole !== "LEARNER"');
     expect(inboxRow).toContain("p.proposedTimes.length === 0");
   });
 

@@ -47,21 +47,21 @@ const mockEarningsUpdateMany = jest.fn();
 
 jest.mock("../../lib/prisma", () => {
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { status: string; payoutId: null } }) =>
           readyOnly(where),
       ),
       updateMany: (...a: unknown[]) => mockEarningsUpdateMany(...a),
     },
-    consultantPayout: { create: (...a: unknown[]) => mockPayoutCreate(...a) },
+    expertPayout: { create: (...a: unknown[]) => mockPayoutCreate(...a) },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
     ledgerEntry: { groupBy: jest.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
-      consultantEarnings: {
+      expertEarnings: {
         groupBy: jest.fn(
           async ({ where }: { where: { status: string; payoutId: null } }) => {
             const rows = readyOnly(where);
@@ -88,7 +88,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         }),
       },
-      consultantProfile: {
+      expertProfile: {
         findUnique: jest.fn().mockResolvedValue({
           msmeStatus: "NONE",
           writtenAgreementWithFamiliarise: false,

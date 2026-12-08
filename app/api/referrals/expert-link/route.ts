@@ -13,7 +13,7 @@ export async function GET() {
   }
   const rl = await applyRateLimit(expertLinkLimiter, session.user.id);
   if (rl) return rl;
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId: session.user.id },
     select: { id: true },
   });

@@ -200,15 +200,15 @@ const bookingSelect = {
       consultationPlan: { select: { title: true, consultantProfileId: true } },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       requestedById: true,
       schedulingPeriodStartsAt: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfileId: true,
-          subscriptionContents: { select: { order: true, title: true } },
+          mentorshipContents: { select: { order: true, title: true } },
         },
       },
     },
@@ -217,7 +217,7 @@ const bookingSelect = {
     select: {
       learnerProfileId: true,
       consultantProfileId: true,
-      subscriptionPlan: { select: { title: true } },
+      mentorshipPlan: { select: { title: true } },
     },
   },
   webinar: {
@@ -296,8 +296,8 @@ function groupPlanOf(row: BookingRow): GroupPlan | null {
 function titleOf(row: BookingRow): string {
   return (
     row.consultation?.consultationPlan.title ??
-    row.subscription?.subscriptionPlan.title ??
-    row.trial?.subscriptionPlan.title ??
+    row.mentorship?.mentorshipPlan.title ??
+    row.trial?.mentorshipPlan.title ??
     row.webinar?.webinarPlan.title ??
     row.class?.classPlan.title ??
     "Session"
@@ -309,7 +309,7 @@ function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
     row.consultation?.consultationPlan.consultantProfileId,
-    row.subscription?.subscriptionPlan.consultantProfileId,
+    row.mentorship?.mentorshipPlan.consultantProfileId,
     row.trial?.consultantProfileId,
     plan?.consultantProfileId,
     ...(plan?.collaborators ?? []).map((c) => c.consultantProfileId),
@@ -320,7 +320,7 @@ function hostProfileIds(row: BookingRow): string[] {
 function ownerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.consultationPlan.consultantProfileId ??
-    row.subscription?.subscriptionPlan.consultantProfileId ??
+    row.mentorship?.mentorshipPlan.consultantProfileId ??
     row.trial?.consultantProfileId ??
     row.webinar?.webinarPlan.consultantProfileId ??
     row.class?.classPlan.consultantProfileId ??
@@ -332,7 +332,7 @@ function ownerProfileId(row: BookingRow): string | null {
 export function bookingLearnerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.requestedById ??
-    row.subscription?.requestedById ??
+    row.mentorship?.requestedById ??
     row.trial?.learnerProfileId ??
     null
   );
@@ -346,7 +346,7 @@ function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
         participants: {
           some: {
             userId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: [...ENTITLED_SEAT] },
           },
         },
@@ -406,7 +406,7 @@ export function recordingViewerOf(
 function slotTitle(booking: BookingRow, ordinal: number): string {
   const contents =
     booking.class?.classPlan.classContents ??
-    booking.subscription?.subscriptionPlan.subscriptionContents ??
+    booking.mentorship?.mentorshipPlan.mentorshipContents ??
     [];
   return (
     contents.find((c) => c.order === ordinal)?.title ?? `Session ${ordinal}`
@@ -981,7 +981,7 @@ function viewerBookingSelect(userId: string) {
     ...bookingSelect,
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
-      where: { userId, role: "CONSULTEE" as const },
+      where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
         createdAt: true,
@@ -1319,7 +1319,7 @@ export async function loadRecordingViews(
       id: row.id,
       appointmentType: row.appointmentType,
       consultation: row.consultation ?? null,
-      subscription: row.subscription ?? null,
+      mentorship: row.mentorship ?? null,
       trial: row.trial ?? null,
       webinar: row.webinar ?? null,
       class: row.class ?? null,

@@ -164,7 +164,7 @@ function confirmingTx() {
       findMany: jest.fn(async () => [
         {
           id: "req-2",
-          initiatorRole: "CONSULTEE",
+          initiatorRole: "LEARNER",
           appointmentId: "appt-1",
           _count: { proposedTimes: 0 },
         },
@@ -182,7 +182,7 @@ function confirmingTx() {
     appointmentOccurrence: {
       findFirst: jest.fn(async () => ({ endsAt: newEnd })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       ...consultant,
       // An established expert: no new-expert days on top.
       findFirst: jest.fn(async () => ({
@@ -231,7 +231,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "buyer-1",
       status: "PENDING_REVIEW",
       releasedOccurrenceIds: ["occ-old"],
@@ -300,7 +300,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "buyer-1",
       status: "PENDING_REVIEW",
       releasedOccurrenceIds: ["occ-old"],

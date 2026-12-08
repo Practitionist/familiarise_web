@@ -94,7 +94,7 @@ const REMEDY_SELECT = {
               consultantProfileId: true,
               learnerProfile: { select: { user: PERSON } },
               consultantProfile: { select: { user: PERSON } },
-              subscriptionPlan: { select: { title: true } },
+              mentorshipPlan: { select: { title: true } },
             },
           },
         },
@@ -129,7 +129,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       consultantProfileId: trial.consultantProfileId,
       expert: trial.consultantProfile.user,
       learnerName: trial.learnerProfile.user.name,
-      title: trial.subscriptionPlan.title,
+      title: trial.mentorshipPlan.title,
       trialPaymentId: trial.paymentId,
     };
   }
@@ -211,7 +211,7 @@ interface RebookContext {
 
 /** The consultation validator, as the validate route and allocator run it: availability, both calendars, length. */
 async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
-  const profile = await tx.consultantProfile.findUnique({
+  const profile = await tx.expertProfile.findUnique({
     where: { id: ctx.consultantProfileId },
     select: {
       deletedAt: true,
@@ -330,7 +330,7 @@ async function reopenBooking(
     status: "PENDING" as const,
     holdUntil: { not: null },
   };
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: stamped,
     data: { holdUntil: null },
   });
@@ -493,7 +493,7 @@ export async function rebookIncidentRemedy(args: {
     ),
   };
   // A learner who is also an expert holds their own calendar's atoms too.
-  const buyerProfile = await prisma.consultantProfile.findUnique({
+  const buyerProfile = await prisma.expertProfile.findUnique({
     where: { userId: args.userId },
     select: { id: true },
   });

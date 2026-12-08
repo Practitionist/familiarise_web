@@ -115,7 +115,7 @@ export async function removeAttendeeForConduct(
           const seatWhere = {
             appointmentId: input.appointmentId,
             ...liveParticipant(input.targetUserId),
-            role: "CONSULTEE" as const,
+            role: "LEARNER" as const,
           };
           const released = await releaseParticipant(tx, seatWhere, {
             data: { removedByUserId: input.actorUserId },

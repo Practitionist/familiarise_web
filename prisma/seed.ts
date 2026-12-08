@@ -105,7 +105,7 @@ async function seed() {
     console.log("\n[Phase 1] Creating users and profiles...");
     const users = await createUsers();
     const consultants = users.filter((user) => user.role === "CONSULTANT");
-    const consultees = users.filter((user) => user.role === "CONSULTEE");
+    const consultees = users.filter((user) => user.role === "LEARNER");
     const admins = users.filter((user) => user.role === "ADMIN");
     const staff = users.filter((user) => user.role === "STAFF");
 

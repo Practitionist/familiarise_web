@@ -79,9 +79,9 @@ const appointmentAccessSelect = (userId: string) =>
         },
       },
     },
-    subscription: {
+    mentorship: {
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
@@ -120,7 +120,7 @@ const appointmentAccessSelect = (userId: string) =>
     },
     trial: {
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
@@ -212,10 +212,10 @@ function collectAppointmentProfiles(
 ): void {
   const planProfiles = [
     appointment.consultation?.consultationPlan?.consultantProfile,
-    appointment.subscription?.subscriptionPlan?.consultantProfile,
+    appointment.mentorship?.mentorshipPlan?.consultantProfile,
     appointment.webinar?.webinarPlan?.consultantProfile,
     appointment.class?.classPlan?.consultantProfile,
-    appointment.trial?.subscriptionPlan?.consultantProfile,
+    appointment.trial?.mentorshipPlan?.consultantProfile,
   ];
   for (const profile of planProfiles) {
     rememberProfile(profile, profileToUser, userToName);
@@ -242,7 +242,7 @@ async function ensureOccurrenceProfileMapped(args: {
     profileToUser.set(occurrenceProfileId, args.callerUserId);
     return;
   }
-  const occProfile = await prisma.consultantProfile.findUnique({
+  const occProfile = await prisma.expertProfile.findUnique({
     where: { id: occurrenceProfileId },
     ...ownerProfileSelect,
   });
@@ -254,10 +254,10 @@ function resolveOwnerProfileId(
 ): string | null {
   return (
     appointment.consultation?.consultationPlan?.consultantProfile?.id ??
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.id ??
+    appointment.mentorship?.mentorshipPlan?.consultantProfile?.id ??
     appointment.webinar?.webinarPlan?.consultantProfile?.id ??
     appointment.class?.classPlan?.consultantProfile?.id ??
-    appointment.trial?.subscriptionPlan?.consultantProfile?.id ??
+    appointment.trial?.mentorshipPlan?.consultantProfile?.id ??
     null
   );
 }
@@ -325,10 +325,10 @@ function resolveOfferingTitle(
 ): string | null {
   return (
     appointment.consultation?.consultationPlan?.title ??
-    appointment.subscription?.subscriptionPlan?.title ??
+    appointment.mentorship?.mentorshipPlan?.title ??
     appointment.webinar?.webinarPlan?.title ??
     appointment.class?.classPlan?.title ??
-    appointment.trial?.subscriptionPlan?.title ??
+    appointment.trial?.mentorshipPlan?.title ??
     null
   );
 }
@@ -433,8 +433,8 @@ export function resolveAppointmentOrgId(
     consultation?: {
       consultationPlan?: { organizationId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { organizationId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { organizationId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: { organizationId?: string | null } | null;
@@ -443,7 +443,7 @@ export function resolveAppointmentOrgId(
       classPlan?: { organizationId?: string | null } | null;
     } | null;
     trial?: {
-      subscriptionPlan?: { organizationId?: string | null } | null;
+      mentorshipPlan?: { organizationId?: string | null } | null;
     } | null;
   } | null,
 ): string | null {
@@ -455,13 +455,13 @@ export function resolveAppointmentOrgId(
             appointment.consultation.consultationPlan.organizationId ?? null,
         }
       : null,
-    subscriptionPlan:
-      appointment.subscription?.subscriptionPlan ||
-      appointment.trial?.subscriptionPlan
+    mentorshipPlan:
+      appointment.mentorship?.mentorshipPlan ||
+      appointment.trial?.mentorshipPlan
         ? {
             organizationId:
-              appointment.subscription?.subscriptionPlan?.organizationId ??
-              appointment.trial?.subscriptionPlan?.organizationId ??
+              appointment.mentorship?.mentorshipPlan?.organizationId ??
+              appointment.trial?.mentorshipPlan?.organizationId ??
               null,
           }
         : null,

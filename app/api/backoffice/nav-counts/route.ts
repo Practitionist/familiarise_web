@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
   if (can(cap, "users.verify")) {
     reads.push([
       "verification",
-      prisma.consultantProfileVerification.count({
+      prisma.expertProfileVerification.count({
         where: PENDING_CONSULTANT_VERIFICATION_WHERE,
       }),
     ]);
@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
   if (can(cap, "payouts.read")) {
     reads.push([
       "payouts",
-      prisma.consultantPayout.count({
+      prisma.expertPayout.count({
         where: payoutListWhere({ status: "PENDING" }),
       }),
     ]);

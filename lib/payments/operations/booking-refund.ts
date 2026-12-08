@@ -886,11 +886,11 @@ async function subscriptionCreditBounds(
   const row = await tx.appointment.findUnique({
     where: { id: appointmentId },
     select: {
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
     },
@@ -902,8 +902,8 @@ async function subscriptionCreditBounds(
       completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
     },
   });
-  const total = row?.subscription ? sessionsTotalOf(row.subscription) : 0;
-  const status = row?.subscription?.status;
+  const total = row?.mentorship ? sessionsTotalOf(row.mentorship) : 0;
+  const status = row?.mentorship?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
   return {
     ledger: {

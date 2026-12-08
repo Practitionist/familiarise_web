@@ -76,23 +76,23 @@ const ROW_SELECT = {
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
     },
   },
-} satisfies Prisma.ConsultantReviewSelect;
+} satisfies Prisma.ExpertReviewSelect;
 
-type ReviewRecord = Prisma.ConsultantReviewGetPayload<{
+type ReviewRecord = Prisma.ExpertReviewGetPayload<{
   select: typeof ROW_SELECT;
 }>;
 
 function offeringTitle(appointment: ReviewRecord["appointment"]) {
   return (
     appointment?.consultation?.consultationPlan.title ??
-    appointment?.subscription?.subscriptionPlan.title ??
+    appointment?.mentorship?.mentorshipPlan.title ??
     appointment?.webinar?.webinarPlan.title ??
     appointment?.class?.classPlan.title ??
     null
@@ -141,12 +141,12 @@ export async function readOwnReviews(args: {
   limit?: number;
 }): Promise<OwnReviewsPage> {
   const limit = args.limit ?? REVIEWS_PAGE_SIZE;
-  const base: Prisma.ConsultantReviewWhereInput = {
+  const base: Prisma.ExpertReviewWhereInput = {
     consultantProfileId: args.consultantProfileId,
     // #693 — a review moderation removed is gone for its subject too.
     deletedAt: null,
   };
-  const records = await prisma.consultantReview.findMany({
+  const records = await prisma.expertReview.findMany({
     where: {
       ...base,
       ...(args.rating ? { rating: args.rating } : {}),
@@ -165,7 +165,7 @@ export async function readOwnReviews(args: {
   };
   if (args.cursor) return result;
 
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: args.consultantProfileId },
     select: {
       publishedRatingOneToOne: true,

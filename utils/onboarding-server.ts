@@ -154,7 +154,7 @@ async function upsertConsultantProfile(
     }
   }
 
-  const consultantProfile = await tx.consultantProfile.upsert({
+  const consultantProfile = await tx.expertProfile.upsert({
     where: { userId },
     create: {
       userId,
@@ -296,10 +296,10 @@ async function upsertConsulteeProfile(
 }
 
 /**
- * Add a consultant identity to an onboarded CONSULTEE / ORG_WORKSPACE account.
+ * Add a consultant identity to an onboarded LEARNER / ORG_WORKSPACE account.
  * Same validation, profile upsert, availability contract, professional
  * background and verification path as first-time onboarding — but the user
- * row is touched only to link the profile (and to flip a CONSULTEE to
+ * row is touched only to link the profile (and to flip a LEARNER to
  * CONSULTANT; an ORG_WORKSPACE keeps its role and reaches the consultant
  * dashboard through the switcher). Other profile links are never nulled.
  */
@@ -372,7 +372,7 @@ export async function addConsultantIdentity(
           where: { id: userId, consultantProfileId: null },
           data: {
             consultantProfileId: profileFkData.consultantProfileId,
-            ...(current.role === PlatformRole.CONSULTEE
+            ...(current.role === PlatformRole.LEARNER
               ? { role: PlatformRole.CONSULTANT }
               : {}),
             ...(current.timezone ? {} : { timezone: validatedBody.timezone }),
@@ -433,7 +433,7 @@ async function upsertProfileByRole(
         tx,
         validatedBody.timezone,
       );
-    case PlatformRole.CONSULTEE:
+    case PlatformRole.LEARNER:
       return upsertConsulteeProfile(
         userId,
         validatedBody.learnerProfile.create,

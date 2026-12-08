@@ -29,7 +29,7 @@ const mockAppointment = {
   id: "appt-1",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -121,7 +121,7 @@ jest.mock("../../lib/prisma", () => ({
         return known.filter((u) => args.where.id?.in.includes(u.id));
       },
     },
-    consultantEarnings: {
+    expertEarnings: {
       count: async () => 1,
       findMany: mockSpy("consultantEarnings", () => [
         {
@@ -149,7 +149,7 @@ jest.mock("../../lib/prisma", () => ({
         },
       ]),
     },
-    consultantPayout: {
+    expertPayout: {
       count: async () => 0,
       findMany: mockSpy("consultantPayout", () => []),
     },
@@ -194,7 +194,7 @@ jest.mock("../../lib/prisma", () => ({
           : [group("cp-a", 3_000), group("cp-b", 2_000), group("cp-c", 1_000)];
       },
     },
-    consultantProfile: {
+    expertProfile: {
       findMany: mockSpy("consultantProfile", () => [
         {
           id: "cp-c",

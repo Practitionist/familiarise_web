@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
   }
 
   const { q, status, reason, page, limit } = parsed.data;
-  const andConditions: Prisma.ConsultantFeeWaiverWhereInput[] = [];
+  const andConditions: Prisma.ExpertFeeWaiverWhereInput[] = [];
 
   if (reason) {
     andConditions.push({ reason });
@@ -88,12 +88,12 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const where: Prisma.ConsultantFeeWaiverWhereInput =
+  const where: Prisma.ExpertFeeWaiverWhereInput =
     andConditions.length > 0 ? { AND: andConditions } : {};
 
   const skip = (page - 1) * limit;
   const [waivers, total] = await Promise.all([
-    prisma.consultantFeeWaiver.findMany({
+    prisma.expertFeeWaiver.findMany({
       where,
       include: {
         consultantProfile: {
@@ -122,7 +122,7 @@ export async function GET(req: NextRequest) {
       skip,
       take: limit,
     }),
-    prisma.consultantFeeWaiver.count({ where }),
+    prisma.expertFeeWaiver.count({ where }),
   ]);
 
   return NextResponse.json({
@@ -160,7 +160,7 @@ export const POST = withOpsAction(
           );
         }
 
-        const existing = await tx.consultantFeeWaiver.findUnique({
+        const existing = await tx.expertFeeWaiver.findUnique({
           where: { id: body.waiverId },
         });
         if (!existing) {
@@ -178,7 +178,7 @@ export const POST = withOpsAction(
           );
         }
 
-        const updated = await tx.consultantFeeWaiver.updateMany({
+        const updated = await tx.expertFeeWaiver.updateMany({
           where: {
             id: existing.id,
             sessionsRemaining: existing.sessionsRemaining,
@@ -193,7 +193,7 @@ export const POST = withOpsAction(
           );
         }
 
-        const refreshed = await tx.consultantFeeWaiver.findUnique({
+        const refreshed = await tx.expertFeeWaiver.findUnique({
           where: { id: existing.id },
         });
 
@@ -232,7 +232,7 @@ export const POST = withOpsAction(
       }
 
       if (body.waiverId) {
-        const existing = await tx.consultantFeeWaiver.findUnique({
+        const existing = await tx.expertFeeWaiver.findUnique({
           where: { id: body.waiverId },
         });
         if (!existing) {
@@ -243,7 +243,7 @@ export const POST = withOpsAction(
           );
         }
 
-        const casUpdate = await tx.consultantFeeWaiver.updateMany({
+        const casUpdate = await tx.expertFeeWaiver.updateMany({
           where: {
             id: existing.id,
             sessionsRemaining: existing.sessionsRemaining,
@@ -261,7 +261,7 @@ export const POST = withOpsAction(
           );
         }
 
-        const updated = await tx.consultantFeeWaiver.findUniqueOrThrow({
+        const updated = await tx.expertFeeWaiver.findUniqueOrThrow({
           where: { id: existing.id },
         });
 
@@ -290,13 +290,13 @@ export const POST = withOpsAction(
 
       const targetLookup = body.consultantUserId;
       const profile = targetLookup.includes("@")
-        ? await tx.consultantProfile.findFirst({
+        ? await tx.expertProfile.findFirst({
             where: {
               user: { email: { equals: targetLookup, mode: "insensitive" } },
             },
             select: { id: true, userId: true },
           })
-        : await tx.consultantProfile.findFirst({
+        : await tx.expertProfile.findFirst({
             where: {
               OR: [{ id: targetLookup }, { userId: targetLookup }],
             },
@@ -376,7 +376,7 @@ export const POST = withOpsAction(
         referralId = existingReferral.id;
       }
 
-      const priorWaiver = await tx.consultantFeeWaiver.findUnique({
+      const priorWaiver = await tx.expertFeeWaiver.findUnique({
         where: {
           referralId_consultantProfileId: {
             referralId,
@@ -385,7 +385,7 @@ export const POST = withOpsAction(
         },
       });
 
-      const waiver = await tx.consultantFeeWaiver.upsert({
+      const waiver = await tx.expertFeeWaiver.upsert({
         where: {
           referralId_consultantProfileId: {
             referralId,

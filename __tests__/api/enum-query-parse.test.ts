@@ -23,7 +23,7 @@ jest.mock("@/lib/auth-server", () => ({
 jest.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: jest.fn().mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "CONSULTEE", learnerProfileId: "ce-1" },
+      user: { id: "u-1", role: "LEARNER", learnerProfileId: "ce-1" },
     },
   }),
   isPrivileged: () => false,

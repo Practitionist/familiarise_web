@@ -547,7 +547,7 @@ describe("a capture rejected for its amount opens no group room", () => {
           id: "appt1",
           deletedAt: null,
           consultation: null,
-          subscription: null,
+          mentorship: null,
           class: null,
           trial: null,
           webinar: {

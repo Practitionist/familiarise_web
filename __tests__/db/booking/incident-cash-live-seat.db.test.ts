@@ -106,7 +106,7 @@ async function incidentMoneyOn(paymentId: string) {
 /** A moderation ban on the seat's learner, through the real door. */
 async function ban(userId: string) {
   const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findFirst({
+    prisma.expertProfile.findFirst({
       where: { userId },
       select: { id: true },
     }),
@@ -161,7 +161,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
       await prisma.appointmentParticipant.count({
         where: {
           appointmentId: cls.appointmentId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: { in: LIVE_PARTICIPANT_STATUSES },
         },
       }),

@@ -124,7 +124,7 @@ async function seedEndedPlan() {
       expiresAt: null,
     },
   });
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: payment.id,
@@ -160,7 +160,7 @@ type Seeded = Awaited<ReturnType<typeof seedEndedPlan>>;
 
 const statuses = async (s: Seeded) => {
   const [consultant, org] = [
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
       select: { status: true, holdUntil: true },
     }),
@@ -191,7 +191,7 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
 
   // The 168 h subscription hold has passed.
   const lapsed = new Date(Date.now() - HOUR_MS);
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },
     data: { holdUntil: lapsed },
   });

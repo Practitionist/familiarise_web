@@ -42,9 +42,8 @@ export async function consultantDefaultSwitchStamp(
   });
   const firstEver =
     others.length === 0 &&
-    (await db.consultantPayout.count({ where: { consultantProfileId } })) ===
-      0 &&
-    (await db.consultantEarnings.count({
+    (await db.expertPayout.count({ where: { consultantProfileId } })) === 0 &&
+    (await db.expertEarnings.count({
       where: { consultantProfileId, status: { in: ACCRUED_EARNING_STATUSES } },
     })) === 0;
   const frozenAt = others.find((o) => o.payoutsFrozenAt)?.payoutsFrozenAt;

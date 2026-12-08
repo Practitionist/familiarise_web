@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
 
     // Get earnings
     const [rows, total] = await Promise.all([
-      prisma.consultantEarnings.findMany({
+      prisma.expertEarnings.findMany({
         relationLoadStrategy: "join",
         where,
         include: {
@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
         take: limit,
         skip: offset,
       }),
-      prisma.consultantEarnings.count({ where }),
+      prisma.expertEarnings.count({ where }),
     ]);
     // Field by field, so the body is what the Earnings tab reads whatever the row carries.
     const earnings = rows.map((r) => ({

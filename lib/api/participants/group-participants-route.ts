@@ -84,7 +84,7 @@ const APPOINTMENT_PARTICIPANTS_SELECT = {
   select: {
     id: true,
     participants: {
-      where: { ...liveParticipant(), role: "CONSULTEE" as const },
+      where: { ...liveParticipant(), role: "LEARNER" as const },
       select: {
         id: true,
         status: true,
@@ -241,7 +241,7 @@ function readRemovedSeats(appointmentId: string) {
   return prisma.appointmentParticipant.findMany({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       removedByUserId: { not: null },
       status: { in: RELEASED_PARTICIPANT_STATUSES },
     },

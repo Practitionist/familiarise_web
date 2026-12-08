@@ -48,7 +48,7 @@ flowchart TD
         Session
     end
     subgraph Profiles["Role Profiles"]
-        ConsultantProfile
+        ExpertProfile
         LearnerProfile
         OrgWorkspaceProfile
     end
@@ -86,7 +86,7 @@ flowchart TD
     subgraph Docs["Documents"]
         AppointmentDocument
         PlanMaterial
-        ConsultantProfileVerification
+        ExpertProfileVerification
     end
     subgraph Collab["Collaboration"]
         Collaborator
@@ -99,7 +99,7 @@ flowchart TD
         Invoice
     end
     subgraph Earn["Payouts & Earnings"]
-        ConsultantEarnings
+        ExpertEarnings
         Payout
         TDSRecord
     end
@@ -236,7 +236,7 @@ erDiagram
 
 ## 3. User Role Profiles
 
-One `User` can hold multiple profile types. `ConsultantProfile` and `LearnerProfile` can co-exist on the same account.
+One `User` can hold multiple profile types. `ExpertProfile` and `LearnerProfile` can co-exist on the same account.
 
 ```mermaid
 erDiagram
@@ -249,7 +249,7 @@ erDiagram
         string adminProfileId
         string orgWorkspaceProfileId
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string userId
         string domainId
@@ -284,7 +284,7 @@ erDiagram
         string userId
     }
 
-    User ||--o| ConsultantProfile : "is consultant"
+    User ||--o| ExpertProfile : "is consultant"
     User ||--o| LearnerProfile : "is consultee"
     User ||--o| StaffProfile : "is staff"
     User ||--o| AdminProfile : "is admin"
@@ -299,7 +299,7 @@ How consultants categorise their expertise and how plans are tagged.
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string domainId
     }
@@ -321,7 +321,7 @@ erDiagram
         string id
         string name
     }
-    ConsultantReview {
+    ExpertReview {
         string id
         string consultantProfileId
         string learnerProfileId
@@ -330,17 +330,17 @@ erDiagram
 
     Domain ||--|{ SubDomain : "has"
     Domain ||--|{ Tag : "has"
-    ConsultantProfile }o--|| Domain : "primary domain"
-    ConsultantProfile }o--o{ SubDomain : "tagged"
-    ConsultantProfile }o--o{ Tag : "tagged"
-    ConsultantProfile ||--o{ ConsultantReview : "receives"
+    ExpertProfile }o--|| Domain : "primary domain"
+    ExpertProfile }o--o{ SubDomain : "tagged"
+    ExpertProfile }o--o{ Tag : "tagged"
+    ExpertProfile ||--o{ ExpertReview : "receives"
     Topic }o--o{ ConsultationPlan : "on plan"
     Topic }o--o{ MentorshipPlan : "on plan"
     Topic }o--o{ WebinarPlan : "on plan"
     Topic }o--o{ ClassPlan : "on plan"
 ```
 
-`ConsultantReview` is the public reputation rail and #1300 gave it companions that the diagram above omits for space: `ConsultantReviewRevision` (one append-only row per superseded version of a review's text) and the enums `ReviewTrack` (`ONE_TO_ONE` or `GROUP`), `RatingCause` (what a rater says drove a low score, shared with `AppointmentFeedback`) and `ReviewActor` (`AUTHOR` or `MODERATION`, who removed a review or its reply). Every staff act on a review or a private rating is a `ModerationAction` row, which since #1562 no longer needs a report behind it. The `ScoringSnapshot` model that #1542 added was dropped by #1566. The reference for all of them is [`docs/reviews/`](../reviews/README.md), and the column-by-column list is [`docs/reviews/06-schema-reference.md`](../reviews/06-schema-reference.md).
+`ExpertReview` is the public reputation rail and #1300 gave it companions that the diagram above omits for space: `ExpertReviewRevision` (one append-only row per superseded version of a review's text) and the enums `ReviewTrack` (`ONE_TO_ONE` or `GROUP`), `RatingCause` (what a rater says drove a low score, shared with `AppointmentFeedback`) and `ReviewActor` (`AUTHOR` or `MODERATION`, who removed a review or its reply). Every staff act on a review or a private rating is a `ModerationAction` row, which since #1562 no longer needs a report behind it. The `ScoringSnapshot` model that #1542 added was dropped by #1566. The reference for all of them is [`docs/reviews/`](../reviews/README.md), and the column-by-column list is [`docs/reviews/06-schema-reference.md`](../reviews/06-schema-reference.md).
 
 ---
 
@@ -388,7 +388,7 @@ erDiagram
         string title
         string url
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string userId
     }
@@ -396,21 +396,21 @@ erDiagram
     User ||--o{ WorkExperience : "career history"
     User ||--o{ Certification : "certifications"
     User ||--o{ Education : "education"
-    ConsultantProfile ||--o{ Achievement : "portfolio"
-    User ||--o| ConsultantProfile : "is consultant"
+    ExpertProfile ||--o{ Achievement : "portfolio"
+    User ||--o| ExpertProfile : "is consultant"
 ```
 
 ---
 
 ## 6. Service Plans
 
-Four plan types. All owned by `ConsultantProfile`, optionally also by `Organization`. Visibility controls marketplace exposure, and `archivedAt` withdraws a plan from sale without deleting the terms past bookings still resolve against.
+Four plan types. All owned by `ExpertProfile`, optionally also by `Organization`. Visibility controls marketplace exposure, and `archivedAt` withdraws a plan from sale without deleting the terms past bookings still resolve against.
 
 All four carry the same buyer-facing content shape — `subtitle`, `targetAudience`, `whatsIncluded`, `imageUrl`, `slug`, a `PlanLevel` `level`, and a polymorphic `PlanFaq` child list. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
     }
     Organization {
@@ -504,10 +504,10 @@ erDiagram
         int order
     }
 
-    ConsultantProfile ||--o{ ConsultationPlan : "offers"
-    ConsultantProfile ||--o{ MentorshipPlan : "offers"
-    ConsultantProfile ||--o{ WebinarPlan : "offers"
-    ConsultantProfile ||--o{ ClassPlan : "offers"
+    ExpertProfile ||--o{ ConsultationPlan : "offers"
+    ExpertProfile ||--o{ MentorshipPlan : "offers"
+    ExpertProfile ||--o{ WebinarPlan : "offers"
+    ExpertProfile ||--o{ ClassPlan : "offers"
     Organization ||--o{ ConsultationPlan : "owns (optional)"
     Organization ||--o{ MentorshipPlan : "owns (optional)"
     Organization ||--o{ WebinarPlan : "owns (optional)"
@@ -581,7 +581,7 @@ How consultant availability windows become booked appointment slots.
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
     }
     AvailabilityWindowWeekly {
@@ -630,8 +630,8 @@ erDiagram
         datetime transferredAt
     }
 
-    ConsultantProfile ||--o{ AvailabilityWindowWeekly : "weekly windows"
-    ConsultantProfile ||--o{ AvailabilityWindowCustom : "custom windows"
+    ExpertProfile ||--o{ AvailabilityWindowWeekly : "weekly windows"
+    ExpertProfile ||--o{ AvailabilityWindowCustom : "custom windows"
     AppointmentOccurrence ||--o| Meeting : "live session"
     Meeting ||--o{ Recording : "recordings"
 ```
@@ -928,11 +928,11 @@ erDiagram
         datetime reviewedAt
         datetime deletedAt
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
         ConsultantVerificationStatus verificationStatus
     }
-    ConsultantProfileVerification {
+    ExpertProfileVerification {
         string id
         string consultantProfileId
         ProfileVerificationStatus status
@@ -954,8 +954,8 @@ erDiagram
 
     Appointment ||--o{ AppointmentDocument : "session docs"
     AppointmentDocument ||--o{ AppointmentDocument : "threadVersions / responseToDocument"
-    ConsultantProfile ||--o{ ConsultantProfileVerification : "verification submissions"
-    ConsultantProfileVerification ||--o{ ProfileVerificationDocument : "supporting docs"
+    ExpertProfile ||--o{ ExpertProfileVerification : "verification submissions"
+    ExpertProfileVerification ||--o{ ProfileVerificationDocument : "supporting docs"
 ```
 
 ---
@@ -966,7 +966,7 @@ Co-presenters and crew with revenue shares on webinar and class plans. One `Coll
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
     }
     User {
@@ -999,8 +999,8 @@ erDiagram
 
     WebinarPlan ||--o{ Collaborator : "has collaborators"
     ClassPlan ||--o{ Collaborator : "has collaborators"
-    ConsultantProfile ||--o{ Collaborator : "collaborates on"
-    ConsultantProfile ||--o{ Collaborator : "invited"
+    ExpertProfile ||--o{ Collaborator : "collaborates on"
+    ExpertProfile ||--o{ Collaborator : "invited"
     User ||--o{ Collaborator : "ended"
 ```
 
@@ -1154,14 +1154,14 @@ Earnings lifecycle from payment → hold → payout → TDS deduction → bank t
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
         ResidencyStatus residencyStatus
         float tdsRate
         MsmeStatus msmeStatus
         PayoutArrangement payoutArrangement
     }
-    ConsultantEarnings {
+    ExpertEarnings {
         string id
         string consultantProfileId
         string paymentId
@@ -1198,7 +1198,7 @@ erDiagram
         string razorpayContactId
         string razorpayFundAccId
     }
-    ConsultantTaxInfo {
+    ExpertTaxInfo {
         string id
         string consultantProfileId
         boolean panVerified
@@ -1231,13 +1231,13 @@ erDiagram
         boolean reportedInForm26Q
     }
 
-    ConsultantProfile ||--o{ ConsultantEarnings : "earns"
-    ConsultantProfile ||--o{ Payout : "batch payouts"
-    ConsultantProfile ||--o{ PayoutAccount : "bank accounts"
-    ConsultantProfile ||--o| ConsultantTaxInfo : "tax info"
-    ConsultantProfile ||--o{ TDSRecord : "TDS records"
-    ConsultantProfile ||--o{ TdsAdjustment : "TDS reversals (refund)"
-    Payout ||--o{ ConsultantEarnings : "batches"
+    ExpertProfile ||--o{ ExpertEarnings : "earns"
+    ExpertProfile ||--o{ Payout : "batch payouts"
+    ExpertProfile ||--o{ PayoutAccount : "bank accounts"
+    ExpertProfile ||--o| ExpertTaxInfo : "tax info"
+    ExpertProfile ||--o{ TDSRecord : "TDS records"
+    ExpertProfile ||--o{ TdsAdjustment : "TDS reversals (refund)"
+    Payout ||--o{ ExpertEarnings : "batches"
     Payout ||--o{ TDSRecord : "triggers TDS"
 ```
 
@@ -1338,8 +1338,8 @@ India-statutory gaps:
 | `supportContactEmail`        | `String? @db.VarChar(255)`  | Routed via Novu when set.                                                                                                         |
 | `escalationContactEmail`     | `String? @db.VarChar(255)`  | Used by SLA-breach alerts only.                                                                                                   |
 | `invoiceNumberPrefix`        | `String?`                   | Per-org override for the human-readable invoice prefix. Null → slug-derived. Used by `lib/payments/billing/invoice-numbering.ts`. |
-| `msmeStatus`                 | `MsmeStatus @default(NONE)` | Mirrors `ConsultantProfile.msmeStatus`. Drives the 15/45-day deadline at org-payout creation.                                     |
-| `msmeWrittenAgreementOnFile` | `Boolean @default(false)`   | Mirrors `ConsultantProfile.writtenAgreementWithFamiliarise`.                                                                      |
+| `msmeStatus`                 | `MsmeStatus @default(NONE)` | Mirrors `ExpertProfile.msmeStatus`. Drives the 15/45-day deadline at org-payout creation.                                         |
+| `msmeWrittenAgreementOnFile` | `Boolean @default(false)`   | Mirrors `ExpertProfile.writtenAgreementWithFamiliarise`.                                                                          |
 
 ---
 
@@ -1861,9 +1861,11 @@ erDiagram
 
 Every enum in the schema and its values.
 
+The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover.
+
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PlatformRole`                      | CONSULTANT, CONSULTEE, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                         |
+| `PlatformRole`                      | CONSULTANT, LEARNER, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                           |
 | `OrgRole`                           | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
 | `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                        |
 | `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                       |
@@ -1930,7 +1932,7 @@ Every enum in the schema and its values.
 | `ConsultantVerificationStatus`      | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                     |
 | `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                        |
 | `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                     |
-| `DocumentUploadRole`                | CONSULTEE, CONSULTANT                                                                                                                                                      |
+| `DocumentUploadRole`                | LEARNER, CONSULTANT                                                                                                                                                        |
 | `ReferralStatus`                    | SIGNED_UP, QUALIFIED, REWARDED, EXPIRED, FRAUDULENT                                                                                                                        |
 | `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                             |
 | `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                   |

@@ -105,12 +105,12 @@ const PAY_PAGE_SELECT = {
           consultationPlan: EXPERT_FACTS,
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: EXPERT_FACTS,
+          mentorshipPlan: EXPERT_FACTS,
         },
       },
       trial: {
@@ -121,7 +121,7 @@ const PAY_PAGE_SELECT = {
           pendingPaymentUrl: true,
           paymentDueAt: true,
           subscriptionPlanId: true,
-          subscriptionPlan: EXPERT_FACTS,
+          mentorshipPlan: EXPERT_FACTS,
           learnerProfile: { select: { userId: true } },
           appointment: {
             select: {
@@ -176,8 +176,8 @@ function expertOf(row: PayPageRow) {
   const booking = row.appointment;
   return (
     booking?.consultation?.consultationPlan.consultantProfile ??
-    booking?.subscription?.subscriptionPlan.consultantProfile ??
-    booking?.trial?.subscriptionPlan.consultantProfile ??
+    booking?.mentorship?.mentorshipPlan.consultantProfile ??
+    booking?.trial?.mentorshipPlan.consultantProfile ??
     null
   );
 }
@@ -208,7 +208,11 @@ const ENDED_REQUEST = new Set<AppointmentStatus>([
 
 /** The request or trial behind the order has ended. */
 function bookingEnded(row: PayPageRow): boolean {
-  const { consultation, subscription, trial } = row.appointment ?? {};
+  const {
+    consultation,
+    mentorship: subscription,
+    trial,
+  } = row.appointment ?? {};
   if (consultation) return ENDED_REQUEST.has(consultation.status);
   if (subscription) return ENDED_REQUEST.has(subscription.status);
   return trial?.status === TrialStatus.CANCELLED;
@@ -316,7 +320,7 @@ const NEVER_CONFIRMED = new Set<AppointmentStatus>([
 
 /** A 1:1 or subscription booking that ended without ever confirming; a capture on it is refunded. */
 function neverConfirmed(row: PayPageRow): boolean {
-  const { consultation, subscription } = row.appointment ?? {};
+  const { consultation, mentorship: subscription } = row.appointment ?? {};
   const status = consultation?.status ?? subscription?.status;
   return status !== undefined && NEVER_CONFIRMED.has(status);
 }
@@ -369,7 +373,7 @@ export async function resolvePayPage(
     // Another rail keeps its hosted link, exactly as before this page existed.
     const hosted =
       row.appointment?.consultation?.pendingPaymentUrl ??
-      row.appointment?.subscription?.pendingPaymentUrl;
+      row.appointment?.mentorship?.pendingPaymentUrl;
     return hosted && /^https?:\/\//.test(hosted)
       ? { kind: "redirect", href: hosted }
       : unpayable(row);

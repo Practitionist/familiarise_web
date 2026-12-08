@@ -58,8 +58,8 @@ const personalOneToOne = (
       },
     },
     {
-      subscription: {
-        subscriptionPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+      mentorship: {
+        mentorshipPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
       },
     },
   ],
@@ -71,7 +71,7 @@ async function readRescheduleReplies(consultantProfileId: string, now: Date) {
       // Propose → accept or decline is the whole flow; the only open status.
       status: "PENDING_REVIEW",
       ...answerableBy(now),
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       appointment: personalOneToOne(consultantProfileId),
     },
     orderBy: { createdAt: "asc" },
@@ -162,7 +162,7 @@ export async function readConsultantNeedsYou(
   const documentsAwaitingReview = await prisma.appointmentDocument.count({
     where: {
       deletedAt: null,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
       appointment: personalOneToOne(consultantProfileId),
     },
@@ -192,7 +192,7 @@ const deliveredBy = (
 ): Prisma.AppointmentWhereInput => ({
   OR: [
     { consultation: { consultationPlan: { consultantProfileId } } },
-    { subscription: { subscriptionPlan: { consultantProfileId } } },
+    { mentorship: { mentorshipPlan: { consultantProfileId } } },
     { webinar: { webinarPlan: { consultantProfileId } } },
     { class: { classPlan: { consultantProfileId } } },
   ],

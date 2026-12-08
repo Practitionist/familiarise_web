@@ -93,7 +93,7 @@ const consultantRail = (
   refundableSource,
   cas: async (id, from, pin, next, terminal) =>
     (
-      await db.consultantEarnings.updateMany({
+      await db.expertEarnings.updateMany({
         where: { id, status: from, refundedShareAmount: pin },
         data: {
           refundedShareAmount: next,
@@ -102,7 +102,7 @@ const consultantRail = (
       })
     ).count,
   read: async (id) => {
-    const r = await db.consultantEarnings.findUnique({
+    const r = await db.expertEarnings.findUnique({
       where: { id },
       select: { status: true, refundedShareAmount: true },
     });

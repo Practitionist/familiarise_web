@@ -80,7 +80,7 @@ export const TRIAL_CREATED_INCLUDE = {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  subscriptionPlan: true,
+  mentorshipPlan: true,
 } satisfies Prisma.TrialInclude;
 
 export interface BookTrialArgs {
@@ -163,7 +163,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     tx,
     appointment.id,
     [
-      { userId: args.consulteeUserId, role: "CONSULTEE" },
+      { userId: args.consulteeUserId, role: "LEARNER" },
       { userId: args.consultantUserId, role: "CONSULTANT" },
     ],
     {

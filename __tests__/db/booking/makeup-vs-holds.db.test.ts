@@ -213,7 +213,7 @@ describe("make-up × the attendee's free leave", () => {
       data: {
         appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
       },

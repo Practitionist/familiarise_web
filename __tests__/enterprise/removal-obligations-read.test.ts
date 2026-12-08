@@ -25,7 +25,7 @@ const member: GuardedMembership = {
   consultantProfileId: null,
 };
 
-// Counts 1 only for a live CONSULTEE seat stamped with this org.
+// Counts 1 only for a live LEARNER seat stamped with this org.
 const occurrenceCount = jest.fn(async ({ where }) => {
   const seat = where.appointment?.participants?.some;
   return seat?.organizationId === "org-wipro" &&
@@ -40,7 +40,7 @@ const tx = {
   appointmentOccurrence: { count: occurrenceCount },
   programAssignment: zero,
   overageEvent: zero,
-  consultantEarnings: zero,
+  expertEarnings: zero,
   refund: zero,
   dispute: zero,
   membership: zero,

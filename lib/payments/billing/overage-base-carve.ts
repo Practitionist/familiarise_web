@@ -86,7 +86,7 @@ export async function releaseOverageHeldParentEarnings(
     },
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: overageHeld,
       select: { id: true },
     })
@@ -142,7 +142,7 @@ export async function holdParentEarningsForMemberOverage(
     ],
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: holdable,
       select: { id: true },
     })
@@ -185,7 +185,7 @@ export async function lockHeldOverageEarnings(
 ): Promise<void> {
   const held = { status: EarningStatus.HELD };
   if (consultantIds.length > 0) {
-    await tx.consultantEarnings.updateMany({
+    await tx.expertEarnings.updateMany({
       where: { id: { in: consultantIds }, ...held },
       data: held,
     });

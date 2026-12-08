@@ -228,13 +228,13 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
-  const rawSub = rawAppt?.subscription ?? undefined;
+  const rawSub = rawAppt?.mentorship ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
   const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
   const subscriptionPlanId =
-    rawSub?.subscriptionPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
+    rawSub?.mentorshipPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
   const subscriptionId = rawSub?.id ?? null;
 
   const canRenewSubscription =

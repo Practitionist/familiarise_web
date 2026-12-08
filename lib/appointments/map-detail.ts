@@ -60,21 +60,20 @@ function eventOf(appointment: TDetailAppointment): {
   collaborators: AppointmentVM["collaborators"];
 } {
   const consultation = appointment.consultation;
-  const subscription = appointment.subscription;
+  const subscription = appointment.mentorship;
   const webinar = appointment.webinar;
   const cls = appointment.class;
   const trial = appointment.trial;
 
   if (trial) {
     return {
-      title: trial.subscriptionPlan?.title ?? "Trial",
+      title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
       consultant: person(
-        trial.subscriptionPlan?.consultantProfile?.user,
+        trial.mentorshipPlan?.consultantProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        trial.subscriptionPlan?.consultantProfile?.id ?? null,
+      consultantProfileId: trial.mentorshipPlan?.consultantProfile?.id ?? null,
       consultee: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
@@ -97,14 +96,14 @@ function eventOf(appointment: TDetailAppointment): {
   }
   if (subscription) {
     return {
-      title: subscription.subscriptionPlan?.title ?? "Subscription",
+      title: subscription.mentorshipPlan?.title ?? "Subscription",
       status: normalizeStatus(subscription.status?.toString()),
       consultant: person(
-        subscription.subscriptionPlan?.consultantProfile?.user,
+        subscription.mentorshipPlan?.consultantProfile?.user,
         "Unknown Consultant",
       ),
       consultantProfileId:
-        subscription.subscriptionPlan?.consultantProfile?.id ?? null,
+        subscription.mentorshipPlan?.consultantProfile?.id ?? null,
       consultee: person(subscription.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -206,7 +205,7 @@ export function mapAppointmentDetail(
     role === "consultee" && group
       ? appointment.participants.find(
           (p) =>
-            p.role === "CONSULTEE" &&
+            p.role === "LEARNER" &&
             (detail.rosterVisible ? p.userId === viewerUserId : true),
         )
       : undefined;
@@ -224,7 +223,7 @@ export function mapAppointmentDetail(
       kind: appointment.trial ? "TRIAL" : appointment.appointmentType,
       source:
         appointment.consultation?.bookingSource ??
-        appointment.subscription?.bookingSource ??
+        appointment.mentorship?.bookingSource ??
         null,
       seatStatus: ownSeat?.status ?? null,
     },
@@ -256,8 +255,8 @@ export function mapAppointmentDetail(
       : null,
     meta: appointment.trial
       ? trialMeta(
-          appointment.trial.subscriptionPlan?.trialPricePaise ?? null,
-          appointment.trial.subscriptionPlan?.trialDurationMinutes ?? null,
+          appointment.trial.mentorshipPlan?.trialPricePaise ?? null,
+          appointment.trial.mentorshipPlan?.trialDurationMinutes ?? null,
         )
       : null,
     organizationId: appointment.organizationId ?? null,
@@ -269,10 +268,10 @@ export function mapAppointmentDetail(
     payDeadline: pendingDeadline ?? null,
     payLapsed: paymentsLapsed(appointment.payment),
     parkedSessions: holdFacts.parkedSessions,
-    planEnded: planEndedOf(appointment.subscription, now),
+    planEnded: planEndedOf(appointment.mentorship, now),
     bookingSource:
       appointment.consultation?.bookingSource ??
-      appointment.subscription?.bookingSource ??
+      appointment.mentorship?.bookingSource ??
       null,
     // A seat's held order is the learner's own; a host never pays one.
     pendingPaymentId:

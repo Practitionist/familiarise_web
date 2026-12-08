@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
     // Capability, not PlatformRole (#org-appts): anyone who OWNS a consultantProfile
-    // (incl. an org EXPERT whose marketplace identity is CONSULTEE) may control
+    // (incl. an org EXPERT whose marketplace identity is LEARNER) may control
     // their own recordings — the per-appointment ownership check below is the
     // real authz. ADMIN/STAFF are handled by that check too.
     if (!session.user.consultantProfileId) return fileApiError("FORBIDDEN");
@@ -88,9 +88,9 @@ export async function POST(req: NextRequest) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -116,21 +116,21 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
 
     const normalizedMeeting =
       meeting.occurrence?.appointment?.trial &&
-      !meeting.occurrence.appointment.subscription
+      !meeting.occurrence.appointment.mentorship
         ? {
             ...meeting,
             occurrence: {
               ...meeting.occurrence,
               appointment: {
                 ...meeting.occurrence.appointment,
-                subscription: meeting.occurrence.appointment.trial,
+                mentorship: meeting.occurrence.appointment.trial,
               },
             },
           }

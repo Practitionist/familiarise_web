@@ -116,7 +116,7 @@ const subscriptionBase = {
   schedulingTimezone: "Asia/Kolkata",
   sessionsTotal: 24,
   sessionsRefunded: 0,
-  subscriptionPlan,
+  mentorshipPlan: subscriptionPlan,
   requestedBy: profile("ce-2", "Rahul Sen"),
 };
 
@@ -194,7 +194,7 @@ const awaitingTrial = {
   requestedAt: hoursAgo(10),
   paymentDueAt: hoursAhead(20),
   learnerProfile: profile("ce-3", "Meera Iyer"),
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: "plan-s",
     title: "Weekly coaching",
     trialDurationMinutes: 30,
@@ -309,7 +309,7 @@ export function serveInboxFixture(prisma: {
  * the proposal open (who asked, and whether they named times, vary by case).
  */
 export function movingConsultation(
-  initiatorRole: "CONSULTEE" | "CONSULTANT",
+  initiatorRole: "LEARNER" | "CONSULTANT",
   withTimes: boolean,
 ) {
   const appointment = wrapper("a-m", {

@@ -149,7 +149,7 @@ export async function GET(
           id: true,
           updatedAt: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               pricePaise: true,
@@ -210,8 +210,8 @@ export async function GET(
               consultation: {
                 select: { consultationPlan: planInclude },
               },
-              subscription: {
-                select: { subscriptionPlan: planInclude },
+              mentorship: {
+                select: { mentorshipPlan: planInclude },
               },
               webinar: {
                 select: { webinarPlan: planInclude },
@@ -239,7 +239,7 @@ export async function GET(
           updatedAt: true,
           paymentDueAt: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               trialPricePaise: true,
@@ -331,16 +331,15 @@ export async function GET(
           id: subscription.id,
           appointmentId: subscription.appointment?.id ?? null,
           type: "subscription" as const,
-          title: subscription.subscriptionPlan?.title || "Subscription",
+          title: subscription.mentorshipPlan?.title || "Subscription",
           consultantName:
-            subscription.subscriptionPlan?.consultantProfile?.user?.name ||
+            subscription.mentorshipPlan?.consultantProfile?.user?.name ||
             "Consultant",
           amountPaise:
             frozen?.amountPaise ??
-            (subscription.subscriptionPlan?.pricePaise || 0),
+            (subscription.mentorshipPlan?.pricePaise || 0),
           currency:
-            (frozen?.currency ??
-              subscription.subscriptionPlan?.priceCurrency) ||
+            (frozen?.currency ?? subscription.mentorshipPlan?.priceCurrency) ||
             "INR",
           paymentUrl:
             payLinkHref({
@@ -368,16 +367,14 @@ export async function GET(
           id: trial.id,
           appointmentId: trial.appointment?.id ?? null,
           type: "trial" as const,
-          title: `${trial.subscriptionPlan?.title ?? "Trial"} — trial`,
+          title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.subscriptionPlan?.consultantProfile?.user?.name ||
-            "Consultant",
+            trial.mentorshipPlan?.consultantProfile?.user?.name || "Consultant",
           amountPaise:
             frozen?.amountPaise ??
-            Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
+            Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
           currency:
-            (frozen?.currency ?? trial.subscriptionPlan?.priceCurrency) ||
-            "INR",
+            (frozen?.currency ?? trial.mentorshipPlan?.priceCurrency) || "INR",
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -393,13 +390,13 @@ export async function GET(
       const apt = payment.appointment;
       const planTitle =
         apt?.consultation?.consultationPlan?.title ??
-        apt?.subscription?.subscriptionPlan?.title ??
+        apt?.mentorship?.mentorshipPlan?.title ??
         apt?.webinar?.webinarPlan?.title ??
         apt?.class?.classPlan?.title ??
         "Payment";
       const consultantName =
         apt?.consultation?.consultationPlan?.consultantProfile?.user?.name ??
-        apt?.subscription?.subscriptionPlan?.consultantProfile?.user?.name ??
+        apt?.mentorship?.mentorshipPlan?.consultantProfile?.user?.name ??
         apt?.webinar?.webinarPlan?.consultantProfile?.user?.name ??
         apt?.class?.classPlan?.consultantProfile?.user?.name ??
         "Consultant";

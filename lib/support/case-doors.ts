@@ -30,7 +30,7 @@ async function heldPaiseOf(
   hold: { consultantEarningIds: string[]; orgEarningIds: string[] },
 ): Promise<number> {
   const consultant = hold.consultantEarningIds.length
-    ? await tx.consultantEarnings.findMany({
+    ? await tx.expertEarnings.findMany({
         where: { id: { in: hold.consultantEarningIds } },
         select: { consultantSharePaise: true, refundedShareAmount: true },
       })

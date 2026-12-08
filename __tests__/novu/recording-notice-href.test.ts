@@ -61,7 +61,7 @@ describe("B2C recording notice deep link", () => {
 
   it("sends an attendee to their learner side", () => {
     expect(
-      landing({ role: "CONSULTEE", learnerProfileId: "ce-2" }, ATTENDEE),
+      landing({ role: "LEARNER", learnerProfileId: "ce-2" }, ATTENDEE),
     ).toBe(`/dashboard/consultee/ce-2/appointments/${APPOINTMENT}/recordings`);
   });
 

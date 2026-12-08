@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
-    consultantProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
+    expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     classPlan: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -205,7 +205,7 @@ beforeEach(() => {
   transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
     callback(mockTx),
   );
-  db.consultantProfile.findFirst.mockResolvedValue({
+  db.expertProfile.findFirst.mockResolvedValue({
     id: "cp-1",
     userId: "user-1",
     user: { timezone: "Asia/Kolkata" },
@@ -407,7 +407,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
 
   it("reads the profile, org slugs and reviews the user still has", async () => {
     const db = {
-      consultantProfile: {
+      expertProfile: {
         findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }),
       },
       membership: {
@@ -415,7 +415,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
           .fn()
           .mockResolvedValue([{ organization: { slug: "acme" } }]),
       },
-      consultantReview: { count: jest.fn().mockResolvedValue(2) },
+      expertReview: { count: jest.fn().mockResolvedValue(2) },
     };
 
     expect(await readPublicFootprint(db as never, "user-1")).toEqual({
@@ -474,8 +474,6 @@ describe("writes whose handlers need a whole checkout to run", () => {
   it.each([
     "app/api/bookings/webinars/crud-with-plan/route.ts",
     "app/api/bookings/classes/[classId]/route.ts",
-    "app/api/plans/classes/route.ts",
-    "app/api/plans/webinars/route.ts",
     "app/api/organizations/[orgId]/catalog/route.ts",
     "lib/storage/image-upload.ts",
     "lib/collaborators/service.ts",

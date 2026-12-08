@@ -91,7 +91,7 @@ jest.mock("../../lib/prisma", () => {
           "removedByUserId" in args.where ? marks.count : 0,
         ),
       },
-      consultantProfile: { findFirst: jest.fn(async () => null) },
+      expertProfile: { findFirst: jest.fn(async () => null) },
       $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
     },
   };

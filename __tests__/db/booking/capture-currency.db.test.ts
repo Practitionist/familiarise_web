@@ -59,7 +59,7 @@ async function heldSeatCapturedIn(currency: string) {
     paymentStartedAt: new Date(Date.now() - MIN),
   });
   seatedOn.push(seat.appointmentId);
-  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  sessionUser.current = { id: seat.buyer.userId, role: "LEARNER" };
   const captured = gatewayOrders.get(seat.order.paymentIntent);
   if (!captured) throw new Error("no gateway payment for the seat");
   Object.assign(captured, { currency, fee: 1180, tax: 180 });

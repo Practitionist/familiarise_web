@@ -6,7 +6,7 @@ jest.mock("../../lib/prisma", () => ({
     supportCase: { findUnique: jest.fn() },
     membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn() },
-    consultantProfile: { findMany: jest.fn() },
+    expertProfile: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
   },
 }));
@@ -20,7 +20,7 @@ const db = prisma as unknown as {
   supportCase: { findUnique: jest.Mock };
   membership: { findUnique: jest.Mock; findMany: jest.Mock };
   appointment: { findMany: jest.Mock };
-  consultantProfile: { findMany: jest.Mock };
+  expertProfile: { findMany: jest.Mock };
   user: { findMany: jest.Mock };
 };
 
@@ -72,7 +72,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   db.supportCase.findUnique.mockResolvedValue(orgFiled);
   db.appointment.findMany.mockResolvedValue([]);
-  db.consultantProfile.findMany.mockResolvedValue([]);
+  db.expertProfile.findMany.mockResolvedValue([]);
   db.membership.findUnique.mockImplementation(
     async ({
       where,
@@ -116,7 +116,7 @@ describe("reading an organization-filed case", () => {
         id: "appt-1",
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           webinarPlan: {
             consultantProfileId: null,
@@ -127,7 +127,7 @@ describe("reading an organization-filed case", () => {
         payment: [],
       },
     ]);
-    db.consultantProfile.findMany.mockResolvedValue([
+    db.expertProfile.findMany.mockResolvedValue([
       { id: "presenter-profile", user: { id: "presenter-user" } },
     ]);
     const view = await readSupportCaseForViewer("case-1", {
@@ -165,7 +165,7 @@ describe("reading an organization-filed case", () => {
   it("lists the case for its subject while reporting no correspondence right", async () => {
     const access = await visibleCaseAccess({
       userId: "member",
-      role: "CONSULTEE",
+      role: "LEARNER",
     });
     expect(access.where.OR).toContainEqual({
       requesterUserId: "member",
@@ -182,7 +182,7 @@ describe("evidence parties", () => {
         id: "appt-1",
         participants: [{ userId: "consultant-user" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           webinarPlan: {
             consultantProfileId: "host-profile",
@@ -193,7 +193,7 @@ describe("evidence parties", () => {
         payment: [],
       },
     ]);
-    db.consultantProfile.findMany.mockResolvedValue([
+    db.expertProfile.findMany.mockResolvedValue([
       { id: "host-profile", user: { id: "host-user" } },
       { id: "presenter-profile", user: { id: "presenter-user" } },
     ]);

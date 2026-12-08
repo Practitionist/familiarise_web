@@ -4,7 +4,7 @@ import {
 } from "@/lib/labels/personal-dashboard";
 
 const base: DashboardFacetInput = {
-  role: "CONSULTEE",
+  role: "LEARNER",
   memberships: [],
 };
 

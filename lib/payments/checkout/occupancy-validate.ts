@@ -147,7 +147,7 @@ export async function validateSlotAvailability(
       resolvedProfileId ??
       (consultantUserId
         ? (
-            await tx.consultantProfile?.findFirst({
+            await tx.expertProfile?.findFirst({
               // The named row got its deletedAt check above; this fallback
               // runs when there is no named row, so it carries its own.
               where: { userId: consultantUserId, deletedAt: null },
@@ -192,7 +192,7 @@ export async function validateSlotAvailability(
     }
   } else if (!resolvedProfileId && consultantUserId) {
     resolvedProfileId = (
-      await tx.consultantProfile?.findFirst({
+      await tx.expertProfile?.findFirst({
         where: { userId: consultantUserId, deletedAt: null },
         select: { id: true },
       })
@@ -397,7 +397,7 @@ export async function consulteeHasOverlappingSession(
 ): Promise<boolean> {
   // An expert buying from another expert is busy on their own calendar too:
   // their hosted sessions and ACCEPTED co-host seats, not only their seats.
-  const buyerProfile = await tx.consultantProfile.findUnique({
+  const buyerProfile = await tx.expertProfile.findUnique({
     where: { userId: window.userId },
     select: { id: true },
   });

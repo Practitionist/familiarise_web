@@ -84,7 +84,7 @@ it.each(["ADMIN", "STAFF"])(
   },
 );
 
-it.each(["CONSULTANT", "CONSULTEE", undefined])(
+it.each(["CONSULTANT", "LEARNER", undefined])(
   "refuses role %s with 403 FORBIDDEN and writes nothing",
   async (role) => {
     mockRequireApiAuth.mockResolvedValue({

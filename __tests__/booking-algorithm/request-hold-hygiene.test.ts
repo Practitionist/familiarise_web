@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -123,7 +123,7 @@ const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
   select?.id === true && Object.keys(select).length === 1;
 
 // Source-text pin (same style as approval-path-correctness.test.ts): the RFA
-// route must acquire the CONSULTEE lock before the slot atoms — direct
+// route must acquire the LEARNER lock before the slot atoms — direct
 // checkout uses consultee → atoms, and the reverse order here would be a
 // classic ABBA deadlock against it (audit B8a).
 const rfaRoute = readFileSync(

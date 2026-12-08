@@ -150,7 +150,7 @@ and the plan's otherwise, which is what `effectiveMaxParticipants` in
 checkout gates, the explore pages, the planner cards, the participants screen —
 reads from that module, so there is one answer to "is this event full".
 
-A seat is a live `AppointmentParticipant` row with the `CONSULTEE` role, whether
+A seat is a live `AppointmentParticipant` row with the `LEARNER` role, whether
 or not its payment has settled: a `HELD` seat holds its place for the checkout
 window, and an abandoned checkout releases it when
 `scripts/payments/cleanup-abandoned-payments.ts` flips the row to `CANCELLED`

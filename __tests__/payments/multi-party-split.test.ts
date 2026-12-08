@@ -199,7 +199,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
   const createdOrgRows: MockOrgEarningRow[] = [];
 
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(
         async ({ data }: { data: Omit<MockEarningRow, "id"> }) => {
@@ -591,7 +591,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       await import("@/lib/payments/payouts/earnings-service");
 
     const zeroTx = {
-      consultantEarnings: { findMany: jest.fn(async () => []) },
+      expertEarnings: { findMany: jest.fn(async () => []) },
       organizationEarnings: { count: jest.fn(async () => 1) },
     } as never;
 
@@ -599,7 +599,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
 
     const partialUpdate = jest.fn(async () => ({ count: 1 }));
     const partialTx = {
-      consultantEarnings: { findMany: jest.fn(async () => []) },
+      expertEarnings: { findMany: jest.fn(async () => []) },
       organizationEarnings: {
         count: jest.fn(async () => 1),
         findMany: jest.fn(async () => [

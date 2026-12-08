@@ -265,7 +265,7 @@ async function classifyOpenOrders(
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
     case "SUBSCRIPTION":
-      planScope = { subscription: { subscriptionPlanId: params.planId } };
+      planScope = { mentorship: { subscriptionPlanId: params.planId } };
       break;
     case "WEBINAR":
       planScope = params.eventId ? { webinarId: params.eventId } : null;
@@ -310,7 +310,7 @@ async function classifyOpenOrders(
             // single bookable window so a pathological row cannot widen the read.
             take: 48,
           },
-          subscription: {
+          mentorship: {
             select: {
               schedulingPeriodStartsAt: true,
               schedulingPeriodEndsAt: true,
@@ -319,7 +319,7 @@ async function classifyOpenOrders(
             },
           },
           participants: {
-            where: { userId: params.userId, role: "CONSULTEE" },
+            where: { userId: params.userId, role: "LEARNER" },
             select: { status: true },
           },
         },
@@ -385,7 +385,7 @@ async function classifyOpenOrders(
       // Subscription windows ride the SAME slot rows as consultations when
       // direct-slot booked, or live on `appointment.subscription` when minted
       // as a scheduling-period placeholder (which has no occurrences yet).
-      const subRow = appt?.subscription;
+      const subRow = appt?.mentorship;
       const rowPeriod =
         slotRunWindow(appt?.occurrences) ??
         (subRow?.schedulingPeriodStartsAt && subRow?.schedulingPeriodEndsAt
@@ -489,7 +489,7 @@ export async function releaseSupersededHolds(params: {
         webinarId: true,
         classId: true,
         consultation: { select: { id: true } },
-        subscription: { select: { id: true } },
+        mentorship: { select: { id: true } },
       },
     });
 
@@ -540,9 +540,9 @@ export async function releaseSupersededHolds(params: {
             },
           });
         }
-        if (appointment.subscription) {
+        if (appointment.mentorship) {
           await transitionSubscriptionRequest(tx, {
-            where: { id: appointment.subscription.id },
+            where: { id: appointment.mentorship.id },
             to: "CANCELLED",
             fromIn: ["PENDING"],
             actorUserId: params.userId,

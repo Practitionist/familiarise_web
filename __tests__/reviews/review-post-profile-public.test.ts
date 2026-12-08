@@ -11,7 +11,7 @@ import { NextRequest } from "next/server";
 
 const mockCreate = jest.fn();
 const tx = {
-  consultantReview: { findMany: jest.fn(async () => []), create: mockCreate },
+  expertReview: { findMany: jest.fn(async () => []), create: mockCreate },
 };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,

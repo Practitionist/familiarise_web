@@ -133,7 +133,7 @@ function attendeeSeat(
   return {
     AND: [
       liveParticipant(),
-      { role: "CONSULTEE" },
+      { role: "LEARNER" },
       { userId: { notIn: hostSideUserIds } },
     ],
   };
@@ -146,7 +146,7 @@ const ACCEPTED_COLLABORATORS = {
 
 type MenteesDb = Pick<
   Tx,
-  "consultantProfile" | "consultation" | "mentorship" | "trial" | "appointment"
+  "expertProfile" | "consultation" | "mentorship" | "trial" | "appointment"
 >;
 
 /**
@@ -164,7 +164,7 @@ export async function recomputeMenteesHelped(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       userId: true,
@@ -211,7 +211,7 @@ export async function recomputeMenteesHelped(
       }),
       db.mentorship.findMany({
         where: {
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
@@ -259,7 +259,7 @@ export async function recomputeMenteesHelped(
   });
 
   if (total !== profile.totalMenteesHelped) {
-    await db.consultantProfile.update({
+    await db.expertProfile.update({
       where: { id: consultantProfileId },
       data: { totalMenteesHelped: total },
     });

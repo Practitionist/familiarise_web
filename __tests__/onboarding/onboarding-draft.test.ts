@@ -179,7 +179,7 @@ describe("prepareDraftForPersist", () => {
 describe("saveOnboardingDraftAction", () => {
   beforeEach(() => {
     mockGetSession.mockResolvedValue({
-      user: { id: USER_ID, role: "CONSULTEE", onboardingCompleted: false },
+      user: { id: USER_ID, role: "LEARNER", onboardingCompleted: false },
     });
     mockUpdateMany.mockReset().mockResolvedValue({ count: 1 });
     mockCreate.mockReset().mockResolvedValue({});
@@ -311,7 +311,7 @@ describe("saveOnboardingDraftAction", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: USER_ID,
-        role: "CONSULTEE",
+        role: "LEARNER",
         onboardingCompleted: true,
         consultantProfileId: null,
       },
@@ -483,7 +483,7 @@ function validInput(
   overrides: Partial<Record<string, unknown>> = {},
 ): Record<string, unknown> {
   return {
-    role: "CONSULTEE",
+    role: "LEARNER",
     currentStep: 1,
     payload: { name: "Ada", termsAccepted: false },
     baseVersion: 0,
@@ -724,6 +724,15 @@ describe("payload generation marker", () => {
         },
       },
     });
+  });
+
+  it("quarantines a payload saved before the learner role value", () => {
+    expect(
+      readStoredDraftPayload({
+        role: "CONSULTEE",
+        [ONBOARDING_DRAFT_VERSION_KEY]: 1,
+      }),
+    ).toEqual({ payload: {}, reason: "VERSION" });
   });
 
   it("round-trips a payload it wrote itself", () => {

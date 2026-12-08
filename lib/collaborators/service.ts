@@ -221,7 +221,7 @@ async function readStanding(
   db: PrismaLike,
   consultantProfileId: string,
 ): Promise<Standing> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       deletedAt: true,
@@ -263,7 +263,7 @@ async function assertHoldsNoSeat(
   const seat = await db.appointmentParticipant.findFirst({
     where: {
       ...liveParticipant(userId),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { id: true },

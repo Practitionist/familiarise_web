@@ -497,7 +497,7 @@ async function seedLearnPro(
   for (let idx = 0; idx < agencyConsultants.length; idx++) {
     const user = agencyConsultants[idx];
     if (!user.consultantProfile) continue;
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: user.consultantProfile.id },
       data: {
         residencyStatus: ResidencyStatus.RESIDENT,
@@ -957,7 +957,7 @@ async function reconcileSeededIsIndependent(): Promise<void> {
 
   if (ids.length === 0) return;
 
-  const { count } = await prisma.consultantProfile.updateMany({
+  const { count } = await prisma.expertProfile.updateMany({
     where: { id: { in: ids }, isIndependent: true },
     data: { isIndependent: false },
   });

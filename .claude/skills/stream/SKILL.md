@@ -70,7 +70,7 @@ mcp__streamio__app_get_rate_limits   {}
    - Consultee-to-consultee peer DMs are prohibited (`canDirectMessage` in `lib/stream/dm-eligibility.ts`).
 2. **Paid / Confirmed Gate (`DM_ELIGIBLE_STATUSES = ["APPROVED", "COMPLETED"]`)**:
    - Confirmed webinar/class enrollments (`OPENABLE_EVENT_STATUSES`) provision both the group `team` channel (`webinar-<id>` / `class-<id>`) and a 1:1 personal DM with the host, preserving `ACCEPTED` collaborators in `syncUserEventChannels`.
-   - Event channel and call members = plan owner + `ACCEPTED` collaborators + `CONSULTEE` seats matching `paidParticipant()`. Every roster writer reads it (`ensureChannelsForAppointment`, `getEventData`, `loadEventChannelData`, `isEventParticipant`); never build a roster from `SUCCEEDED` payments, which outlive a leave, removal or refund (`docs/decisions/2026-11-14-event-membership-follows-seats.md`).
+   - Event channel and call members = plan owner + `ACCEPTED` collaborators + `LEARNER` seats matching `paidParticipant()`. Every roster writer reads it (`ensureChannelsForAppointment`, `getEventData`, `loadEventChannelData`, `isEventParticipant`); never build a roster from `SUCCEEDED` payments, which outlive a leave, removal or refund (`docs/decisions/2026-11-14-event-membership-follows-seats.md`).
 3. **A Free Trial (`TRIAL`) Never Grants Chat**:
    - No provisioning: `ensureChannelsForAppointment` (`lib/payments/webhooks/ensure-channels.ts`, not `handlers.ts`) stamps and returns `skipped: "trial_chat_blocked"`.
    - No DM: `canDirectMessage` / `pairBookingContexts` exclude consultations and subscriptions whose appointment is a `TRIAL` or whose client seat is `REFUNDED` (`excludeNonDmDirectBooking`).
