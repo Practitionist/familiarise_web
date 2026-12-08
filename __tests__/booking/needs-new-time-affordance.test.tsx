@@ -160,7 +160,7 @@ describe("newTimeDoor", () => {
       newTimeDoor({
         consultantId: "ca-expert",
         status: "APPROVED",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
       }).href,
     ).toBe(
       "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=subscription",
@@ -183,7 +183,7 @@ describe("consultee overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
   });
 

@@ -4,7 +4,7 @@ import type { PrismaLike } from "@/lib/prisma";
 /**
  * Outbound webhook delivery worker.
  *
- * Drains `OutboundWebhookDelivery` rows whose status is PENDING (first
+ * Drains `WebhookOutbox` rows whose status is PENDING (first
  * attempt) or RETRY (any subsequent attempt whose `nextRetryAt` is now
  * or earlier). One worker tick:
  *
@@ -33,14 +33,12 @@ import type { PrismaLike } from "@/lib/prisma";
  * still verify the last attempt's signature even when the worker has
  * been catching up.
  *
- * Why fire-and-forget instead of a proper queue (SQS / RabbitMQ)
- * --------------------------------------------------------------
- * The project runs on Netlify primary / Vercel fallback — neither
- * vendor offers a first-class queue without an extra paid tier. The
- * delivery table IS the queue: an indexed (status, nextRetryAt) walk
- * is plenty for the volume (<10k orgs × low single-digit webhook RPS).
- * When the volume justifies SQS, the swap-in is a single function:
- * everything else stays.
+ * Why the delivery table is the queue (no broker)
+ * ------------------------------------------------
+ * The delivery table IS the queue: an indexed (status, nextRetryAt) walk
+ * is plenty for the volume, and a broker would still need this outbox
+ * (docs/decisions/2026-12-08-no-message-broker.md). Revisit only on that
+ * record's triggers.
  */
 
 import { randomInt } from "node:crypto";
@@ -136,7 +134,7 @@ const IN_FLIGHT_STALE_MS = 10 * 60 * 1000;
 function dueDeliveryWhere(
   now: Date,
   inFlightStaleBefore: Date,
-): Prisma.OutboundWebhookDeliveryWhereInput {
+): Prisma.WebhookOutboxWhereInput {
   return {
     OR: [
       { status: "PENDING" },
@@ -153,7 +151,7 @@ export async function hasOutboundWebhookWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const row = await db.outboundWebhookDelivery.findFirst({
+  const row = await db.webhookOutbox.findFirst({
     where: dueDeliveryWhere(now, new Date(now.getTime() - IN_FLIGHT_STALE_MS)),
     select: { id: true },
   });
@@ -271,7 +269,7 @@ async function recordSucceededDelivery(args: {
   attemptNumber: number;
   nowDate: Date;
 }): Promise<void> {
-  await args.prisma.outboundWebhookDelivery.updateMany({
+  await args.prisma.webhookOutbox.updateMany({
     where: { id: args.row.id, status: "IN_FLIGHT" },
     data: {
       status: "SUCCESS",
@@ -335,7 +333,7 @@ async function recordRetryOrTerminalFailure(args: {
     httpStatusCode !== 429;
 
   if (isPermanentClientError) {
-    await prisma.outboundWebhookDelivery.updateMany({
+    await prisma.webhookOutbox.updateMany({
       where: { id: row.id, status: "IN_FLIGHT" },
       data: {
         status: "FAILED",
@@ -373,7 +371,7 @@ async function recordRetryOrTerminalFailure(args: {
       networkError ??
       `Exhausted retries; last status ${httpStatusCode ?? "n/a"}`;
     const resolvedStatus = httpStatusCode ?? null;
-    await prisma.outboundWebhookDelivery.updateMany({
+    await prisma.webhookOutbox.updateMany({
       where: { id: row.id, status: "IN_FLIGHT" },
       data: {
         status: "DEAD_LETTER",
@@ -419,7 +417,7 @@ async function recordRetryOrTerminalFailure(args: {
     BACKOFF_MS[Math.min(attemptNumber, BACKOFF_MS.length - 1)];
   const jitter = args.hasCustomClock ? 1 : 0.85 + randomInt(0, 3001) / 10_000;
   const backoff = Math.round(baseBackoff * jitter);
-  await prisma.outboundWebhookDelivery.updateMany({
+  await prisma.webhookOutbox.updateMany({
     where: { id: row.id, status: "IN_FLIGHT" },
     data: {
       status: "RETRY",
@@ -466,7 +464,7 @@ export async function runDispatchTick(params: {
 
   const nowDate = new Date(now());
   const inFlightStaleBefore = new Date(now() - IN_FLIGHT_STALE_MS);
-  const dueRows = await prisma.outboundWebhookDelivery.findMany({
+  const dueRows = await prisma.webhookOutbox.findMany({
     where: dueDeliveryWhere(nowDate, inFlightStaleBefore),
     orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }],
     take: batchLimit,
@@ -488,7 +486,7 @@ export async function runDispatchTick(params: {
   async function processOneDelivery(row: DeliveryRow): Promise<void> {
     result.scanned += 1;
     if (row.endpoint.status !== "ACTIVE") {
-      await prisma.outboundWebhookDelivery.updateMany({
+      await prisma.webhookOutbox.updateMany({
         where: {
           id: row.id,
           status: row.status,
@@ -506,7 +504,7 @@ export async function runDispatchTick(params: {
     }
 
     const nowMs = now();
-    const claim = await prisma.outboundWebhookDelivery.updateMany({
+    const claim = await prisma.webhookOutbox.updateMany({
       where: {
         id: row.id,
         status: row.status,

@@ -97,7 +97,7 @@ const NO_CAPTURED_WRAPPER = {
     { appointment: null },
     { appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } } },
   ],
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 interface AbandonTarget {
   appointmentId: string;
@@ -256,7 +256,7 @@ async function abandonSeat(
   const released = await releaseParticipant(tx, {
     appointmentId: target.appointmentId,
     userId: target.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: "HELD",
     // The seat's own payment must not have captured (the confirm may lag).
     NOT: { payment: { is: { paymentStatus: "SUCCEEDED" } } },
@@ -309,11 +309,11 @@ async function resolveTarget(
       consultation: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
-      subscription: {
+      mentorship: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
       trial: {
-        select: { id: true, consulteeProfile: { select: { userId: true } } },
+        select: { id: true, learnerProfile: { select: { userId: true } } },
       },
       webinar: { select: { id: true } },
       class: { select: { id: true } },
@@ -330,13 +330,13 @@ async function resolveTarget(
       ? { ...base, kind: "consultation", requestId: appt.consultation.id }
       : null;
   }
-  if (appt.subscription) {
-    return appt.subscription.requestedBy.userId === userId
-      ? { ...base, kind: "subscription", requestId: appt.subscription.id }
+  if (appt.mentorship) {
+    return appt.mentorship.requestedBy.userId === userId
+      ? { ...base, kind: "subscription", requestId: appt.mentorship.id }
       : null;
   }
   if (appt.trial) {
-    return appt.trial.consulteeProfile.userId === userId
+    return appt.trial.learnerProfile.userId === userId
       ? { ...base, kind: "trial", requestId: appt.trial.id }
       : null;
   }

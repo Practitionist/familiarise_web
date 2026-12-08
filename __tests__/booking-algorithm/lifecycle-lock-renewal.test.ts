@@ -130,7 +130,7 @@ describe("abandon re-grants the appointment lock on every attempt", () => {
       deletedAt: null,
       organizationId: null,
       consultation: { id: "consult-1", requestedBy: { userId: "buyer-1" } },
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: null,
       class: null,

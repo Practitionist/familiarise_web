@@ -12,7 +12,7 @@ const mockAttendanceDb = {
   appointment: { findUnique: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
 };
@@ -52,7 +52,7 @@ function seedWebinar(organizationId: string | null = null) {
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
   });
-  mockAttendanceDb.consultantProfile.findFirst.mockImplementation(
+  mockAttendanceDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
@@ -76,7 +76,7 @@ function seedWebinar(organizationId: string | null = null) {
     presences: [],
     appointment: {
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: {
         webinarPlan: {

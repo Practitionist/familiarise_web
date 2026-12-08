@@ -63,8 +63,8 @@ export async function GET(
       };
 
   const [total, deliveries] = await prisma.$transaction([
-    prisma.outboundWebhookDelivery.count({ where }),
-    prisma.outboundWebhookDelivery.findMany({
+    prisma.webhookOutbox.count({ where }),
+    prisma.webhookOutbox.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * perPage,

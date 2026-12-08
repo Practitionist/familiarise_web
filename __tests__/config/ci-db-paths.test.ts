@@ -19,6 +19,10 @@ it.each([
   "scripts/db/session-time-zone.ts",
   "scripts/db/apply-sidecars.ts",
   "lib/prisma.ts",
+  "lib/prisma-extensions.ts",
+  "lib/prisma-sso-secret-extension.ts",
+  "lib/db/pool-size.ts",
+  "lib/db/serializable-retry.ts",
   "prisma/sql/database-settings.sql",
   "scripts/ci/check-db-sidecars.ts",
   "scripts/ci/check-migrations.ts",
@@ -30,7 +34,7 @@ it.each([
 });
 
 it.each([
-  "lib/prisma-extensions.ts",
+  "lib/prisma-helpers.ts",
   "lib/payments/core/razorpay.ts",
   "scripts/ci/check-docs-drift.ts",
 ])("skips them for %s", (file) => {

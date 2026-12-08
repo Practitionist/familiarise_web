@@ -52,7 +52,7 @@ describe("B2C recording notice deep link", () => {
         {
           role: "CONSULTANT",
           consultantProfileId: "cp-1",
-          consulteeProfileId: "ce-1",
+          learnerProfileId: "ce-1",
         },
         HOST,
       ),
@@ -61,7 +61,7 @@ describe("B2C recording notice deep link", () => {
 
   it("sends an attendee to their learner side", () => {
     expect(
-      landing({ role: "CONSULTEE", consulteeProfileId: "ce-2" }, ATTENDEE),
+      landing({ role: "LEARNER", learnerProfileId: "ce-2" }, ATTENDEE),
     ).toBe(`/dashboard/consultee/ce-2/appointments/${APPOINTMENT}/recordings`);
   });
 
@@ -71,7 +71,7 @@ describe("B2C recording notice deep link", () => {
         {
           role: "CONSULTANT",
           consultantProfileId: "cp-3",
-          consulteeProfileId: "ce-3",
+          learnerProfileId: "ce-3",
         },
         ATTENDEE,
       ),

@@ -12,7 +12,7 @@ export async function seedWebinar(
   },
 ) {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
@@ -67,8 +67,8 @@ export type SeededWebinar = Awaited<ReturnType<typeof seedWebinar>>;
 
 /** A buyer who can check out: a consultee profile with a billing state. */
 export async function seedSeatBuyer() {
-  const { userId } = await seedUser("CONSULTEE");
-  await prisma.consulteeProfile.create({
+  const { userId } = await seedUser("LEARNER");
+  await prisma.learnerProfile.create({
     data: { userId, billingStateCode: "29" },
   });
   return { userId };
@@ -100,7 +100,7 @@ export async function seedHeldSeat(
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: args.status === "SUCCEEDED" ? "CONFIRMED" : "HELD",
       paymentId: payment.id,
     },

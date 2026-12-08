@@ -53,7 +53,7 @@ const row = (id: string) => ({
     ? null
     : { id: `a-${id}`, organizationId: null, occurrences: [] },
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Plan",
     consultantProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
   },
@@ -72,7 +72,7 @@ jest.mock("@/lib/booking/event-waitlist", () => ({
   hasLapsedEventWaitlist: jest.fn(async () => false),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
@@ -121,20 +121,20 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(
         async ({
           where,
           take,
           select,
         }: {
-          where: Prisma.SubscriptionWhereInput;
+          where: Prisma.MentorshipWhereInput;
           take?: number;
-          select?: Prisma.SubscriptionSelect;
+          select?: Prisma.MentorshipSelect;
         }) => {
           const whereText = JSON.stringify(where);
           const partialMarkerQuery = whereText.includes(
@@ -194,7 +194,7 @@ jest.mock("../../lib/prisma", () => {
     },
     refund: { findMany: jest.fn(async () => []) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: jest.fn(async () => []) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
     appointmentOccurrence: {
@@ -400,7 +400,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
 
   expect(mockExpired.has(subscriptionId)).toBe(true);
   expect(mockHistory).toEqual([subscriptionId]);
-  const approvedCohort = (prisma.subscription.findMany as jest.Mock).mock.calls
+  const approvedCohort = (prisma.mentorship.findMany as jest.Mock).mock.calls
     .map(([args]) => args)
     .find(
       (args) =>
@@ -851,8 +851,8 @@ it("the admin door reads and drives an already-persisted marker without restampi
     expect.objectContaining({
       where: expect.objectContaining({
         appointment: expect.objectContaining({
-          subscriptionId: "sub-1",
-          subscription: { status: "EXPIRED" },
+          mentorshipId: "sub-1",
+          mentorship: { status: "EXPIRED" },
         }),
       }),
     }),

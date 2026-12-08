@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", consulteeProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));
@@ -50,7 +50,7 @@ const bookTrial = jest.fn(async (_tx: unknown, args: { paid: boolean }) => ({
   id: "trial-1",
   status: args.paid ? "AWAITING_PAYMENT" : "SCHEDULED",
   appointmentId: "apt-1",
-  consulteeProfile: { user: { name: "B" } },
+  learnerProfile: { user: { name: "B" } },
   consultantProfile: { user: { id: "u-expert", name: "E" } },
 }));
 class MockTrialDailyLimitError extends Error {
@@ -82,8 +82,8 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     trial: { findFirst: jest.fn(async () => null) },
     membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    subscriptionPlan: {
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    mentorshipPlan: {
       findUnique: jest.fn(async () => ({
         id: "plan-1",
         title: "Mentorship",
@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => ({
         },
       })),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({
         user: { id: "u-buyer", name: "B", image: null },
       })),
@@ -163,9 +163,9 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cp-b",
+        learnerProfileId: "cp-b",
         consultantProfileId: "cp-e",
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         slot: slot(),
         ...body,
       }),

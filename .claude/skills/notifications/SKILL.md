@@ -1,6 +1,6 @@
 ---
 name: notifications
-description: Work on this repo's notification subsystem — in-app bells through Novu and email through Resend, both written first to a Postgres outbox (FailedEmail, FailedEmailBatch, NotificationOutbox) and finished by relays on the ticker; Postgres as the single owner of notification preferences (NotificationPreference); adding a notification event or Novu workflow family; staging a bell or email inside a transaction; announcement inbox posts; dead-letter reasons; Novu quota. Use when the user says "notification", "bell", "inbox", "Novu", "novu:sync", "outbox", "dead letter", "preferences", "quiet hours", "announcement", "retry-failed-emails", "drain-notification-outbox", or is touching lib/novu/, lib/email/, emails/, jobs/email/, components/notifications/, app/api/novu/, app/api/announcements/, or scripts/novu/.
+description: Work on this repo's notification subsystem — in-app bells through Novu and email through Resend, both written first to a Postgres outbox (EmailOutbox, EmailBatchOutbox, NotificationOutbox) and finished by relays on the ticker; Postgres as the single owner of notification preferences (NotificationPreference); adding a notification event or Novu workflow family; staging a bell or email inside a transaction; announcement inbox posts; dead-letter reasons; Novu quota. Use when the user says "notification", "bell", "inbox", "Novu", "novu:sync", "outbox", "dead letter", "preferences", "quiet hours", "announcement", "drain-email-outbox", "drain-notification-outbox", or is touching lib/novu/, lib/email/, emails/, jobs/email/, components/notifications/, app/api/novu/, app/api/announcements/, or scripts/novu/.
 ---
 
 # Notifications
@@ -11,7 +11,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 
 ## The model
 
-- Postgres is the transactional outbox (`FailedEmail`, `FailedEmailBatch`, `NotificationOutbox`) and the **only** owner of notification preferences (`NotificationPreference`). Workspace routing is removed: `OrgWorkspaceProfile.notificationRoutingMode` is unread until the next schema batch drops it, so never read or write it.
+- Postgres is the transactional outbox (`EmailOutbox`, `EmailBatchOutbox`, `NotificationOutbox`) and the **only** owner of notification preferences (`NotificationPreference`). Workspace routing is removed: `OrgWorkspaceProfile.notificationRoutingMode` is unread until the next schema batch drops it, so never read or write it.
 - Resend sends email. Novu is a plain in-app transport: 16 workflow families (`lib/novu/templates/families.ts`), in-app only, `readOnly: true` preferences (`FAMILY_PREFERENCES` in `lib/novu/templates/index.ts`), no step `skip` conditions, no subscriber profile or preference data. 108 events: `Object.keys(NOVU_WORKFLOWS).length === Object.keys(EVENT_FAMILY).length`.
 - The inbox mounts only with a signed HMAC (`POST /api/novu/subscriber`, `lib/novu/inbox-auth.ts`) and `hideNav`, so Novu has no preference page.
 - The server gates every bell twice: when staged (`resolveRecipientBellPolicy`, `bellAudience` in `lib/novu/policy.ts`) and at the first attempt of each generation (`currentBellRecipients`). The personal switches are the only channel control for every user, operators included: `allNotifications` and `inAppEnabled` for bells, `allNotifications` and `emailEnabled` for optional email, then the category column. A template marked `required: true` (security, account, verification, moderation and compliance notices; always `category: null`) skips the switches for bells, as a null-category email does; only erasure stops it. `general-announcement` has no category but is not required.
@@ -56,7 +56,7 @@ Every family redirects to `{{payload.href}}`, and `toWire` always sets it (the e
 | Job                         | Cadence                                             | Limit | Budget |
 | --------------------------- | --------------------------------------------------- | ----- | ------ |
 | `drain-notification-outbox` | every 10 min at offset `:05`                        | 100   | 24 s   |
-| `retry-failed-emails`       | every 15 min at offset `:05` (`:05, :20, :35, :50`) | 20    | 20 s   |
+| `drain-email-outbox`        | every 15 min at offset `:05` (`:05, :20, :35, :50`) | 20    | 20 s   |
 | `novu-step-failure-probe`   | every 2 h at offset `:10`, over a 4 h window        | none  | 20 s   |
 
 All three are registered once in `lib/cron/cleanup-registry.ts` and run under `withCronLock`; the two relays fail closed, and the probe fails open. A new row waits 60 s (`INLINE_ATTEMPT_LEASE_MS`) so the relay does not race the inline attempt. The relay is blocked while maintenance is `OFFLINE` (`blockingPhaseFor`, `lib/maintenance-cron.ts`). Production's job fleet is paused pre-launch; resume from the go-live skill.
@@ -110,6 +110,36 @@ Novu Free is 10,000 workflow runs a month, counted across Development **and** Pr
 ## One-time operations (Novu)
 
 None are pending. The native-mute reset, the subscriber PII scrub, the Production sync, In-App HMAC and the outbox recount were all done on 2026-11-08 (go-live skill, step 14). A new Novu environment needs `npm run novu:sync -- --env <env>`, two clean `npm run novu:check -- --env <env>` runs five minutes apart, and In-App HMAC enabled on its in-app integration. The drift check does not read that setting, so verify HMAC by behaviour: an inbox session (`POST /v1/inbox/session`) with no `subscriberHash` or a wrong one must answer 400, and the correct `computeSubscriberHash` value 201.
+
+### Before the learner role sync
+
+Before the Novu sync that follows the learner role rename, rewrite the staged document-share notices. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`, the relay forwards the payload as stored, and the synced template (`lib/novu/templates/b2c.ts`, workflow `document-uploaded`) compares `payload.uploadedByRole == 'LEARNER'`, so the notice would name the expert as the uploader. There is no code alias for the old value, so the owner runs this once, in order:
+
+1. Count, read-only (rows that are not `SENT` are the ones that can still send or be replayed):
+
+   ```sql
+   SELECT status, count(*) FROM "NotificationOutbox"
+   WHERE "workflowId" = 'document-uploaded'
+     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE'
+   GROUP BY status;
+   ```
+
+2. If any count is above zero, update exactly those rows in one statement and check that the returned row count matches the sum of the counts. `transactionId` is a stored column and is not re-derived from the payload, so the dedupe key is unchanged:
+
+   ```sql
+   BEGIN;
+   UPDATE "NotificationOutbox"
+   SET payload = jsonb_set(payload, '{uploadedByRole}', '"LEARNER"')
+   WHERE "workflowId" = 'document-uploaded'
+     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE';
+   COMMIT;
+   ```
+
+3. Run `npm run novu:sync -- --env <env>` and the two clean `npm run novu:check` runs.
+
+No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `consultant`/`consultee` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `CONSULTEE` in the database, which the Prisma client maps, so they need no update.
 
 ## Vendor configuration is not in the code
 

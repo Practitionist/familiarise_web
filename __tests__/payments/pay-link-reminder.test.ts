@@ -5,7 +5,7 @@
 /**
  * #1703 D2 — the 24 h pay-link and its half-window reminder, both passes of
  * `scripts/payments/cleanup-abandoned-payments.ts`:
- *   - the reminder fires once (the FailedEmail row it staged is the guard),
+ *   - the reminder fires once (the EmailOutbox row it staged is the guard),
  *     never after payment, never after expiry;
  *   - the 24 h expiry tells the consultee the link lapsed.
  * The 48 h PENDING expiry's notice is pinned beside its sweep in
@@ -28,7 +28,7 @@ jest.mock("../../lib/prisma", () => {
     },
     consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
     // #1732 — the lapsed-link cohort now reads subscriptions too.
-    subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
     bookingStatusHistory: { create: jest.fn() },
     bookingUtilization: { findUnique: jest.fn(async () => null) },
   };
@@ -36,8 +36,8 @@ jest.mock("../../lib/prisma", () => {
     ...tx,
     appointment: { ...tx.appointment, findMany: jest.fn() },
     consultation: { ...tx.consultation, findMany: jest.fn() },
-    subscription: { ...tx.subscription, findMany: jest.fn() },
-    failedEmail: { findMany: jest.fn() },
+    mentorship: { ...tx.mentorship, findMany: jest.fn() },
+    emailOutbox: { findMany: jest.fn() },
     $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
     __tx: tx,
   };
@@ -51,8 +51,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   cancelRazorpayOrder: jest.fn().mockResolvedValue("no_live_payment"),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
 }));
@@ -80,8 +80,8 @@ import { APPROVAL_PAYMENT_EXPIRATION_MS } from "../../lib/payments/constants";
 const db = prisma as unknown as {
   appointment: { findMany: jest.Mock };
   consultation: { findMany: jest.Mock };
-  subscription: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock };
+  mentorship: { findMany: jest.Mock };
+  emailOutbox: { findMany: jest.Mock };
   __tx: {
     payment: { findUnique: jest.Mock; updateMany: jest.Mock };
     appointmentOccurrence: {
@@ -92,7 +92,7 @@ const db = prisma as unknown as {
     };
     appointment: { updateMany: jest.Mock };
     consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    subscription: { findUnique: jest.Mock; updateMany: jest.Mock };
+    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
     bookingStatusHistory: { create: jest.Mock };
   };
 };
@@ -126,9 +126,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  db.subscription.findMany.mockResolvedValue([]);
+  db.mentorship.findMany.mockResolvedValue([]);
   db.appointment.findMany.mockResolvedValue([]);
-  db.failedEmail.findMany.mockResolvedValue([]);
+  db.emailOutbox.findMany.mockResolvedValue([]);
   tx.payment.findUnique.mockResolvedValue({
     paymentStatus: "PENDING",
     expiresAt: inSixHours,
@@ -158,7 +158,7 @@ describe("remindApprovalPaymentsDue", () => {
     );
 
     // The staged row is the guard: the next run finds it and stays quiet.
-    db.failedEmail.findMany.mockResolvedValue([
+    db.emailOutbox.findMany.mockResolvedValue([
       { entityRef: "payment:pay_cons_1" },
     ]);
     const second = await remindApprovalPaymentsDue();
@@ -172,7 +172,7 @@ describe("remindApprovalPaymentsDue", () => {
     const { where } = db.consultation.findMany.mock.calls[0][0];
     expect(where).not.toHaveProperty("deletedAt");
     expect(where.appointment).toMatchObject({ deletedAt: null });
-    expect(db.subscription.findMany.mock.calls[0][0].where).toMatchObject({
+    expect(db.mentorship.findMany.mock.calls[0][0].where).toMatchObject({
       deletedAt: null,
     });
   });
@@ -194,10 +194,10 @@ describe("remindApprovalPaymentsDue", () => {
       reminderCandidate("cons_new", 1000),
       reminderCandidate("cons_old", 3000),
     ]);
-    db.subscription.findMany.mockResolvedValue([
+    db.mentorship.findMany.mockResolvedValue([
       {
         ...reminderCandidate("sub_mid", 2000),
-        subscriptionPlan: { consultantProfile: consultantUser },
+        mentorshipPlan: { consultantProfile: consultantUser },
       },
     ]);
     const result = await remindApprovalPaymentsDue({ limit: 2 });
@@ -265,11 +265,11 @@ describe("the 24 h expiry tells the consultee", () => {
   // through the same CAS and notifies on the win.
   it("expires a subscription's lapsed link through the shared CAS and notifies", async () => {
     db.consultation.findMany.mockResolvedValue([]);
-    db.subscription.findMany.mockResolvedValue([
+    db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_1",
         requestedBy: { user: consultee },
-        subscriptionPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
         appointment: {
           id: "apt_s1",
           organizationId: null,
@@ -278,11 +278,11 @@ describe("the 24 h expiry tells the consultee", () => {
         },
       },
     ]);
-    tx.subscription.findUnique.mockResolvedValue({
+    tx.mentorship.findUnique.mockResolvedValue({
       status: "APPROVED_PENDING_PAYMENT",
       appointment: { id: "apt_s1", deletedAt: null },
     });
-    tx.subscription.updateMany.mockResolvedValue({ count: 1 });
+    tx.mentorship.updateMany.mockResolvedValue({ count: 1 });
     tx.bookingStatusHistory.create.mockResolvedValue({});
     tx.appointmentOccurrence.findMany.mockResolvedValue([]);
     tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
@@ -290,7 +290,7 @@ describe("the 24 h expiry tells the consultee", () => {
 
     const result = await cleanupExpiredApprovalPendingPayments();
     expect(result.cleanedCount).toBe(1);
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith(
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           id: "sub_1",
@@ -310,11 +310,11 @@ describe("the 24 h expiry tells the consultee", () => {
 
   it("skips a subscription whose CAS lost (paid or moved on) without a notice", async () => {
     db.consultation.findMany.mockResolvedValue([]);
-    db.subscription.findMany.mockResolvedValue([
+    db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub_2",
         requestedBy: { user: consultee },
-        subscriptionPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
         appointment: {
           id: "apt_s2",
           organizationId: null,
@@ -323,11 +323,11 @@ describe("the 24 h expiry tells the consultee", () => {
         },
       },
     ]);
-    tx.subscription.findUnique.mockResolvedValue({
+    tx.mentorship.findUnique.mockResolvedValue({
       status: "APPROVED",
       appointment: { id: "apt_s2", deletedAt: null },
     });
-    tx.subscription.updateMany.mockResolvedValue({ count: 0 });
+    tx.mentorship.updateMany.mockResolvedValue({ count: 0 });
 
     const result = await cleanupExpiredApprovalPendingPayments();
     expect(result.cleanedCount).toBe(0);
@@ -361,7 +361,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       organizationId: null,
       payment: [payment],
       consultation,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       occurrences: [{ startsAt: inSixHours, isTentative: true }],

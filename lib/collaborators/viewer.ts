@@ -1,4 +1,4 @@
-import type { MemberRole, Prisma } from "@prisma/client";
+import type { OrgRole, Prisma } from "@prisma/client";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
 import type { PrismaLike } from "@/lib/prisma";
@@ -51,7 +51,7 @@ export async function activeOrgRole(
   db: PrismaLike,
   organizationId: string | null,
   userId: string,
-): Promise<MemberRole | null> {
+): Promise<OrgRole | null> {
   if (!organizationId) return null;
   const membership = await db.membership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
@@ -68,7 +68,7 @@ export async function resolveCollaborationViewer(
 ): Promise<CollaborationAccess> {
   const [row, profile] = await Promise.all([
     findPlan(db, ref),
-    db.consultantProfile.findFirst({
+    db.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     }),
@@ -146,7 +146,7 @@ export const seesAttendees = (viewer: CollaborationViewer): boolean =>
  */
 export const seesAttendeePayments = (
   viewer: CollaborationViewer,
-  orgRole: MemberRole | null = null,
+  orgRole: OrgRole | null = null,
 ): boolean =>
   viewer.kind === "manager" ||
   (orgRole !== null && hasOrgPermission(orgRole, "audit.read.money"));

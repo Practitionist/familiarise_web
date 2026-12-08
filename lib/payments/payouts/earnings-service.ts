@@ -214,12 +214,12 @@ async function resolveSubscriptionTranches(
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     select: {
-      subscription: {
+      mentorship: {
         select: {
           sessionsTotal: true,
           sessionsPerWeek: true,
           sessionsRefunded: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
@@ -230,7 +230,7 @@ async function resolveSubscriptionTranches(
       },
     },
   });
-  const sub = appointment?.subscription;
+  const sub = appointment?.mentorship;
   if (!sub) return null;
   // The sessions sold at the frozen weekly cap; refunds never re-cut tranches.
   const terms = soldTermsOf(sub);
@@ -642,9 +642,9 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: { consultantProfile: true },
           },
         },
@@ -670,7 +670,7 @@ export const EARNINGS_PAYMENT_INCLUDE = {
       trial: {
         select: {
           id: true,
-          subscriptionPlan: { include: { consultantProfile: true } },
+          mentorshipPlan: { include: { consultantProfile: true } },
         },
       },
     },
@@ -694,13 +694,12 @@ export async function resolvePaymentForEarnings(
   const consultantProfile =
     paymentWithAppointment.appointment.consultation?.consultationPlan
       ?.consultantProfile ||
-    paymentWithAppointment.appointment.subscription?.subscriptionPlan
+    paymentWithAppointment.appointment.mentorship?.mentorshipPlan
       ?.consultantProfile ||
     paymentWithAppointment.appointment.webinar?.webinarPlan
       ?.consultantProfile ||
     paymentWithAppointment.appointment.class?.classPlan?.consultantProfile ||
-    paymentWithAppointment.appointment.trial?.subscriptionPlan
-      ?.consultantProfile;
+    paymentWithAppointment.appointment.trial?.mentorshipPlan?.consultantProfile;
 
   const ownerOrganizationId =
     paymentWithAppointment.appointment.webinar?.webinarPlan?.organizationId ??
@@ -1355,7 +1354,7 @@ async function createMultiPartyConsultantEarnings(
     if (!p.consultantProfileId) continue;
 
     const isOwner = p.role === EarningRole.OWNER;
-    const earnings = await tx.consultantEarnings.create({
+    const earnings = await tx.expertEarnings.create({
       data: {
         consultantProfileId: p.consultantProfileId,
         paymentId,
@@ -1465,18 +1464,18 @@ async function createSingleOwnerConsultantEarnings(
       holdUntil: null,
       currency: "INR" as const,
     });
-    const first = await tx.consultantEarnings.create({
+    const first = await tx.expertEarnings.create({
       data: trancheData(0, rows[0]),
     });
     if (rows.length > 1) {
-      await tx.consultantEarnings.createMany({
+      await tx.expertEarnings.createMany({
         data: rows.slice(1).map((row, i) => trancheData(i + 1, row)),
       });
     }
     return first.id;
   }
 
-  const earnings = await tx.consultantEarnings.create({
+  const earnings = await tx.expertEarnings.create({
     data: {
       consultantProfileId,
       paymentId,
@@ -1892,7 +1891,7 @@ async function findExistingEarningsId(
   consultantProfileId: string | null,
 ): Promise<{ exists: boolean; id: string | null }> {
   if (consultantProfileId) {
-    const existingEarnings = await tx.consultantEarnings.findFirst({
+    const existingEarnings = await tx.expertEarnings.findFirst({
       where: { paymentId, consultantProfileId },
     });
     if (existingEarnings) {
@@ -1908,7 +1907,7 @@ async function findExistingEarningsId(
   const existingOrgEarnings = await tx.organizationEarnings.findFirst({
     where: { paymentId, role: EarningRole.OWNER },
   });
-  const existingConsultantEarnings = await tx.consultantEarnings.findFirst({
+  const existingConsultantEarnings = await tx.expertEarnings.findFirst({
     where: { paymentId },
   });
   if (existingOrgEarnings || existingConsultantEarnings) {
@@ -2302,7 +2301,7 @@ export async function createEarningsFromPayment(
         expected: true,
         extra: { paymentId: payment.id, consultantProfileId },
       });
-      const existing = await (outerTx ?? prisma).consultantEarnings.findFirst({
+      const existing = await (outerTx ?? prisma).expertEarnings.findFirst({
         where: consultantProfileId
           ? { paymentId: payment.id, consultantProfileId }
           : { paymentId: payment.id },
@@ -2336,7 +2335,7 @@ export async function getConsultantEarningsSummary(
     organizationId !== undefined ? { payment: { organizationId } } : {};
   const [pending, ready, batched, paid, held, pendingTrust] = await Promise.all(
     [
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.PENDING,
@@ -2344,7 +2343,7 @@ export async function getConsultantEarningsSummary(
         },
         _sum: { consultantSharePaise: true },
       }),
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.READY,
@@ -2352,7 +2351,7 @@ export async function getConsultantEarningsSummary(
         },
         _sum: { consultantSharePaise: true },
       }),
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.BATCHED,
@@ -2360,7 +2359,7 @@ export async function getConsultantEarningsSummary(
         },
         _sum: { consultantSharePaise: true },
       }),
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.PAID,
@@ -2368,7 +2367,7 @@ export async function getConsultantEarningsSummary(
         },
         _sum: { consultantSharePaise: true },
       }),
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.HELD,
@@ -2376,7 +2375,7 @@ export async function getConsultantEarningsSummary(
         },
         _sum: { consultantSharePaise: true },
       }),
-      prisma.consultantEarnings.aggregate({
+      prisma.expertEarnings.aggregate({
         where: {
           consultantProfileId,
           status: EarningStatus.PENDING_TRUST,
@@ -2434,7 +2433,7 @@ export async function getConsultantEarnings(
     organizationId !== undefined ? { payment: { organizationId } } : {};
 
   const [earnings, total] = await Promise.all([
-    prisma.consultantEarnings.findMany({
+    prisma.expertEarnings.findMany({
       where: {
         consultantProfileId,
         ...(status ? { status } : {}),
@@ -2463,11 +2462,11 @@ export async function getConsultantEarnings(
                 consultation: {
                   select: { consultationPlan: { select: { title: true } } },
                 },
-                subscription: {
-                  select: { subscriptionPlan: { select: { title: true } } },
+                mentorship: {
+                  select: { mentorshipPlan: { select: { title: true } } },
                 },
                 trial: {
-                  select: { subscriptionPlan: { select: { title: true } } },
+                  select: { mentorshipPlan: { select: { title: true } } },
                 },
                 webinar: {
                   select: { webinarPlan: { select: { title: true } } },
@@ -2491,7 +2490,7 @@ export async function getConsultantEarnings(
       skip: offset,
       relationLoadStrategy: "join",
     }),
-    prisma.consultantEarnings.count({
+    prisma.expertEarnings.count({
       where: {
         consultantProfileId,
         ...(status ? { status } : {}),
@@ -2584,7 +2583,7 @@ async function reverseSingleConsultantEarning(
   db: Tx | typeof prisma,
   params: {
     earnings: Awaited<
-      ReturnType<typeof prisma.consultantEarnings.findMany>
+      ReturnType<typeof prisma.expertEarnings.findMany>
     >[number];
     paymentId: string;
     forceRefund?: boolean;
@@ -2698,7 +2697,7 @@ export async function refundEarnings(
   },
 ): Promise<boolean> {
   const db = options?.tx ?? prisma;
-  const allEarnings = await db.consultantEarnings.findMany({
+  const allEarnings = await db.expertEarnings.findMany({
     where: { paymentId },
   });
 

@@ -67,9 +67,9 @@ function consulteeSession() {
     user: {
       id: "consultee-user",
       name: "John Doe",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
-      consulteeProfileId: "ce-001",
+      learnerProfileId: "ce-001",
     },
   };
 }
@@ -104,10 +104,10 @@ function subscriptionAppointment() {
     organizationId: null,
     occurrences: SESSION_ROWS,
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-001",
         consultantProfile: {
@@ -132,7 +132,7 @@ function makeMockTx() {
     },
     // Each transition helper reads the from-status before its CAS and appends
     // one BookingStatusHistory row after it.
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       count: jest.fn().mockResolvedValue(1),

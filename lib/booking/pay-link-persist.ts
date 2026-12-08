@@ -35,7 +35,7 @@ async function readPayable(
           where: { id },
           select: { status: true, pendingPaymentUrl: true },
         })
-      : await prisma.subscription.findUnique({
+      : await prisma.mentorship.findUnique({
           where: { id },
           select: { status: true, pendingPaymentUrl: true },
         });

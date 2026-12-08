@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     $transaction: jest.fn(),
@@ -119,9 +119,9 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     user: {
       id: "user-1",
       name: "Test User",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,
       ...overrides,
@@ -134,25 +134,25 @@ function consultantSession() {
     id: "consultant-user",
     role: "CONSULTANT",
     consultantProfileId: "cp-001",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   });
 }
 
 function consulteeSession() {
   return makeSession({
     id: "consultee-user",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
-    consulteeProfileId: "ce-001",
+    learnerProfileId: "ce-001",
   });
 }
 
 function strangerSession() {
   return makeSession({
     id: "stranger-user",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: null,
-    consulteeProfileId: "ce-stranger",
+    learnerProfileId: "ce-stranger",
   });
 }
 
@@ -162,7 +162,7 @@ function adminSession() {
     role: "ADMIN",
     twoFactorEnabled: true,
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     adminProfileId: "admin-001",
   });
 }
@@ -173,7 +173,7 @@ function staffSession() {
     role: "STAFF",
     twoFactorEnabled: true,
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     staffProfileId: "staff-001",
   });
 }
@@ -246,7 +246,7 @@ function makeConsultationAppointment() {
         user: { id: "consultee-user", name: "John Doe" },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -258,10 +258,10 @@ function makeSubscriptionAppointment() {
     appointmentType: "SUBSCRIPTION",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
         consultantProfile: {
@@ -286,7 +286,7 @@ function makeWebinarAppointment() {
     appointmentType: "WEBINAR",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -304,7 +304,7 @@ function makeClassAppointment() {
     appointmentType: "CLASS",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: {
       id: "cls-1",
@@ -333,7 +333,7 @@ function makeMockTx(appointmentData: unknown = null) {
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
       // B2 — the cancel/reschedule CAS guards use updateMany.
@@ -378,7 +378,7 @@ function makeMockTx(appointmentData: unknown = null) {
     },
     // An expert's cancel of a confirmed booking records a reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
-    streamRevocationRetry: createMockRevocationRetryTable(),
+    streamRevocationOutbox: createMockRevocationRetryTable(),
     // Cancel closes any live reschedule proposal so the appointment's
     // openForAppointmentId reservation is released.
     rescheduleRequest: {
@@ -496,9 +496,9 @@ describe("authorizeEventAccess", () => {
 
   describe("subscription", () => {
     it("should allow consultant who owns the plan", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -511,9 +511,9 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should allow consultee who requested the subscription", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -526,9 +526,9 @@ describe("authorizeEventAccess", () => {
     });
 
     it("should reject stranger with 403", async () => {
-      (prisma.subscription.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        subscriptionPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { consultantProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -702,7 +702,7 @@ describe("authorizeEventAccess", () => {
       );
 
       expect(prisma.consultation.findUnique).toHaveBeenCalledTimes(1);
-      expect(prisma.subscription.findUnique).not.toHaveBeenCalled();
+      expect(prisma.mentorship.findUnique).not.toHaveBeenCalled();
       expect(prisma.webinar.findUnique).not.toHaveBeenCalled();
       expect(prisma.class.findUnique).not.toHaveBeenCalled();
     });
@@ -721,7 +721,7 @@ describe("authorizeEventAccess", () => {
 
       expect(prisma.webinar.findUnique).toHaveBeenCalledTimes(1);
       expect(prisma.consultation.findUnique).not.toHaveBeenCalled();
-      expect(prisma.subscription.findUnique).not.toHaveBeenCalled();
+      expect(prisma.mentorship.findUnique).not.toHaveBeenCalled();
       expect(prisma.class.findUnique).not.toHaveBeenCalled();
     });
   });
@@ -744,8 +744,8 @@ describe("isPrivileged", () => {
     expect(isPrivileged("CONSULTANT")).toBe(false);
   });
 
-  it("should return false for CONSULTEE", () => {
-    expect(isPrivileged("CONSULTEE")).toBe(false);
+  it("should return false for LEARNER", () => {
+    expect(isPrivileged("LEARNER")).toBe(false);
   });
 
   it("should return false for null/undefined", () => {

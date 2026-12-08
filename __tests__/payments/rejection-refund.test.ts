@@ -88,7 +88,7 @@ const tx = {
   systemEvent: { findFirst: async () => null },
   refund: { findFirst: async () => null },
   // No unpaid earnings yet: the hand top-up hold has nothing to freeze.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
 } as never;
 
@@ -97,7 +97,7 @@ async function rejectAndRefund(args: {
   kind: "consultation" | "subscription";
   requestId: string;
   initiatedByUserId: string;
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "CONSULTANT" | "PLATFORM" | "LEARNER";
 }) {
   const plan = await stampRejectionRefundOwed(tx, args);
   return refundRejectedRequest({ ...args, plan });
@@ -150,7 +150,7 @@ describe("who is allowed to trigger a rejection refund", () => {
       kind: "consultation",
       requestId: "cons-1",
       initiatedByUserId: "consultee-1",
-      actor: "CONSULTEE",
+      actor: "LEARNER",
     });
 
     expect(result).toBeNull();
@@ -249,7 +249,7 @@ describe("refundRejectedRequest", () => {
     });
 
     expect(mockResolveContext).toHaveBeenCalledWith(
-      { subscriptionId: "sub-1" },
+      { mentorshipId: "sub-1" },
       undefined,
       tx,
     );

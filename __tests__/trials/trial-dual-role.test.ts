@@ -12,7 +12,7 @@ const session = {
   user: {
     id: "u-dual",
     role: "CONSULTANT",
-    consulteeProfileId: "cee-dual",
+    learnerProfileId: "cee-dual",
     consultantProfileId: "cp-dual",
   },
 };
@@ -90,7 +90,7 @@ const trialCreate = jest.fn(async () => {
     id: "trial-1",
     status: "PENDING",
     appointmentId: null,
-    consulteeProfile: { user: { name: "Dual" } },
+    learnerProfile: { user: { name: "Dual" } },
     consultantProfile: { user: { id: "u-other", name: "Other" } },
   };
 });
@@ -122,18 +122,18 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(async () => 0),
     },
     consultation: { count },
-    subscription: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
   };
   return {
     __esModule: true,
     default: {
       trial: { findFirst: jest.fn(async () => null) },
-      consultantProfile: { findUnique: jest.fn(async () => null) },
+      expertProfile: { findUnique: jest.fn(async () => null) },
       membership: {
         findFirst: (...a: unknown[]) =>
           membershipFindFirst(...(a as [{ where: { role?: string } }])),
       },
-      subscriptionPlan: {
+      mentorshipPlan: {
         findUnique: jest.fn(async () => ({
           id: "plan-1",
           title: "Mentorship",
@@ -155,7 +155,7 @@ jest.mock("../../lib/prisma", () => {
           },
         })),
       },
-      consulteeProfile: {
+      learnerProfile: {
         findUnique: jest.fn(async () => ({
           user: { id: "u-dual", name: "Dual", image: null },
         })),
@@ -181,9 +181,9 @@ const post = (body: Record<string, unknown> = {}) =>
     new NextRequest("http://localhost/api/trials", {
       method: "POST",
       body: JSON.stringify({
-        consulteeProfileId: "cee-dual",
+        learnerProfileId: "cee-dual",
         consultantProfileId: state.planOwner,
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         slot: pickedSlot,
         ...body,
       }),
@@ -215,7 +215,7 @@ it("an ORG_WORKSPACE-role user is gated on the learner profile too", async () =>
 });
 
 it("naming someone else's learner profile is still forbidden", async () => {
-  const res = await post({ consulteeProfileId: "cee-someone-else" });
+  const res = await post({ learnerProfileId: "cee-someone-else" });
   expect(res.status).toBe(403);
   expect(trialCreate).not.toHaveBeenCalled();
 });

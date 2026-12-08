@@ -63,7 +63,7 @@ export interface PlanMaterialsConfig {
   planType: PlanType;
   planIdField: string;
   planModel:
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan";
+    "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan";
 }
 
 /**
@@ -169,8 +169,8 @@ async function verifyMaterialManageAccess(
           select: PLAN_SELECT,
         });
         break;
-      case "subscriptionPlan":
-        plan = await prisma.subscriptionPlan.findFirst({
+      case "mentorshipPlan":
+        plan = await prisma.mentorshipPlan.findFirst({
           where: { id: planId },
           select: PLAN_SELECT,
         });
@@ -217,7 +217,7 @@ async function resolveMaterialRowAccess(
       storagePath: true,
       originalName: true,
       consultationPlan: { select: PLAN_SELECT },
-      subscriptionPlan: { select: PLAN_SELECT },
+      mentorshipPlan: { select: PLAN_SELECT },
       webinarPlan: { select: PLAN_SELECT },
       classPlan: { select: PLAN_SELECT },
     },
@@ -226,7 +226,7 @@ async function resolveMaterialRowAccess(
 
   const candidates: Array<[PlanType, MaterialPlan | null]> = [
     ["consultation", material.consultationPlan],
-    ["subscription", material.subscriptionPlan],
+    ["subscription", material.mentorshipPlan],
     ["webinar", material.webinarPlan],
     ["class", material.classPlan],
   ];
@@ -370,7 +370,7 @@ async function lockPlanRowForUpdate(
 ): Promise<void> {
   if (planModel === "consultationPlan") {
     await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE id = ${planId} FOR UPDATE`;
-  } else if (planModel === "subscriptionPlan") {
+  } else if (planModel === "mentorshipPlan") {
     await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE id = ${planId} FOR UPDATE`;
   } else if (planModel === "webinarPlan") {
     await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${planId} FOR UPDATE`;
@@ -404,8 +404,8 @@ const PLAN_MODEL: Record<
     planModel: "consultationPlan",
   },
   subscription: {
-    planIdField: "subscriptionPlanId",
-    planModel: "subscriptionPlan",
+    planIdField: "mentorshipPlanId",
+    planModel: "mentorshipPlan",
   },
   webinar: { planIdField: "webinarPlanId", planModel: "webinarPlan" },
   class: { planIdField: "classPlanId", planModel: "classPlan" },

@@ -30,7 +30,7 @@ interface RequestRow {
   createdAt: Date;
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
   };
 }
 
@@ -38,7 +38,7 @@ interface Store {
   request: RequestRow | null;
   slots: SlotRow[];
   consultation: { id: string; status: string } | null;
-  subscription: { id: string; status: string } | null;
+  mentorship: { id: string; status: string } | null;
   /** The from-status on the reschedule's PENDING re-stamp; undefined = no row. */
   origin?: string;
 }
@@ -102,14 +102,14 @@ function makeTx() {
         return targets.map((s) => ({ id: s.id }));
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
-        state.subscription && state.subscription.id === where.id
-          ? { status: state.subscription.status }
+        state.mentorship && state.mentorship.id === where.id
+          ? { status: state.mentorship.status }
           : null,
       ),
       updateMany: jest.fn(async ({ where, data }: StatusCas) => {
-        const row = state.subscription;
+        const row = state.mentorship;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
           return { count: 0 };
@@ -177,7 +177,7 @@ function seed(
     status: string;
     slots: SlotRow[];
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
     consultationStatus: string;
     subscriptionStatus: string;
     origin: string;
@@ -203,7 +203,7 @@ function seed(
       createdAt: new Date("2026-09-19T10:00:00Z"),
       appointment: {
         consultationId,
-        subscriptionId: overrides.subscriptionId ?? null,
+        mentorshipId: overrides.mentorshipId ?? null,
       },
     },
     slots,
@@ -215,9 +215,9 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    subscription: overrides.subscriptionId
+    mentorship: overrides.mentorshipId
       ? {
-          id: overrides.subscriptionId,
+          id: overrides.mentorshipId,
           status: overrides.subscriptionStatus ?? "PENDING",
         }
       : null,
@@ -386,7 +386,7 @@ describe("withdrawRescheduleRequest", () => {
     // still owed — or had already delivered — sessions.
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "PENDING",
     });
 
@@ -396,7 +396,7 @@ describe("withdrawRescheduleRequest", () => {
     });
 
     expect(result).toEqual({ withdrawn: true });
-    expect(state.subscription?.status).toBe("APPROVED");
+    expect(state.mentorship?.status).toBe("APPROVED");
     expect(tx.consultation.updateMany).not.toHaveBeenCalled();
     // The slots still restore alongside the parent.
     expect(state.slots.every((s) => s.completionStatus === "SCHEDULED")).toBe(
@@ -410,7 +410,7 @@ describe("withdrawRescheduleRequest", () => {
     // whole-booking flip, so the safe direction is no write (reported once).
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "PENDING",
       origin: undefined,
     });
@@ -422,8 +422,8 @@ describe("withdrawRescheduleRequest", () => {
     });
 
     expect(result).toEqual({ withdrawn: true });
-    expect(state.subscription?.status).toBe("PENDING");
-    expect(tx.subscription.updateMany).not.toHaveBeenCalled();
+    expect(state.mentorship?.status).toBe("PENDING");
+    expect(tx.mentorship.updateMany).not.toHaveBeenCalled();
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -433,7 +433,7 @@ describe("withdrawRescheduleRequest", () => {
     // touch it. The PENDING-only read is what distinguishes the two.
     seed({
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionStatus: "APPROVED",
     });
 
@@ -443,8 +443,8 @@ describe("withdrawRescheduleRequest", () => {
     });
 
     expect(result).toEqual({ withdrawn: true });
-    expect(state.subscription?.status).toBe("APPROVED");
-    expect(tx.subscription.updateMany).not.toHaveBeenCalled();
+    expect(state.mentorship?.status).toBe("APPROVED");
+    expect(tx.mentorship.updateMany).not.toHaveBeenCalled();
     expect(state.slots.every((s) => s.completionStatus === "SCHEDULED")).toBe(
       true,
     );

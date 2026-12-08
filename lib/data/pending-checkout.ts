@@ -43,7 +43,7 @@ export interface PendingCheckout {
   expiresAt: Date | null;
   /** The booking the abandon door keys on; null for a charge with no booking. */
   appointmentId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 const planTitleSelect = { select: { title: true } } as const;
@@ -216,16 +216,16 @@ export async function readPendingCheckout(args: {
         take: 1,
       },
       user: {
-        select: { id: true, consulteeProfile: { select: { id: true } } },
+        select: { id: true, learnerProfile: { select: { id: true } } },
       },
       appointment: {
         select: {
           appointmentType: true,
           consultation: { select: { consultationPlan: planTitleSelect } },
-          subscription: { select: { subscriptionPlan: planTitleSelect } },
+          mentorship: { select: { mentorshipPlan: planTitleSelect } },
           webinar: { select: { webinarPlan: planTitleSelect } },
           class: { select: { classPlan: planTitleSelect } },
-          trial: { select: { subscriptionPlan: planTitleSelect } },
+          trial: { select: { mentorshipPlan: planTitleSelect } },
         },
       },
     },
@@ -276,10 +276,10 @@ export async function readPendingCheckout(args: {
     status: payment.paymentStatus,
     planTitle:
       a?.consultation?.consultationPlan?.title ??
-      a?.subscription?.subscriptionPlan?.title ??
+      a?.mentorship?.mentorshipPlan?.title ??
       a?.webinar?.webinarPlan?.title ??
       a?.class?.classPlan?.title ??
-      a?.trial?.subscriptionPlan?.title ??
+      a?.trial?.mentorshipPlan?.title ??
       "Your booking",
     currency: payment.currency,
     basePaise: payment.originalAmountPaise,
@@ -292,6 +292,6 @@ export async function readPendingCheckout(args: {
     quoteStaleReason,
     expiresAt: payment.expiresAt,
     appointmentId: payment.appointmentId,
-    consulteeProfileId: payment.user.consulteeProfile?.id ?? null,
+    learnerProfileId: payment.user.learnerProfile?.id ?? null,
   });
 }

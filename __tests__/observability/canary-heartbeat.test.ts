@@ -69,7 +69,11 @@ beforeEach(() => {
   process.env.BETTERSTACK_CANARY_HEARTBEAT_URL = HEARTBEAT;
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
   global.fetch = fetchMock;
-  jest.mocked(withCronLock).mockImplementation(async (_job, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation(async (_job, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
   jest.mocked(sendSentryIngestAlert).mockResolvedValue(true);
   jest
     .mocked(checkSentryQuota)

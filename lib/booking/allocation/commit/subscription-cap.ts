@@ -28,10 +28,10 @@ export async function recordSubscriptionAllocationCap(
   newOccurrenceIds: string[],
 ): Promise<PendingOverageNotification | null> {
   // Find the original signup Payment via the purchase wrapper (#1554).
-  const subscription = await tx.subscription.findUnique({
+  const subscription = await tx.mentorship.findUnique({
     where: { id: subscriptionId },
     include: {
-      subscriptionPlan: { select: { totalSessions: true, pricePaise: true } },
+      mentorshipPlan: { select: { totalSessions: true, pricePaise: true } },
       appointment: {
         include: {
           payment: true,
@@ -155,7 +155,7 @@ export async function recordSubscriptionAllocationCap(
   if (!utilResult?.wasOverage) return null;
   return settleSubscriptionAllocationOverage({
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -217,20 +217,20 @@ interface SubscriptionSessionPrice {
 function subscriptionSessionPrice(
   subscription: {
     sessionsTotal: number | null;
-    subscriptionPlan: { totalSessions: number; pricePaise: number } | null;
+    mentorshipPlan: { totalSessions: number; pricePaise: number } | null;
   },
   orgPayment: { amountPaise: number; originalAmountPaise: number | null },
 ): SubscriptionSessionPrice {
   const totalPlanSessions = Math.max(
     1,
     subscription.sessionsTotal ??
-      subscription.subscriptionPlan?.totalSessions ??
+      subscription.mentorshipPlan?.totalSessions ??
       1,
   );
   const basePaymentAmount =
     orgPayment.originalAmountPaise ?? orgPayment.amountPaise;
   let unitPaise = Math.round(basePaymentAmount / totalPlanSessions);
-  const planPricePaise = subscription.subscriptionPlan?.pricePaise ?? 0;
+  const planPricePaise = subscription.mentorshipPlan?.pricePaise ?? 0;
   if (unitPaise <= 0 && planPricePaise > 0) {
     unitPaise = Math.round(planPricePaise / totalPlanSessions);
   }
@@ -239,7 +239,7 @@ function subscriptionSessionPrice(
 
 async function settleSubscriptionAllocationOverage(params: {
   tx: Tx;
-  subscriptionId: string;
+  mentorshipId: string;
   sessionPrice: SubscriptionSessionPrice;
   orgPayment: {
     id: string;
@@ -265,7 +265,7 @@ async function settleSubscriptionAllocationOverage(params: {
 }): Promise<PendingOverageNotification | null> {
   const {
     tx,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     sessionPrice,
     orgPayment,
     assignment,
@@ -294,7 +294,7 @@ async function settleSubscriptionAllocationOverage(params: {
       ),
       db: tx,
       context: {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: orgPayment.id,
         programAssignmentId: assignment.id,
         basePaymentAmount,

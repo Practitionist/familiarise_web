@@ -40,9 +40,9 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: () => Promise.resolve([]) },
-    consulteeProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
+    learnerProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
     consultation: { findMany: () => Promise.resolve([]) },
-    subscription: { findMany: () => Promise.resolve([]) },
+    mentorship: { findMany: () => Promise.resolve([]) },
     webinar: { findMany: () => Promise.resolve([]) },
     class: { findMany: () => Promise.resolve([]) },
     trial: { findMany: (a: Row) => mockFind("trial")(a) },

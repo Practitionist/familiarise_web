@@ -28,7 +28,7 @@ jest.mock("../../lib/prisma", () => {
         refundedShareAmount: 0,
       }));
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { consultantProfileId: string } }) =>
           readyFor(where.consultantProfileId),
@@ -46,7 +46,7 @@ jest.mock("../../lib/prisma", () => {
         },
       ),
     },
-    consultantPayout: {
+    expertPayout: {
       create: jest.fn(
         async ({ data }: { data: { consultantProfileId: string } }) => {
           payouts.push({
@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      consultantEarnings: {
+      expertEarnings: {
         groupBy: jest.fn(
           async ({
             where,
@@ -98,7 +98,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         })),
       },
-      consultantProfile: {
+      expertProfile: {
         findUnique: jest.fn(async () => ({
           msmeStatus: "NONE",
           writtenAgreementWithFamiliarise: false,

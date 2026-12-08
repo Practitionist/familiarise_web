@@ -30,7 +30,7 @@ export interface ConsultationData {
   startsAt: string;
   endsAt: string;
   notes?: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   userId: string;
   /** The plan price the order was placed at, from the captured payment. */
   agreedPricePaise: number;
@@ -43,7 +43,7 @@ export interface SubscriptionData {
   schedulingPeriodStartsAt?: string;
   schedulingPeriodEndsAt?: string;
   notes?: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   userId: string;
 }
 
@@ -94,11 +94,11 @@ export async function createAppointmentFromWebhook(
     notes,
   } = metadata;
 
-  if (!payment.user.consulteeProfile) {
+  if (!payment.user.learnerProfile) {
     throw new Error("User profile not found for payment");
   }
 
-  const consulteeProfileId = payment.user.consulteeProfile.id;
+  const learnerProfileId = payment.user.learnerProfile.id;
   const userId = payment.user.id;
 
   let appointment;
@@ -114,7 +114,7 @@ export async function createAppointmentFromWebhook(
         startsAt,
         endsAt,
         notes,
-        consulteeProfileId,
+        learnerProfileId,
         userId,
         agreedPricePaise: payment.originalAmountPaise,
       });
@@ -137,7 +137,7 @@ export async function createAppointmentFromWebhook(
         schedulingPeriodStartsAt,
         schedulingPeriodEndsAt,
         notes,
-        consulteeProfileId,
+        learnerProfileId,
         userId,
       });
       break;
@@ -181,7 +181,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
     data: {
       consultationPlanId: data.planId,
       status: AppointmentStatus.PENDING,
-      requestedById: data.consulteeProfileId,
+      requestedById: data.learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
       agreedPricePaise: data.agreedPricePaise,
@@ -219,7 +219,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       participants: {
         create: [
           { userId: consultantUserId, role: "CONSULTANT", status: "CONFIRMED" },
-          { userId: data.userId, role: "CONSULTEE", status: "CONFIRMED" },
+          { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },
     },
@@ -242,7 +242,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
 }
 
 async function createSubscription(tx: Tx, data: SubscriptionData) {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
       consultantProfile: { select: { user: { select: { timezone: true } } } },
@@ -261,11 +261,11 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
     schedulingTimezone,
   );
 
-  const subscription = await tx.subscription.create({
+  const subscription = await tx.mentorship.create({
     data: {
-      subscriptionPlanId: data.planId,
+      mentorshipPlanId: data.planId,
       status: AppointmentStatus.PENDING,
-      requestedById: data.consulteeProfileId,
+      requestedById: data.learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
       schedulingPeriodStartsAt: startDate,
@@ -278,7 +278,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   const wrapper = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      mentorshipId: subscription.id,
     },
     include: {
       occurrences: true,
@@ -427,7 +427,7 @@ async function createWebinar(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     webinar.appointment.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 
@@ -497,7 +497,7 @@ async function createClass(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     wrapper.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 

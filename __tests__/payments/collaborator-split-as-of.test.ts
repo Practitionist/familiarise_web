@@ -33,8 +33,7 @@ jest.mock("../../lib/db/serializable-retry", () => ({
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
   id: "journal-1",
@@ -125,7 +124,7 @@ function seatPayment(over: Row = {}): Row {
       appointmentType: "CLASS",
       organizationId: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       trial: null,
       class: {
@@ -161,7 +160,7 @@ function makeDb(
     collaborator: memTable(seed.collaborators ?? []),
     classPlan: plans,
     webinarPlan: plans,
-    consultantEarnings: memTable([], "ce"),
+    expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     payment: {
       ...payments,
@@ -188,7 +187,7 @@ function makeDb(
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
     platformFeeSchedule: memTable([]),
-    consultantFeeWaiver: memTable([]),
+    expertFeeWaiver: memTable([]),
     systemEvent: memTable([]),
     contract: { findFirst: jest.fn(async () => null) },
     rateCard: { findFirst: jest.fn(async () => seed.rateCard ?? null) },
@@ -229,7 +228,7 @@ async function settleSeat(
 /** Net paise each expert was credited, by profile. */
 function netByExpert(db: Db): Record<string, number> {
   return Object.fromEntries(
-    db.consultantEarnings.rows.map((r) => [
+    db.expertEarnings.rows.map((r) => [
       r.consultantProfileId,
       r.consultantSharePaise,
     ]),
@@ -449,7 +448,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         appointmentType: "WEBINAR",
         organizationId: null,
         consultation: null,
-        subscription: null,
+        mentorship: null,
         class: null,
         trial: null,
         webinar: {

@@ -132,8 +132,8 @@ it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
 
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };

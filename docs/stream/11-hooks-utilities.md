@@ -321,16 +321,14 @@ if (userData.role === "CONSULTANT" && userData.consultantProfileId) {
 }
 ```
 
-##### CONSULTEE
+##### LEARNER
 
 ```typescript
 // Fetches:
 // - User details
 // - Consultee profile
-if (userData.role === "CONSULTEE" && userData.consulteeProfileId) {
-  const consulteeData = await fetchConsulteeDetails(
-    userData.consulteeProfileId,
-  );
+if (userData.role === "LEARNER" && userData.learnerProfileId) {
+  const consulteeData = await fetchConsulteeDetails(userData.learnerProfileId);
 }
 ```
 

@@ -20,7 +20,7 @@ async function seedPlanWithLearnerAbsence() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Twice-weekly mentoring",
       pricePaise: BigInt(PRICE),
@@ -30,10 +30,10 @@ async function seedPlanWithLearnerAbsence() {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,
@@ -44,7 +44,7 @@ async function seedPlanWithLearnerAbsence() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
   });
   let absentId = "";
   // One hour a day on four different days, so no two sessions of the host overlap.
@@ -85,7 +85,7 @@ async function seedPlanWithLearnerAbsence() {
   const pastHold = new Date(now - DAY_MS);
   const trancheIds: string[] = [];
   for (const cycleOrdinal of [0, 1]) {
-    const tranche = await prisma.consultantEarnings.create({
+    const tranche = await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -115,7 +115,7 @@ async function seedPlanWithLearnerAbsence() {
 }
 
 async function statuses(s: { trancheIds: string[]; orgEarningId: string }) {
-  const tranches = await prisma.consultantEarnings.findMany({
+  const tranches = await prisma.expertEarnings.findMany({
     where: { id: { in: s.trancheIds } },
     orderBy: { cycleOrdinal: "asc" },
     select: { status: true },

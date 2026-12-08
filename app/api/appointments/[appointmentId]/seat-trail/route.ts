@@ -34,7 +34,7 @@ export async function GET(
       select: { id: true, role: true },
     });
     const trails =
-      seat?.role === "CONSULTEE"
+      seat?.role === "LEARNER"
         ? await readSeatTrails(prisma, [seat.id])
         : new Map();
     return NextResponse.json(

@@ -43,7 +43,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 // The #830 sweep's own plumbing; the pin below reads its selector only.
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => Promise<unknown>) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
@@ -172,7 +172,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       slotFindMany,
       conflictFindFirst,
       tx: {
-        consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+        expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
         appointmentParticipant: {
           createMany: jest.fn().mockResolvedValue({ count: 1 }),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -188,7 +188,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
             consultation: { id: "c1" },
-            subscription: null,
+            mentorship: null,
             webinar: null,
             class: null,
           }),
@@ -428,7 +428,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
 describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
   function mockTx(consultationStatus: string, casCount: number) {
     return {
-      consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
       // #1846 SM-B13 — the capture's consultation CAS now appends history.
       bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
       appointmentParticipant: {
@@ -442,7 +442,7 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         findUnique: jest.fn().mockResolvedValue({
           id: "appt-1",
           consultation: { id: "c1" },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
         }),

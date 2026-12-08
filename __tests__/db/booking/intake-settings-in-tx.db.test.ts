@@ -76,7 +76,7 @@ import { POST as requestTrial } from "../../../app/api/trials/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
 
 const settle = (host: SeededHost, data: Record<string, unknown>) =>
-  prisma.consultantProfile.update({
+  prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data,
   });
@@ -219,7 +219,7 @@ describe("a trial", () => {
   async function trialHost(trialPricePaise: number) {
     const host = await seedHost();
     await publishEveryHour(host);
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Trial plan",
         pricePaise: BigInt(400_000),
@@ -246,8 +246,8 @@ describe("a trial", () => {
       const buyer = await seedBuyer();
       sessionUser.current = {
         id: buyer.userId,
-        role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
+        role: "LEARNER",
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: null,
         name: "Buyer",
       };
@@ -260,9 +260,9 @@ describe("a trial", () => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            consulteeProfileId: buyer.consulteeProfileId,
+            learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: host.consultantProfileId,
-            subscriptionPlanId: planId,
+            mentorshipPlanId: planId,
             slot: {
               startsAt: startsAt.toISOString(),
               endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -276,7 +276,7 @@ describe("a trial", () => {
         "NOT_ACCEPTING_BOOKINGS",
       );
       expect(
-        await prisma.trial.count({ where: { subscriptionPlanId: planId } }),
+        await prisma.trial.count({ where: { mentorshipPlanId: planId } }),
       ).toBe(0);
       expect(
         await prisma.payment.count({ where: { userId: buyer.userId } }),

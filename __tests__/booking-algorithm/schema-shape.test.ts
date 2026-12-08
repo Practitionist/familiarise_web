@@ -38,7 +38,7 @@ describe("new booking models", () => {
 
 describe("hygiene", () => {
   it.each([
-    "Subscription",
+    "Mentorship",
     "Webinar",
     "Class",
     "BookingUtilization",
@@ -94,7 +94,7 @@ describe("hygiene", () => {
 
   it("the redundant prefix indexes are gone and the org/deletedAt index exists", () => {
     const a = model("Appointment");
-    expect(a).not.toMatch(/@@index\(\[subscriptionId\]\)/);
+    expect(a).not.toMatch(/@@index\(\[mentorshipId\]\)/);
     expect(a).not.toMatch(/@@index\(\[classId\]\)/);
     expect(a).not.toMatch(/@@index\(\[appointmentType\]\)/);
     expect(a).toContain("@@index([organizationId, deletedAt, createdAt])");
@@ -102,17 +102,15 @@ describe("hygiene", () => {
       /@@index\(\[consultationPlanId\]\)/,
     );
     expect(model("Consultation")).not.toMatch(/@@index\(\[requestedById\]\)/);
-    expect(model("Subscription")).not.toMatch(
-      /@@index\(\[subscriptionPlanId\]\)/,
-    );
-    expect(model("Subscription")).not.toMatch(/@@index\(\[requestedById\]\)/);
+    expect(model("Mentorship")).not.toMatch(/@@index\(\[mentorshipPlanId\]\)/);
+    expect(model("Mentorship")).not.toMatch(/@@index\(\[requestedById\]\)/);
   });
 
   it("cancelledBy is a foreign key on both request models", () => {
     expect(model("Consultation")).toContain(
       '@relation("ConsultationCancelledBy"',
     );
-    expect(model("Subscription")).toContain(
+    expect(model("Mentorship")).toContain(
       '@relation("SubscriptionCancelledBy"',
     );
   });

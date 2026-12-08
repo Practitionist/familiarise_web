@@ -35,9 +35,9 @@ jest.mock("../../lib/data/lapsed-pay-links", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     consultation: { findMany: jest.fn() },
-    subscription: { findMany: jest.fn() },
+    mentorship: { findMany: jest.fn() },
     payment: { findMany: jest.fn() },
     trial: { findMany: jest.fn() },
   },
@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as jest.Mock;
 const mockedConsultations = prisma.consultation.findMany as jest.Mock;
-const mockedSubscriptions = prisma.subscription.findMany as jest.Mock;
+const mockedSubscriptions = prisma.mentorship.findMany as jest.Mock;
 const mockedGatewayPayments = prisma.payment.findMany as jest.Mock;
 const mockedTrials = prisma.trial.findMany as jest.Mock;
 
@@ -62,14 +62,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", consulteeProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);
   mockedSubscriptions.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
-  (prisma.consulteeProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
     id: "consultee-1",
     userId: "user-1",
   });
@@ -145,7 +145,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           id: "appt-s1",
           payment: frozenPayment(1_250_000),
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly Mentoring",
           pricePaise: 999_999, // repriced down after acceptance
           priceCurrency: "INR",
@@ -170,7 +170,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: "order_789",
         appointment: { id: "appt-t1" },
         payment: { amountPaise: 100_000, currency: "INR" },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Deep Dive",
           trialPricePaise: 200_000, // repriced after acceptance
           priceCurrency: "INR",
@@ -193,7 +193,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: null,
         appointment: { id: "appt-t2" },
         payment: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Taster",
           trialPricePaise: 0,
           priceCurrency: "INR",

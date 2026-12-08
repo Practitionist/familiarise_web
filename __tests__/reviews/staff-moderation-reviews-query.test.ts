@@ -22,7 +22,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantReview: {
+    expertReview: {
       findMany: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),
@@ -36,9 +36,9 @@ import prisma from "../../lib/prisma";
 import { GET } from "../../app/api/staff/moderation/reviews/route";
 
 const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.consultantReview.findMany as jest.Mock;
-const mockedCount = prisma.consultantReview.count as jest.Mock;
-const mockedGroupBy = prisma.consultantReview.groupBy as jest.Mock;
+const mockedFindMany = prisma.expertReview.findMany as jest.Mock;
+const mockedCount = prisma.expertReview.count as jest.Mock;
+const mockedGroupBy = prisma.expertReview.groupBy as jest.Mock;
 
 function request(query: string) {
   return new NextRequest(
@@ -102,7 +102,7 @@ describe("GET /api/staff/moderation/reviews reviewer identity", () => {
           id: "cp-1",
           user: { name: "Hannah", email: "h@x.test", image: null },
         },
-        consulteeProfile: { id: "cee-1", user: { name: "Priya", image: null } },
+        learnerProfile: { id: "cee-1", user: { name: "Priya", image: null } },
         createdAt: new Date("2026-11-01T00:00:00Z"),
         moderationActions: [],
       },
@@ -111,7 +111,7 @@ describe("GET /api/staff/moderation/reviews reviewer identity", () => {
     const res = await GET(request(""));
     expect(res.status).toBe(200);
     const select = mockedFindMany.mock.calls[0][0].select;
-    expect(select.consulteeProfile.select.user.select).not.toHaveProperty(
+    expect(select.learnerProfile.select.user.select).not.toHaveProperty(
       "email",
     );
     const [review] = (await res.json()).reviews;

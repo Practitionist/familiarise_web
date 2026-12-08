@@ -48,10 +48,10 @@ export default async function AppointmentDetailPage({
   const { appointment } = detail;
   const planOwnerIds = [
     appointment.consultation?.consultationPlan?.consultantProfile?.id,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.id,
+    appointment.mentorship?.mentorshipPlan?.consultantProfile?.id,
     appointment.webinar?.webinarPlan?.consultantProfile?.id,
     appointment.class?.classPlan?.consultantProfile?.id,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.id,
+    appointment.trial?.mentorshipPlan?.consultantProfile?.id,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
       (c) => c.consultantProfile?.id,
     ),

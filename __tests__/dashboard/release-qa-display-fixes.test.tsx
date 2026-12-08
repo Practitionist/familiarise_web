@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn().mockResolvedValue(0),
     },
     consultationPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    subscriptionPlan: { findMany: jest.fn().mockResolvedValue([]) },
+    mentorshipPlan: { findMany: jest.fn().mockResolvedValue([]) },
     webinarPlan: { findMany: jest.fn().mockResolvedValue([]) },
     classPlan: { findMany: jest.fn().mockResolvedValue([]) },
   },

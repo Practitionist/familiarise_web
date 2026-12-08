@@ -49,8 +49,7 @@ jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -263,13 +262,12 @@ async function mintSubscription(held: boolean) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { subscriptionId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
-    periodStart,
-    { sessionsPerWeek: 1, totalSessions: 2 },
-  );
-  await prisma.subscription.update({
+  const { mentorshipId: subscriptionId, appointmentId } =
+    await seedPaidSubscription(host, buyer, periodStart, {
+      sessionsPerWeek: 1,
+      totalSessions: 2,
+    });
+  await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },
   });
@@ -418,7 +416,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   // and settlement dates the host organisation's earning along with the tranches.
   await prisma.appointment.update({
     where: { id: appointmentId },
-    data: { subscription: { update: { sessionsRefunded: 1 } } },
+    data: { mentorship: { update: { sessionsRefunded: 1 } } },
   });
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
@@ -452,7 +450,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   expect(stamped).not.toBeNull();
   expect((await orgHold()).holdUntil).not.toBeNull();
   // The second tranche stands in for one already released to the expert.
-  await prisma.consultantEarnings.updateMany({
+  await prisma.expertEarnings.updateMany({
     where: { paymentId: parent.id, cycleOrdinal: 1 },
     data: { status: "READY", holdUntil: stamped },
   });

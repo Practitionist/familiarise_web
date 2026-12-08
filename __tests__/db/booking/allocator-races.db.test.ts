@@ -101,7 +101,7 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 
 /** A whole published week, so checkout's coverage check passes for any future hour. */
 async function publishEveryHour(host: SeededHost) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
@@ -129,8 +129,8 @@ describe("allocator × checkout on one host time", () => {
       },
     });
     const buyer = await seedConsultee();
-    await prisma.consulteeProfile.update({
-      where: { id: buyer.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: buyer.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const startsAt = futureAt(5, 10);
@@ -215,13 +215,13 @@ describe("dual-role U books expert E while U's own client books U", () => {
     await publishEveryHour(expertE);
     const dualU = await seedDualRole();
     await publishEveryHour(dualU);
-    await prisma.consulteeProfile.update({
-      where: { id: dualU.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: dualU.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const clientC = await seedConsultee();
-    await prisma.consulteeProfile.update({
-      where: { id: clientC.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: clientC.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const planOfE = await prisma.consultationPlan.create({
@@ -380,8 +380,8 @@ describe("availability shrink × allocator", () => {
 describe("consultant-as-client × own allocator", () => {
   it("U's allocator placing U's client at T and U booking expert E at T: U's own atoms let only one commit", async () => {
     const dualU = await seedDualRole();
-    await prisma.consulteeProfile.update({
-      where: { id: dualU.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: dualU.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const expertE = await seedHost();

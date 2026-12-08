@@ -75,12 +75,12 @@ export async function GET() {
         }),
 
         // Subscriptions with APPROVED_PENDING_PAYMENT status
-        prisma.subscription.findMany({
+        prisma.mentorship.findMany({
           where: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
                 consultantProfile: PARTY_PROFILE_SELECT,
               },
@@ -123,12 +123,12 @@ export async function GET() {
         prisma.trial.findMany({
           where: { status: TrialStatus.AWAITING_PAYMENT },
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
                 consultantProfile: PARTY_PROFILE_SELECT,
               },
             },
-            consulteeProfile: {
+            learnerProfile: {
               include: { user: { select: { name: true, email: true } } },
             },
           },
@@ -193,17 +193,17 @@ export async function GET() {
           id: subscription.id,
           appointmentId: subscription.appointment?.id ?? null,
           type: "subscription" as const,
-          title: subscription.subscriptionPlan?.title || "Subscription",
+          title: subscription.mentorshipPlan?.title || "Subscription",
           consultantName:
-            subscription.subscriptionPlan?.consultantProfile?.user?.name ||
+            subscription.mentorshipPlan?.consultantProfile?.user?.name ||
             "Unknown Consultant",
           consultantEmail:
-            subscription.subscriptionPlan?.consultantProfile?.user?.email || "",
+            subscription.mentorshipPlan?.consultantProfile?.user?.email || "",
           consulteeName:
             subscription.requestedBy?.user?.name || "Unknown Consultee",
           consulteeEmail: subscription.requestedBy?.user?.email || "",
-          amountPaise: subscription.subscriptionPlan?.pricePaise || 0,
-          currency: subscription.subscriptionPlan?.priceCurrency || "INR",
+          amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
+          currency: subscription.mentorshipPlan?.priceCurrency || "INR",
           paymentUrl: subscription.pendingPaymentUrl || "",
           approvedAt: subscription.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
@@ -224,17 +224,17 @@ export async function GET() {
           id: trial.id,
           appointmentId: trial.appointmentId,
           type: "trial" as const,
-          title: `${trial.subscriptionPlan?.title ?? "Trial"} — trial`,
+          title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.subscriptionPlan?.consultantProfile?.user?.name ||
+            trial.mentorshipPlan?.consultantProfile?.user?.name ||
             "Unknown Consultant",
           consultantEmail:
-            trial.subscriptionPlan?.consultantProfile?.user?.email || "",
+            trial.mentorshipPlan?.consultantProfile?.user?.email || "",
           consulteeName:
-            trial.consulteeProfile?.user?.name || "Unknown Consultee",
-          consulteeEmail: trial.consulteeProfile?.user?.email || "",
-          amountPaise: Number(trial.subscriptionPlan?.trialPricePaise ?? 0),
-          currency: trial.subscriptionPlan?.priceCurrency || "INR",
+            trial.learnerProfile?.user?.name || "Unknown Consultee",
+          consulteeEmail: trial.learnerProfile?.user?.email || "",
+          amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
+          currency: trial.mentorshipPlan?.priceCurrency || "INR",
           paymentUrl: trial.pendingPaymentUrl || "",
           approvedAt: trial.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),

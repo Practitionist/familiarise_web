@@ -18,11 +18,11 @@ type SessionUser = {
   id: string;
   role?: string;
   consultantProfileId?: string;
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   organizationMemberships?: { organizationName: string }[];
 };
 
-let mockUser: SessionUser = { id: "u1", role: "CONSULTEE" };
+let mockUser: SessionUser = { id: "u1", role: "LEARNER" };
 const mockToast = jest.fn();
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockUser } }),
@@ -37,7 +37,7 @@ let putResponse: () => Promise<Partial<Response>>;
 let stored: Record<string, unknown>;
 
 beforeEach(() => {
-  mockUser = { id: "u1", role: "CONSULTEE" };
+  mockUser = { id: "u1", role: "LEARNER" };
   stored = {};
   putResponse = async () => ({ ok: true, json: async () => stored });
   global.fetch = jest.fn((_url: string, init?: RequestInit) =>
@@ -99,7 +99,7 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 it.each([
   [
     "consultee",
-    { role: "CONSULTEE" },
+    { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],
   ],
@@ -133,7 +133,7 @@ it.each([
 );
 
 it("has no marketing switch and points marketing to the consent section", async () => {
-  mockUser = { id: "u1", role: "CONSULTEE", consulteeProfileId: "ce1" };
+  mockUser = { id: "u1", role: "LEARNER", learnerProfileId: "ce1" };
   renderPanel();
   await screen.findByRole("switch", { name: "Optional notifications" });
   expect(screen.queryByRole("switch", { name: /marketing/i })).toBeNull();

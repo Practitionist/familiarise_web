@@ -77,12 +77,12 @@ function mockRead(model: string, rows: () => unknown[]) {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async (args: { orderBy: Order; skip: number; take: number }) =>
         mockPage(mockEarnings, args),
       count: async () => mockEarnings.length,
     },
-    subscription: { findMany: async () => [] },
+    mentorship: { findMany: async () => [] },
     payment: {
       findMany: mockRead("payment", () => []),
       count: async () => 0,

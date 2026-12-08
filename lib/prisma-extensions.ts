@@ -108,7 +108,7 @@ export const moneyResultExtensions = {
   consultationPlan: { pricePaise: f("pricePaise") },
   consultation: { agreedPricePaise: fn("agreedPricePaise") },
   trial: { agreedPricePaise: fn("agreedPricePaise") },
-  subscriptionPlan: {
+  mentorshipPlan: {
     pricePaise: f("pricePaise"),
     trialPricePaise: f("trialPricePaise"),
   },
@@ -148,13 +148,13 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     deductedAmountPaise: fn("deductedAmountPaise"),
   },
-  consultantEarnings: {
+  expertEarnings: {
     grossAmount: f("grossAmount"),
     platformFeePaise: f("platformFeePaise"),
     consultantSharePaise: f("consultantSharePaise"),
     refundedShareAmount: f("refundedShareAmount"),
   },
-  consultantPayout: {
+  expertPayout: {
     amount: f("amount"),
     tdsDeducted: f("tdsDeducted"),
     netAmount: fn("netAmount"),

@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get membership() {
@@ -219,9 +219,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          consultantReview: mockConsultantReview,
+          expertReview: mockConsultantReview,
           moderationAction: { create: jest.fn() },
-          consultantProfile: { update: jest.fn() },
+          expertProfile: { update: jest.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
@@ -299,7 +299,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "CONSULTEE" },
+      user: { id: "outsider-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -308,7 +308,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       rating: 1,
       appointment: { organizationId: "org-1" },
       consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
 
@@ -574,7 +574,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       membership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
@@ -630,7 +630,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       }),
     );
 
-    expect(tx.failedEmail.create).toHaveBeenCalledWith(
+    expect(tx.emailOutbox.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           recipient: "asha@example.com",
@@ -651,7 +651,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       rating: 1,
       appointment: { organizationId: "org-1" },
       consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     mockModerationReport.findFirst.mockResolvedValue(null);
@@ -685,14 +685,14 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: {
         user: {
           id: "consultee-user-1",
-          role: "CONSULTEE",
-          consulteeProfileId: "consultee-profile-1",
+          role: "LEARNER",
+          learnerProfileId: "consultee-profile-1",
         },
       },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      consulteeProfileId: "consultee-profile-1",
+      learnerProfileId: "consultee-profile-1",
       consultantProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
@@ -730,7 +730,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "consultee-user-1",
-        consulteeProfileId: "consultee-profile-1",
+        learnerProfileId: "consultee-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([
@@ -747,7 +747,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
             consultantProfile: { user: { name: "Expert One" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -766,7 +766,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
             consultantProfile: { user: { name: "Expert Two" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,

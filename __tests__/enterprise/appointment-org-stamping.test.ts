@@ -73,7 +73,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
 
   it("SUBSCRIPTION inherits the placeholder Appointment org", async () => {
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: "wipro-org-id",
@@ -81,16 +81,16 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
         payment: [{ organizationId: null }],
       },
     };
-    await expect(
-      resolveOrg("subscription", "subscription", event),
-    ).resolves.toBe("wipro-org-id");
+    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+      "wipro-org-id",
+    );
   });
 
   it("SUBSCRIPTION falls back to the Payment org when the Appointment is untagged", async () => {
     // The exact #768 Comment 5 bug: org-funded booker, placeholder Appointment
     // missing the tag → must recover it from Payment.organizationId.
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -98,14 +98,14 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
         payment: [{ organizationId: "wipro-org-id" }],
       },
     };
-    await expect(
-      resolveOrg("subscription", "subscription", event),
-    ).resolves.toBe("wipro-org-id");
+    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+      "wipro-org-id",
+    );
   });
 
   it("SUBSCRIPTION stays null for a PERSONAL booking", async () => {
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
@@ -114,7 +114,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       },
     };
     await expect(
-      resolveOrg("subscription", "subscription", event),
+      resolveOrg("mentorship", "subscription", event),
     ).resolves.toBeNull();
   });
 

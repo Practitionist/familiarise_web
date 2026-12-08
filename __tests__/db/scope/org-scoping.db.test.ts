@@ -62,7 +62,7 @@ async function seedRequest(
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: learner.consulteeProfileId,
+      requestedById: learner.learnerProfileId,
       status: args.status ?? "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },
@@ -232,7 +232,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       await prisma.rescheduleRequest.create({
         data: {
           appointmentId,
-          initiatorRole: "CONSULTEE",
+          initiatorRole: "LEARNER",
           initiatedById: learner.userId,
           expiresAt: new Date(Date.now() + 24 * HOUR_MS),
         },
@@ -249,7 +249,7 @@ describe("consultant delivery splits on the plan's host org", () => {
     const learner = await seedConsultee();
     const hostOrg = await seedOrg("ACTIVE", true);
     const trialOn = async (hostOrgId: string | null) => {
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: `Trial ${randomUUID().slice(0, 6)}`,
           pricePaise: BigInt(100_000),
@@ -262,9 +262,9 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: learner.consulteeProfileId,
+          learnerProfileId: learner.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },
@@ -275,7 +275,7 @@ describe("consultant delivery splits on the plan's host org", () => {
     // One trial per learner–expert pair: a second learner for the hosted one.
     const hosted = await (async () => {
       const other = await seedConsultee();
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Hosted trial",
           pricePaise: BigInt(100_000),
@@ -288,9 +288,9 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: other.consulteeProfileId,
+          learnerProfileId: other.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },

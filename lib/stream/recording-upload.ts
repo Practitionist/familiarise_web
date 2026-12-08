@@ -177,20 +177,19 @@ const uploadGateSelect = {
       },
       class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
       consultation: { select: { consultationPlan: { select: planSelect } } },
-      subscription: {
+      mentorship: {
         select: {
-          ...retentionAppointment.subscription.select,
-          subscriptionPlan: {
+          ...retentionAppointment.mentorship.select,
+          mentorshipPlan: {
             select: {
-              ...retentionAppointment.subscription.select.subscriptionPlan
-                .select,
+              ...retentionAppointment.mentorship.select.mentorshipPlan.select,
               ...planSelect,
             },
           },
         },
       },
       trial: {
-        select: { id: true, subscriptionPlan: { select: planSelect } },
+        select: { id: true, mentorshipPlan: { select: planSelect } },
       },
       participants: { where: liveLearnerSeat(), select: { userId: true } },
     },
@@ -324,7 +323,7 @@ function retentionOf(
 }
 
 async function callerProfileId(userId: string): Promise<string | null> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

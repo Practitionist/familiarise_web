@@ -79,8 +79,8 @@ describe("reschedule notice floor, end to end", () => {
     });
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };

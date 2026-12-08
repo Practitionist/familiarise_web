@@ -38,7 +38,7 @@ const mockPayouts = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: { findMany: (...a: unknown[]) => mockPayouts(...a) },
+    expertPayout: { findMany: (...a: unknown[]) => mockPayouts(...a) },
   },
 }));
 

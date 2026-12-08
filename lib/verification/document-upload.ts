@@ -86,7 +86,7 @@ export async function verificationUploadGate(
   user: OnboardingStateUser & { id: string },
   isOnboarding: boolean,
 ): Promise<NextResponse | null> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId: user.id },
     select: { id: true },
   });

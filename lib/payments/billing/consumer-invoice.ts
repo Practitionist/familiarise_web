@@ -297,7 +297,7 @@ export async function mintConsumerInvoice(
           email: true,
           address: true,
           city: true,
-          consulteeProfile: { select: { billingStateCode: true } },
+          learnerProfile: { select: { billingStateCode: true } },
         },
       },
     },
@@ -349,7 +349,7 @@ export async function mintConsumerInvoice(
 
   const declaredStateCode = payment.consumerStateCode;
   const profileStateCode =
-    payment.user.consulteeProfile?.billingStateCode ?? null;
+    payment.user.learnerProfile?.billingStateCode ?? null;
   const buyerStateCode = declaredStateCode ?? profileStateCode;
 
   // getPlatformSupplier() only returns a GSTIN from the registered office's state.

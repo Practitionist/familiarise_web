@@ -42,7 +42,7 @@ async function seedRefundedPlan() {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Intensive",
       pricePaise: BigInt(PRICE),
@@ -52,10 +52,10 @@ async function seedRefundedPlan() {
       consultantProfileId: host.consultantProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 12,
@@ -69,7 +69,7 @@ async function seedRefundedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
   });
   for (let i = 0; i < 10; i++) {
     const startsAt = new Date(now - (11 - i) * DAY_MS - 3 * HOUR_MS);
@@ -88,7 +88,7 @@ async function seedRefundedPlan() {
   }
   const payment = await seedCardPayment(buyer.userId, appointment.id, PRICE);
   for (const cycleOrdinal of [0, 1, 2]) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -101,7 +101,7 @@ async function seedRefundedPlan() {
       },
     });
   }
-  return { subscriptionId: subscription.id, paymentId: payment.id };
+  return { mentorshipId: subscription.id, paymentId: payment.id };
 }
 
 it("completion stamps every tranche once the sessions the buyer kept are delivered", async () => {
@@ -109,11 +109,11 @@ it("completion stamps every tranche once the sessions the buyer kept are deliver
 
   await autoCompleteAppointments();
 
-  const sub = await prisma.subscription.findUniqueOrThrow({
-    where: { id: plan.subscriptionId },
+  const sub = await prisma.mentorship.findUniqueOrThrow({
+    where: { id: plan.mentorshipId },
   });
   expect(sub.status).toBe("COMPLETED");
-  const tranches = await prisma.consultantEarnings.findMany({
+  const tranches = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
     select: { cycleOrdinal: true, holdUntil: true },

@@ -10,9 +10,9 @@ import type { ReviewableSession } from "@/lib/reviews";
 
 const mockSessionUser: Record<string, unknown> = {
   id: "u_daniel",
-  role: "CONSULTEE",
+  role: "LEARNER",
   timezone: "Asia/Kolkata",
-  consulteeProfileId: "ce_daniel",
+  learnerProfileId: "ce_daniel",
   consultantProfileId: null,
   organizationMemberships: [],
 };

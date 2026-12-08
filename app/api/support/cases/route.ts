@@ -7,7 +7,7 @@ import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { MemberRole } from "@prisma/client";
+import { OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -30,7 +30,7 @@ import {
   SupportThreadCategoryEnum,
 } from "@/schemas/enums";
 
-const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<MemberRole> = new Set([
+const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
 ]);

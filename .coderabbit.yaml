@@ -121,7 +121,7 @@ reviews:
       instructions: |
         Every email goes through deliver(), or heldRecipientDomain() for the
         newsletter broadcast, so EMAIL_DELIVERY_MODE sees every recipient. Preserve
-        FailedEmail/NotificationOutbox staging with the business transaction and
+        EmailOutbox/NotificationOutbox staging with the business transaction and
         idempotent post-commit delivery. Check recipient/workspace identity,
         preferences, quiet hours and timezone boundaries. Retryable failures must
         retain durable work without undoing domain success; never retry redacted

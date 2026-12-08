@@ -137,7 +137,7 @@ type PreviewState =
   | { phase: "invalid"; message: string };
 
 // The preview API returns `role` as a free-form string (Invitation.role).
-// Narrow it to a MemberRole before label lookup;
+// Narrow it to a OrgRole before label lookup;
 // fall back to the raw value when the string doesn't match the enum.
 function roleLabel(role: string): string {
   const parsed = MemberRoleSchema.safeParse(role);

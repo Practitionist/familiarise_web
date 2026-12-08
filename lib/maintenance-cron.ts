@@ -2,9 +2,14 @@
  * Maintenance Mode Guard — Cron & Background Job Utility
  */
 
-import redis from "@/lib/redis";
+import { maintenanceRedis } from "@/lib/redis";
 import { z } from "zod";
-import { REDIS_KEYS } from "@/lib/maintenance-keys";
+import type { MaintenanceState } from "@/lib/maintenance";
+import {
+  MAINTENANCE_CACHE_MS,
+  REDIS_KEYS,
+  mirrorBehindIntent,
+} from "@/lib/maintenance-keys";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 
@@ -37,87 +42,182 @@ export class MaintenanceUnavailableError extends Error {
   }
 }
 
-// The shared client retries with backoff and no per-request timeout, so a stalled Upstash is cut off here.
-const PHASE_REDIS_TIMEOUT_MS = 1_000;
-const PHASE_CACHE_MS = 60_000;
+const PHASE_CACHE_MS = MAINTENANCE_CACHE_MS;
 const PHASE_FAILURE_CACHE_MS = 5_000;
+const phaseSchema = z.enum(["OFF", "DEGRADED", "OFFLINE"]);
+type Phase = z.infer<typeof phaseSchema>;
 let phaseCacheTtlMs = PHASE_CACHE_MS;
 let phaseCachedAt = 0;
 let phaseCachedValue: string | null = null;
 let phaseCacheHasValue = false;
 
 /**
- * Read `maintenance:phase` from Redis with a 60s success cache. When Redis fails
- * or the key is absent, the Postgres window it mirrors answers; null only when both fail.
- * Pass `{ bypassCache: true }` for uncached reads on admin/money-gate paths.
+ * The platform phase, cached 15s: the Postgres window decides, and the Redis mirror
+ * answers only while Postgres cannot (held 5s); null when neither can.
+ * Pass `{ bypassCache: true }` for uncached reads on admin/money-gate paths, and
+ * `requireCurrentMirror` for a money write: null unless the mirror is readable and current too.
  */
 export async function readMaintenancePhase(
   jobName = "maintenance",
-  options?: { bypassCache?: boolean },
+  options?: { bypassCache?: boolean; requireCurrentMirror?: boolean },
 ): Promise<string | null> {
   const now = Date.now();
   if (
     !options?.bypassCache &&
+    !options?.requireCurrentMirror &&
     phaseCacheHasValue &&
     now - phaseCachedAt < phaseCacheTtlMs
   ) {
     return phaseCachedValue;
   }
 
-  try {
-    const raw = await readPhaseFromRedis();
-    const phase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(raw);
-    phaseCachedValue = phase;
-    phaseCacheHasValue = true;
-    phaseCachedAt = now;
-    phaseCacheTtlMs = PHASE_CACHE_MS;
-    return phase;
-  } catch (error) {
-    const fallback = await readPhaseFromPostgres();
-    console.warn(
-      `[${jobName}] Could not read maintenance state from Redis (${
-        error instanceof Error ? error.message : String(error)
-      }) — ${fallback === null ? "Postgres unreadable too, refusing mutation" : `using Postgres phase ${fallback}`}`,
-    );
-    // A fallback answer, like a failure, is held 5s so Redis is retried soon.
-    phaseCachedValue = fallback;
-    phaseCacheHasValue = true;
-    phaseCachedAt = now;
-    phaseCacheTtlMs = PHASE_FAILURE_CACHE_MS;
-    captureThrottled(
-      "maintenance-cron:readMaintenancePhase",
-      error instanceof Error ? error : new Error(String(error)),
-      { subsystem: "maintenance", expected: false },
-    );
-    return fallback;
-  }
+  const { phase, fromWindow, mirrorCurrent } = await readWindowPhase(jobName);
+  phaseCachedValue = phase;
+  phaseCacheHasValue = true;
+  phaseCachedAt = now;
+  phaseCacheTtlMs = fromWindow ? PHASE_CACHE_MS : PHASE_FAILURE_CACHE_MS;
+  return options?.requireCurrentMirror && !mirrorCurrent ? null : phase;
 }
 
-async function readPhaseFromRedis(): Promise<string | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      redis.get<string>(REDIS_KEYS.PHASE),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("Redis phase read timed out")),
-          PHASE_REDIS_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+/** The window fields the edge reads from the Redis config key; the writer and the reader's comparison share them. */
+export function mirrorConfigOf(state: {
+  reason: string | null;
+  estimatedEnd: string | null;
+  bypassSecret: string | null;
+}) {
+  return {
+    reason: state.reason,
+    estimatedEnd: state.estimatedEnd,
+    bypassSecret: state.bypassSecret,
+  };
 }
 
-// Imported lazily: lib/maintenance imports this module's cache invalidator.
-async function readPhaseFromPostgres(): Promise<string | null> {
+const mirrorConfigSchema = z.object({
+  reason: z.string().nullable().optional(),
+  estimatedEnd: z.string().nullable().optional(),
+  bypassSecret: z.string().nullable().optional(),
+});
+
+function parseMirrorConfig(raw: unknown) {
+  if (typeof raw !== "string") return mirrorConfigSchema.safeParse(raw);
   try {
-    const { getMaintenanceState } = await import("@/lib/maintenance");
-    return (await getMaintenanceState()).phase;
+    return mirrorConfigSchema.safeParse(JSON.parse(raw));
   } catch {
     return null;
   }
+}
+
+/** Whether `[phase, config]` read from Redis says what the window says; OFF ignores config. */
+function mirrorMatchesWindow(
+  state: MaintenanceState,
+  mirror: readonly unknown[],
+): boolean {
+  if (mirror[0] !== state.phase) return false;
+  if (state.phase === "OFF") return true;
+  const parsed = parseMirrorConfig(mirror[1]);
+  if (!parsed?.success) return false;
+  const want = mirrorConfigOf(state);
+  return (Object.keys(want) as (keyof typeof want)[]).every(
+    (key) => (parsed.data[key] ?? null) === want[key],
+  );
+}
+
+// The maintenance client aborts the read after 1 s with no retry, so the caller never waits past it.
+function readMirrorFromRedis(): Promise<unknown[]> {
+  return maintenanceRedis.mget<unknown[]>(
+    REDIS_KEYS.PHASE,
+    REDIS_KEYS.CONFIG,
+    REDIS_KEYS.REVISION,
+    REDIS_KEYS.INTENT,
+  );
+}
+
+// Imported lazily: lib/maintenance imports this module's cache invalidator.
+async function readWindowFromPostgres() {
+  const maintenance = await import("@/lib/maintenance");
+  return { maintenance, state: await maintenance.getMaintenanceState() };
+}
+
+async function readWindowPhase(jobName: string): Promise<{
+  phase: Phase | null;
+  fromWindow: boolean;
+  mirrorCurrent: boolean;
+}> {
+  const [windowResult, mirrorResult] = await Promise.allSettled([
+    readWindowFromPostgres(),
+    readMirrorFromRedis(),
+  ]);
+
+  if (windowResult.status === "fulfilled") {
+    const { maintenance, state } = windowResult.value;
+    if (mirrorResult.status === "rejected") {
+      reportPhaseReadFailure(jobName, "Redis mirror", mirrorResult.reason);
+      return { phase: state.phase, fromWindow: true, mirrorCurrent: false };
+    }
+    const [, , revision, intent] = mirrorResult.value;
+    if (
+      mirrorMatchesWindow(state, mirrorResult.value) &&
+      !mirrorBehindIntent(revision, intent)
+    )
+      return { phase: state.phase, fromWindow: true, mirrorCurrent: true };
+    // The edge reads only the mirror; a publish that failed or landed late is rewritten here.
+    // The repair re-reads the window under the lock; that snapshot answers, so a current mirror
+    // is never paired with a phase read before a transition committed.
+    let phase = state.phase;
+    let mirrorCurrent = false;
+    try {
+      const published = await maintenance.publishMaintenanceMirror();
+      if (published) phase = published.phase;
+      // The script compares against the intent as it publishes, not the one sampled before.
+      mirrorCurrent = published?.current ?? false;
+      // A newer intent no publish has reached keeps money and booking writes closed until the
+      // next confirmed publish; tell a person.
+      if (published?.applied && !published.current)
+        captureThrottled(
+          "maintenance-cron:mirror-behind-intent",
+          new Error(
+            "Maintenance mirror is behind a recorded intent; retry the maintenance control",
+          ),
+          { subsystem: "maintenance", expected: false },
+        );
+    } catch (error) {
+      reportPhaseReadFailure(jobName, "mirror repair", error);
+    }
+    return { phase, fromWindow: true, mirrorCurrent };
+  }
+
+  // Without Postgres, a mirror behind its recorded intent may show a superseded phase.
+  const mirrorPhase =
+    mirrorResult.status === "fulfilled" &&
+    !mirrorBehindIntent(mirrorResult.value[2], mirrorResult.value[3])
+      ? phaseSchema.safeParse(mirrorResult.value[0])
+      : null;
+  const phase = mirrorPhase?.success ? mirrorPhase.data : null;
+  reportPhaseReadFailure(
+    jobName,
+    phase === null
+      ? "Postgres window and Redis mirror, refusing mutation"
+      : `Postgres window, using Redis phase ${phase}`,
+    windowResult.reason,
+  );
+  return { phase, fromWindow: false, mirrorCurrent: false };
+}
+
+function reportPhaseReadFailure(
+  jobName: string,
+  what: string,
+  error: unknown,
+): void {
+  console.warn(
+    `[${jobName}] Could not read maintenance state: ${what} (${
+      error instanceof Error ? error.message : String(error)
+    })`,
+  );
+  captureThrottled(
+    "maintenance-cron:readMaintenancePhase",
+    error instanceof Error ? error : new Error(String(error)),
+    { subsystem: "maintenance", expected: false },
+  );
 }
 
 export function invalidateMaintenancePhaseCache(): void {

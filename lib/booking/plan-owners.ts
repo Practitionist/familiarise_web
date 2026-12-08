@@ -32,10 +32,10 @@ interface PlanWithCollaborators extends PlanOwner {
 
 export interface AppointmentPlanOwnership {
   consultation?: { consultationPlan?: PlanOwner | null } | null;
-  subscription?: { subscriptionPlan?: PlanOwner | null } | null;
+  mentorship?: { mentorshipPlan?: PlanOwner | null } | null;
   webinar?: { webinarPlan?: PlanWithCollaborators | null } | null;
   class?: { classPlan?: PlanWithCollaborators | null } | null;
-  trial?: { subscriptionPlan?: PlanOwner | null } | null;
+  trial?: { mentorshipPlan?: PlanOwner | null } | null;
 }
 
 export function resolvePrimaryPlanOwnerIds(
@@ -43,10 +43,10 @@ export function resolvePrimaryPlanOwnerIds(
 ): string[] {
   return [
     appointment.consultation?.consultationPlan?.consultantProfile?.id,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.id,
+    appointment.mentorship?.mentorshipPlan?.consultantProfile?.id,
     appointment.webinar?.webinarPlan?.consultantProfile?.id,
     appointment.class?.classPlan?.consultantProfile?.id,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.id,
+    appointment.trial?.mentorshipPlan?.consultantProfile?.id,
   ].filter((id): id is string => Boolean(id));
 }
 

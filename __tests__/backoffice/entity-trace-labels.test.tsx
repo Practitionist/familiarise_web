@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => ({
         },
       ]),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn(async () => [
         {
           id: "earn_1",

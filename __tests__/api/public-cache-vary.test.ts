@@ -31,7 +31,7 @@ jest.mock("../../lib/data/public-cache", () => ({
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { consultantReview: { findMany: jest.fn(async () => []) } },
+  default: { expertReview: { findMany: jest.fn(async () => []) } },
 }));
 
 import { NextRequest } from "next/server";

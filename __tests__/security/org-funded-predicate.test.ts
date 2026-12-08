@@ -86,7 +86,7 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
   const TARGET = {
     organizationId: "org-1",
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
   };
 
   beforeEach(() => {
@@ -158,14 +158,14 @@ describe("isOrgFundedByOrg — the act-for-org gate", () => {
       {
         organizationId: "org-1",
         consultationId: null,
-        subscriptionId: "subs-1",
+        mentorshipId: "subs-1",
       },
       "org-1",
     );
     expect(m.payment.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          appointment: { subscriptionId: "subs-1" },
+          appointment: { mentorshipId: "subs-1" },
         }),
       }),
     );
@@ -180,7 +180,7 @@ describe("isActForOrgBooking stays a shape test, not a funding test", () => {
       isActForOrgBooking({
         organizationId: "org-1",
         consultationId: "cons-1",
-        subscriptionId: null,
+        mentorshipId: null,
       }),
     ).toBe(true);
   });

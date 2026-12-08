@@ -37,7 +37,7 @@ const mockSelected = [
 ];
 const untitled = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -84,12 +84,12 @@ const mockDb = strict("prisma", {
     ),
     count: jest.fn(async () => 0),
   }),
-  consultantPayout: mockEmpty("consultantPayout"),
+  expertPayout: mockEmpty("consultantPayout"),
   organizationPayout: mockEmpty("organizationPayout"),
   organizationInvoice: mockEmpty("organizationInvoice"),
   dispute: mockEmpty("dispute"),
   webhookEvent: mockEmpty("webhookEvent"),
-  failedEmail: mockEmpty("failedEmail"),
+  emailOutbox: mockEmpty("emailOutbox"),
   notificationOutbox: mockEmpty("notificationOutbox"),
   parkedCapture: mockEmpty("parkedCapture"),
   $queryRaw: jest.fn(async () => mockSelected),

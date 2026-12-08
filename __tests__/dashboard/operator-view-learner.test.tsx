@@ -50,7 +50,7 @@ import {
 } from "../../lib/dashboard/operator-view";
 
 /** What `/api/user/consultees/[id]` answers STAFF: the public-field select. */
-type StaffProfileRead = Prisma.ConsulteeProfileGetPayload<{
+type StaffProfileRead = Prisma.LearnerProfileGetPayload<{
   select: {
     id: true;
     userId: true;
@@ -82,15 +82,15 @@ const operator = {
   name: "Maria Brown",
   image: null,
   role: "STAFF",
-  consulteeProfileId: "cp_operator",
+  learnerProfileId: "cp_operator",
   consultantProfileId: null,
 } as unknown as User;
 const learnerUser = {
   ...operator,
   id: "u_learner",
   name: "Patrick Anderson",
-  role: "CONSULTEE",
-  consulteeProfileId: "cp_learner",
+  role: "LEARNER",
+  learnerProfileId: "cp_learner",
 } as unknown as User;
 const learner = viewedPerson(staffRead);
 
@@ -131,7 +131,7 @@ describe("viewed learner", () => {
     });
     expect(people.identity.name).toBe("Patrick Anderson");
     const own = personalShellPeople({
-      viewer: { name: "Patrick Anderson", image: null, role: "CONSULTEE" },
+      viewer: { name: "Patrick Anderson", image: null, role: "LEARNER" },
       owner: { name: "Patrick Anderson", image: null },
       operatorView: false,
       sideLabel: "Learner",

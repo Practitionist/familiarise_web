@@ -54,7 +54,7 @@ function payExpiresAtOf(value: unknown): Date | null {
 export interface AvailabilityContext {
   webinarId?: string;
   classId?: string;
-  subscriptionId?: string;
+  mentorshipId?: string;
   /** Comma-separated occurrence ids a reschedule would release. */
   releasing?: string;
   /** Whose lead time the cells honour (`leadMsFor`); the route defaults to book. */
@@ -625,8 +625,8 @@ export class AllocationService {
     if (options?.classId) {
       params.set("classId", options.classId);
     }
-    if (options?.subscriptionId) {
-      params.set("subscriptionId", options.subscriptionId);
+    if (options?.mentorshipId) {
+      params.set("mentorshipId", options.mentorshipId);
       if (options.releasing) params.set("releasing", options.releasing);
     }
     if (options?.lead && options.lead.purpose !== "book") {
@@ -802,7 +802,7 @@ export class AllocationService {
       } else if (eventType === "class") {
         params.append("classId", eventId);
       } else if (eventType === "subscription") {
-        params.append("subscriptionId", eventId);
+        params.append("mentorshipId", eventId);
       } else if (eventType === "consultation") {
         params.append("consultationId", eventId);
       }

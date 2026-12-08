@@ -22,7 +22,7 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   const [waivers, cfg] = await Promise.all([
-    prisma.consultantFeeWaiver.findMany({
+    prisma.expertFeeWaiver.findMany({
       where: { reason: "FOUNDING_EXPERT" },
       include: {
         consultantProfile: {
@@ -74,7 +74,7 @@ export const POST = withOpsAction(
         );
       }
 
-      const profile = await tx.consultantProfile.findUnique({
+      const profile = await tx.expertProfile.findUnique({
         where: { id: body.consultantProfileId },
         select: { id: true, verificationStatus: true },
       });
@@ -93,7 +93,7 @@ export const POST = withOpsAction(
         );
       }
 
-      const granted = await tx.consultantFeeWaiver.count({
+      const granted = await tx.expertFeeWaiver.count({
         where: { reason: "FOUNDING_EXPERT" },
       });
       if (granted >= cfg.foundingExpertCap) {
@@ -106,7 +106,7 @@ export const POST = withOpsAction(
       }
 
       const expiresAt = new Date(Date.now() + cfg.foundingWaiverDays * DAY_MS);
-      const waiver = await tx.consultantFeeWaiver
+      const waiver = await tx.expertFeeWaiver
         .create({
           data: {
             consultantProfileId: profile.id,

@@ -587,7 +587,7 @@ async function vestExpertReferral(
 
   const expiresAt = new Date(now.getTime() + cfg.expertWaiverDays * DAY_MS);
   const referrerProfileId = r.referralCode.user.consultantProfile?.id;
-  await tx.consultantFeeWaiver.createMany({
+  await tx.expertFeeWaiver.createMany({
     data: [
       {
         consultantProfileId: referee.id,
@@ -724,6 +724,7 @@ export async function hasVestReferralWork(
 export async function vestQualifyingReferrals(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<VestRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -744,7 +745,7 @@ export async function vestQualifyingReferrals(opts: {
     failures: [],
   };
   for (const { id } of rows) {
-    if (Date.now() - started > RUN_DEADLINE_MS) break;
+    if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) break;
     result.scanned++;
     let rotate = true;
     try {
@@ -780,8 +781,11 @@ export async function runVestReferralCredits(opts: {
   return withCronLock(
     "vest-referral-credits",
     { failMode: "closed" },
-    async () => {
-      const result = await vestQualifyingReferrals({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await vestQualifyingReferrals({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_VEST_FAILURES", {
           subsystem: "referrals",
@@ -811,6 +815,7 @@ export interface BreakageRunResult {
 export async function expireReferralCredits(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<BreakageRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -822,7 +827,11 @@ export async function expireReferralCredits(opts: {
   };
   const failedIds = new Set<string>();
   let examined = 0;
-  while (examined < opts.limit && Date.now() - started <= RUN_DEADLINE_MS) {
+  while (
+    examined < opts.limit &&
+    Date.now() - started <= RUN_DEADLINE_MS &&
+    !opts.signal?.aborted
+  ) {
     const rows = await prisma.referralCredit.findMany({
       where: {
         state: "VESTED",
@@ -835,7 +844,9 @@ export async function expireReferralCredits(opts: {
     });
     if (rows.length === 0) break;
     for (const { id } of rows) {
-      if (Date.now() - started > RUN_DEADLINE_MS) break;
+      if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) {
+        break;
+      }
       examined++;
       try {
         const released = await withSerializableRetry(() =>
@@ -867,8 +878,11 @@ export async function runExpireReferralCredits(opts: {
   return withCronLock(
     "expire-referral-credits",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    async () => {
-      const result = await expireReferralCredits({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await expireReferralCredits({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_BREAKAGE_FAILURES", {
           subsystem: "referrals",

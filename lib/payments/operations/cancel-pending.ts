@@ -132,7 +132,7 @@ export async function cancelPendingCheckout(args: {
               select: {
                 id: true,
                 consultation: { select: { id: true } },
-                subscription: { select: { id: true } },
+                mentorship: { select: { id: true } },
                 webinar: { select: { id: true } },
                 class: { select: { id: true } },
               },
@@ -220,9 +220,9 @@ export async function cancelPendingCheckout(args: {
               },
             });
           }
-          if (appt.subscription) {
+          if (appt.mentorship) {
             await transitionSubscriptionRequest(tx, {
-              where: { id: appt.subscription.id },
+              where: { id: appt.mentorship.id },
               to: "CANCELLED",
               fromIn: ["PENDING"],
               data: {

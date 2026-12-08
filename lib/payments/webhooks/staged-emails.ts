@@ -56,7 +56,7 @@ export type PaymentWithUser = MoneyAsNumber<
   Prisma.PaymentGetPayload<{
     include: {
       user: {
-        include: { consulteeProfile: true };
+        include: { learnerProfile: true };
       };
     };
   }>
@@ -98,9 +98,9 @@ export async function loadAppointmentForEmails(
           },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 include: {
@@ -160,7 +160,7 @@ export async function loadAppointmentForEmails(
       trial: {
         select: {
           id: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 include: { user: { select: { id: true, name: true } } },
@@ -193,10 +193,10 @@ export type AppointmentForEmails = NonNullable<
 export function planForEmails(appointment: AppointmentForEmails) {
   return (
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.trial?.mentorshipPlan ??
     null
   );
 }
@@ -228,10 +228,10 @@ export async function resolveAppointmentNotificationContext(
       organizationId: true,
       organization: { select: { name: true } },
       consultation: { select: { consultationPlan: PLAN_NOTIF_SELECT } },
-      subscription: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      mentorship: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
       webinar: { select: { webinarPlan: PLAN_NOTIF_SELECT } },
       class: { select: { classPlan: PLAN_NOTIF_SELECT } },
-      trial: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      trial: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
     },
   });
 }
@@ -388,8 +388,8 @@ export async function preparePaymentFailedEmail(
       consultation: {
         select: { id: true, consultationPlan: consultantUserSelect },
       },
-      subscription: {
-        select: { id: true, subscriptionPlan: consultantUserSelect },
+      mentorship: {
+        select: { id: true, mentorshipPlan: consultantUserSelect },
       },
     },
   });
@@ -417,11 +417,9 @@ export async function preparePaymentFailedEmail(
       "Consultant";
     appointmentType = "consultation";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  } else if (
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.user
-  ) {
+  } else if (appointment.mentorship?.mentorshipPlan?.consultantProfile?.user) {
     consultantName =
-      appointment.subscription.subscriptionPlan.consultantProfile.user.name ||
+      appointment.mentorship.mentorshipPlan.consultantProfile.user.name ||
       "Consultant";
     appointmentType = "subscription";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;

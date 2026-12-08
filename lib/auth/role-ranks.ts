@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 /**
  * Display order for org roles — never an authorization input.
@@ -17,7 +17,7 @@ import type { MemberRole } from "@prisma/client";
  * The steps of ~20 leave room for a future role between two rungs without
  * renumbering the rest.
  */
-export const ORG_ROLE_RANK: Record<MemberRole, number> = {
+export const ORG_ROLE_RANK: Record<OrgRole, number> = {
   OWNER: 100,
   MAINTAINER: 80,
   BILLING_ADMIN: 70,

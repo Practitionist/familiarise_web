@@ -53,7 +53,7 @@ async function retireChaosPayments(paymentIds: string[]): Promise<void> {
   await prisma.refund.deleteMany({ where });
   await prisma.consumerInvoice.deleteMany({ where });
   await prisma.organizationEarnings.deleteMany({ where });
-  await prisma.consultantEarnings.deleteMany({ where });
+  await prisma.expertEarnings.deleteMany({ where });
   await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
 }
 
@@ -144,7 +144,7 @@ async function run() {
           status: true,
           cancellationNotes: true,
           cancelledAt: true,
-          // requestedBy is the ConsulteeProfile; the login + Payment.userId
+          // requestedBy is the LearnerProfile; the login + Payment.userId
           // need the underlying User.
           requestedBy: {
             select: { user: { select: { id: true, email: true } } },

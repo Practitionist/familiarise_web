@@ -55,7 +55,7 @@ function commitmentClauses(
   return [
     { participants: { some: timeHoldingParticipant(now, consultantUserId) } },
     { consultation: { consultationPlan: { consultantProfileId } } },
-    { subscription: { subscriptionPlan: { consultantProfileId } } },
+    { mentorship: { mentorshipPlan: { consultantProfileId } } },
     { webinar: { webinarPlan: { consultantProfileId } } },
     { class: { classPlan: { consultantProfileId } } },
     { trial: { is: { consultantProfileId } } },

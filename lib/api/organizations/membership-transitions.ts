@@ -7,17 +7,17 @@
  * /members/[memberId], invitations/accept, SSO auto-join in
  * `lib/sso/jit-membership.ts`) each had their own inline branching for profile FK
  * hydration. PATCH only touched role/status/departmentLabel — so a
- * MANAGER → LEARNER transition left `consulteeProfileId` null and
+ * MANAGER → LEARNER transition left `learnerProfileId` null and
  * `/my-program` joined nothing. SSO auto-join only hydrated the
  * consultee side; an EXPERT default-role org left
  * `consultantProfileId` null forever.
  *
  * Behavior:
- *   - LEARNER → ensure ConsulteeProfile (lazy-create if missing); clear
+ *   - LEARNER → ensure LearnerProfile (lazy-create if missing); clear
  *     `consultantProfileId`; default `payoutRecipient = SELF`.
  *   - EXPERT  → ensure ConsultantProfile (lazy-create with the "General"
  *     placeholder domain + WEEKLY schedule, mirroring the existing
- *     invitation-accept seed); clear `consulteeProfileId`; default
+ *     invitation-accept seed); clear `learnerProfileId`; default
  *     `payoutRecipient = SELF`.
  *   - OWNER / MAINTAINER / MANAGER / SUPPORT → operator roles do not
  *     consume or provide; clear both profile FKs; keep
@@ -52,7 +52,7 @@ export type RoleEffectInput = {
 };
 
 export type RoleEffectResult = {
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
   consultantProfileId: string | null;
   payoutRecipient: "SELF" | "ORGANIZATION";
 };
@@ -72,9 +72,9 @@ export async function applyMembershipRoleEffects(
   const { userId, role } = input;
 
   if (role === "LEARNER") {
-    const consulteeProfileId = await ensureConsulteeProfile(tx, userId);
+    const learnerProfileId = await ensureConsulteeProfile(tx, userId);
     return {
-      consulteeProfileId,
+      learnerProfileId,
       consultantProfileId: null,
       payoutRecipient: "SELF",
     };
@@ -83,7 +83,7 @@ export async function applyMembershipRoleEffects(
   if (role === "EXPERT") {
     const consultantProfileId = await ensureConsultantProfile(tx, userId);
     return {
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId,
       payoutRecipient: "SELF",
     };
@@ -96,7 +96,7 @@ export async function applyMembershipRoleEffects(
   // don't pick up stale rows. BILLING_ADMIN sits in this group because
   // it's a finance-only operator role; it has no booking-side surface.
   return {
-    consulteeProfileId: null,
+    learnerProfileId: null,
     consultantProfileId: null,
     payoutRecipient: "SELF",
   };
@@ -126,7 +126,7 @@ async function ensureConsultantProfile(
 
   // Guard against seeded users whose ConsultantProfile row exists but
   // User.consultantProfileId was never backfilled (e.g. faker seed data).
-  const existing = await tx.consultantProfile.findUnique({
+  const existing = await tx.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
@@ -144,7 +144,7 @@ async function ensureConsultantProfile(
     update: {},
     select: { id: true },
   });
-  const created = await tx.consultantProfile.create({
+  const created = await tx.expertProfile.create({
     data: {
       userId,
       domainId: placeholderDomain.id,
@@ -190,7 +190,7 @@ export async function recomputeConsultantIsIndependent(
       organization: { canHost: true },
     },
   });
-  await tx.consultantProfile.update({
+  await tx.expertProfile.update({
     where: { id: consultantProfileId },
     data: { isIndependent: activeExpertCount === 0 },
   });

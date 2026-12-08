@@ -14,7 +14,7 @@ jest.mock("../../lib/data/public-cache", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(),
       updateMany: jest.fn(),
       update: jest.fn(),
@@ -27,7 +27,7 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { PATCH, PUT } from "@/app/api/user/consultants/[id]/route";
 
-const profile = prisma.consultantProfile as unknown as {
+const profile = prisma.expertProfile as unknown as {
   findUnique: jest.Mock;
   updateMany: jest.Mock;
   update: jest.Mock;

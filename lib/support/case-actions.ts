@@ -5,7 +5,7 @@ import {
   type SupportCase,
   type SupportCaseDecision,
   type SupportCaseEventKind,
-  type UserRole,
+  type PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
@@ -158,7 +158,7 @@ export const CaseActionRequestSchema = CaseActionSchema.superRefine(
 export type CaseAction = z.infer<typeof CaseActionSchema>;
 export type CaseActor = {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
   /** Re-authenticated within the step-up window; a decision that releases payout holds needs it. */
   freshSession?: boolean;
 };
@@ -278,7 +278,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
 
 type EvidenceRecipientDb = Pick<
   Tx,
-  "appointment" | "consultantProfile" | "membership" | "user"
+  "appointment" | "expertProfile" | "membership" | "user"
 >;
 
 /**
@@ -421,7 +421,7 @@ async function casePlanRefund(
       appointmentId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      appointment: { subscriptionId: { not: null } },
+      appointment: { mentorshipId: { not: null } },
     },
     select: { id: true, amountPaise: true, paymentIntent: true },
   });

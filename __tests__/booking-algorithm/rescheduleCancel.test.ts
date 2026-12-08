@@ -273,7 +273,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
         user: { id: "user-1", name: "John Doe" },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     ...overrides,
@@ -289,11 +289,11 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       makeSlot("slot-2", new Date(FUTURE_DATE.getTime() + 30 * 60 * 1000)),
     ],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
       requestedById: "ce-1",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-1",
         consultantProfile: {
@@ -316,7 +316,7 @@ function makeWebinarAppointment(overrides: Record<string, unknown> = {}) {
     appointmentType: "WEBINAR",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -333,7 +333,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
     appointmentType: "CLASS",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: {
       id: "cls-1",
@@ -364,7 +364,7 @@ function makeMockTx() {
       // Paid unless a case says otherwise (the proposal lead reads it).
       count: jest.fn().mockResolvedValue(1),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       count: jest.fn().mockResolvedValue(1),
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
@@ -596,7 +596,7 @@ describe("Reschedule Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
       },
     });
@@ -710,14 +710,14 @@ describe("Reschedule Route Handler - POST", () => {
 
   it.each([
     ["learner", { consultantProfileId: undefined }],
-    ["expert", { consulteeProfileId: undefined }],
+    ["expert", { learnerProfileId: undefined }],
   ])(
     "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
     async (_side, profile) => {
       (getSession as jest.Mock).mockResolvedValue({
         user: {
           id: "user-1",
-          consulteeProfileId: "ce-1",
+          learnerProfileId: "ce-1",
           consultantProfileId: "cp-1",
           ...profile,
         },
@@ -986,7 +986,7 @@ describe("Reschedule Route Handler - POST", () => {
       );
 
       // Should update subscription status
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
           status: { in: ["APPROVED"] },
@@ -1054,7 +1054,7 @@ describe("Reschedule Route Handler - POST", () => {
       // to commit; a zero count means a sweep terminalised the parent first.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
-      mockTx.subscription.updateMany.mockResolvedValueOnce({ count: 0 });
+      mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
       const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
         slotIds: ["slot-1"],
@@ -1062,7 +1062,7 @@ describe("Reschedule Route Handler - POST", () => {
       const res = await rescheduleHandler(req, makeParams("apt-1"));
 
       expect(res.status).toBe(409);
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: { id: "sub-1", status: "APPROVED" },
         data: { updatedAt: expect.any(Date) },
       });
@@ -1321,7 +1321,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
       },
     });
@@ -1467,7 +1467,7 @@ describe("Cancel Route Handler - POST", () => {
       const res = await cancelHandler(req, makeParams("apt-1"));
 
       expect(res.status).toBe(200);
-      expect(mockTx.subscription.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
           status: {
@@ -1744,8 +1744,8 @@ describe("Cancel Route Handler - POST", () => {
       { id: "seat-9", status: "CONFIRMED" },
     ]);
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
-      { userId: "attendee-9", role: "CONSULTEE" },
-      { userId: "attendee-late", role: "CONSULTEE" },
+      { userId: "attendee-9", role: "LEARNER" },
+      { userId: "attendee-late", role: "LEARNER" },
       { userId: "consultant-1", role: "CONSULTANT" },
     ]);
 
@@ -1898,7 +1898,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
       },
     });
     (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
@@ -1965,7 +1965,7 @@ describe("cleanupTentativeOccurrences", () => {
               user: { name: "Test User", email: "test@example.com" },
             },
           },
-          subscription: null,
+          mentorship: null,
         },
       },
     ];
@@ -1996,7 +1996,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-2",
@@ -2006,7 +2006,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
       {
         id: "slot-3",
@@ -2016,7 +2016,7 @@ describe("cleanupTentativeOccurrences", () => {
         isTentative: true,
         createdAt: new Date("2024-12-01"),
         updatedAt: new Date("2024-12-01"),
-        appointment: { payment: [], consultation: null, subscription: null },
+        appointment: { payment: [], consultation: null, mentorship: null },
       },
     ];
 

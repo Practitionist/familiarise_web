@@ -37,7 +37,7 @@ const mockTx = {
     findUnique: jest.fn(async () => ({
       participants: [
         { userId: "u-expert", role: "CONSULTANT" },
-        { userId: "u-learner", role: "CONSULTEE" },
+        { userId: "u-learner", role: "LEARNER" },
       ],
       occurrences: [
         {
@@ -86,7 +86,7 @@ jest.mock("../../lib/auth-helpers", () =>
     id: "u-expert",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   })),
 );
 jest.mock("../../lib/rate-limit", () => ({

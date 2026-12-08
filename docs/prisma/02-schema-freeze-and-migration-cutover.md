@@ -57,6 +57,17 @@ The clean-slate schema overhaul (#2077) proposes five groups of change. Under th
 
 The owner decides scope. Section 9 lists the columns, enums and models that this plan puts in front of the owner as freeze candidates, with the evidence found in code at the time of writing. Several items in the issue's dead-column list have live readers today (for example `TwoFactor.failedVerificationCount` and `lockedUntil`, `RateCard.minGrossPaise` and `maxGrossPaise`, and the whole `RescheduleProposedTime` model), so the issue's list must not be executed without re-checking.
 
+### 3.1 Code that is already id-format agnostic
+
+The uuid change in the first row is a reseed plus a `text` to `uuid` retype. Application code no longer assumes either format, so it runs before and after the retype:
+
+- **One id rule.** `isId` and `idSchema` in `schemas/common/id.ts` accept a uuid of any version or a Prisma cuid. The webhook metadata (`schemas/webhooks/metadata.ts`) and the event-id gate (`isEventIdFormat`) both use it.
+- **Whole-id search.** A back-office search term that is an id matches id columns exactly; any other term searches only the readable fields, because a `uuid` column has no `ILIKE`.
+- **400 before the read.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (`P2023`) where a `text` column returns no row.
+- **Uncast raw SQL.** Id parameters are not cast to `text`; Postgres types them from the column. New ids minted in SQL come from `gen_random_uuid()`.
+
+For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the three SQL inserts that still mint UUIDv4 ids — the review insert in `lib/digital-products/reviews.ts`, the parked-capture insert in `lib/payments/webhooks/unapplied-capture.ts` and the session-log insert in `lib/auth/session-access-log.ts` — the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline".
+
 ## 4. The cutover sequence (planned)
 
 ```mermaid
@@ -129,6 +140,8 @@ The `-- SPLIT` markers are SQL comments and are harmless in a migration file. Be
 1. **Delete commented-out and staged blocks** (the sections of `prisma/sql/check-constraints.sql` that are comments pending a reset), and remove ticket references from comments, per AGENTS.md section 1.5.
 2. **Leave the `DROP ... IF EXISTS` then `CREATE` pairs as they are.** They make the file idempotent, which is what lets a fresh database and a retried deploy both work. They are also the reason this migration is never replayed on the live database (step 7).
 3. **Keep `CREATE EXTENSION IF NOT EXISTS btree_gist`** at the top of the exclusion-constraint section. The shadow database and the CI container must have the `contrib` extensions, which the official `postgres:17` image does.
+
+Two rules of the planned migration DDL gate (the cutover tooling, not yet on `dev`) already hold in the sidecars, so the folded file will pass it unedited. Every function ends `SET search_path = public, pg_temp`, so its bare table names resolve in `public` and a session's temporary table cannot stand in for one. No `DROP ... IF EXISTS` names an object that no longer exists; each drop is followed by the `CREATE` of the same name. `__tests__/db/sidecar-search-path.db.test.ts` fails the DB tier when a function loses the pin. Record: `docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
 
 Files that only add things the Prisma schema can already express are not sidecars and are not folded in. For example, the pending `prisma/sql/reconciliation-cursors.sql` (#2309) adds nullable `lastReconciledAt` columns and ordinary indexes that are declared in `prisma/schema.prisma`; those objects are already inside `0_baseline`, so that file is deleted at cutover rather than migrated.
 

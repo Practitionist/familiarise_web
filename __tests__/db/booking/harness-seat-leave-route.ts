@@ -61,9 +61,9 @@ export const atClock = (at: Date | number) =>
 
 export const asLearner = (userId: string) => ({
   id: userId,
-  role: "CONSULTEE",
+  role: "LEARNER",
   consultantProfileId: null,
-  consulteeProfileId: null,
+  learnerProfileId: null,
   name: "Learner",
 });
 
@@ -71,7 +71,7 @@ export const asHost = (host: SeededHost) => ({
   id: host.userId,
   role: "CONSULTANT",
   consultantProfileId: host.consultantProfileId,
-  consulteeProfileId: null,
+  learnerProfileId: null,
   name: "Host",
 });
 
@@ -120,7 +120,7 @@ export async function releaseWrites(
   paymentId: string,
 ) {
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
     select: { id: true, status: true },
   });
   const payment = await prisma.payment.findUniqueOrThrow({
@@ -133,7 +133,7 @@ export async function releaseWrites(
       where: { entity: "SEAT", entityId: seat.id },
     }),
     refundOwedKey: payment.refundOwedKey,
-    accessIntents: await prisma.streamRevocationRetry.count({
+    accessIntents: await prisma.streamRevocationOutbox.count({
       where: { kind: "SEAT_ACCESS_REVOKE", planId: appointmentId, userId },
     }),
     refunded: await refundedPaise(paymentId),
@@ -152,7 +152,7 @@ export const NOTHING_WRITTEN = {
 /** The seat's status, and whether an organiser's removal blocks a rejoin. */
 export async function seatAfter(appointmentId: string, userId: string) {
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
     select: { status: true, removedByUserId: true },
   });
   return { status: seat.status, blocked: seat.removedByUserId !== null };
@@ -300,7 +300,7 @@ export async function seatPaidWith(
     data: {
       appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: row.id,
       sessionsPurchased: payment.sessionsPurchased,
@@ -386,7 +386,7 @@ export async function seedWaiter(
   appointmentId: string,
   planKind: "WEBINAR" | "CLASS",
 ) {
-  const { userId } = await seedUser("CONSULTEE");
+  const { userId } = await seedUser("LEARNER");
   return prisma.appointmentWaitlist.create({
     data: { appointmentId, userId, planKind, planId: "db-tier-plan" },
     select: { id: true },

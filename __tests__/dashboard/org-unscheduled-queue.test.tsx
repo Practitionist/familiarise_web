@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => consultationFindMany(...a) },
-    subscription: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
+    mentorship: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
   },
 }));
 jest.mock("next/navigation", () => ({ useParams: () => ({ orgId: "o1" }) }));

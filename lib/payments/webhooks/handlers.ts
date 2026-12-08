@@ -484,7 +484,7 @@ export async function handlePaymentSuccess(
   try {
     const prePayment = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      include: { user: { include: { consulteeProfile: true } } },
+      include: { user: { include: { learnerProfile: true } } },
     });
     if (
       noticeCredits &&
@@ -553,7 +553,7 @@ export async function handlePaymentSuccess(
           const readPayment = () =>
             tx.payment.findUnique({
               where: { paymentIntent: paymentIntentId },
-              include: { user: { include: { consulteeProfile: true } } },
+              include: { user: { include: { learnerProfile: true } } },
             });
           const payment =
             (await readPayment()) ??
@@ -1648,11 +1648,10 @@ export async function handlePaymentSuccess(
       const consultantProfileData =
         appointmentForNotif?.consultation?.consultationPlan
           ?.consultantProfile ||
-        appointmentForNotif?.subscription?.subscriptionPlan
-          ?.consultantProfile ||
+        appointmentForNotif?.mentorship?.mentorshipPlan?.consultantProfile ||
         appointmentForNotif?.webinar?.webinarPlan?.consultantProfile ||
         appointmentForNotif?.class?.classPlan?.consultantProfile ||
-        appointmentForNotif?.trial?.subscriptionPlan?.consultantProfile;
+        appointmentForNotif?.trial?.mentorshipPlan?.consultantProfile;
 
       const consultantNameForNotif =
         consultantProfileData?.user?.name || "Consultant";
@@ -1663,10 +1662,10 @@ export async function handlePaymentSuccess(
           ? "Trial session"
           : planTitleOrSessionLabel(
               appointmentForNotif?.consultation?.consultationPlan?.title ??
-                appointmentForNotif?.subscription?.subscriptionPlan?.title ??
+                appointmentForNotif?.mentorship?.mentorshipPlan?.title ??
                 appointmentForNotif?.webinar?.webinarPlan?.title ??
                 appointmentForNotif?.class?.classPlan?.title ??
-                appointmentForNotif?.trial?.subscriptionPlan?.title ??
+                appointmentForNotif?.trial?.mentorshipPlan?.title ??
                 null,
               metadata.appointmentType,
             );
@@ -1857,8 +1856,8 @@ export async function handlePaymentFailure(
             consultation: {
               select: { consultationPlan: consultantUserSelect },
             },
-            subscription: {
-              select: { subscriptionPlan: consultantUserSelect },
+            mentorship: {
+              select: { mentorshipPlan: consultantUserSelect },
             },
           },
         },
@@ -1971,8 +1970,7 @@ export async function handlePaymentFailure(
     const consultantUser =
       payment.appointment?.consultation?.consultationPlan?.consultantProfile
         ?.user ||
-      payment.appointment?.subscription?.subscriptionPlan?.consultantProfile
-        ?.user;
+      payment.appointment?.mentorship?.mentorshipPlan?.consultantProfile?.user;
 
     const consultantName = consultantUser?.name || "Consultant";
     const appointmentType =
@@ -2429,7 +2427,7 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.subscription.findUnique({
+    const subscription = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
@@ -2492,9 +2490,9 @@ export async function confirmExistingAppointment(
           consultationPlan: { select: { consultantProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { consultantProfileId: true } },
         },
       },
       webinar: {
@@ -2516,7 +2514,7 @@ export async function confirmExistingAppointment(
   }
 
   // First-confirmed-wins overlap check for exclusive 1:1 booking types.
-  if (appointment.consultation || appointment.subscription) {
+  if (appointment.consultation || appointment.mentorship) {
     const mySlots = await tx.appointmentOccurrence.findMany({
       where: { appointmentId, isTentative: true, ...liveOccurrenceWhere },
       select: { id: true, startsAt: true, endsAt: true },
@@ -2532,12 +2530,12 @@ export async function confirmExistingAppointment(
     ).map((p) => p.userId);
     const consultantProfileId =
       appointment.consultation?.consultationPlan?.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan?.consultantProfileId ??
+      appointment.mentorship?.mentorshipPlan?.consultantProfileId ??
       appointment.webinar?.webinarPlan?.consultantProfileId ??
       appointment.class?.classPlan?.consultantProfileId;
     // Co-host seats of the host, and of the payer when the payer is an expert too.
     const payerProfile = userId
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -2795,11 +2793,11 @@ export async function confirmExistingAppointment(
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
   }
 
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
       "subscription",
-      appointment.subscription.id,
+      appointment.mentorship.id,
       appointmentId,
     );
     capturedAfterTerminal = capturedAfterTerminal || r.capturedAfterTerminal;
@@ -2854,7 +2852,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
     include: {
       occurrences: true,
       consultation: true,
-      subscription: true,
+      mentorship: true,
     },
   });
 
@@ -2872,7 +2870,7 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
       allowZero: true,
     });
 
-    if (appointment.consultation || appointment.subscription) {
+    if (appointment.consultation || appointment.mentorship) {
       const remainingSlots = await tx.appointmentOccurrence.count({
         where: { appointmentId, deletedAt: null },
       });
@@ -2898,15 +2896,15 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
             alreadyMovedOn("Consultation", appointment.consultation.id);
           }
         }
-        if (appointment.subscription) {
+        if (appointment.mentorship) {
           try {
             await transitionSubscriptionRequest(tx, {
-              where: { id: appointment.subscription.id },
+              where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.subscription.id);
+            alreadyMovedOn("Subscription", appointment.mentorship.id);
           }
         }
       }
@@ -2928,7 +2926,7 @@ async function closeStartedBeforePayment(
   appointment: {
     id: string;
     consultation: { id: string } | null;
-    subscription: { id: string } | null;
+    mentorship: { id: string } | null;
   },
 ): Promise<void> {
   const meta = {
@@ -2947,10 +2945,10 @@ async function closeStartedBeforePayment(
         ...meta,
         where: { id: appointment.consultation.id },
       });
-    } else if (appointment.subscription) {
+    } else if (appointment.mentorship) {
       await transitionSubscriptionRequest(tx, {
         ...meta,
-        where: { id: appointment.subscription.id },
+        where: { id: appointment.mentorship.id },
       });
     }
   } catch (error) {
@@ -3000,12 +2998,12 @@ async function loadStartedBeforePaymentNotice(
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedBy: {
             select: { user: { select: { id: true, name: true } } },
           },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               consultantProfile: {
@@ -3017,13 +3015,13 @@ async function loadStartedBeforePaymentNotice(
       },
     },
   });
-  const request = row?.consultation ?? row?.subscription;
+  const request = row?.consultation ?? row?.mentorship;
   const consultee = request?.requestedBy?.user;
   if (!row || !request || !consultee) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
-      : request.subscriptionPlan;
+      : request.mentorshipPlan;
   return {
     appointmentId,
     organizationId: row.organizationId,
@@ -3081,11 +3079,11 @@ async function stageTrialPaidAfterStartNotice(
     const trial = await tx.trial.findUnique({
       where: { id: trialId },
       select: {
-        subscriptionPlan: { select: { title: true } },
+        mentorshipPlan: { select: { title: true } },
         consultantProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
-        consulteeProfile: {
+        learnerProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -3095,7 +3093,7 @@ async function stageTrialPaidAfterStartNotice(
       return null;
     }
     const consultant = trial.consultantProfile.user;
-    const consultee = trial.consulteeProfile.user;
+    const consultee = trial.learnerProfile.user;
     const userIds = [consultant.id, consultee.id];
     const consultantName = consultant.name || "Consultant";
     const consulteeName = consultee.name || "User";
@@ -3105,7 +3103,7 @@ async function stageTrialPaidAfterStartNotice(
       {
         consultantName,
         consulteeName,
-        planTitle: trial.subscriptionPlan.title,
+        planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
       },
@@ -3116,7 +3114,7 @@ async function stageTrialPaidAfterStartNotice(
       trialId,
       userIds,
       kind: "TRIAL_CANCELLED",
-      planTitle: trial.subscriptionPlan.title,
+      planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,
       consulteeUserId: consultee.id,
       consultantName,

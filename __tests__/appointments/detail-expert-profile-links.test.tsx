@@ -64,7 +64,7 @@ const base = {
   webinarId: null,
   classId: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -99,13 +99,13 @@ const trialRow = (profile: ReturnType<typeof expert>) => ({
   trial: {
     id: "t_1",
     status: "COMPLETED",
-    consulteeProfile: {
+    learnerProfile: {
       id: "ce_daniel",
       userId: "u_daniel",
       user: user("u_daniel", "Daniel Brown"),
     },
     consultantProfile: profile,
-    subscriptionPlan: { title: "Trial", consultantProfile: profile },
+    mentorshipPlan: { title: "Trial", consultantProfile: profile },
   },
 });
 

@@ -43,6 +43,7 @@ import {
   startDeadline,
   startDeadlineShare,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
   type RunDeadline,
 } from "@/lib/cron/run-deadline";
 import {
@@ -197,7 +198,7 @@ function completableSubscriptionWhere(settled: SettledAnd) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: { AND: settled },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 function completableTrialWhere(bufferTime: Date) {
@@ -287,7 +288,7 @@ export async function hasAutoCompleteWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  const subscription = await db.mentorship.findFirst({
     where: completableSubscriptionWhere(settled),
     select: { id: true },
   });
@@ -801,7 +802,7 @@ async function completeSubscriptions(
   );
 
   // Find APPROVED or SCHEDULED subscriptions where all slots have ended
-  const subscriptionsToComplete = await prisma.subscription.findMany({
+  const subscriptionsToComplete = await prisma.mentorship.findMany({
     orderBy: { updatedAt: "asc" },
     take: maxParents,
     where: {
@@ -809,7 +810,7 @@ async function completeSubscriptions(
       ...completableSubscriptionWhere(endedAndSettled(bufferTime)),
     },
     include: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           totalSessions: true,
@@ -868,7 +869,7 @@ async function completeSubscriptions(
         subscription.appointment?.occurrences[0]?.endsAt ?? null;
 
       console.log(`\nCompleting subscription ${subscription.id}`);
-      console.log(`   Title: ${subscription.subscriptionPlan.title}`);
+      console.log(`   Title: ${subscription.mentorshipPlan.title}`);
       console.log(`   Previous status: ${subscription.status}`);
       console.log(
         `   Last slot ended: ${latestEnd?.toISOString() || "Unknown"}`,
@@ -902,7 +903,7 @@ async function completeSubscriptions(
       completed++;
 
       const consultantUserId =
-        subscription.subscriptionPlan?.consultantProfile?.userId;
+        subscription.mentorshipPlan?.consultantProfile?.userId;
       const consulteeUserId = subscription.requestedBy?.userId;
       const userIds = [consultantUserId, consulteeUserId].filter(
         (id): id is string => !!id,
@@ -919,11 +920,11 @@ async function completeSubscriptions(
               ...notificationScope(subscription.appointment?.organizationId),
               appointmentType: "subscription",
               consultantName:
-                subscription.subscriptionPlan?.consultantProfile?.user?.name ??
+                subscription.mentorshipPlan?.consultantProfile?.user?.name ??
                 "Consultant",
               consulteeName:
                 subscription.requestedBy?.user?.name ?? "Consultee",
-              planTitle: subscription.subscriptionPlan.title,
+              planTitle: subscription.mentorshipPlan.title,
               dashboardUrl,
             },
             { deferAttempt: true },
@@ -937,7 +938,7 @@ async function completeSubscriptions(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: subscription.appointment?.id ?? subscription.id,
             userIds,
-            planTitle: subscription.subscriptionPlan.title,
+            planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",
             dashboardUrl,
           }).catch((error) => {
@@ -995,7 +996,7 @@ async function completeTrials(
       ...completableTrialWhere(bufferTime),
     },
     include: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfile: {
@@ -1003,7 +1004,7 @@ async function completeTrials(
           },
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         include: {
           user: {
             select: { id: true, name: true },
@@ -1028,8 +1029,8 @@ async function completeTrials(
     try {
       const lastSlot = trial.appointment?.occurrences[0];
       console.log(`\nCompleting trial ${trial.id}`);
-      console.log(`   Plan: ${trial.subscriptionPlan.title}`);
-      console.log(`   Consultee: ${trial.consulteeProfile.user.name}`);
+      console.log(`   Plan: ${trial.mentorshipPlan.title}`);
+      console.log(`   Consultee: ${trial.learnerProfile.user.name}`);
       console.log(`   Previous status: ${trial.status}`);
       console.log(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
@@ -1057,20 +1058,18 @@ async function completeTrials(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const consultantUserId =
-        trial.subscriptionPlan?.consultantProfile?.userId;
-      const consulteeUserId = trial.consulteeProfile?.user?.id;
+      const consultantUserId = trial.mentorshipPlan?.consultantProfile?.userId;
+      const consulteeUserId = trial.learnerProfile?.user?.id;
       if (consultantUserId || consulteeUserId) {
         const staged = await stageTrialCompletedNotices({
           trialId: trial.id,
           consultantUserId,
           consulteeUserId,
           consultantName:
-            trial.subscriptionPlan?.consultantProfile?.user?.name ??
-            "Consultant",
-          consulteeName: trial.consulteeProfile?.user?.name ?? "Consultee",
-          planTitle: trial.subscriptionPlan.title,
-          subscriptionPlanId: trial.subscriptionPlanId,
+            trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Consultant",
+          consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
+          planTitle: trial.mentorshipPlan.title,
+          mentorshipPlanId: trial.mentorshipPlanId,
           startsAt: lastSlot?.startsAt ?? null,
           dashboardUrl: notificationHref(
             trial.appointment?.organizationId,
@@ -1147,7 +1146,7 @@ async function settleMenteesHelped(
   failures: RunFailureReporter,
 ): Promise<void> {
   if (hostUserIds.size === 0) return;
-  const profiles = await prisma.consultantProfile.findMany({
+  const profiles = await prisma.expertProfile.findMany({
     where: { userId: { in: [...hostUserIds] } },
     select: { id: true },
   });
@@ -1219,7 +1218,7 @@ async function decideOneSlot(
     settleDeadlineAt: run.settleDeadlineAt,
     stream: run.stream,
   });
-  if (tallyDecision(run.tally, decision) && slot.appointment.subscriptionId) {
+  if (tallyDecision(run.tally, decision) && slot.appointment.mentorshipId) {
     settle.wrappers.add(slot.appointmentId);
   }
   if (decision.kind === "written" && decision.moved) {
@@ -1427,8 +1426,20 @@ export async function autoCompleteAppointments(opts?: {
   return withCronLock(
     "auto-complete-appointments",
     { failMode: "closed" },
-    () =>
-      autoCompleteAppointmentsUnlocked(maxParents, maxSlotOutcomes, deadlines),
+    ({ signal }) =>
+      autoCompleteAppointmentsUnlocked(maxParents, maxSlotOutcomes, {
+        ...deadlines,
+        pastDeadline: untilAborted(deadlines.pastDeadline, signal),
+        classesPastDeadline: untilAborted(
+          deadlines.classesPastDeadline,
+          signal,
+        ),
+        slotsPastDeadline: untilAborted(deadlines.slotsPastDeadline, signal),
+        confirmPastDeadline: untilAborted(
+          deadlines.confirmPastDeadline,
+          signal,
+        ),
+      }),
   );
 }
 

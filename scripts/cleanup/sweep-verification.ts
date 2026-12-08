@@ -142,7 +142,7 @@ async function deleteDocumentsWhere(
 }
 
 async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
-  const rows = await prisma.consultantProfileVerification.findMany({
+  const rows = await prisma.expertProfileVerification.findMany({
     where: {
       status: "NEEDS_INFO",
       reminderSentAt: null,
@@ -166,7 +166,7 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
       // and the outbox row commit together: a stamp without a row would
       // silence the reminder for good.
       const staged = await prisma.$transaction(async (tx) => {
-        const stamped = await tx.consultantProfileVerification.updateMany({
+        const stamped = await tx.expertProfileVerification.updateMany({
           where: {
             id: row.id,
             status: "NEEDS_INFO",
@@ -215,7 +215,7 @@ async function remindUnanswered(now: Date, errors: string[]): Promise<number> {
 }
 
 async function closeStale(now: Date, errors: string[]): Promise<number> {
-  const rows = await prisma.consultantProfileVerification.findMany({
+  const rows = await prisma.expertProfileVerification.findMany({
     where: {
       status: "NEEDS_INFO",
       reviewedAt: { lt: daysBefore(now, NEEDS_INFO_CLOSE_DAYS) },
@@ -237,7 +237,7 @@ async function closeStale(now: Date, errors: string[]): Promise<number> {
       // The close and its notices commit together (revised D1): bell +
       // email rows are staged inside the row's transaction; attempts follow.
       const done = await prisma.$transaction(async (tx) => {
-        const flipped = await tx.consultantProfileVerification.updateMany({
+        const flipped = await tx.expertProfileVerification.updateMany({
           where: { id: row.id, status: "NEEDS_INFO" },
           data: {
             status: "REJECTED",
@@ -246,7 +246,7 @@ async function closeStale(now: Date, errors: string[]): Promise<number> {
           },
         });
         if (flipped.count === 0) return null;
-        await tx.consultantProfile.update({
+        await tx.expertProfile.update({
           where: { id: row.consultantProfile.id },
           data: { verificationStatus: "REJECTED", isVerified: false },
         });

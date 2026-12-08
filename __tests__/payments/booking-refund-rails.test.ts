@@ -108,7 +108,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       findUnique: (...a: unknown[]) => mockRefundFindUnique(...a),
     },
-    streamRevocationRetry: {
+    streamRevocationOutbox: {
       updateMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
       createMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
     },
@@ -132,7 +132,7 @@ jest.mock("../../lib/prisma", () => ({
             return { count: 1 };
           },
         },
-        streamRevocationRetry: {
+        streamRevocationOutbox: {
           updateMany: async () => ({ count: 0 }),
           createMany: async (args: { data: unknown[] }) => {
             mockTxRetryCreateMany(args);

@@ -31,7 +31,7 @@ function queuedEmail(data: {
   entityRef?: string;
   replyTo?: string;
 }) {
-  return prisma.failedEmail.create({
+  return prisma.emailOutbox.create({
     data: {
       subject: `For ${data.recipient}`,
       htmlBody: `<p>${data.recipient}</p>`,
@@ -48,7 +48,7 @@ function queuedBatch(
   firstAttemptAt: Date | null = null,
   status: "PENDING" | "SENT" | "DEAD_LETTER" = "PENDING",
 ) {
-  return prisma.failedEmailBatch.create({
+  return prisma.emailBatchOutbox.create({
     data: {
       idempotencyKey: `DB_TIER_TEST/${randomUUID()}`,
       emailType: "NEWSLETTER_BROADCAST",
@@ -133,7 +133,7 @@ describe("erasure mailing footprint", () => {
       }),
     ).toEqual([{ email: other }]);
 
-    const emails = await prisma.failedEmail.findMany({
+    const emails = await prisma.emailOutbox.findMany({
       where: {
         id: {
           in: [
@@ -196,7 +196,7 @@ describe("erasure mailing footprint", () => {
       htmlBody: `<p>${other}</p>`,
     });
 
-    const batches = await prisma.failedEmailBatch.findMany({
+    const batches = await prisma.emailBatchOutbox.findMany({
       where: {
         id: {
           in: [unseen.id, seen.id, onlyUser.id, sentBatch.id, deadBatch.id],

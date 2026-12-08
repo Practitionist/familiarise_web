@@ -598,7 +598,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const consultant = await windowOf(
         (order, take) =>
-          prisma.consultantPayout.findMany({
+          prisma.expertPayout.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -610,7 +610,7 @@ const SOURCES: readonly AttentionSource[] = [
               failureReason: true,
             },
           }),
-        () => prisma.consultantPayout.count({ where }),
+        () => prisma.expertPayout.count({ where }),
       );
       const org = await windowOf(
         (order, take) =>
@@ -819,7 +819,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Dead letters are listed at any age; holds and recipient refusals are not.",
     read: async (now, limitMs) => {
       const cutoff = before(now, limitMs);
-      const where: Prisma.FailedEmailWhereInput = {
+      const where: Prisma.EmailOutboxWhereInput = {
         OR: [
           { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
           {
@@ -832,7 +832,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const { rows, total } = await windowOf(
         (order, take) =>
-          prisma.failedEmail.findMany({
+          prisma.emailOutbox.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -847,7 +847,7 @@ const SOURCES: readonly AttentionSource[] = [
               updatedAt: true,
             },
           }),
-        () => prisma.failedEmail.count({ where }),
+        () => prisma.emailOutbox.count({ where }),
       );
       return splitWindow(
         rows.map((e) => ({

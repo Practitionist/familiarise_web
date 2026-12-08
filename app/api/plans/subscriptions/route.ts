@@ -55,13 +55,13 @@ export async function GET(request: NextRequest) {
     );
 
     const [subscriptionPlans, total] = await Promise.all([
-      prisma.subscriptionPlan.findMany({
+      prisma.mentorshipPlan.findMany({
         relationLoadStrategy: "join",
         where,
         include: {
           consultantProfile: { select: planConsultantSelect },
           topics: true,
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" },
           },
           // The offering editor hydrates from this list and PUTs the whole FAQ
@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
         skip,
         take: limit,
       }),
-      prisma.subscriptionPlan.count({ where }),
+      prisma.mentorshipPlan.count({ where }),
     ]);
 
     // Transform topics from objects to strings
@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const consultantProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
@@ -214,7 +214,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle subscription contents (roadmap)
-    const subscriptionContents = body.subscriptionContents as
+    const subscriptionContents = body.mentorshipContents as
       | Array<{
           title: string;
           description: string;
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
         }>
       | undefined;
 
-    const newSubscriptionPlan = await prisma.subscriptionPlan.create({
+    const newSubscriptionPlan = await prisma.mentorshipPlan.create({
       data: {
         title: validatedData.title,
         description: validatedData.description,
@@ -260,7 +260,7 @@ export async function POST(request: NextRequest) {
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
             : undefined,
-        subscriptionContents:
+        mentorshipContents:
           subscriptionContents && subscriptionContents.length > 0
             ? curriculumCreateNested(
                 subscriptionContents.map((c) => ({
@@ -274,7 +274,7 @@ export async function POST(request: NextRequest) {
         consultantProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
-        subscriptionContents: {
+        mentorshipContents: {
           orderBy: { order: "asc" },
         },
       },

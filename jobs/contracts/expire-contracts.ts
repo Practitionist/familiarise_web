@@ -164,14 +164,17 @@ export async function runExpireContracts(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<ExpireStats> {
-  return withCronLock("expire-contracts", { failMode: "closed" }, () =>
-    expireContracts(opts),
+  return withCronLock(
+    "expire-contracts",
+    { failMode: "closed" },
+    ({ signal }) => expireContracts({ ...opts, signal }),
   );
 }
 
 async function expireContracts(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<ExpireStats> {
   const stats: ExpireStats = { scanned: 0, expired: 0, assignmentsClosed: 0 };
   const now = new Date();
@@ -192,6 +195,7 @@ async function expireContracts(opts: {
   stats.scanned = due.length;
 
   for (const c of due) {
+    if (opts.signal.aborted) break;
     // #1132 — 01-concurrency-and-idempotency.md states each nightly lifecycle
     // cron runs Serializable; no isolation level was passed, so this ran at
     // READ COMMITTED. The CAS claim below is the real correctness guard, but

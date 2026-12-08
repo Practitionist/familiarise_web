@@ -79,21 +79,21 @@ let payoutRow: Row;
 // `const` below is initialised) and read back through jest.requireMock after
 // the imports, so no `var` hoisting trick is needed.
 type PrismaStub = {
-  consultantPayout: {
+  expertPayout: {
     findFirst: jest.Mock;
     updateMany: jest.Mock;
     aggregate: jest.Mock;
   };
-  consultantEarnings: { updateMany: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock };
   tDSRecord: { deleteMany: jest.Mock };
   ledgerTransaction: { findMany: jest.Mock };
-  consultantProfile: { findUnique: jest.Mock };
+  expertProfile: { findUnique: jest.Mock };
   $transaction: (fn: (tx: unknown) => unknown) => unknown;
 };
 
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
-    consultantPayout: {
+    expertPayout: {
       findFirst: jest.fn(async () => payoutRow),
       updateMany: jest.fn(
         async ({ where, data }: { where: Row; data: Row }) => {
@@ -107,10 +107,10 @@ jest.mock("../../lib/prisma", () => {
       ),
       aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
     },
-    consultantEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    expertEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
     tDSRecord: { deleteMany: jest.fn(async () => ({ count: 0 })) },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prismaStub),
@@ -156,7 +156,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     // flip is CAS-guarded on the BATCHED from-state (staged at batch creation),
     // so only genuinely-batched earnings settle at completion.
     expect(payoutRow.status).toBe("COMPLETED");
-    expect(prismaStub.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(prismaStub.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { payoutId: "po_1", status: "BATCHED" },
         data: expect.objectContaining({ status: "PAID" }),
@@ -228,7 +228,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         !where.processedAt || within(earlier.processedAt, where.processedAt)
       );
     };
-    prismaStub.consultantPayout.aggregate.mockImplementationOnce(
+    prismaStub.expertPayout.aggregate.mockImplementationOnce(
       async ({ where }: { where: Where }) => ({
         _sum: { amount: counts(where) ? earlier.amount : 0 },
       }),
@@ -269,7 +269,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         refundedShareAmount: 0,
       },
     ];
-    const completionEarnings = prismaStub.consultantEarnings as Record<
+    const completionEarnings = prismaStub.expertEarnings as Record<
       string,
       unknown
     >;
@@ -290,7 +290,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         where: { payoutId: "po_1" },
         select: { consultantSharePaise: true, refundedShareAmount: true },
       });
-      expect(prismaStub.consultantPayout.updateMany).toHaveBeenCalledWith({
+      expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledWith({
         where: { id: "po_1" },
         data: { clawbackAmountPaise: { increment: 25000 } },
       });

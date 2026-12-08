@@ -150,7 +150,7 @@ export type BookingRef = {
   /** Only used when no parent link is given (trials, unlinked appointments). */
   appointmentId?: string;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   classId?: string | null;
   webinarId?: string | null;
 };
@@ -164,7 +164,7 @@ export function bookingAppointmentFilter(
   ref: BookingRef,
 ): Prisma.AppointmentWhereInput {
   if (ref.appointmentId) return { id: ref.appointmentId };
-  if (ref.subscriptionId) return { subscriptionId: ref.subscriptionId };
+  if (ref.mentorshipId) return { mentorshipId: ref.mentorshipId };
   if (ref.classId) return { classId: ref.classId };
   if (ref.consultationId) return { consultationId: ref.consultationId };
   if (ref.webinarId) return { webinarId: ref.webinarId };
@@ -222,11 +222,11 @@ export async function resolveBookingRefundContext(
         orderBy: { createdAt: "asc" },
       },
       // #1766 — the unused-session quote measures against the plan.
-      subscription: {
+      mentorship: {
         select: {
           sessionsTotal: true,
           sessionsRefunded: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
       occurrences: {
@@ -347,14 +347,14 @@ export async function resolveBookingRefundContext(
 
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
-    row?.subscription && payment
+    row?.mentorship && payment
       ? (await occurrenceRefundsPaise(db, payment.id)) +
         (await moneyOnlySupportRefundsPaise(db, payment.id))
       : 0;
-  const sessionsTotal = row?.subscription
-    ? sessionsTotalOf(row.subscription)
+  const sessionsTotal = row?.mentorship
+    ? sessionsTotalOf(row.mentorship)
     : null;
-  const sessionsRefunded = row?.subscription?.sessionsRefunded ?? 0;
+  const sessionsRefunded = row?.mentorship?.sessionsRefunded ?? 0;
   // Sessions a support refund removed are not unscheduled entitlement.
   const schedulable =
     sessionsTotal === null ? null : sessionsTotal - sessionsRefunded;
@@ -370,7 +370,7 @@ export async function resolveBookingRefundContext(
       .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
       .map((s) => s.ordinal),
   );
-  const unsettledVoidIds = row?.subscription
+  const unsettledVoidIds = row?.mentorship
     ? []
     : slots
         .filter(
@@ -452,7 +452,7 @@ async function consulteeReleaseNoticeFloors(
 ): Promise<Map<number, number>> {
   const releases = await countedReleases(db, {
     appointmentId,
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
   });
   const floors = new Map<number, number>();
   for (const release of releases) {

@@ -119,9 +119,9 @@ erDiagram
     Payment }o--o| Appointment : "links to"
     Payment }o--|| User : "belongs to"
 
-    Consultation }o--|| ConsulteeProfile : "requested by"
-    Subscription }o--|| ConsulteeProfile : "requested by"
-    Trial }o--|| ConsulteeProfile : "requested by"
+    Consultation }o--|| LearnerProfile : "requested by"
+    Subscription }o--|| LearnerProfile : "requested by"
+    Trial }o--|| LearnerProfile : "requested by"
     Trial }o--o| Subscription : "converts to"
 
 
@@ -139,7 +139,7 @@ erDiagram
 
 **Subscription placeholder**: When a consultee checks out a subscription, the system creates a placeholder Appointment with NO slots. The reason is that the consultant has not allocated session times yet. The consultant does this later via the Requests tab. This placeholder exists so the webhook handler can use the "new flow" (confirm existing appointment) rather than falling back to the legacy flow.
 
-**Trial-to-Subscription conversion**: A Trial has an optional `convertedToSubscriptionId` field. When a consultee who previously completed a trial purchases a subscription from the same consultant, the system automatically links them by setting the trial's status to CONVERTED.
+**Trial-to-Subscription conversion**: A Trial has an optional `convertedToMentorshipId` field. When a consultee who previously completed a trial purchases a subscription from the same consultant, the system automatically links them by setting the trial's status to CONVERTED.
 
 ---
 
@@ -275,11 +275,11 @@ sequenceDiagram
 
 #### Database Records Created at Checkout
 
-| Record                  | Key Fields                                                                                                     | Notes                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `Consultation`          | `status=PENDING` (or `APPROVED` for mock), `bookingSource=DIRECT_CHECKOUT`, `requestedById=consulteeProfileId` | The source record for the event                                |
-| `Appointment`           | `appointmentType=CONSULTATION`, `consultationId`                                                               | Container for time slots                                       |
-| `AppointmentOccurrence` | `startsAt`, `endsAt`, `isTentative=true` (or `false` for mock)                                                 | The actual time reservation. Tentative until payment confirmed |
+| Record                  | Key Fields                                                                                                   | Notes                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `Consultation`          | `status=PENDING` (or `APPROVED` for mock), `bookingSource=DIRECT_CHECKOUT`, `requestedById=learnerProfileId` | The source record for the event                                |
+| `Appointment`           | `appointmentType=CONSULTATION`, `consultationId`                                                             | Container for time slots                                       |
+| `AppointmentOccurrence` | `startsAt`, `endsAt`, `isTentative=true` (or `false` for mock)                                               | The actual time reservation. Tentative until payment confirmed |
 
 #### Status Transitions
 
@@ -338,7 +338,7 @@ sequenceDiagram
         API->>DB: CREATE Subscription (status=PENDING, bookingSource=DIRECT_CHECKOUT)
         API->>DB: Check for completed trial from same consultee for same consultant
         opt Completed trial found
-            API->>DB: UPDATE Trial status=CONVERTED, link convertedToSubscriptionId
+            API->>DB: UPDATE Trial status=CONVERTED, link convertedToMentorshipId
         end
         API->>DB: CREATE placeholder Appointment (type=SUBSCRIPTION, NO slots)
     end
@@ -386,7 +386,7 @@ sequenceDiagram
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Subscription`               | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until consultant allocates.       |
 | `Appointment` (placeholder)  | `appointmentType=SUBSCRIPTION`, `subscriptionId`, NO `appointmentOccurrences`                           | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
-| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToSubscriptionId=subscription.id`                                         | Only if a completed trial exists for the same consultee+consultant pair.                       |
+| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToMentorshipId=subscription.id`                                           | Only if a completed trial exists for the same consultee+consultant pair.                       |
 
 #### Subscription-Specific Status Behavior
 
@@ -404,7 +404,7 @@ A common mistake is assuming that after payment, the subscription is "active." I
 At checkout, the system looks for a completed trial from the same consultee for the same consultant:
 
 ```
-WHERE consulteeProfileId = current consultee
+WHERE learnerProfileId = current consultee
   AND consultantProfileId = plan's consultant
   AND status = COMPLETED
   AND convertedToSubscriptionId IS NULL
@@ -464,7 +464,7 @@ sequenceDiagram
         SYS->>SYS: Validate user is not already registered
 
         SYS->>DB: Get or create shared Appointment (reuse existing)
-        SYS->>DB: Seat user as AppointmentParticipant (role=CONSULTEE, status=HELD)
+        SYS->>DB: Seat user as AppointmentParticipant (role=LEARNER, status=HELD)
     end
 
     SYS->>GW: Create payment intent
@@ -500,9 +500,9 @@ sequenceDiagram
 
 The following table describes the single row checkout adds for each enrollee.
 
-| Record                   | Key Fields                                                          | Notes                                                                  |
-| ------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `AppointmentParticipant` | `appointmentId` (shared), `userId`, `role=CONSULTEE`, `status=HELD` | One per enrollee. The occurrence itself is never duplicated or copied. |
+| Record                   | Key Fields                                                        | Notes                                                                  |
+| ------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `AppointmentParticipant` | `appointmentId` (shared), `userId`, `role=LEARNER`, `status=HELD` | One per enrollee. The occurrence itself is never duplicated or copied. |
 
 The webinar itself, its Appointment, and its single AppointmentOccurrence already exist, created by the consultant during scheduling. The checkout handler only adds a new AppointmentParticipant row for the enrolling user; it never creates another occurrence.
 
@@ -576,7 +576,7 @@ sequenceDiagram
         SYS->>SYS: Validate user not already enrolled (isUserEnrolled)
         SYS->>SYS: Validate every expected session is already scheduled
 
-        SYS->>DB: Seat user as AppointmentParticipant on the wrapper (role=CONSULTEE, status=HELD)
+        SYS->>DB: Seat user as AppointmentParticipant on the wrapper (role=LEARNER, status=HELD)
     end
 
     SYS->>GW: Create payment intent
@@ -612,7 +612,7 @@ sequenceDiagram
 Class enrollment does not touch the occurrence rows at all. The consultant already created the wrapper's M occurrences when scheduling the sessions, so checkout's only job is to seat the enrollee once:
 
 ```typescript
-await recordParticipants(tx, wrapper.id, [{ userId, role: "CONSULTEE" }], {
+await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {
   status: skipPayment ? "CONFIRMED" : "HELD",
 });
 ```
@@ -694,7 +694,7 @@ sequenceDiagram
         CE->>SYS: Purchase subscription from same consultant
         Note over SYS,DB: Inside handleSubscriptionCheckout
         SYS->>DB: Find completed trial (same consultee + consultant, not yet converted)
-        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToSubscriptionId = new subscription ID
+        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToMentorshipId = new subscription ID
     end
 ```
 
@@ -1407,7 +1407,7 @@ cancel     Refund row PENDING (reserves the amount) -> gateway -> refund.process
              earnings not yet clawed back -> cascade-refund-earnings (`1-59/15 * * * *`, ~15 min)
 ```
 
-The Netlify scheduled ticker (`netlify/functions/cron-tick.mts`, every 5 minutes) drives the ten money-sensitive rows of this table — `sweep-stuck-webhook-events`, `cascade-refund-earnings`, `reconcile-refunds`, `abandoned-payments`, `reconcile-payment-status`, `reconcile-orphaned-confirmations`, `sweep-orphaned-topup-captures`, `dispatch-outbound-webhooks`, `sync-payment-earnings` and `release-earnings` — as an HTTP twin under `/api/cleanup/*`, because GitHub Actions' own sub-hourly schedules deliver roughly once every hundred minutes rather than once a minute (ADR 22). Every other job in the table above still runs on its GitHub Actions schedule alone.
+The Netlify scheduled ticker (`netlify/functions/cron-tick.mts`, every 5 minutes) drives the ten money-sensitive rows of this table — `sweep-stuck-webhook-events`, `cascade-refund-earnings`, `reconcile-refunds`, `abandoned-payments`, `reconcile-payment-status`, `reconcile-orphaned-confirmations`, `sweep-orphaned-topup-captures`, `drain-webhook-outbox`, `sync-payment-earnings` and `release-earnings` — as an HTTP twin under `/api/cleanup/*`, because GitHub Actions' own sub-hourly schedules deliver roughly once every hundred minutes rather than once a minute (ADR 22). Every other job in the table above still runs on its GitHub Actions schedule alone.
 
 ### Why sweeps go wrong
 

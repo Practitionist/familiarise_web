@@ -103,8 +103,8 @@ type AppointmentWithTrial = TAppointment & {
   trial?: {
     id?: string;
     status?: string | null;
-    subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    mentorshipPlan?: { title?: string | null } | null;
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
@@ -124,11 +124,9 @@ export const getConsumeeName = (
         appointment.consultation?.requestedBy?.user?.name ?? "Unknown User"
       );
     case "SUBSCRIPTION":
-      return (
-        appointment.subscription?.requestedBy?.user?.name ?? "Unknown User"
-      );
+      return appointment.mentorship?.requestedBy?.user?.name ?? "Unknown User";
     case "TRIAL":
-      return appt.trial?.consulteeProfile?.user?.name ?? "Unknown User";
+      return appt.trial?.learnerProfile?.user?.name ?? "Unknown User";
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
       if (
@@ -171,13 +169,11 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
       );
     case "SUBSCRIPTION":
       return (
-        appointment.subscription?.requestedBy?.user?.image ??
+        appointment.mentorship?.requestedBy?.user?.image ??
         "/placeholder-user.jpg"
       );
     case "TRIAL":
-      return (
-        appt.trial?.consulteeProfile?.user?.image ?? "/placeholder-user.jpg"
-      );
+      return appt.trial?.learnerProfile?.user?.image ?? "/placeholder-user.jpg";
     case "WEBINAR":
       // For webinars, show the consultant (host) image
       return (
@@ -213,11 +209,10 @@ export const getAppointmentTypeAndPlan = (
         appointment.consultation?.consultationPlan?.title ?? "Unknown Plan";
       break;
     case "SUBSCRIPTION":
-      plan =
-        appointment.subscription?.subscriptionPlan?.title ?? "Unknown Plan";
+      plan = appointment.mentorship?.mentorshipPlan?.title ?? "Unknown Plan";
       break;
     case "TRIAL":
-      plan = appt.trial?.subscriptionPlan?.title ?? "Unknown Plan";
+      plan = appt.trial?.mentorshipPlan?.title ?? "Unknown Plan";
       break;
     case "WEBINAR":
       plan = appointment.webinar?.webinarPlan?.title ?? "Unknown Plan";
@@ -249,7 +244,7 @@ type EntitledSubscription = {
   schedulingPeriodStartsAt?: Date | string | null;
   schedulingTimezone?: string | null;
   planEndsAt?: Date | string | null;
-  subscriptionPlan?: {
+  mentorshipPlan?: {
     sessionsPerWeek?: number;
     durationInMonths?: number;
     totalSessions?: number;
@@ -278,9 +273,9 @@ export const calculateSessionProgress = (
     occurrencesOfAppointment(app),
   );
   const sessions = liveOccurrences(rows);
-  const sub = groupAppointments[0]?.subscription as
+  const sub = groupAppointments[0]?.mentorship as
     EntitledSubscription | null | undefined;
-  const plan = sub?.subscriptionPlan;
+  const plan = sub?.mentorshipPlan;
 
   let totalSessions = sessions.length;
   let completedSessions = sessions.filter((session) =>
@@ -526,7 +521,7 @@ export const getUpcomingAppointments = (
     // For multi-slotted appointments (subscription and class)
     if (
       (appointment.appointmentType === "SUBSCRIPTION" &&
-        appointment.subscription) ||
+        appointment.mentorship) ||
       (appointment.appointmentType === "CLASS" && appointment.class)
     ) {
       if (appointment.occurrences.length > 0) {
@@ -564,9 +559,9 @@ export const groupRecurringAppointments = (
 
     if (
       appointment.appointmentType === "SUBSCRIPTION" &&
-      appointment.subscription
+      appointment.mentorship
     ) {
-      groupKey = `subscription-${appointment.subscription.id}`;
+      groupKey = `subscription-${appointment.mentorship.id}`;
     } else if (appointment.appointmentType === "CLASS" && appointment.class) {
       groupKey = `class-${appointment.class.id}`;
     } else {

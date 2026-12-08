@@ -61,7 +61,7 @@ jest.mock("@/lib/prisma", () => {
             storagePath: row.storagePath,
             originalName: row.originalName,
             consultationPlan: plan,
-            subscriptionPlan: null,
+            mentorshipPlan: null,
             webinarPlan: null,
             classPlan: null,
           }

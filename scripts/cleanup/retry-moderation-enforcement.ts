@@ -146,7 +146,7 @@ const failedEnforcementWhere = (
 /** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. */
 function streamRevocationDueWhere(
   now: Date,
-): Prisma.StreamRevocationRetryWhereInput {
+): Prisma.StreamRevocationOutboxWhereInput {
   return {
     status: { in: ["PENDING", "FAILED"] },
     AND: [
@@ -161,7 +161,9 @@ function streamRevocationDueWhere(
   };
 }
 
-function vendorErasureDueWhere(now: Date): Prisma.VendorErasureRetryWhereInput {
+function vendorErasureDueWhere(
+  now: Date,
+): Prisma.VendorErasureOutboxWhereInput {
   return {
     status: { in: ["PENDING", "FAILED"] },
     attempts: { lt: MAX_ATTEMPTS },
@@ -182,13 +184,13 @@ export async function hasModerationRetryWork(
   });
   if (action) return true;
   if (outOfTime()) return true;
-  const revocation = await db.streamRevocationRetry.findFirst({
+  const revocation = await db.streamRevocationOutbox.findFirst({
     where: streamRevocationDueWhere(now),
     select: { id: true },
   });
   if (revocation) return true;
   if (outOfTime()) return true;
-  const erasure = await db.vendorErasureRetry.findFirst({
+  const erasure = await db.vendorErasureOutbox.findFirst({
     where: vendorErasureDueWhere(now),
     select: { id: true },
   });
@@ -272,7 +274,7 @@ export async function retryModerationEnforcement(
   // Flush inside the lock: a call refused by the lock never flushes the
   // running sweep's failures.
   return withCronLock(
-    "retry-moderation-enforcement",
+    "drain-vendor-revocations",
     { failMode: "closed" },
     async () => {
       try {
@@ -364,7 +366,7 @@ async function retryModerationEnforcementUnlocked(
       runStartedAt + SWEEP_START_DEADLINE_MS,
     );
   } else {
-    result.streamUnconfigured += await prisma.streamRevocationRetry.count({
+    result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
       where: streamRevocationDueWhere(new Date()),
     });
   }
@@ -393,14 +395,14 @@ async function reportStreamUnconfigured(
   console.warn(
     JSON.stringify({
       event: "cron.config-skip",
-      job: "retry-moderation-enforcement",
+      job: "drain-vendor-revocations",
       skipped: "Stream not configured",
       rows: result.streamUnconfigured,
     }),
   );
   await reportStandingFinding(
     {
-      key: "retry-moderation-enforcement:stream-unconfigured",
+      key: "drain-vendor-revocations:stream-unconfigured",
       ids: ["stream-keys"],
       message: "Stream not configured: owed Stream revocations stay pending",
     },
@@ -488,7 +490,7 @@ async function recordErasureOutboxOutcome(params: {
       }
     : { status: "SUCCEEDED" as const, attempts, completedAt: now };
   if (params.generation) {
-    const { count } = await prisma.streamRevocationRetry.updateMany({
+    const { count } = await prisma.streamRevocationOutbox.updateMany({
       where: {
         id: row.id,
         attempts: row.attempts,
@@ -599,11 +601,11 @@ async function drainErasureRevocations(
   settledRequestIds: Set<string>,
   runDeadlineMs: number,
 ): Promise<void> {
-  if (!prisma.streamRevocationRetry?.findMany) return;
+  if (!prisma.streamRevocationOutbox?.findMany) return;
   const now = new Date();
   // #1593 — the outbox `scrubUser` writes inside its own transaction; a row
   // is owed until SUCCEEDED, and FAILED rows wait out their backoff slot.
-  const rows = await prisma.streamRevocationRetry.findMany({
+  const rows = await prisma.streamRevocationOutbox.findMany({
     where: streamRevocationDueWhere(now),
     select: {
       id: true,
@@ -639,7 +641,7 @@ async function drainErasureRevocations(
     if (!canStartRevocationRow(row.kind, runDeadlineMs)) return;
     const isErasure = row.kind === "ERASURE_REVOKE";
     await recordErasureOutboxOutcome({
-      delegate: prisma.streamRevocationRetry,
+      delegate: prisma.streamRevocationOutbox,
       row,
       error: await redriveRevocationRow(row, deps, runDeadlineMs),
       errorLabel: isErasure ? "erasure-revoke" : "access-revoke",
@@ -669,15 +671,15 @@ async function drainVendorErasureRetries(
   settledRequestIds: Set<string>,
   streamReady: boolean,
 ): Promise<void> {
-  if (!prisma.vendorErasureRetry?.findMany) return;
+  if (!prisma.vendorErasureOutbox?.findMany) return;
   const now = new Date();
   // Unattemptable STREAM rows are counted, not fetched, so they cannot fill the page ahead of other vendors.
   if (!streamReady) {
-    result.streamUnconfigured += await prisma.vendorErasureRetry.count({
+    result.streamUnconfigured += await prisma.vendorErasureOutbox.count({
       where: { ...vendorErasureDueWhere(now), vendor: "STREAM" },
     });
   }
-  const rows = await prisma.vendorErasureRetry.findMany({
+  const rows = await prisma.vendorErasureOutbox.findMany({
     where: streamReady
       ? vendorErasureDueWhere(now)
       : { ...vendorErasureDueWhere(now), vendor: { not: "STREAM" } },
@@ -724,7 +726,7 @@ async function drainVendorErasureRetries(
     }
 
     await recordErasureOutboxOutcome({
-      delegate: prisma.vendorErasureRetry,
+      delegate: prisma.vendorErasureOutbox,
       row,
       error,
       errorLabel: `vendor-erasure ${row.vendor.toLowerCase()}`,
@@ -748,9 +750,9 @@ async function finalizeCompletedErasureRequests(
       },
     };
     const pendingStream =
-      (await prisma.streamRevocationRetry?.count?.(pendingFilter)) ?? 0;
+      (await prisma.streamRevocationOutbox?.count?.(pendingFilter)) ?? 0;
     const pendingVendor =
-      (await prisma.vendorErasureRetry?.count?.(pendingFilter)) ?? 0;
+      (await prisma.vendorErasureOutbox?.count?.(pendingFilter)) ?? 0;
     if (pendingStream > 0 || pendingVendor > 0) continue;
 
     await prisma.erasureRequest.updateMany?.({
@@ -934,7 +936,7 @@ async function retryUnpaidSalesEnding(
 
   let profile;
   try {
-    profile = await prisma.consultantProfile.findUnique({
+    profile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: publicProfileFacts,
     });

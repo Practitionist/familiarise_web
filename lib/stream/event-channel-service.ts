@@ -702,10 +702,10 @@ export async function getEventData(eventType: EventType, eventId: string) {
     }
 
     case "subscription": {
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 include: { user: { select: { id: true } } },
@@ -721,19 +721,19 @@ export async function getEventData(eventType: EventType, eventId: string) {
       if (!subscription) return null;
 
       const consultantId =
-        subscription.subscriptionPlan.consultantProfile?.user?.id;
+        subscription.mentorshipPlan.consultantProfile?.user?.id;
       const consulteeId = subscription.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) return null;
 
       const organizationId = bookingOrgId({
-        subscriptionPlan: subscription.subscriptionPlan,
+        mentorshipPlan: subscription.mentorshipPlan,
         appointment: subscription.appointment,
       });
 
       return {
         consultantId,
         members: [consultantId, consulteeId],
-        name: `Subscription - ${subscription.subscriptionPlan.title}`,
+        name: `Subscription - ${subscription.mentorshipPlan.title}`,
         organizationId,
       };
     }
@@ -891,8 +891,7 @@ export function resolveStreamScopeFilter(searchParams: URLSearchParams): {
 }
 
 export function buildBookingOrgScopeWhere<
-  K extends
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan",
+  K extends "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan",
 >(
   searchParams: URLSearchParams,
   planKey: K,

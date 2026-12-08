@@ -89,7 +89,7 @@ interface MockDbShape {
   orgAuditLog: Record<string, jest.Mock>;
   organization: Record<string, jest.Mock>;
   organizationPayout: Record<string, jest.Mock>;
-  consultantPayout: Record<string, jest.Mock>;
+  expertPayout: Record<string, jest.Mock>;
 }
 
 function getMockDb(): MockDbShape {
@@ -578,7 +578,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       db.__tx.organizationEarnings = {
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
-      db.__tx.consultantEarnings = {
+      db.__tx.expertEarnings = {
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
 
@@ -644,7 +644,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
     it("preserves PROCESSING status on consultant payout when non-terminal queued status arrives", async () => {
       const db = getMockDb();
       const updateManyMock = jest.fn(async () => ({ count: 1 }));
-      db.consultantPayout = {
+      db.expertPayout = {
         findFirst: jest.fn(async () => ({
           id: "cp_processing_1",
           consultantProfileId: "prof_1",
@@ -662,7 +662,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           },
         })),
       };
-      db.__tx.consultantPayout = {
+      db.__tx.expertPayout = {
         updateMany: updateManyMock,
         findFirst: jest.fn(async () => ({ status: "PROCESSING" })),
       };

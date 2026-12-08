@@ -78,7 +78,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => null),
     },
     // A dual-role buyer's own profile and the event's sessions (self atoms).
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
@@ -415,7 +415,7 @@ beforeEach(() => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     bookingStatusHistory: { createMany: jest.fn(async () => ({ count: 1 })) },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {
@@ -446,7 +446,7 @@ beforeEach(() => {
 function userRow() {
   return {
     id: "user-1",
-    consulteeProfile: { id: "cprof-1", billingStateCode: "29" },
+    learnerProfile: { id: "cprof-1", billingStateCode: "29" },
     consultantProfile: null,
   };
 }
@@ -779,13 +779,13 @@ describe("#1220-triage — reuse gates", () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [SLOT],
       },
     });
     const withoutPeriod = openSibling({
       id: "pay-noperiod",
-      appointment: { subscriptionId: "sub_2", occurrences: [] },
+      appointment: { mentorshipId: "sub_2", occurrences: [] },
     });
 
     // Request WITH a period must not resume a period-less hold.

@@ -401,16 +401,14 @@ describe("coalesceAndResolve resolves the edited row (#1320)", () => {
 describe("loadPublishedCoverage (#1320)", () => {
   function coverageDb(deletedAt: Date | null) {
     return {
-      consultantProfile: {
+      expertProfile: {
         findUnique: async () => ({ scheduleType: "WEEKLY", deletedAt }),
       },
       availabilityWindowWeekly: { findMany: async () => [ROW_A, ROW_B] },
       availabilityWindowCustom: { findMany: async () => [] },
     } as unknown as Pick<
       Tx,
-      | "consultantProfile"
-      | "availabilityWindowWeekly"
-      | "availabilityWindowCustom"
+      "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
     >;
   }
   const start = new Date(Date.UTC(2026, 8, 7, 10, 0));

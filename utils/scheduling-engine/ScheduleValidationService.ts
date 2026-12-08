@@ -77,7 +77,7 @@ type RequestOccupancy = {
 };
 export interface LiveAppointmentOccupancy {
   consultation?: RequestOccupancy | null;
-  subscription?: RequestOccupancy | null;
+  mentorship?: RequestOccupancy | null;
   payment?: Array<{
     expiresAt?: Date | null;
     paymentStatus?: PaymentStatus | null;
@@ -98,7 +98,7 @@ export function isOccupiedByLiveAppointment(
   appointment: LiveAppointmentOccupancy,
   now: Date = new Date(),
 ): boolean {
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const pendingStatus = request?.status;
   // A row is dead when the sweep marked it EXPIRED, the gateway FAILED it, or
   // it is still PENDING past its window. Never by the clock alone: a
@@ -150,7 +150,7 @@ function conflictDetailOf(
   appointment: {
     id: string;
     consultation: unknown;
-    subscription: unknown;
+    mentorship: unknown;
     webinar: unknown;
     class: unknown;
   },
@@ -158,7 +158,7 @@ function conflictDetailOf(
 ): ConflictDetail {
   let type: ConflictDetail["type"] = "Booking";
   if (appointment.consultation) type = "Consultation";
-  else if (appointment.subscription) type = "Subscription";
+  else if (appointment.mentorship) type = "Subscription";
   else if (appointment.webinar) type = "Webinar";
   else if (appointment.class) type = "Class";
   return {
@@ -805,8 +805,8 @@ export class ScheduleValidationService {
       : [consultantUserId];
     // A buyer who is an expert too is busy with what they host and co-host,
     // as checkout and the grid read them; their seats are in the arm above.
-    const consulteeProfile = consulteeUserId
-      ? await this.prismaClient.consultantProfile.findUnique({
+    const learnerProfile = consulteeUserId
+      ? await this.prismaClient.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })
@@ -861,10 +861,10 @@ export class ScheduleValidationService {
                       },
                     ]
                   : []),
-                ...(consulteeUserId && consulteeProfile
+                ...(consulteeUserId && learnerProfile
                   ? [
                       buildConsultantOccupancyWhere(
-                        consulteeProfile.id,
+                        learnerProfile.id,
                         consulteeUserId,
                         now,
                       ),
@@ -1285,7 +1285,10 @@ export class ScheduleValidationService {
     // consultant proposes the same number of new slots.
     const subscriptionOccurrences =
       await this.prismaClient.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId }, deletedAt: null },
+        where: {
+          appointment: { mentorshipId: subscriptionId },
+          deletedAt: null,
+        },
         select: {
           id: true,
           appointmentId: true,

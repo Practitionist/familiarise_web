@@ -228,13 +228,13 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
-  const rawSub = rawAppt?.subscription ?? undefined;
+  const rawSub = rawAppt?.mentorship ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
   const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
   const subscriptionPlanId =
-    rawSub?.subscriptionPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
+    rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;
   const subscriptionId = rawSub?.id ?? null;
 
   const canRenewSubscription =
@@ -287,8 +287,8 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
     remainingSessions,
     showLowSessionRenewalNudge,
@@ -317,8 +317,8 @@ export function ConsulteeExtraActions({
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
@@ -437,8 +437,8 @@ function ConsulteeNotices({
 }>) {
   const {
     expertName,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     remainingSessions,
     showLowSessionRenewalNudge,
     isUnpaidRequested,

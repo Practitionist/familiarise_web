@@ -87,7 +87,7 @@ const txStub = {
     findMany: occurrenceFindMany,
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   // #1319 A9 — the creators shadow-write participant rows in the same tx.
   appointmentParticipant: {
     createMany: participantCreateMany,
@@ -100,7 +100,7 @@ const txStub = {
         id: `part-${i}`,
         appointmentId: "appt",
         userId: "user",
-        role: "CONSULTEE",
+        role: "LEARNER",
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
@@ -113,7 +113,7 @@ const txStub = {
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // #1583 A-P0-01 — the subscription confirm arm and its history row.
-  subscription: {
+  mentorship: {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
   },
@@ -274,7 +274,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   (validateWebhookMetadata as jest.Mock).mockReturnValue(VALID_METADATA);
@@ -288,7 +288,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "CANCELLED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -313,7 +313,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
           expect.objectContaining({
             appointmentId: "session-appt-1",
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
           }),
         ],
         skipDuplicates: true,
@@ -369,7 +369,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -410,7 +410,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     appointmentType: "SUBSCRIPTION",
     userId: "user-1",
     planId: "plan-1",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     schedulingPeriodStartsAt: "2026-10-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-11-01T00:00:00.000Z",
   };
@@ -428,12 +428,12 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
       id: "appt-sub-1",
-      subscription: { id: "sub-1" },
+      mentorship: { id: "sub-1" },
       consultation: null,
       webinar: null,
       class: null,
@@ -497,7 +497,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -517,7 +517,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first

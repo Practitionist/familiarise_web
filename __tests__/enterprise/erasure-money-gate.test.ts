@@ -56,11 +56,11 @@ const tx = {
   ...supportScrubModels(),
   user: { update: jest.fn(async () => ({})) },
   // The scrub re-reads the user's bookings on its own transaction: none, and no expert profile.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  learnerProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
   trial: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     count: jest.fn(async () => 0),
@@ -69,7 +69,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
     count: jest.fn(async () => 0),
   },
-  subscription: { count: jest.fn(async () => 0) },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -100,8 +100,8 @@ jest.mock("../../lib/prisma", () => ({
     },
     // #1771 row 5 — the scrub reads payout accounts to off-board RazorpayX.
     payoutAccount: { findMany: jest.fn(async () => []) },
-    consultantPayout: { count: jest.fn(async () => counts.consultantPayout) },
-    consultantEarnings: {
+    expertPayout: { count: jest.fn(async () => counts.consultantPayout) },
+    expertEarnings: {
       count: jest.fn(async () => counts.consultantEarnings),
     },
     dispute: { count: jest.fn(async () => counts.dispute) },
@@ -109,9 +109,9 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn(async () => counts.organizationInvoice),
     },
     // The user hosts and holds no live booking; that gate has its own suite.
-    consultantProfile: { findFirst: jest.fn(async () => null) },
+    expertProfile: { findFirst: jest.fn(async () => null) },
     consultation: { count: jest.fn(async () => 0) },
-    subscription: { count: jest.fn(async () => 0) },
+    mentorship: { count: jest.fn(async () => 0) },
     trial: { count: jest.fn(async () => 0) },
     appointment: { count: jest.fn(async () => 0) },
     $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
@@ -170,12 +170,12 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     const res = await post();
 
     expect(res.status).toBe(200);
-    expect(tx.consulteeProfile.updateMany).toHaveBeenCalledWith({
+    expect(tx.learnerProfile.updateMany).toHaveBeenCalledWith({
       where: { userId: "u1" },
       data: { goals: null },
     });
     expect(tx.trial.updateMany).toHaveBeenCalledWith({
-      where: { consulteeProfile: { userId: "u1" } },
+      where: { learnerProfile: { userId: "u1" } },
       data: { notes: null },
     });
     expect(tx.consultation.updateMany).toHaveBeenCalledWith({
@@ -185,7 +185,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
   });
 
   it("a plan that committed after the door's check is caught inside the scrub's transaction: 409, nothing scrubbed, request back to PENDING", async () => {
-    tx.subscription.count.mockResolvedValueOnce(1);
+    tx.mentorship.count.mockResolvedValueOnce(1);
 
     const res = await post();
     const body = await res.json();

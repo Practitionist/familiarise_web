@@ -15,10 +15,10 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
-    subscription: { findFirst: jest.fn() },
+    mentorship: { findFirst: jest.fn() },
     appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
   },
 }));
@@ -38,7 +38,7 @@ import { GET } from "../../app/api/scheduling/availability-with-allocation/[cons
 import prisma from "@/lib/prisma";
 import { scheduleAnomalyReport } from "@/lib/appointments/report-anomalies";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const NOW = new Date("2026-09-01T00:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -47,7 +47,7 @@ const DAY_QUERY =
 const params = Promise.resolve({ consultantId: CONSULTANT_ID });
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 const mockedReport = scheduleAnomalyReport as jest.Mock;
 
@@ -62,7 +62,7 @@ function booking(
   return {
     id,
     consultation: { status: "APPROVED", bookingSource: "DIRECT_CHECKOUT" },
-    subscription: null,
+    mentorship: null,
     payment: [],
     occurrences,
   };

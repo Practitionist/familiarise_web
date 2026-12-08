@@ -123,12 +123,12 @@ const SESSION_BOOKING = {
   id: true,
   appointmentType: true,
   consultation: { select: { consultationPlan: HOSTED_PLAN } },
-  subscription: { select: { subscriptionPlan: HOSTED_PLAN } },
+  mentorship: { select: { mentorshipPlan: HOSTED_PLAN } },
   webinar: { select: { webinarPlan: HOSTED_PLAN } },
   class: { select: { classPlan: HOSTED_PLAN } },
   trial: {
     select: {
-      subscriptionPlan: { select: { title: true } },
+      mentorshipPlan: { select: { title: true } },
       consultantProfile: { select: { user: { select: PERSON } } },
     },
   },
@@ -172,7 +172,7 @@ type SessionBooking = RecordingRow["meeting"]["occurrence"]["appointment"];
 function hostOf(a: SessionBooking): PersonLike | null {
   const profile =
     a.consultation?.consultationPlan.consultantProfile ??
-    a.subscription?.subscriptionPlan.consultantProfile ??
+    a.mentorship?.mentorshipPlan.consultantProfile ??
     a.trial?.consultantProfile ??
     a.webinar?.webinarPlan.consultantProfile ??
     a.class?.classPlan.consultantProfile;

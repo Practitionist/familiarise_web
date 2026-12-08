@@ -99,7 +99,7 @@ function sourceId(vm: AppointmentVM): string | null {
         webinarId?: string | null;
         classId?: string | null;
         consultationId?: string | null;
-        subscriptionId?: string | null;
+        mentorshipId?: string | null;
         trial?: { id?: string } | null;
       }
     | undefined;
@@ -115,7 +115,7 @@ function sourceId(vm: AppointmentVM): string | null {
     case "CONSULTATION":
       return appt.consultationId ?? null;
     case "SUBSCRIPTION":
-      return appt.subscriptionId ?? null;
+      return appt.mentorshipId ?? null;
     default:
       return null;
   }
@@ -133,7 +133,7 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         consultationPlan?: PlanRef;
-        subscriptionPlan?: PlanRef;
+        mentorshipPlan?: PlanRef;
         webinarPlan?: PlanRef;
         classPlan?: PlanRef;
       }
@@ -141,18 +141,18 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const appt = vm.raw.appointment as
     | {
         consultation?: { consultationPlan?: PlanRef } | null;
-        subscription?: { subscriptionPlan?: PlanRef } | null;
+        mentorship?: { mentorshipPlan?: PlanRef } | null;
         webinar?: { webinarPlan?: PlanRef } | null;
         class?: { classPlan?: PlanRef } | null;
       }
     | undefined;
   return firstUser(
     src?.consultationPlan?.consultantProfile?.user,
-    src?.subscriptionPlan?.consultantProfile?.user,
+    src?.mentorshipPlan?.consultantProfile?.user,
     src?.webinarPlan?.consultantProfile?.user,
     src?.classPlan?.consultantProfile?.user,
     appt?.consultation?.consultationPlan?.consultantProfile?.user,
-    appt?.subscription?.subscriptionPlan?.consultantProfile?.user,
+    appt?.mentorship?.mentorshipPlan?.consultantProfile?.user,
     appt?.webinar?.webinarPlan?.consultantProfile?.user,
     appt?.class?.classPlan?.consultantProfile?.user,
   );
@@ -163,14 +163,14 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         requestedBy?: { user?: UserRef };
-        consulteeProfile?: { user?: UserRef };
+        learnerProfile?: { user?: UserRef };
       }
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
-    appt?.subscription?.requestedBy?.user,
+    appt?.mentorship?.requestedBy?.user,
     src?.requestedBy?.user,
-    src?.consulteeProfile?.user,
+    src?.learnerProfile?.user,
   );
 }
 
@@ -329,7 +329,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const consulteeId =
     options?.consulteeId ||
     params?.consulteeId ||
-    session?.user?.consulteeProfileId ||
+    session?.user?.learnerProfileId ||
     undefined;
 
   // ONE set of dialogs, keyed off the row that opened them.
@@ -399,8 +399,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consulteeProfileId &&
-        viewer.consulteeProfileId === consulteeId) ||
+      ((viewer.learnerProfileId && viewer.learnerProfileId === consulteeId) ||
         [consulteeUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
     );
 

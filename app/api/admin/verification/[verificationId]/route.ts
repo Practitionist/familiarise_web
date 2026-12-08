@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 
     const { verificationId } = await params;
 
-    const verification = await prisma.consultantProfileVerification.findUnique({
+    const verification = await prisma.expertProfileVerification.findUnique({
       where: { id: verificationId },
       include: {
         consultantProfile: {

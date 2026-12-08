@@ -62,7 +62,7 @@ const booking = {
       consultantProfile: { user: person },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -300,7 +300,7 @@ describe("readRecordings", () => {
       appointmentType: "TRIAL",
       consultation: null,
       trial: {
-        subscriptionPlan: { title: "Coaching" },
+        mentorshipPlan: { title: "Coaching" },
         consultantProfile: { user: { id: "u-t", name: "T", email: null } },
       },
     };

@@ -108,7 +108,7 @@ jest.mock("../../lib/email", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
@@ -140,7 +140,7 @@ function mockSubscriptionExpiryReads(
   pendingRows: unknown[],
   approvedRows: unknown[] = [],
 ) {
-  (prisma.subscription.findMany as jest.Mock).mockImplementation(
+  (prisma.mentorship.findMany as jest.Mock).mockImplementation(
     async ({ where, select }: SubscriptionExpiryRead) => {
       if (isApprovedUnallocatedQuery(where)) {
         return isIdOnlyProjection(select) ? [] : approvedRows;
@@ -163,7 +163,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       refund: { refundId: "refund-1", amountRefundedPaise: 100 },
     });
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
   });
 
@@ -172,12 +172,12 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-1",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([richRow]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
@@ -209,12 +209,12 @@ describe("expiry sweep refunds (PR 2c)", () => {
         id: "sub-1",
         requestedAt: new Date("2026-01-01"),
         requestedBy: { user: { name: "B", email: "" } },
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { name: "C", email: "" } },
         },
       },
     ]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
@@ -233,7 +233,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
 
   it("drains the immortal APPROVED-unallocated cohort (zero live confirmed slots)", async () => {
     mockSubscriptionExpiryReads([], [{ id: "sub-immortal" }]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
@@ -247,7 +247,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     const result = await expireStaleRequests();
 
     // Cohort filter: APPROVED + stale + zero confirmed slots.
-    const cohortCall = (prisma.subscription.findMany as jest.Mock).mock.calls
+    const cohortCall = (prisma.mentorship.findMany as jest.Mock).mock.calls
       .map(([args]) => args)
       .find((args) =>
         (JSON.stringify(args.where.AND) ?? "").includes(
@@ -260,7 +260,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     expect(JSON.stringify(cohortCall.where.AND)).toContain("isTentative");
     // Through the CAS helper: the from-set rides the WHERE as a list, and the
     // cohort's own predicate is repeated at write time.
-    expect(prisma.subscription.updateMany).toHaveBeenCalledWith(
+    expect(prisma.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           id: "sub-immortal",
@@ -271,7 +271,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       }),
     );
     // Only a plan that never had a confirmed session and has nothing open.
-    const cas = (prisma.subscription.updateMany as jest.Mock).mock.calls.find(
+    const cas = (prisma.mentorship.updateMany as jest.Mock).mock.calls.find(
       ([args]) => args.where.id === "sub-immortal",
     )?.[0];
     const guards = JSON.stringify(cas?.where.AND);
@@ -303,14 +303,14 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-read",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([readRow]);
     // "sub-latecomer" crosses the 30-day line between the read and the write.
     // A predicate-shaped write would sweep it up; an id-scoped CAS cannot.
-    (prisma.subscription.updateMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.updateMany as jest.Mock).mockImplementation(
       async ({ where }: { where: { id?: string } }) => ({
         count: where.id === "sub-read" ? 1 : 0,
       }),
@@ -327,7 +327,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
 
     // Every terminal write names exactly one id from the read set.
     const terminalWrites = (
-      prisma.subscription.updateMany as jest.Mock
+      prisma.mentorship.updateMany as jest.Mock
     ).mock.calls
       .map(([args]) => args)
       .filter((args) => args?.data?.status === AppointmentStatus.EXPIRED);
@@ -352,7 +352,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     // Refunds are handed the ids the helper transitioned, not the read set.
     expect(prisma.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { subscriptionId: { in: ["sub-read"] } },
+        where: { mentorshipId: { in: ["sub-read"] } },
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
@@ -380,7 +380,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     live,
     capturedAt: new Date(Date.now() - 49 * 60 * 60 * 1000),
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
       consultantProfile: { user: { id: "u-expert", name: "Expert" } },
     },
@@ -406,7 +406,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
@@ -427,12 +427,12 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
 
   it("expires with the money predicate in the CAS and refunds in full", async () => {
     mockApprovedPaymentIds.push("pay-1");
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(0)]),
     );
     await expireStaleRequests();
 
-    const cas = (prisma.subscription.updateMany as jest.Mock).mock.calls
+    const cas = (prisma.mentorship.updateMany as jest.Mock).mock.calls
       .map(([args]) => args)
       .find((args) => args.where.id === "sub-paid");
     expect(cas.where.status).toEqual({ in: [AppointmentStatus.PENDING] });
@@ -452,7 +452,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
       }
     ).notificationOutbox;
     outbox.rows.clear();
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(0)]),
     );
     await expireStaleRequests();
@@ -465,7 +465,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
   });
 
   it("leaves a plan with one live session alone", async () => {
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(1)]),
     );
     await expireStaleRequests();

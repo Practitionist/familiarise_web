@@ -20,11 +20,11 @@ document is the argument against that, because the three are not three views of
 one thing — they are three different questions that happen to arrive in the same
 request.
 
-| #   | Matrix                           | Cardinality | Key               | Source                                                                           |
-| --- | -------------------------------- | ----------- | ----------------- | -------------------------------------------------------------------------------- |
-| 1   | `UserRole`                       | 5 values    | `User.role`       | `prisma/schema.prisma:6618`                                                      |
-| 2   | `MemberRole` × `OrgSurface`      | 7 × 57      | `Membership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
-| 3   | `UserRole` × `BackofficeSurface` | 5 × 49      | `User.role`       | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
+| #   | Matrix                               | Cardinality | Key               | Source                                                                           |
+| --- | ------------------------------------ | ----------- | ----------------- | -------------------------------------------------------------------------------- |
+| 1   | `PlatformRole`                       | 5 values    | `User.role`       | `prisma/schema.prisma:6618`                                                      |
+| 2   | `OrgRole` × `OrgSurface`             | 7 × 57      | `Membership.role` | [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)               |
+| 3   | `PlatformRole` × `BackofficeSurface` | 5 × 49      | `User.role`       | [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 
 A fourth axis exists and is **not** in this folder: the session count, which is
 a property of one _purchased subscription_ and is owned by
@@ -41,11 +41,11 @@ become one.
 | Why a matrix beat a rank ladder                                                       | The `Refusal` rail — see [`docs/errors/01-refusals.md`](../errors/01-refusals.md) |
 | The capability gates and the 401/403/404/409 conventions ([`README.md`](./README.md)) |                                                                                   |
 
-## 3. Matrix 1 — `UserRole`: the platform axis
+## 3. Matrix 1 — `PlatformRole`: the platform axis
 
 | Value           | What it means                                                            |
 | --------------- | ------------------------------------------------------------------------ |
-| `CONSULTEE`     | The default. `admin({ defaultRole: "CONSULTEE" })`                       |
+| `LEARNER`       | The default. `admin({ defaultRole: "LEARNER" })`                         |
 | `CONSULTANT`    | A person who delivers                                                    |
 | `STAFF`         | Support and moderation. Privileged, bounded                              |
 | `ADMIN`         | The account that answers for the irreversible ones                       |
@@ -53,7 +53,7 @@ become one.
 
 **What it authorises.** Platform-level operator reach. Not a hierarchy: the
 _only_ two privileged values are `ADMIN` and `STAFF`, and
-`isPrivileged()` is true for exactly those. `CONSULTANT`, `CONSULTEE` and
+`isPrivileged()` is true for exactly those. `CONSULTANT`, `LEARNER` and
 `ORG_WORKSPACE` are mutually exclusive product shapes, not rungs.
 
 **Where it is enforced.** `isPrivileged()` in
@@ -62,7 +62,7 @@ inside a handler (for example, an operator recording their own consent, or a
 read that widens its scope for an operator). It never guards a back-office
 route: every `/api/admin/**` and `/api/staff/**` route asks matrix 3.
 
-## 4. Matrix 2 — `MemberRole`: the organisation axis
+## 4. Matrix 2 — `OrgRole`: the organisation axis
 
 7 roles, 57 surfaces, and a rank ladder that is **display order only**.
 
@@ -74,7 +74,7 @@ route: every `/api/admin/**` and `/api/staff/**` route asks matrix 3.
 | `MANAGER`       | 60   |           |      |
 
 **What it authorises.** What a member of one organisation may do inside it.
-`ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>>` is the single
+`ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>>` is the single
 source of truth; the sidebar, the page guards and the API routes all read it, so
 a surface cannot drift into the "tab shown, page redirects, API 403s" state the
 2026-07 role audit found nine of.
@@ -295,16 +295,16 @@ WALLET-only endpoint on an INVOICE org gets a **404**, because that endpoint
 genuinely does not exist for that org shape. Authority to look is not authority
 to call a route that does not apply.
 
-### Worked permutations of `UserRole`, organisation capability and `MemberRole`
+### Worked permutations of `PlatformRole`, organisation capability and `OrgRole`
 
-Every user has one global `User.role` (`UserRole`), independent global profile links (`consultantProfileId`, `consulteeProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`MemberRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
+Every user has one global `User.role` (`PlatformRole`), independent global profile links (`consultantProfileId`, `learnerProfileId`, `orgWorkspaceProfileId`), and one `Membership` (`OrgRole`) per organization ([`docs/onboarding/02-identity-and-org-permutations.md`](../onboarding/02-identity-and-org-permutations.md)).
 
 ```mermaid
 flowchart LR
   subgraph UserLayer["Layer 1: Global User & Profiles"]
-    UR["User.role: CONSULTEE | CONSULTANT | ORG_WORKSPACE | STAFF | ADMIN"]
+    UR["User.role: LEARNER | CONSULTANT | ORG_WORKSPACE | STAFF | ADMIN"]
     CP["ConsultantProfile (Verified Expert)"]
-    CEP["ConsulteeProfile (Learner)"]
+    CEP["LearnerProfile (Learner)"]
     OWP["OrgWorkspaceProfile (Operator)"]
   end
 
@@ -315,10 +315,10 @@ flowchart LR
     IN["INERT (false, false) - REJECTED AT CREATE"]
   end
 
-  subgraph RoleLayer["Layer 3: Per-Org Membership (MemberRole)"]
+  subgraph RoleLayer["Layer 3: Per-Org Membership (OrgRole)"]
     OPS["Operator Roles: OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT (no profile link)"]
     EXP["EXPERT (links ConsultantProfile, payoutRecipient = SELF | ORGANIZATION)"]
-    LRN["LEARNER (links ConsulteeProfile, receives ProgramAssignment)"]
+    LRN["LEARNER (links LearnerProfile, receives ProgramAssignment)"]
   end
 
   UR --> CP & CEP & OWP
@@ -329,22 +329,22 @@ flowchart LR
   HY -->|"Allows"| OPS & EXP & LRN
 ```
 
-#### Exhaustive Permutation Table (`UserRole × Org Capability × MemberRole`)
+#### Exhaustive Permutation Table (`PlatformRole × Org Capability × OrgRole`)
 
-| Global `User.role`  | Org Capability (`SPONSOR` / `HOST` / `HYBRID`) | Target `MemberRole`                                              | Status & Exact System Behavior                                                                                                                                                                                                                                    | Real Seeded / Concrete Example                                                                                                                                 |
+| Global `User.role`  | Org Capability (`SPONSOR` / `HOST` / `HYBRID`) | Target `OrgRole`                                                 | Status & Exact System Behavior                                                                                                                                                                                                                                    | Real Seeded / Concrete Example                                                                                                                                 |
 | :------------------ | :--------------------------------------------- | :--------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`ORG_WORKSPACE`** | `SPONSOR` / `HOST` / `HYBRID`                  | `OWNER` / `MAINTAINER` / `BILLING_ADMIN` / `MANAGER` / `SUPPORT` | **Allowed** (Canonical operator setup). Only `ORG_WORKSPACE` and `ADMIN` can call `POST /api/organizations` to create an org. Profile links on `Membership` are cleared.                                                                                          | **Charlotte Anderson** (`charlotte.anderson@gmail.com`) is `ORG_WORKSPACE` + `OWNER` of **IIT Madras** (`HYBRID`).                                             |
 | **`ORG_WORKSPACE`** | `HOST` / `HYBRID`                              | `EXPERT`                                                         | **Refused (`400 NOT_A_CONSULTANT`)** unless the user first completes the onboarding wizard's Add-Consultant mode (`/form/onboarding?add=CONSULTANT`), which creates a `ConsultantProfile` while keeping `User.role = ORG_WORKSPACE`.                              | Operator adding a consulting practice to their account.                                                                                                        |
-| **`ORG_WORKSPACE`** | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed** via invitation accept; lazily creates `ConsulteeProfile` (`ensureConsulteeProfile`).                                                                                                                                                                  | Operator learning through a sponsor org.                                                                                                                       |
+| **`ORG_WORKSPACE`** | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed** via invitation accept; lazily creates `LearnerProfile` (`ensureConsulteeProfile`).                                                                                                                                                                    | Operator learning through a sponsor org.                                                                                                                       |
 | **`CONSULTANT`**    | `HOST` / `HYBRID`                              | `OWNER` / `MAINTAINER` / `BILLING_ADMIN` / `MANAGER` / `SUPPORT` | **Allowed by invitation** (or seeded). Cannot create a new org via `POST /api/organizations` unless role is `ORG_WORKSPACE`/`ADMIN`.                                                                                                                              | **Daniel Anderson** (`daniel.anderson@outlook.com`) is `CONSULTANT` + `OWNER` of **LearnPro Academy** (`HOST`); **Arjun Anderson** is `OWNER` of his solo org. |
 | **`CONSULTANT`**    | `HOST` / `HYBRID`                              | `EXPERT` (`payoutRecipient = SELF`)                              | **Allowed**. Links `ConsultantProfile`; flips `ConsultantProfile.isIndependent = false`. Expert receives their `consultantBps` share into `ConsultantEarnings`.                                                                                                   | **Aarav, Aditi, Alex, Amit, Ananya Anderson** at **LearnPro Academy**; **Arjun, Benjamin, Catherine Anderson** at **IIT Madras**.                              |
 | **`CONSULTANT`**    | `HOST` / `HYBRID`                              | `EXPERT` (`payoutRecipient = ORGANIZATION`)                      | **Allowed** (Salaried / Internal Faculty). Expert's `consultantBps` share is routed directly into `OrganizationEarnings` (`CONSULTANT_PAYABLE = 0`).                                                                                                              | **Andrew Anderson** & **Angela Anderson** at **IIT Madras** (`HYBRID`).                                                                                        |
 | **`CONSULTANT`**    | `SPONSOR`                                      | `EXPERT`                                                         | **Refused (`400 EXPERT_REQUIRES_CANHOST`)**. A pure `SPONSOR` org cannot host experts.                                                                                                                                                                            | Attempting to invite **Aarav Anderson** as `EXPERT` to **Wipro** is rejected.                                                                                  |
-| **`CONSULTANT`**    | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed**! Lazily creates `ConsulteeProfile` (`ensureConsulteeProfile`). A consultant in Org A can be a sponsored `LEARNER` in Org B. **Self-Deal Guard**: `revalidateInsideLock` blocks them from booking their _own_ `ConsultantProfile`'s plans!             | A consultant who is also an enrolled learner at **Wipro**.                                                                                                     |
-| **`CONSULTEE`**     | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed** (Canonical B2B learner). Links `ConsulteeProfile`. Lands on `/dashboard/organization/[orgId]/my-program`.                                                                                                                                             | **Olivia, Patrick, Priya Anderson** at **Wipro** (`SPONSOR`); **Rachel, Raj, Rebecca, Robert Anderson** at **IIT Madras** (`HYBRID`).                          |
-| **`CONSULTEE`**     | `HOST`                                         | `LEARNER`                                                        | **Refused (`400 LEARNER_REQUIRES_CANSPONSOR`)**. A pure `HOST` org cannot sponsor learners.                                                                                                                                                                       | Attempting to invite **Olivia Anderson** as `LEARNER` to **LearnPro Academy** is rejected.                                                                     |
-| **`CONSULTEE`**     | `HOST` / `HYBRID`                              | `EXPERT`                                                         | **Refused (`400 NOT_A_CONSULTANT`)** until the user completes `/form/onboarding?add=CONSULTANT`, which creates `ConsultantProfile` and promotes `User.role` from `CONSULTEE` → `CONSULTANT`.                                                                      | Learner upgrading to become an expert.                                                                                                                         |
-| **`CONSULTEE`**     | `SPONSOR` / `HOST` / `HYBRID`                  | `OWNER` / `MAINTAINER` / `BILLING_ADMIN` / `MANAGER` / `SUPPORT` | **Allowed by invitation** (or seed).                                                                                                                                                                                                                              | **Samantha Anderson** (`samantha.anderson@yahoo.com`) is `CONSULTEE` + `OWNER` of **Wipro Limited**.                                                           |
+| **`CONSULTANT`**    | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed**! Lazily creates `LearnerProfile` (`ensureConsulteeProfile`). A consultant in Org A can be a sponsored `LEARNER` in Org B. **Self-Deal Guard**: `revalidateInsideLock` blocks them from booking their _own_ `ConsultantProfile`'s plans!               | A consultant who is also an enrolled learner at **Wipro**.                                                                                                     |
+| **`LEARNER`**       | `SPONSOR` / `HYBRID`                           | `LEARNER`                                                        | **Allowed** (Canonical B2B learner). Links `LearnerProfile`. Lands on `/dashboard/organization/[orgId]/my-program`.                                                                                                                                               | **Olivia, Patrick, Priya Anderson** at **Wipro** (`SPONSOR`); **Rachel, Raj, Rebecca, Robert Anderson** at **IIT Madras** (`HYBRID`).                          |
+| **`LEARNER`**       | `HOST`                                         | `LEARNER`                                                        | **Refused (`400 LEARNER_REQUIRES_CANSPONSOR`)**. A pure `HOST` org cannot sponsor learners.                                                                                                                                                                       | Attempting to invite **Olivia Anderson** as `LEARNER` to **LearnPro Academy** is rejected.                                                                     |
+| **`LEARNER`**       | `HOST` / `HYBRID`                              | `EXPERT`                                                         | **Refused (`400 NOT_A_CONSULTANT`)** until the user completes `/form/onboarding?add=CONSULTANT`, which creates `ConsultantProfile` and promotes `User.role` from `LEARNER` → `CONSULTANT`.                                                                        | Learner upgrading to become an expert.                                                                                                                         |
+| **`LEARNER`**       | `SPONSOR` / `HOST` / `HYBRID`                  | `OWNER` / `MAINTAINER` / `BILLING_ADMIN` / `MANAGER` / `SUPPORT` | **Allowed by invitation** (or seed).                                                                                                                                                                                                                              | **Samantha Anderson** (`samantha.anderson@yahoo.com`) is `LEARNER` + `OWNER` of **Wipro Limited**.                                                             |
 | **Any User**        | Same Org                                       | `LEARNER` ↔ `EXPERT`                                             | **Refused (`409 ROLE_TRANSITION_BLOCKED`)** & `@@unique([userId, organizationId])` prevents holding both roles in the same org. Must remove (`REMOVE_AND_REINVITE` if obligations cleared) and re-invite.                                                         | Prevents `ProgramAssignment` attribution ambiguity and in-org self-dealing.                                                                                    |
 | **`ADMIN`**         | Any Org                                        | Synthetic `OWNER` Stub                                           | **Read-only gates only.** `requireOrgAccess` returns an `__admin_stub_<userId>` OWNER membership on `readOnly` gates and answers 403 `ADMIN_READ_ONLY` on every other gate; admin writes go through the audited `/api/admin/*` doors. `STAFF` gets no org bypass. | **Olivia Brown** (`ADMIN`) or **Maria Brown** (`STAFF`).                                                                                                       |
 

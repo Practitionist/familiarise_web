@@ -151,7 +151,7 @@ async function seatHolderUserIds(tx: Tx, ref: PlanRef): Promise<string[]> {
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       ...paidParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { userId: true },
@@ -299,7 +299,7 @@ export async function stageCollaboratorNotifications(
           where: { id: planId },
           select: PLAN_SELECT,
         });
-  const invitee: Person = await tx.consultantProfile.findUnique({
+  const invitee: Person = await tx.expertProfile.findUnique({
     where: { id: row.consultantProfileId },
     select: PERSON,
   });
@@ -485,7 +485,7 @@ async function actorNameOf(
 ): Promise<string | undefined> {
   if (told === "INVITED") {
     const inviter: Person = row.invitedById
-      ? await tx.consultantProfile.findUnique({
+      ? await tx.expertProfile.findUnique({
           where: { id: row.invitedById },
           select: PERSON,
         })

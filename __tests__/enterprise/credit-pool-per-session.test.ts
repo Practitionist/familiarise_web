@@ -126,12 +126,12 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
 
   const tx = txDouble({
     ...holds.db,
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(async () => ({
         id: "sub-1",
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         sessionsTotal: 12,
-        subscriptionPlan: { totalSessions: 12, pricePaise: 1_200_000 },
+        mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
         appointment: {
           payment: [orgPayment],
           occurrences: s.live.map((id) => ({ id })),

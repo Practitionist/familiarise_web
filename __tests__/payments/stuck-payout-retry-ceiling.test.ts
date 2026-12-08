@@ -90,7 +90,7 @@ let mockTrail: string[];
 const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
-  consultantPayout: strict("prisma.consultantPayout", {
+  expertPayout: strict("prisma.expertPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>
       [mockPayout].filter((r) => matches(r, where)).map(mockCopy),
@@ -110,7 +110,7 @@ const mockDb = strict("prisma", {
       },
     ),
   }),
-  consultantEarnings: strict("prisma.consultantEarnings", {
+  expertEarnings: strict("prisma.expertEarnings", {
     findFirst: jest.fn(async ({ where }: { where: { payment: unknown } }) => {
       const gate =
         where.payment === DISPUTE_GATED_PAYMENT_WHERE
@@ -140,17 +140,17 @@ const mockDb = strict("prisma", {
       },
     ),
   }),
-  consultantTaxInfo: strict("prisma.consultantTaxInfo", {
+  expertTaxInfo: strict("prisma.expertTaxInfo", {
     findUnique: jest.fn(async () => ({ isIndianResident: true })),
   }),
   // The failed-payout notice resolves the payee; no bell or email table is modelled.
-  consultantProfile: strict("prisma.consultantProfile", {
+  expertProfile: strict("prisma.expertProfile", {
     findUnique: jest.fn(async () => ({ userId: "user_1" })),
   }),
   notificationOutbox: {},
   // Two administrators, so maker-checker applies.
   user: { count: jest.fn(async () => 2) },
-  failedEmail: {},
+  emailOutbox: {},
   organizationPayout: strict("prisma.organizationPayout", {
     findFirst: jest.fn(
       async ({ where }: { where: Where }) =>
@@ -205,9 +205,14 @@ jest.mock("../../lib/redis", () => ({
   checkRedisHealth: async () => true,
 }));
 const mockReadCheckpoint = jest.fn();
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
@@ -482,6 +487,63 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
     netAmount: 1_190_000,
   });
   expect(run.retriedCount).toBe(1);
+});
+
+it("a staged payout whose lease is lost during the reference lookup is not re-sent, and stays as it was", async () => {
+  const before = mockCopy(mockPayout);
+  mockLease.controller = new AbortController();
+  listPayouts.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { entity: "collection", items: [] };
+  });
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(mockPayout).toEqual(before);
+});
+
+/** A takeover found by the transport after its egress setup: it throws the lease's reason and sends nothing. */
+const refuseAtTransport = (onRefuse: () => void = () => {}) =>
+  createPayout.mockImplementationOnce(
+    async (body: { signal?: AbortSignal }) => {
+      onRefuse();
+      mockLease.controller.abort();
+      body.signal?.throwIfAborted();
+      return { id: "pout_late" };
+    },
+  );
+
+it("a retry the transport refuses after a takeover keeps its attempt: at the last attempt it is sent next run, not parked", async () => {
+  mockPayout.retryCount = 1;
+  mockLease.controller = new AbortController();
+  refuseAtTransport();
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(mockPayout).toMatchObject({ providerPayoutId: null, retryCount: 1 });
+  age();
+  createPayout.mockResolvedValueOnce({ id: "pout_retry" });
+  await handleStuckPayouts();
+  expect(mockPayout).toMatchObject({
+    status: "PROCESSING",
+    providerPayoutId: "pout_retry",
+    retryCount: 2,
+    needsReconciliationAt: null,
+  });
+});
+
+it("a refused retry hands back only its own attempt: a retry that took the next one keeps it", async () => {
+  mockLease.controller = new AbortController();
+  // Another retry took the next attempt while this one was at the transport.
+  refuseAtTransport(() => (mockPayout.retryCount = 2));
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(mockPayout).toMatchObject({ providerPayoutId: null, retryCount: 2 });
 });
 
 describe("the retry passes the send gate", () => {
@@ -760,6 +822,25 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     );
   });
 
+  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+    approvedUnsent();
+    const lease = new AbortController();
+    // The takeover lands while the run awaits the TDS plan, between the claim and the send.
+    mockPlanTds.mockImplementationOnce(async () => lease.abort());
+
+    const results = await processApprovedPayouts({ signal: lease.signal });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(results).toEqual([
+      { payoutId: "po_1", success: false, skipped: true },
+    ]);
+    expect(mockPayout).toMatchObject({
+      status: "PROCESSING",
+      providerPayoutId: null,
+    });
+    expect(linked()).toEqual(STILL_LINKED);
+  });
+
   it("a shortfall found at the first send fails the payout and notifies", async () => {
     approvedUnsent();
     mockEarnings[0].refundedShareAmount = 50_000;
@@ -798,7 +879,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("a refund that becomes owed after the claim stops the send: the payout is held with nothing staged", async () => {
     approvedUnsent();
-    const taxInfo = (mockDb.consultantTaxInfo as Row).findUnique as jest.Mock;
+    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     // Read after the claim and before the send.
     taxInfo.mockImplementationOnce(async () => {
       mockGated = "refund";
@@ -834,7 +915,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
   it("a member overage that becomes unpaid after the claim stops the send: held with nothing staged", async () => {
     approvedUnsent();
-    const taxInfo = (mockDb.consultantTaxInfo as Row).findUnique as jest.Mock;
+    const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     taxInfo.mockImplementationOnce(async () => {
       mockGated = "member_overage";
       return { isIndianResident: true };
@@ -1118,7 +1199,7 @@ describe("each rail has its own share of a run's time", () => {
     // Two consecutive runs: the rails swap who goes first.
     for (const startedAt of [base, base + SLOT]) {
       now = startedAt;
-      (mockDb.consultantPayout.findMany as jest.Mock).mockResolvedValueOnce(
+      (mockDb.expertPayout.findMany as jest.Mock).mockResolvedValueOnce(
         backlog,
       );
       await handleStuckPayouts({ startedAt });
@@ -1262,7 +1343,7 @@ describe("a parked payout leaves PROCESSING only through the door or on the gate
     await park();
     // What a gateway failure touches beyond the rows above.
     const db = mockDb as Row;
-    const payouts = mockDb.consultantPayout as Row;
+    const payouts = mockDb.expertPayout as Row;
     const outbox = mockDb.notificationOutbox as Row;
     outbox.upsert = jest.fn();
     db.tDSRecord = { deleteMany: jest.fn() };
@@ -1617,7 +1698,7 @@ describe("the RazorpayX debit account changed since the job last ran", () => {
       mockPayout.status = "COMPLETED";
       const db = {
         ...mockDb,
-        consultantPayout: { findFirst: async () => null },
+        expertPayout: { findFirst: async () => null },
         organizationPayout: { findFirst: async () => null },
       } as unknown as Parameters<typeof hasStuckPayoutWork>[0];
       mockReadCheckpoint.mockResolvedValue(

@@ -22,6 +22,9 @@ jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
   ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
   assertMoneyDoorsOpen: async () => undefined,
 }));
+jest.mock("../../../lib/maintenance-money-gate", () => ({
+  moneyEffectRefusal: async () => null,
+}));
 jest.mock("../../../lib/data/public-cache", () => ({
   ...jest.requireActual("../../../lib/data/public-cache"),
   purgeReviewSurfaces: jest.fn(),
@@ -153,7 +156,7 @@ async function seatBuyer(
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment?.id ?? null,
     },
@@ -165,7 +168,7 @@ async function paidSeat(price = SEAT) {
   const webinar = await seedWebinar({ capacity: 10, price });
   const seat = await seatBuyer(webinar, { amount: price, listPaise: price });
   const payment = seat.payment!;
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: webinar.host.consultantProfileId,
       paymentId: payment.id,
@@ -269,7 +272,7 @@ const pastDeadline = (caseId: string) =>
   });
 
 const intents = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.findMany({
+  prisma.streamRevocationOutbox.findMany({
     where: { planId: appointmentId, userId },
     select: {
       kind: true,
@@ -321,7 +324,7 @@ describe("removal", () => {
         expect.objectContaining({ kind: "HOLD_APPLIED", toValue: payment.id }),
       ]),
     );
-    const earning = await prisma.consultantEarnings.findUniqueOrThrow({
+    const earning = await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: earningId },
       select: { status: true },
     });
@@ -1188,7 +1191,7 @@ describe("a removal's refund belongs to the order it ended", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "HELD",
         paymentId: payment.id,
       },

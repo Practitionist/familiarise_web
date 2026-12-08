@@ -49,11 +49,11 @@ export async function readExpertDemand(
           select: { requestedAt: true },
         }),
       () =>
-        prisma.subscription.findMany({
+        prisma.mentorship.findMany({
           where: {
             deletedAt: null,
             status: { in: ["PENDING", "APPROVED"] },
-            subscriptionPlan: { consultantProfileId: profile.id },
+            mentorshipPlan: { consultantProfileId: profile.id },
             appointment: {
               payment: { some: { paymentStatus: "SUCCEEDED" } },
               occurrences: {

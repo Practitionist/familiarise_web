@@ -30,15 +30,15 @@ import {
   releaseEarningsFromHold,
 } from "@/scripts/earnings/release-earnings";
 
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
-const db = () => ({ consultantEarnings, organizationEarnings }) as never;
+const db = () => ({ expertEarnings, organizationEarnings }) as never;
 
 function seed(
   status: "PENDING" | "PENDING_TRUST",
-  opts: { confirmedAt?: Date | null; subscriptionId?: string | null } = {},
+  opts: { confirmedAt?: Date | null; mentorshipId?: string | null } = {},
 ) {
-  const subscriptionId = opts.subscriptionId ?? null;
+  const subscriptionId = opts.mentorshipId ?? null;
   const occurrence: Row = {
     id: "occ_1",
     deletedAt: null,
@@ -50,7 +50,7 @@ function seed(
     voidedAt: null,
     seatsSettledAt: null,
     meeting: { endedReason: "session_timeout" },
-    appointment: { subscriptionId },
+    appointment: { mentorshipId: subscriptionId },
   };
   const payment: Row = {
     id: "pay_1",
@@ -59,9 +59,9 @@ function seed(
     appointmentId: "apt_1",
     refunds: [],
     refundOwedKey: null,
-    appointment: { subscriptionId, occurrences: [occurrence] },
+    appointment: { mentorshipId: subscriptionId, occurrences: [occurrence] },
   };
-  seedEarnings({ consultantEarnings, organizationEarnings }, status, payment);
+  seedEarnings({ expertEarnings, organizationEarnings }, status, payment);
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -75,7 +75,7 @@ it("keeps both arms PENDING while the verdict is unconfirmed", async () => {
     releasedCount: 0,
     organizationEarningsReleased: 0,
   });
-  expect(consultantEarnings.rows[0].status).toBe("PENDING");
+  expect(expertEarnings.rows[0].status).toBe("PENDING");
   expect(organizationEarnings.rows[0].status).toBe("PENDING");
 });
 
@@ -88,7 +88,7 @@ it("releases both arms once the verdict is confirmed", async () => {
     releasedCount: 1,
     organizationEarningsReleased: 1,
   });
-  expect(consultantEarnings.rows[0].status).toBe("READY");
+  expect(expertEarnings.rows[0].status).toBe("READY");
 });
 
 describe("a plan with two dated tranches and one learner-absent session", () => {
@@ -105,7 +105,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       voidedAt: null,
       seatsSettledAt: null,
       meeting: { endedReason: "session_timeout" },
-      appointment: { subscriptionId: "sub_1" },
+      appointment: { mentorshipId: "sub_1" },
       ...over,
     });
     const payment: Row = {
@@ -116,7 +116,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       refunds: [],
       refundOwedKey: null,
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [
           session("c0_s1"),
           session("c0_s2"),
@@ -134,9 +134,9 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       consultantProfile: { user: { name: "C", email: "c@x" } },
       payment,
     });
-    consultantEarnings.rows.splice(
+    expertEarnings.rows.splice(
       0,
-      consultantEarnings.rows.length,
+      expertEarnings.rows.length,
       tranche(0, PAST),
       tranche(1, cycleOneHoldUntil),
     );
@@ -151,7 +151,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
   }
   const statuses = () =>
     Object.fromEntries(
-      [...consultantEarnings.rows, ...organizationEarnings.rows].map((r) => [
+      [...expertEarnings.rows, ...organizationEarnings.rows].map((r) => [
         r.id,
         r.status,
       ]),

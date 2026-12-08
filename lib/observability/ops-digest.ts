@@ -106,7 +106,7 @@ async function jobsSection(
   const items: DigestItem[] = report.jobs
     .filter((job) => job.overdue)
     .map((job) => {
-      const last = job.lastCompletedAt ? new Date(job.lastCompletedAt) : null;
+      const last = job.lastActivityAt ? new Date(job.lastActivityAt) : null;
       const overdueFor = last
         ? now.getTime() - last.getTime() - job.maxAgeMinutes * MINUTE_MS
         : null;
@@ -192,7 +192,7 @@ function emailDeliveryMode(): "live" | "allowlist" {
 }
 
 async function heldEmailSection(db: Db, now: Date): Promise<SectionBody> {
-  const held = await db.failedEmail.groupBy({
+  const held = await db.emailOutbox.groupBy({
     by: ["emailType"],
     where: {
       status: "DEAD_LETTER",
@@ -227,7 +227,7 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
   const giveUp = since(now, WEBHOOK_GIVE_UP_MS);
   const freshEmail = { ...DEAD_LETTER_EMAIL_WHERE, updatedAt: { gte: day } };
   const freshOutbox = { ...DEAD_LETTER_BELL_WHERE, updatedAt: { gte: day } };
-  const freshDelivery: Prisma.OutboundWebhookDeliveryWhereInput = {
+  const freshDelivery: Prisma.WebhookOutboxWhereInput = {
     status: "DEAD_LETTER",
     updatedAt: { gte: day },
   };
@@ -243,9 +243,9 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
   const sources: DeadLetterSource[] = [
     {
       label: "email",
-      total: () => db.failedEmail.count({ where: DEAD_LETTER_EMAIL_WHERE }),
-      fresh: () => db.failedEmail.count({ where: freshEmail }),
-      sample: () => db.failedEmail.findMany({ where: freshEmail, ...sample }),
+      total: () => db.emailOutbox.count({ where: DEAD_LETTER_EMAIL_WHERE }),
+      fresh: () => db.emailOutbox.count({ where: freshEmail }),
+      sample: () => db.emailOutbox.findMany({ where: freshEmail, ...sample }),
     },
     {
       label: "notification",
@@ -257,11 +257,10 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
     },
     {
       label: "outbound webhook",
-      total: () =>
-        db.outboundWebhookDelivery.count({ where: { status: "DEAD_LETTER" } }),
-      fresh: () => db.outboundWebhookDelivery.count({ where: freshDelivery }),
+      total: () => db.webhookOutbox.count({ where: { status: "DEAD_LETTER" } }),
+      fresh: () => db.webhookOutbox.count({ where: freshDelivery }),
       sample: () =>
-        db.outboundWebhookDelivery.findMany({
+        db.webhookOutbox.findMany({
           where: freshDelivery,
           ...sample,
         }),
@@ -336,7 +335,7 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
  */
 async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
   const items: DigestItem[] = [];
-  const collaborators = await db.streamRevocationRetry.aggregate({
+  const collaborators = await db.streamRevocationOutbox.aggregate({
     where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
     _count: { _all: true },
     _min: { createdAt: true },
@@ -349,7 +348,7 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
       isNew: ageMs < DAY_MS,
     });
   }
-  const total = await db.streamRevocationRetry.count({
+  const total = await db.streamRevocationOutbox.count({
     where: PAST_CAP_REVOCATION_WHERE,
   });
   if (total === 0) {
@@ -363,11 +362,11 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
     ...PAST_CAP_REVOCATION_WHERE,
     attempts: REVOCATION_ATTEMPT_CAP,
   };
-  const fresh = await db.streamRevocationRetry.count({ where: crossed });
+  const fresh = await db.streamRevocationOutbox.count({ where: crossed });
   const ids =
     fresh > 0
       ? (
-          await db.streamRevocationRetry.findMany({
+          await db.streamRevocationOutbox.findMany({
             where: crossed,
             select: { id: true },
             take: SAMPLE_IDS,

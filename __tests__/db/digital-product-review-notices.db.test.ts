@@ -208,7 +208,7 @@ describe("a new review rings its seller", () => {
       role: "OWNER" | "MANAGER" | "LEARNER",
       status: "ACTIVE" | "SUSPENDED" = "ACTIVE",
     ) => {
-      const { userId } = await seedUser("CONSULTEE");
+      const { userId } = await seedUser("LEARNER");
       await prisma.membership.create({
         data: { userId, organizationId: org.id, role, status },
       });
@@ -516,8 +516,8 @@ describe("the seller reaches a review of an archived product from its bell", () 
 
   it("opens an organisation's archived product to its catalogue manager only", async () => {
     const org = await seedOrg();
-    const manager = await seedUser("CONSULTEE");
-    const learner = await seedUser("CONSULTEE");
+    const manager = await seedUser("LEARNER");
+    const learner = await seedUser("LEARNER");
     for (const [userId, role] of [
       [manager.userId, "MANAGER"],
       [learner.userId, "LEARNER"],
@@ -559,7 +559,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
       mockSessionUser = user;
       return getReviewsPage(
         new Request(
-          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~x`)}`,
+          `http://localhost/api/digital-products/${product.id}/reviews?cursor=${encodeURIComponent(`${Date.now()}~${randomUUID()}`)}`,
         ),
         { params: Promise.resolve({ productId: product.id }) },
       );

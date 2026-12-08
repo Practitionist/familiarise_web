@@ -16,12 +16,12 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { update: (...a: unknown[]) => mockUserUpdate(...a) },
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "user_1", role: "CONSULTEE" } },
+    session: { user: { id: "user_1", role: "LEARNER" } },
   })),
 }));
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));

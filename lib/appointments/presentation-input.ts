@@ -57,8 +57,8 @@ export function detailEntitlement(
   a: Detail,
   now = new Date(),
 ): SubscriptionEntitlement | null {
-  const sub = a.subscription;
-  const plan = sub?.subscriptionPlan;
+  const sub = a.mentorship;
+  const plan = sub?.mentorshipPlan;
   if (
     a.appointmentType !== "SUBSCRIPTION" ||
     !sub ||
@@ -70,7 +70,7 @@ export function detailEntitlement(
     return null;
   }
   return subscriptionEntitlement({
-    ...soldTermsOf({ ...sub, subscriptionPlan: plan }),
+    ...soldTermsOf({ ...sub, mentorshipPlan: plan }),
     occurrences: normalizeOccurrences(a.occurrences).map((o) => ({
       ...o,
       endsAt: o.endsAt ?? o.startsAt,
@@ -99,18 +99,18 @@ type Requested = {
 export type LifecycleRows = {
   trial?:
     | (Requested & {
-        subscriptionPlan?: {
+        mentorshipPlan?: {
           trialPricePaise: Money;
           priceCurrency: string;
         } | null;
       })
     | null;
   consultation?: (Requested & { consultationPlan?: Priced | null }) | null;
-  subscription?:
+  mentorship?:
     | (Requested & {
         /** #1766 — the frozen entitlement; a read without it falls back to the plan. */
         sessionsTotal?: number | null;
-        subscriptionPlan?: (Priced & { totalSessions: number }) | null;
+        mentorshipPlan?: (Priced & { totalSessions: number }) | null;
       })
     | null;
   webinar?: { status: string; webinarPlan?: Priced | null } | null;
@@ -129,7 +129,7 @@ export function lifecycleOf(
       bookedAt: a.trial.createdAt,
     };
   }
-  const request = a.consultation ?? a.subscription;
+  const request = a.consultation ?? a.mentorship;
   if (request) {
     return {
       status: request.status,
@@ -146,7 +146,7 @@ export function lifecycleOf(
 
 /** How a consultation or subscription began; null for a trial or an event seat. */
 export function bookingSourceOf(a: LifecycleRows): string | null {
-  return a.consultation?.bookingSource ?? a.subscription?.bookingSource ?? null;
+  return a.consultation?.bookingSource ?? a.mentorship?.bookingSource ?? null;
 }
 
 /**
@@ -177,7 +177,7 @@ export function holdDeadlineOf(args: {
 
 export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
   if (a.trial) {
-    const p = a.trial.subscriptionPlan;
+    const p = a.trial.mentorshipPlan;
     return p
       ? {
           pricePaise: p.trialPricePaise ?? 0,
@@ -186,15 +186,15 @@ export function planOf(a: LifecycleRows): BookingPresentationInput["plan"] {
         }
       : null;
   }
-  if (a.subscription?.subscriptionPlan) {
-    const p = a.subscription.subscriptionPlan;
+  if (a.mentorship?.mentorshipPlan) {
+    const p = a.mentorship.mentorshipPlan;
     return {
       pricePaise: p.pricePaise,
       currency: p.priceCurrency,
       // #1766 — the entitlement frozen at purchase, not today's plan.
       sessions: sessionsTotalOf({
-        sessionsTotal: a.subscription.sessionsTotal ?? null,
-        subscriptionPlan: p,
+        sessionsTotal: a.mentorship.sessionsTotal ?? null,
+        mentorshipPlan: p,
       }),
     };
   }
@@ -248,7 +248,7 @@ export function toPresentationInput(
     seatStatus:
       a.webinar || a.class
         ? (a.participants.find(
-            (p) => p.userId === args.viewerId && p.role === "CONSULTEE",
+            (p) => p.userId === args.viewerId && p.role === "LEARNER",
           )?.status ?? null)
         : null,
     plan: planOf(a),
@@ -337,15 +337,15 @@ export function presentationNames(
   const a = detail.appointment;
   const plan =
     a.consultation?.consultationPlan ??
-    a.subscription?.subscriptionPlan ??
-    a.trial?.subscriptionPlan ??
+    a.mentorship?.mentorshipPlan ??
+    a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
   const consultant = plan?.consultantProfile?.user?.name ?? "The consultant";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
-    a.subscription?.requestedBy?.user?.name ??
-    a.trial?.consulteeProfile?.user?.name ??
+    a.mentorship?.requestedBy?.user?.name ??
+    a.trial?.learnerProfile?.user?.name ??
     null;
   // A group event has no single requester: the attendee viewing is the payer.
   const payer =
@@ -368,7 +368,7 @@ export function viewerSeatReleased(
   if (!a.webinar && !a.class) return false;
   const live = a.participants.some((p) => p.userId === userId);
   const host = a.participants.some(
-    (p) => p.userId === userId && p.role !== "CONSULTEE",
+    (p) => p.userId === userId && p.role !== "LEARNER",
   );
   return !live && !host && a.payment.some((p) => p.userId === userId);
 }

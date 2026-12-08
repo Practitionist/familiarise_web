@@ -214,7 +214,7 @@ const mockDb = {
     }),
   },
   // One tenured payee waiting on the stamp (no new-expert days).
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findMany: jest.fn(async () => [{ consultantProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
@@ -319,7 +319,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockSendRefundFailedEmail = jest.fn(async () => []);
 jest.mock("../../lib/payments", () => ({
@@ -1164,7 +1164,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
       refundOwedAt: longAgo(),
     });
     await retryAutoRefunds();
-    expect(mockDb.consultantEarnings.updateMany).toHaveBeenCalledWith(
+    expect(mockDb.expertEarnings.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",

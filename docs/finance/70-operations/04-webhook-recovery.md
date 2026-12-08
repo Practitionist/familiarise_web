@@ -95,7 +95,7 @@ The Razorpay webhook route answers 503 when the database health probe (`isDbHeal
 
 ## Retention
 
-The weekly `archive-webhook-events` job (`scripts/cleanup/archive-webhook-events.ts`) deletes every processed or failed `WebhookEvent` row (including terminal `permanent:` and `gave up:`) after 1 year (calendar), in 2,000-row batches, because the DPDP Rules 2025 keep logs of processing for at least a year, and finished `OutboundWebhookDelivery` rows after 30 days. `EmailEvent` is pruned elsewhere, by `prune-system-job-executions` at 1 year (calendar). A webhook older than that cannot be replayed from our table, only reconstructed from the gateway.
+The weekly `archive-webhook-events` job (`scripts/cleanup/archive-webhook-events.ts`) deletes every processed or failed `WebhookEvent` row (including terminal `permanent:` and `gave up:`) after 1 year (calendar), in 2,000-row batches, because the DPDP Rules 2025 keep logs of processing for at least a year, and finished `WebhookOutbox` rows after 30 days. `EmailEvent` is pruned elsewhere, by `prune-system-job-executions` at 1 year (calendar). A webhook older than that cannot be replayed from our table, only reconstructed from the gateway.
 
 ## Where in code
 

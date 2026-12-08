@@ -191,13 +191,13 @@ export async function loadOrgStreamSurfaces(
     },
   });
 
-  const subscriptions = await prisma.subscription.findMany({
+  const subscriptions = await prisma.mentorship.findMany({
     where: {
       status: dmEligibleStatusFilter(),
       ...(userId
         ? {
             OR: [
-              { subscriptionPlan: { consultantProfile: { userId } } },
+              { mentorshipPlan: { consultantProfile: { userId } } },
               { requestedBy: { userId } },
             ],
           }
@@ -205,7 +205,7 @@ export async function loadOrgStreamSurfaces(
       AND: [
         {
           OR: [
-            { subscriptionPlan: { organizationId: orgId } },
+            { mentorshipPlan: { organizationId: orgId } },
             { appointment: { organizationId: orgId, deletedAt: null } },
           ],
         },
@@ -213,7 +213,7 @@ export async function loadOrgStreamSurfaces(
     },
     take: ORG_STREAM_SURFACE_LIMIT + 1,
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
           consultantProfile: { select: { userId: true } },
@@ -238,7 +238,7 @@ export async function loadOrgStreamSurfaces(
     dmChannelIds,
     orgId,
     subscriptions.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
-      plan: s.subscriptionPlan,
+      plan: s.mentorshipPlan,
       requestedBy: s.requestedBy,
       appointment: s.appointment,
     })),
@@ -261,14 +261,41 @@ export interface RevokeMemberStreamResult {
   failures: string[];
 }
 
+/** A revocation pass's limits: its time budget and, under a job, the run's lease. */
+interface RevocationBudget {
+  deadlineMs: number;
+  signal?: AbortSignal;
+}
+
+/** Records why the pass stops before `step` starts a Stream request, or returns false. */
+function budgetSpent(
+  budget: RevocationBudget,
+  failures: string[],
+  step: string,
+): boolean {
+  if (budget.signal?.aborted) {
+    failures.push(`${step}:lease-lost`);
+    return true;
+  }
+  if (Date.now() >= budget.deadlineMs) {
+    failures.push(`${step}:time-budget`);
+    return true;
+  }
+  return false;
+}
+
 async function populateOrgTaggedMemberTargets(
   chat: ReturnType<typeof getStreamChatClient>,
   orgId: string,
   userId: string,
   targets: Map<string, "team" | "messaging">,
   failures: string[],
-  deadlineMs: number,
+  budget: RevocationBudget,
 ): Promise<void> {
+  if (budget.signal?.aborted) {
+    failures.push("queryChannels:lease-lost");
+    return;
+  }
   try {
     const { channels: taggedChannels, truncated } =
       await queryOrgTaggedChannels(
@@ -277,7 +304,7 @@ async function populateOrgTaggedMemberTargets(
         {
           members: { $in: [userId] },
         },
-        { deadlineMs },
+        budget,
       );
     if (truncated) {
       failures.push("queryChannels:truncated");
@@ -313,14 +340,11 @@ async function removeMemberFromTargetChannels(
   userId: string,
   targets: Map<string, "team" | "messaging">,
   failures: string[],
-  deadlineMs: number,
+  budget: RevocationBudget,
 ): Promise<number> {
   let channelsRemoved = 0;
   for (const [cid, type] of targets) {
-    if (Date.now() >= deadlineMs) {
-      failures.push("removeMembers:time-budget");
-      break;
-    }
+    if (budgetSpent(budget, failures, "removeMembers")) break;
     try {
       await chat.channel(type, cid).removeMembers([userId]);
       markMembership(cid, userId, false);
@@ -359,7 +383,7 @@ function readMemberCallPage(
           { webinar: { webinarPlan: { organizationId: orgId } } },
           { class: { classPlan: { organizationId: orgId } } },
           { consultation: { consultationPlan: { organizationId: orgId } } },
-          { subscription: { subscriptionPlan: { organizationId: orgId } } },
+          { mentorship: { mentorshipPlan: { organizationId: orgId } } },
         ],
       },
     },
@@ -374,13 +398,10 @@ async function removeMemberCallPage(
   occurrences: Awaited<ReturnType<typeof readMemberCallPage>>,
   userId: string,
   failures: string[],
-  deadlineMs: number,
+  budget: RevocationBudget,
 ): Promise<boolean> {
   for (const { meeting } of occurrences) {
-    if (Date.now() >= deadlineMs) {
-      failures.push("removeCallMember:time-budget");
-      return false;
-    }
+    if (budgetSpent(budget, failures, "removeCallMember")) return false;
     if (!meeting) continue;
     try {
       await video
@@ -401,12 +422,16 @@ async function removeMemberFromOrgCalls(
   orgId: string,
   userId: string,
   failures: string[],
-  deadlineMs: number,
+  budget: RevocationBudget,
 ): Promise<void> {
   try {
     const video = getStreamVideoClient().video;
     let cursor: string | undefined;
     for (let page = 0; page < MAX_ORG_CALL_PAGES; page++) {
+      if (budget.signal?.aborted) {
+        failures.push("removeCallMember:lease-lost");
+        return;
+      }
       const occurrences = await readMemberCallPage(orgId, userId, cursor);
       if (
         !(await removeMemberCallPage(
@@ -414,7 +439,7 @@ async function removeMemberFromOrgCalls(
           occurrences,
           userId,
           failures,
-          deadlineMs,
+          budget,
         ))
       )
         return;
@@ -444,9 +469,14 @@ export async function revokeMemberStreamAccess(input: {
   failureReporter?: RunFailureReporter;
   revokeTokensIssuedBefore?: Date;
   deadlineMs?: number;
+  /** The calling job's lease; once it aborts the pass starts no further Stream request. */
+  signal?: AbortSignal;
 }): Promise<RevokeMemberStreamResult> {
   const { userId, orgId } = input;
-  const deadlineMs = input.deadlineMs ?? Infinity;
+  const budget: RevocationBudget = {
+    deadlineMs: input.deadlineMs ?? Infinity,
+    signal: input.signal,
+  };
   // Nothing was revoked, so the removal stays owed to the retry sweep.
   if (!isStreamConfigured()) {
     return {
@@ -460,6 +490,13 @@ export async function revokeMemberStreamAccess(input: {
   const chat = getStreamChatClient();
   const failures: string[] = [];
   let tokenRevoked = false;
+  if (input.signal?.aborted)
+    return {
+      channelsRemoved: 0,
+      tokenRevoked,
+      complete: false,
+      failures: ["revokeUserToken:lease-lost"],
+    };
   try {
     await chat.revokeUserToken(
       userId,
@@ -470,6 +507,11 @@ export async function revokeMemberStreamAccess(input: {
     failures.push(
       `revokeUserToken:${err instanceof Error ? err.message : String(err)}`,
     );
+  }
+
+  if (input.signal?.aborted) {
+    failures.push("loadOrgStreamSurfaces:lease-lost");
+    return { channelsRemoved: 0, tokenRevoked, complete: false, failures };
   }
 
   let surfaces: OrgStreamSurfaces;
@@ -516,7 +558,7 @@ export async function revokeMemberStreamAccess(input: {
     userId,
     targets,
     failures,
-    deadlineMs,
+    budget,
   );
   const channelsRemoved = await removeMemberFromTargetChannels(
     chat,
@@ -524,9 +566,9 @@ export async function revokeMemberStreamAccess(input: {
     userId,
     targets,
     failures,
-    deadlineMs,
+    budget,
   );
-  await removeMemberFromOrgCalls(orgId, userId, failures, deadlineMs);
+  await removeMemberFromOrgCalls(orgId, userId, failures, budget);
 
   return {
     channelsRemoved,

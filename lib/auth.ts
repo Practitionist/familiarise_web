@@ -357,7 +357,7 @@ export const auth = betterAuth({
       role: {
         type: "string",
         required: false,
-        defaultValue: "CONSULTEE",
+        defaultValue: "LEARNER",
         input: false,
       },
       onboardingCompleted: {
@@ -388,7 +388,7 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
-      consulteeProfileId: {
+      learnerProfileId: {
         type: "string",
         required: false,
         input: false,
@@ -674,10 +674,10 @@ export const auth = betterAuth({
     // Moderation: provides User.banned/banReason/banExpires, blocks sign-in
     // for banned users and auto-unbans once banExpires passes. Ban writes go
     // through lib/moderation via Prisma, not auth.api.banUser.
-    // defaultRole must be a valid UserRole enum value — the plugin's
+    // defaultRole must be a valid PlatformRole enum value — the plugin's
     // user.create.before hook otherwise writes "user" and breaks signup.
     admin({
-      defaultRole: "CONSULTEE",
+      defaultRole: "LEARNER",
       adminRoles: ["ADMIN", "STAFF"],
       // adminRoles must map to keys in `roles` or the plugin throws at
       // module load. STAFF = moderator: a subset of full admin capability.
@@ -701,7 +701,7 @@ export const auth = betterAuth({
         address?: string | null;
         timezone?: string | null;
         consultantProfileId?: string | null;
-        consulteeProfileId?: string | null;
+        learnerProfileId?: string | null;
         staffProfileId?: string | null;
         adminProfileId?: string | null;
         orgWorkspaceProfileId?: string | null;
@@ -778,13 +778,13 @@ export const auth = betterAuth({
           sentryUserId: isSentryIdentityEnabled()
             ? resolveSentryUserId(user.id)
             : undefined,
-          role: user.role ?? "CONSULTEE",
+          role: user.role ?? "LEARNER",
           onboardingCompleted: user.onboardingCompleted ?? false,
           phone: user.phone ?? undefined,
           address: user.address ?? undefined,
           timezone: user.timezone ?? undefined,
           consultantProfileId: user.consultantProfileId ?? undefined,
-          consulteeProfileId: user.consulteeProfileId ?? undefined,
+          learnerProfileId: user.learnerProfileId ?? undefined,
           staffProfileId: user.staffProfileId ?? undefined,
           adminProfileId: user.adminProfileId ?? undefined,
           orgWorkspaceProfileId: user.orgWorkspaceProfileId ?? undefined,

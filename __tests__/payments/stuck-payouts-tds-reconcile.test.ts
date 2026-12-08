@@ -29,7 +29,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
       >("../../lib/payments/payouts/razorpay-payouts")
       .debitAccountFingerprint(),
   ),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
   CronLockHeldError: class extends Error {},
   CronLockUnavailableError: class extends Error {},
@@ -80,12 +80,12 @@ let payoutRow: Row;
 // `const` below is initialised) and read back through jest.requireMock after
 // the imports, so no `var` hoisting trick is needed.
 type PrismaStub = {
-  consultantPayout: {
+  expertPayout: {
     findMany: jest.Mock;
     update: jest.Mock;
     updateMany: jest.Mock;
   };
-  consultantEarnings: { updateMany: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock };
   organizationPayout: { findMany: jest.Mock };
   $disconnect: jest.Mock;
   $executeRaw: jest.Mock;
@@ -93,7 +93,7 @@ type PrismaStub = {
 
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(async () => [payoutRow]),
       update: jest.fn(async ({ data }: { data: Row }) => {
         Object.assign(payoutRow, data);
@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => {
       // each test decides the race produced.
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),
     },
     organizationPayout: { findMany: jest.fn(async () => []) },
@@ -158,13 +158,12 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
     // and no direct earnings→PAID write on the reconciler.
-    const directCompletedFlip =
-      prismaStub.consultantPayout.update.mock.calls.some(
-        ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
-      );
+    const directCompletedFlip = prismaStub.expertPayout.update.mock.calls.some(
+      ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
+    );
     expect(directCompletedFlip).toBe(false);
     const directEarningsPaid =
-      prismaStub.consultantEarnings.updateMany.mock.calls.some(
+      prismaStub.expertEarnings.updateMany.mock.calls.some(
         ([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID",
       );
     expect(directEarningsPaid).toBe(false);
@@ -253,11 +252,11 @@ describe("#1407 — retry reset loses the CAS", () => {
   it("count 0 → no second payout is armed and the row is reported skipped", async () => {
     // Never reached the gateway, so this is the retry branch.
     payoutRow = { ...STUCK_PAYOUT, providerPayoutId: null, retryCount: 0 };
-    prismaStub.consultantPayout.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaStub.expertPayout.updateMany.mockResolvedValueOnce({ count: 0 });
 
     const result = await handleStuckPayouts();
 
-    expect(prismaStub.consultantPayout.updateMany).toHaveBeenCalledWith({
+    expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledWith({
       where: {
         id: "po_stuck_1",
         status: "PROCESSING",
@@ -270,25 +269,25 @@ describe("#1407 — retry reset loses the CAS", () => {
     // Not re-armed for a second disbursement, and no bare write behind the CAS.
     expect(result.retriedCount).toBe(0);
     expect(payoutRow.status).toBe("PROCESSING");
-    expect(prismaStub.consultantPayout.update).not.toHaveBeenCalled();
+    expect(prismaStub.expertPayout.update).not.toHaveBeenCalled();
     expect(result.skippedCount).toBe(1);
   });
 
   it("count 1 → the winner re-arms once and the increment rides the CAS", async () => {
     payoutRow = { ...STUCK_PAYOUT, providerPayoutId: null, retryCount: 0 };
-    prismaStub.consultantPayout.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaStub.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const result = await handleStuckPayouts();
 
     // Exactly one reset attempt for the one stuck row, and the retryCount bump
     // is part of the same guarded write rather than a follow-up update.
-    expect(prismaStub.consultantPayout.updateMany).toHaveBeenCalledTimes(1);
+    expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledTimes(1);
     expect(result.retriedCount).toBe(1);
     expect(result.skippedCount).toBe(0);
     const [url] = (global as unknown as { fetch: jest.Mock }).fetch.mock
       .calls[0] as [string];
     expect(url).toContain("reference_id=po_stuck_1");
-    expect(prismaStub.consultantPayout.update).not.toHaveBeenCalled();
+    expect(prismaStub.expertPayout.update).not.toHaveBeenCalled();
   });
 });
 
@@ -313,7 +312,7 @@ describe("a status read never fails a payout", () => {
     const first = await handleStuckPayouts();
 
     expect(handlePayoutWebhook).not.toHaveBeenCalled();
-    expect(prismaStub.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(prismaStub.expertEarnings.updateMany).not.toHaveBeenCalled();
     expect(payoutRow.status).toBe("PROCESSING");
     expect(first.held).toEqual(["po_stuck_1"]);
     expect(first.errors).toEqual([]);
@@ -359,7 +358,7 @@ describe("a status read never fails a payout", () => {
 });
 
 it("an unknown id holds a stuck organisation payout too", async () => {
-  prismaStub.consultantPayout.findMany.mockResolvedValueOnce([]);
+  prismaStub.expertPayout.findMany.mockResolvedValueOnce([]);
   prismaStub.organizationPayout.findMany.mockResolvedValueOnce([
     {
       id: "op_stuck_1",

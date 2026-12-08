@@ -51,7 +51,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockConsultationFindMany(...a),
       updateMany: (...a: unknown[]) => mockConsultationUpdateMany(...a),
     },
-    subscription: {
+    mentorship: {
       findMany: (...a: unknown[]) => mockSubscriptionFindMany(...a),
       updateMany: (...a: unknown[]) => mockSubscriptionUpdateMany(...a),
     },
@@ -119,7 +119,7 @@ import { getDmChannelId } from "../../lib/stream-utils";
 
 const DAY = 24 * 60 * 60 * 1000;
 const CONSULTANT = "user-consultant";
-const CONSULTEE = "user-consultee";
+const LEARNER = "user-consultee";
 
 function daysAgo(n: number): Date {
   return new Date(Date.now() - n * DAY);
@@ -135,7 +135,7 @@ function consultation(
   return {
     id,
     chatFrozenAt,
-    requestedBy: { user: { id: CONSULTEE } },
+    requestedBy: { user: { id: LEARNER } },
     consultationPlan: {
       organizationId,
       consultantProfile: { user: { id: CONSULTANT } },
@@ -295,8 +295,8 @@ describe("DM dormancy — identity and retention", () => {
 
     expect(result.dmFrozen).toBe(1);
 
-    const personalId = getDmChannelId(CONSULTANT, CONSULTEE);
-    const orgChannelId = getDmChannelId(CONSULTANT, CONSULTEE, "org-1");
+    const personalId = getDmChannelId(CONSULTANT, LEARNER);
+    const orgChannelId = getDmChannelId(CONSULTANT, LEARNER, "org-1");
     expect(personalId).not.toBe(orgChannelId);
 
     // The org channel is the dormant one, so it — and only it — is addressed.

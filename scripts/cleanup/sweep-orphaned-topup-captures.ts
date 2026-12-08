@@ -72,12 +72,13 @@ export async function sweepOrphanedTopupCaptures(
   return withCronLock(
     "sweep-orphaned-topup-captures",
     { failMode: "closed" },
-    () => sweepOrphanedTopupCapturesUnlocked(opts),
+    ({ signal }) => sweepOrphanedTopupCapturesUnlocked(opts, signal),
   );
 }
 
 async function sweepOrphanedTopupCapturesUnlocked(
-  opts: TopupCaptureSweepOptions = {},
+  opts: TopupCaptureSweepOptions,
+  signal: AbortSignal,
 ): Promise<TopupCaptureSweepResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_GRACE_MINUTES;
   const maxAgeHours = opts.maxAgeHours ?? DEFAULT_MAX_AGE_HOURS;
@@ -105,6 +106,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
   let stillFailing = 0;
 
   for (const t of orphans) {
+    if (signal.aborted) break;
     try {
       const result = await confirmTopUp(prisma, {
         providerOrderId: t.providerOrderId,

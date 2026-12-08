@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => {
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
     $disconnect: jest.fn(),
@@ -147,7 +147,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import prisma from "../../lib/prisma";

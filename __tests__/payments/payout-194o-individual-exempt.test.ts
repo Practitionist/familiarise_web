@@ -54,7 +54,7 @@ jest.mock("../../lib/prisma", () => {
   const db = {
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     overageEvent: { updateMany: async () => ({ count: 0 }) },
-    consultantPayout: {
+    expertPayout: {
       findMany: (...a: unknown[]) => mockPayoutFindMany(...a),
       // The send boundary reads again the payout the run loaded.
       findUnique: async () => (await mockPayoutFindMany())?.[0] ?? null,
@@ -94,7 +94,7 @@ jest.mock("../../lib/prisma", () => {
     tDSRecord: {
       aggregate: async () => ({ _sum: { tdsDeducted: mockReversalsPaise } }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: async ({ where }: { where: Where }) => {
@@ -112,7 +112,7 @@ jest.mock("../../lib/prisma", () => {
         return sums((mockBasePriorGross[fy] ?? 0) + fromTable);
       },
     },
-    consultantTaxInfo: { findUnique: (...a: unknown[]) => mockTaxInfo(...a) },
+    expertTaxInfo: { findUnique: (...a: unknown[]) => mockTaxInfo(...a) },
     payoutAccount: {
       findFirst: async () => ({
         id: "pa_1",

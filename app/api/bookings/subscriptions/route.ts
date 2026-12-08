@@ -47,48 +47,48 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
   const listQuery = parseRequestListQueryOrRespond(searchParams);
   if (listQuery.response) return listQuery.response;
   const { page, limit, status, sortOrder } = listQuery.query;
 
   try {
-    const whereClause: Prisma.SubscriptionWhereInput = {};
+    const whereClause: Prisma.MentorshipWhereInput = {};
 
     // Authorization: filter by ownership for non-privileged users.
     // #org-appts — profile ids are carried independently of the singular
-    // platform role. An explicit ?consultant/consulteeProfileId= narrows to THAT
+    // platform role. An explicit ?consultant/learnerProfileId= narrows to THAT
     // side — validated against the session so a caller can only request their
     // OWN profile. With no filter, union whichever profiles the session carries,
     // so a dual-profile user sees both sides; a single-identity user matches one
     // arm. Nested under AND so it composes with the orgScope filter below.
     if (!isPrivileged(session.user.role)) {
-      const ownershipArms: Prisma.SubscriptionWhereInput[] = [];
+      const ownershipArms: Prisma.MentorshipWhereInput[] = [];
       if (consultantProfileId) {
         if (consultantProfileId !== session.user.consultantProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ subscriptionPlan: { consultantProfileId } });
+        ownershipArms.push({ mentorshipPlan: { consultantProfileId } });
       }
-      if (consulteeProfileId) {
-        if (consulteeProfileId !== session.user.consulteeProfileId) {
+      if (learnerProfileId) {
+        if (learnerProfileId !== session.user.learnerProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ requestedById: consulteeProfileId });
+        ownershipArms.push({ requestedById: learnerProfileId });
       }
       if (ownershipArms.length === 0) {
         // No explicit side → union whichever profiles the session carries.
         if (session.user.consultantProfileId) {
           ownershipArms.push({
-            subscriptionPlan: {
+            mentorshipPlan: {
               consultantProfileId: session.user.consultantProfileId,
             },
           });
         }
-        if (session.user.consulteeProfileId) {
+        if (session.user.learnerProfileId) {
           ownershipArms.push({
-            requestedById: session.user.consulteeProfileId,
+            requestedById: session.user.learnerProfileId,
           });
         }
       }
@@ -100,13 +100,13 @@ export async function GET(request: NextRequest) {
     } else {
       // Privileged users can filter by any profile
       if (consultantProfileId) {
-        whereClause.subscriptionPlan = {
+        whereClause.mentorshipPlan = {
           consultantProfileId,
         };
       }
 
-      if (consulteeProfileId) {
-        whereClause.requestedById = consulteeProfileId;
+      if (learnerProfileId) {
+        whereClause.requestedById = learnerProfileId;
       }
     }
 
@@ -176,7 +176,7 @@ export async function GET(request: NextRequest) {
     // superset verified across RequestSchedulingTab, the Mini tab,
     // and useEvents consumers.
     const [subscriptions, total] = await Promise.all([
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: whereClause,
         select: {
           id: true,
@@ -195,7 +195,7 @@ export async function GET(request: NextRequest) {
           sessionsPerWeek: true,
           sessionMinutes: true,
           sessionsRefunded: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               id: true,
               title: true,
@@ -214,7 +214,7 @@ export async function GET(request: NextRequest) {
         skip: (page - 1) * limit,
         take: limit,
       }),
-      prisma.subscription.count({ where: whereClause }),
+      prisma.mentorship.count({ where: whereClause }),
     ]);
 
     return NextResponse.json({
@@ -222,8 +222,8 @@ export async function GET(request: NextRequest) {
       // weekly cap and session length the buyer bought.
       data: subscriptions.map((sub) => ({
         ...sub,
-        subscriptionPlan: {
-          ...sub.subscriptionPlan,
+        mentorshipPlan: {
+          ...sub.mentorshipPlan,
           sessionsPerWeek: soldSessionsPerWeek(sub),
           sessionDurationInHours: soldSessionMinutes(sub) / 60,
         },
@@ -276,10 +276,10 @@ export async function PATCH(request: NextRequest) {
     const { id, status } = result.data;
 
     // First fetch the subscription to validate it exists and get all necessary data
-    const existingSubscription = await prisma.subscription.findUnique({
+    const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: PARTY_PROFILE_SELECT,
           },
@@ -308,7 +308,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!existingSubscription.subscriptionPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -324,12 +324,12 @@ export async function PATCH(request: NextRequest) {
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.subscriptionPlan?.consultantProfile?.id &&
-      existingSubscription.subscriptionPlan.consultantProfile.id ===
+      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
+      existingSubscription.mentorshipPlan.consultantProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.consulteeProfileId;
+      existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only modify subscriptions you are a participant in",
@@ -356,7 +356,7 @@ export async function PATCH(request: NextRequest) {
       const { holdNotices, rejectionPlan } = await prisma.$transaction(
         async (tx) => {
           await assertNoLiveCheckoutHold(tx, "subscription", id);
-          await assertNotBeingMoved(tx, { subscriptionId: id }, "decline");
+          await assertNotBeingMoved(tx, { mentorshipId: id }, "decline");
           await transitionSubscriptionRequest(tx, {
             where: { id, ...NOT_BEING_MOVED },
             to: status,
@@ -375,7 +375,7 @@ export async function PATCH(request: NextRequest) {
             rejectionPlan,
             holdNotices: await releaseDeclinedRequestHold(
               tx,
-              { subscriptionId: id },
+              { mentorshipId: id },
               session.user.id,
             ),
           };
@@ -395,10 +395,10 @@ export async function PATCH(request: NextRequest) {
             })
           : null;
 
-      const subscription = await prisma.subscription.findUniqueOrThrow({
+      const subscription = await prisma.mentorship.findUniqueOrThrow({
         where: { id },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: PARTY_PROFILE_SELECT,
             },

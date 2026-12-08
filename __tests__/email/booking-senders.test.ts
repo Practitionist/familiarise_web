@@ -87,7 +87,7 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
 });
 
 it("booked (staged): reads recipients and stages through tx, never attempts", async () => {
-  const tx = { failedEmail: {}, user: {} };
+  const tx = { emailOutbox: {}, user: {} };
   mockLoadEmailRecipients.mockResolvedValue([allowed]);
   mockStage.mockResolvedValue({ id: "fe_1", idempotencyKey: "k" });
 

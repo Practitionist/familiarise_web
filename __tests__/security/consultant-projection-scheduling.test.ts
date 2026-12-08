@@ -69,7 +69,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     expect(planProfile("consultation", "consultationPlan")).toEqual(
       PARTY_PROFILE_SELECT,
     );
-    expect(planProfile("subscription", "subscriptionPlan")).toEqual(
+    expect(planProfile("mentorship", "mentorshipPlan")).toEqual(
       PARTY_PROFILE_SELECT,
     );
     expect(planProfile("webinar", "webinarPlan")).toEqual(HOST_PROFILE_SELECT);

@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     },
     consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
     // #1319 A12 — every CAS helper appends its history row in the same tx.
     bookingStatusHistory: { create: jest.fn() },
     bookingUtilization: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -61,8 +61,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
@@ -97,7 +97,7 @@ const db = prisma as unknown as {
     appointment: { updateMany: jest.Mock };
     appointmentParticipant: { updateMany: jest.Mock };
     consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    subscription: { findUnique: jest.Mock; updateMany: jest.Mock };
+    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
     bookingStatusHistory: { create: jest.Mock };
   };
 };
@@ -132,7 +132,7 @@ function abandonedConsultation() {
       },
     ],
     consultation: { id: "cons_1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [{ id: "slot_1", isTentative: true }],
@@ -180,9 +180,9 @@ beforeEach(() => {
       return Promise.resolve({ count: 1 });
     },
   );
-  tx.subscription.updateMany.mockResolvedValue({ count: 1 });
+  tx.mentorship.updateMany.mockResolvedValue({ count: 1 });
   tx.consultation.findUnique.mockResolvedValue({ status: "PENDING" });
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.bookingStatusHistory.create.mockResolvedValue({});
   mockReverse.mockImplementation(() => {
     order.push("reverseCredits");

@@ -51,7 +51,7 @@ export function accountFacetLinks(
       href: goHref("expert"),
     });
   }
-  if (user.consulteeProfileId) {
+  if (user.learnerProfileId) {
     links.push({
       key: "client",
       label: FACET_LABEL.client,

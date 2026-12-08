@@ -4,16 +4,16 @@ import {
   AdminProfile,
   BudgetPreference,
   CareerStage,
-  ConsultantProfile,
+  ExpertProfile,
   ConsultantVerificationStatus,
-  ConsulteeProfile,
+  LearnerProfile,
   Gender,
   Prisma,
   ScheduleType,
   OfferingFormat,
   StaffProfile,
   User,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
@@ -51,8 +51,8 @@ const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
-  consultantProfile?: ConsultantProfile | null;
-  consulteeProfile?: ConsulteeProfile | null;
+  consultantProfile?: ExpertProfile | null;
+  learnerProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;
 };
@@ -514,7 +514,7 @@ function createStaffProfileData() {
 function createAdminProfileData(_adminIndex: number): {
   notes: string | null;
 } {
-  // AdminLevel enum was dropped — all admins are full ADMIN via UserRole.ADMIN.
+  // AdminLevel enum was dropped — all admins are full ADMIN via PlatformRole.ADMIN.
   // STAFF vs ADMIN differentiation lives on User.role, not AdminProfile.
   return {
     notes: faker.datatype.boolean({ probability: 0.3 })
@@ -570,12 +570,12 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
   for (let i = 0; i < NUM_USERS; i++) {
     // Determine user role based on index. Overrunning the per-role budget
     // throws rather than falling through to a privileged role.
-    let userRole: UserRole;
+    let userRole: PlatformRole;
     if (consultantIndex < NUM_CONSULTANTS) {
       userRole = "CONSULTANT";
       consultantIndex++;
     } else if (consulteeIndex < NUM_CONSULTEES) {
-      userRole = "CONSULTEE";
+      userRole = "LEARNER";
       consulteeIndex++;
     } else if (staffIndex < NUM_STAFF) {
       userRole = "STAFF";
@@ -593,7 +593,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
     const roleOrdinal = {
       CONSULTANT: consultantIndex,
-      CONSULTEE: consulteeIndex,
+      LEARNER: consulteeIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
       ORG_WORKSPACE: 0,
@@ -673,8 +673,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         userData.consultantProfile = {
           create: consultantProfileData,
         };
-      } else if (userRole === "CONSULTEE") {
-        userData.consulteeProfile = {
+      } else if (userRole === "LEARNER") {
+        userData.learnerProfile = {
           create: createConsulteeProfileData(),
         };
       } else if (userRole === "STAFF") {
@@ -693,7 +693,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         data: userData,
         include: {
           consultantProfile: true,
-          consulteeProfile: true,
+          learnerProfile: true,
           staffProfile: true,
           adminProfile: true,
         },
@@ -709,7 +709,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         where: { id: user.id },
         data: {
           consultantProfileId: user.consultantProfile?.id ?? null,
-          consulteeProfileId: user.consulteeProfile?.id ?? null,
+          learnerProfileId: user.learnerProfile?.id ?? null,
           staffProfileId: user.staffProfile?.id ?? null,
           adminProfileId: user.adminProfile?.id ?? null,
         },
@@ -717,7 +717,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       // Keep the in-memory object consistent with the row — downstream seed
       // files receive this `user` and would otherwise read stale nulls.
       user.consultantProfileId = user.consultantProfile?.id ?? null;
-      user.consulteeProfileId = user.consulteeProfile?.id ?? null;
+      user.learnerProfileId = user.learnerProfile?.id ?? null;
       user.staffProfileId = user.staffProfile?.id ?? null;
       user.adminProfileId = user.adminProfile?.id ?? null;
 
@@ -734,8 +734,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       });
 
       // For consultees, add a WorkExperience or Education record at User level
-      if (userRole === "CONSULTEE") {
-        const consulteeStage = user.consulteeProfile?.careerStage;
+      if (userRole === "LEARNER") {
+        const consulteeStage = user.learnerProfile?.careerStage;
         if (consulteeStage === "STUDENT") {
           await prisma.education.create({
             data: {

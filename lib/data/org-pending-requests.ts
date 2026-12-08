@@ -109,7 +109,7 @@ export async function readOrgPendingRequests(
       orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
       take: PENDING_TAKE,
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: waitingWhere,
       select: {
         id: true,
@@ -117,7 +117,7 @@ export async function readOrgPendingRequests(
         requestedAt: true,
         appointment: { select: { id: true } },
         sessionMinutes: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: { ...planSelect, sessionDurationInHours: true },
         },
         requestedBy: learnerSelect,
@@ -148,11 +148,11 @@ export async function readOrgPendingRequests(
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
       kind: "SUBSCRIPTION" as const,
-      planTitle: s.subscriptionPlan.title,
+      planTitle: s.mentorshipPlan.title,
       learnerName: s.requestedBy.user.name,
       learnerUserId: s.requestedBy.user.id,
-      expertName: s.subscriptionPlan.consultantProfile.user.name,
-      consultantProfileId: s.subscriptionPlan.consultantProfileId,
+      expertName: s.mentorshipPlan.consultantProfile.user.name,
+      consultantProfileId: s.mentorshipPlan.consultantProfileId,
       sessionMinutes: soldSessionMinutes(s),
       requestedAt: s.requestedAt.toISOString(),
       awaitingExpertApproval: s.status !== AppointmentStatus.APPROVED,

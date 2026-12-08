@@ -67,9 +67,9 @@ describe("resolveOnboardingEmailUpdate", () => {
 });
 
 describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
-  const onboarding = { role: "CONSULTEE", onboardingCompleted: false };
+  const onboarding = { role: "LEARNER", onboardingCompleted: false };
   const learner = {
-    role: "CONSULTEE",
+    role: "LEARNER",
     onboardingCompleted: true,
     consultantProfileId: null,
   };
@@ -133,7 +133,7 @@ describe("canSubmitVerification (review comment on #1698)", () => {
       canSubmitVerification({ role: "CONSULTANT", hasConsultantProfile: true }),
     ).toBe(true);
     expect(
-      canSubmitVerification({ role: "CONSULTEE", hasConsultantProfile: true }),
+      canSubmitVerification({ role: "LEARNER", hasConsultantProfile: true }),
     ).toBe(false);
     expect(
       canSubmitVerification({

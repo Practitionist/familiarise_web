@@ -34,7 +34,7 @@ const EVERY_ROW: AppointmentAccess = { seats: "all", payments: "all" };
 async function appointmentAccess(
   userId: string,
   consultantProfileId: string | null | undefined,
-  consulteeProfileId: string | null | undefined,
+  learnerProfileId: string | null | undefined,
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
   const appointment = await prisma.appointment.findUnique({
@@ -51,10 +51,10 @@ async function appointmentAccess(
           consultationPlan: { select: { consultantProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { consultantProfileId: true } },
         },
       },
       webinar: { select: { webinarPlanId: true } },
@@ -84,15 +84,15 @@ async function appointmentAccess(
   }
 
   if (appointment.participants.length > 0) return EVERY_ROW;
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const requestPlanConsultantId =
     appointment.consultation?.consultationPlan.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan.consultantProfileId;
+    appointment.mentorship?.mentorshipPlan.consultantProfileId;
   if (
     request &&
     ((!!consultantProfileId &&
       requestPlanConsultantId === consultantProfileId) ||
-      (!!consulteeProfileId && request.requestedById === consulteeProfileId))
+      (!!learnerProfileId && request.requestedById === learnerProfileId))
   )
     return EVERY_ROW;
   return null;
@@ -114,7 +114,7 @@ export async function GET(
       : await appointmentAccess(
           session.user.id,
           session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.learnerProfileId,
           appointmentId,
         );
     if (!access) {
@@ -161,9 +161,9 @@ export async function GET(
             },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
                 consultantProfile: PARTY_PROFILE_SELECT,
               },
@@ -226,13 +226,12 @@ export async function GET(
       );
     }
 
-    const request = appointment.consultation ?? appointment.subscription;
+    const request = appointment.consultation ?? appointment.mentorship;
     const hostProfileId =
       appointment.consultation?.consultationPlan.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan.consultantProfileId;
+      appointment.mentorship?.mentorshipPlan.consultantProfileId;
     const isParty =
-      (!!request &&
-        request.requestedById === session.user.consulteeProfileId) ||
+      (!!request && request.requestedById === session.user.learnerProfileId) ||
       (!!hostProfileId && hostProfileId === session.user.consultantProfileId);
     const data = isStaffNonParty(session.user.role, isParty)
       ? {
@@ -241,9 +240,9 @@ export async function GET(
             ...appointment.consultation,
             requestedBy: publicRequester(appointment.consultation.requestedBy),
           },
-          subscription: appointment.subscription && {
-            ...appointment.subscription,
-            requestedBy: publicRequester(appointment.subscription.requestedBy),
+          mentorship: appointment.mentorship && {
+            ...appointment.mentorship,
+            requestedBy: publicRequester(appointment.mentorship.requestedBy),
           },
         }
       : appointment;

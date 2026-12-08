@@ -25,7 +25,7 @@ import {
 export async function handleSubscriptionCheckout(
   tx: Tx,
   data: CheckoutInput,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   skipPayment: boolean,
   /** Resolved org context — see handleConsultationCheckout for rationale. */
   organizationId: string | null,
@@ -36,7 +36,7 @@ export async function handleSubscriptionCheckout(
   const purchase = await resolveSubscriptionPurchase(
     tx,
     data,
-    consulteeProfileId,
+    learnerProfileId,
     precomputedSchedulingPeriod,
   );
   // A switch flipped while the order was minted refuses here; the abort tombstones that order.
@@ -59,10 +59,10 @@ export async function handleSubscriptionCheckout(
   // #1766 — the double-buy guard follows the entitlement, not the window: a
   // live row with sessions left blocks; a spent one is a renewal-as-repurchase.
   // #1743 — exclude the priorSubscription being explicitly renewed.
-  const liveRows = await tx.subscription.findMany({
+  const liveRows = await tx.mentorship.findMany({
     where: {
-      subscriptionPlanId: plan.id,
-      requestedById: consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: learnerProfileId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
       ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
@@ -74,7 +74,7 @@ export async function handleSubscriptionCheckout(
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       planEndsAt: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           totalSessions: true,
           sessionsPerWeek: true,
@@ -121,16 +121,16 @@ export async function handleSubscriptionCheckout(
 
   // Authoritative: orchestrate pre-checks before the gateway mint, and this
   // re-check under the same lock sees any sale committed since.
-  await assertSubscriptionDemandRoom(tx, purchase, consulteeProfileId);
+  await assertSubscriptionDemandRoom(tx, purchase, learnerProfileId);
 
   // Create subscription - consultant will allocate slots via Requests tab
-  let subscription: Prisma.SubscriptionGetPayload<Record<string, never>>;
+  let subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
   try {
-    subscription = await tx.subscription.create({
+    subscription = await tx.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         status: AppointmentStatus.PENDING, // Always PENDING until consultant allocates slots
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         requestNotes: data.notes,
         bookingSource: "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: startDate,
@@ -140,11 +140,12 @@ export async function handleSubscriptionCheckout(
         // #1766 — the entitlement, cadence and length are frozen at purchase.
         ...terms,
         ...(priorSubscription
-          ? { renewedFromSubscriptionId: priorSubscription.id }
+          ? { renewedFromMentorshipId: priorSubscription.id }
           : {}),
       },
     });
   } catch (createErr) {
+    // Postgres names the column, which the field maps to as renewedFromSubscriptionId.
     if (
       isUniqueViolationOn(createErr, "renewedFromSubscriptionId") ||
       isUniqueViolationOn(createErr, "renewsSubscriptionId")
@@ -166,7 +167,7 @@ export async function handleSubscriptionCheckout(
   const appointment = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      mentorshipId: subscription.id,
       organizationId,
       // #1499 — the placeholder carries the money, so it must carry the terms too:
       // the sessions allocated later inherit this row's policy, and `cancellation-
@@ -179,15 +180,15 @@ export async function handleSubscriptionCheckout(
   });
   // #1319 A9 — the placeholder has no slots yet, but the buyer is a
   // participant of the engagement from the moment they hold it.
-  const consulteeUser = await tx.consulteeProfile.findUnique({
-    where: { id: consulteeProfileId },
+  const consulteeUser = await tx.learnerProfile.findUnique({
+    where: { id: learnerProfileId },
     select: { userId: true },
   });
   if (consulteeUser) {
     await recordParticipants(
       tx,
       appointment.id,
-      [{ userId: consulteeUser.userId, role: "CONSULTEE" }],
+      [{ userId: consulteeUser.userId, role: "LEARNER" }],
       { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },
     );
   }
@@ -207,7 +208,7 @@ export async function handleSubscriptionCheckout(
 
   return {
     appointment,
-    subscription,
+    mentorship: subscription,
     plan,
     amount: plan.pricePaise,
     isSchedulingPeriodRequest: !!isSchedulingPeriodRequest,

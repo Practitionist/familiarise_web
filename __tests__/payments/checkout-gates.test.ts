@@ -138,7 +138,7 @@ describe("published availability is a union of rows, not the named row", () => {
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: profile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),
@@ -310,7 +310,7 @@ describe("checkout names the appointments it meters", () => {
 describe("modelled refusals answer as refusals", () => {
   it.each([
     ["CONSULTATION", "consultationPlan.findUnique"],
-    ["SUBSCRIPTION", "subscriptionPlan.findUnique"],
+    ["SUBSCRIPTION", "mentorshipPlan.findUnique"],
   ] as const)(
     "an unverified expert's %s is a typed 409, not a 500",
     async (appointmentType, planLookup) => {

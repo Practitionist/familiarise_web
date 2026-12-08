@@ -34,7 +34,7 @@ function makeTx(
         return { id: "tdsr_new", ...data };
       }),
     },
-    consultantEarnings: { findUnique: jest.fn(async () => earning) },
+    expertEarnings: { findUnique: jest.fn(async () => earning) },
     // #778 §D — every reversal also emits the TdsAdjustment filing artifact.
     tdsAdjustment: {
       create: jest.fn(async ({ data }: { data: Row }) => {
@@ -203,7 +203,7 @@ describe("two reversals on one payout in one quarter", () => {
           },
         ),
       },
-      consultantEarnings: { findUnique: jest.fn(async () => null) },
+      expertEarnings: { findUnique: jest.fn(async () => null) },
       tdsAdjustment: {
         create: jest.fn(async ({ data }: { data: Row }) => {
           adjustments.push(data);

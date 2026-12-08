@@ -69,7 +69,7 @@ jest.mock("../../lib/data/appointment-detail", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: async () => ({ userId: "u-learner" }),
     },
   },
@@ -170,7 +170,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -204,7 +204,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-other",
       role: "ADMIN",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).not.toContain("ops-hint");
   });

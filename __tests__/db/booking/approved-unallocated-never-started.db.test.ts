@@ -42,7 +42,7 @@ async function seedStaleApproved() {
     })
   ).id;
   const age = new Date(Date.now() - 31 * DAY_MS);
-  await prisma.$executeRaw`UPDATE "Subscription" SET "requestStatus" = 'APPROVED', "updatedAt" = ${age} WHERE id = ${sub.subscriptionId}`;
+  await prisma.$executeRaw`UPDATE "Subscription" SET "requestStatus" = 'APPROVED', "updatedAt" = ${age} WHERE id = ${sub.mentorshipId}`;
   return { host, subscriber, ...sub, paymentId };
 }
 
@@ -76,7 +76,7 @@ async function age(subscriptionId: string) {
 
 async function statusOf(subscriptionId: string) {
   return (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       select: { status: true },
     })
@@ -89,7 +89,7 @@ describe("the 30-day APPROVED-unallocated arm", () => {
 
     await expireStaleRequests();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("EXPIRED");
+    expect(await statusOf(plan.mentorshipId)).toBe("EXPIRED");
     expect(await refundedPaise(plan.paymentId)).toBe(400_000);
   });
 
@@ -100,11 +100,11 @@ describe("the 30-day APPROVED-unallocated arm", () => {
       completionStatus: "CANCELLED",
       deletedAt: new Date(Date.now() - 10 * DAY_MS),
     });
-    await age(plan.subscriptionId);
+    await age(plan.mentorshipId);
 
     await expireStaleRequests();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await refundedPaise(plan.paymentId)).toBe(0);
   });
 
@@ -122,7 +122,7 @@ describe("the 30-day APPROVED-unallocated arm", () => {
     await prisma.rescheduleRequest.create({
       data: {
         appointmentId: plan.appointmentId,
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: plan.subscriber.userId,
         status: "DECLINED",
         releasedOccurrenceIds: [row.id],
@@ -130,11 +130,11 @@ describe("the 30-day APPROVED-unallocated arm", () => {
         resolvedAt: new Date(Date.now() - 25 * DAY_MS),
       },
     });
-    await age(plan.subscriptionId);
+    await age(plan.mentorshipId);
 
     await expireStaleRequests();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await refundedPaise(plan.paymentId)).toBe(0);
   });
 
@@ -151,11 +151,11 @@ describe("the 30-day APPROVED-unallocated arm", () => {
         openForAppointmentId: plan.appointmentId,
       },
     });
-    await age(plan.subscriptionId);
+    await age(plan.mentorshipId);
 
     await expireStaleRequests();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await refundedPaise(plan.paymentId)).toBe(0);
   });
 });

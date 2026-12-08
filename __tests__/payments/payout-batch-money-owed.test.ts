@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => {
   const consultantRows: Row[] = [];
   const hits = (where: Where) =>
     consultantRows.filter((r) => mem.matchesWhere(r, where));
-  const consultantEarnings = {
+  const expertEarnings = {
     ...mem.memTable(consultantRows, "ce"),
     groupBy: jest.fn(async ({ where }: { where: Where }) =>
       hits(where).length
@@ -47,9 +47,9 @@ jest.mock("../../lib/prisma", () => {
     })),
   };
   const client = {
-    consultantEarnings,
+    expertEarnings,
     organizationEarnings: mem.memTable([], "oe"),
-    consultantPayout: {
+    expertPayout: {
       create: jest.fn(async ({ data }: { data: Row }) => ({
         id: "po_1",
         ...data,
@@ -74,8 +74,8 @@ jest.mock("../../lib/prisma", () => {
     organizationPayoutAccount: {
       findUnique: jest.fn(async () => ({ id: "opa_1", status: "VERIFIED" })),
     },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    consultantTaxInfo: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    expertTaxInfo: { findUnique: jest.fn(async () => null) },
     organization: { findUnique: jest.fn(async () => null) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
     $transaction: jest.fn(
@@ -117,9 +117,9 @@ import {
 } from "@/scripts/earnings/release-earnings";
 
 type Table = ReturnType<typeof memTable>;
-const consultantRows = (prisma.consultantEarnings as unknown as Table).rows;
+const consultantRows = (prisma.expertEarnings as unknown as Table).rows;
 const orgRows = (prisma.organizationEarnings as unknown as Table).rows;
-const consultantPayoutCreate = prisma.consultantPayout.create as jest.Mock;
+const consultantPayoutCreate = prisma.expertPayout.create as jest.Mock;
 const orgPayoutUpdate = prisma.organizationPayout.update as jest.Mock;
 
 const clean = { refundOwedKey: null, refunds: [], disputes: [] };

@@ -45,7 +45,7 @@ const db = {
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   sessionAccessLog: { findMany: jest.fn(async () => []) },
   collaborator: { findMany: jest.fn(async () => []) },
-  consultantProfile: { findUnique: jest.fn() },
+  expertProfile: { findUnique: jest.fn() },
   certification: { findMany: jest.fn() },
   profileVerificationDocument: { findMany: jest.fn() },
   appointmentDocument: { findMany: jest.fn() },
@@ -92,7 +92,7 @@ const accountRow = {
   certifications: [],
   cookiePreferences: null,
   notificationPreferences: null,
-  consulteeProfile: null,
+  learnerProfile: null,
   consultantProfile: null,
   memberships: [],
 };
@@ -103,7 +103,7 @@ function withEveryFile() {
     ...accountRow,
     profileDisplayImage: `${STORAGE}/profile-images/display/${USER}/d.webp`,
   }));
-  db.consultantProfile.findUnique.mockResolvedValue({
+  db.expertProfile.findUnique.mockResolvedValue({
     coverImagePath: `${STORAGE}/profile-media/covers/cp1/c.jpg`,
     videoIntroPath: `${STORAGE}/profile-media/intro/cp1/i.mp4`,
     videoIntroDurationSeconds: 95,
@@ -156,7 +156,7 @@ function withEveryFile() {
       uploadedAt: at,
       updatedAt: at,
       consultationPlan: null,
-      subscriptionPlan: null,
+      mentorshipPlan: null,
       webinarPlan: null,
       classPlan: { id: "plan_1", title: "System design class" },
       storagePath: "plans/class-plans/plan_1/h.pdf",
@@ -203,7 +203,7 @@ function withNoFiles() {
     ...accountRow,
     profileDisplayImage: null,
   }));
-  db.consultantProfile.findUnique.mockResolvedValue(null);
+  db.expertProfile.findUnique.mockResolvedValue(null);
   db.certification.findMany.mockResolvedValue([]);
   db.profileVerificationDocument.findMany.mockResolvedValue([]);
   db.appointmentDocument.findMany.mockResolvedValue([]);

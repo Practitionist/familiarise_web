@@ -150,7 +150,7 @@ and the plan's otherwise, which is what `effectiveMaxParticipants` in
 checkout gates, the explore pages, the planner cards, the participants screen —
 reads from that module, so there is one answer to "is this event full".
 
-A seat is a live `AppointmentParticipant` row with the `CONSULTEE` role, whether
+A seat is a live `AppointmentParticipant` row with the `LEARNER` role, whether
 or not its payment has settled: a `HELD` seat holds its place for the checkout
 window, and an abandoned checkout releases it when
 `scripts/payments/cleanup-abandoned-payments.ts` flips the row to `CANCELLED`
@@ -238,7 +238,7 @@ flowchart TD
     I -->|No| K[Remains COMPLETED]
 ```
 
-**Data model**: `Trial` links to `ConsulteeProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
+**Data model**: `Trial` links to `LearnerProfile`, `ConsultantProfile`, `SubscriptionPlan`, and optionally to `Appointment` (when scheduled) and `Subscription` (when converted via `convertedToSubscriptionId`).
 
 For full details see [09-trials.md](./09-trials.md).
 
@@ -273,18 +273,12 @@ validationRequestSchema = z.object({
   slots: z.array(z.string().datetime()).min(1),
 });
 
-// Event ID (URL parameter)
+// Event ID (URL parameter): the shared id rule, isId from schemas/common/id.ts
+// (a uuid of any version, or a Prisma cuid of 24 or 25 characters)
 eventIdSchema = z
   .string()
   .min(1)
-  .refine((id) => {
-    return (
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        id,
-      ) || // UUID
-      /^[a-z][a-z0-9]{23,24}$/.test(id)
-    ); // CUID (v1: 25 chars, v2: 24 chars)
-  });
+  .refine((id) => isEventIdFormat(id));
 ```
 
 **Error handling**: `formatZodError()` converts Zod errors to `"field: message; field2: message2"` format. `safeParse()` wrapper returns `{success, data}` or `{success: false, error}`.

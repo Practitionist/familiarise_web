@@ -30,7 +30,7 @@ const db = {
   referralCreditUsage: { findMany: jest.fn(), delete: jest.fn() },
   refund: { findUnique: jest.fn() },
   payment: { count: jest.fn(), updateMany: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 
 it("gives a waived order no welcome discount and no credit room", async () => {
-  db.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+  db.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
     consultantProfileId: "cp-1",
@@ -111,7 +111,7 @@ it("pauses new referees at 90% of budget but keeps an in-flight referee's welcom
     ...cfg,
     currentMonthSpentPaise: 95_000,
   });
-  db.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  db.expertFeeWaiver.findFirst.mockResolvedValue(null);
   expect(
     acceptsNewReferees(await readReferralProgramConfig(db as never), NOW),
   ).toBe(false);

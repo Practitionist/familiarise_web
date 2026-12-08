@@ -89,7 +89,7 @@ export async function seatClassBuyer(
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: shape.sessions,
@@ -105,7 +105,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
     id: host.userId,
     role: "CONSULTANT",
     consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     name: "Host",
   };
   const res = await cancel(
@@ -124,7 +124,7 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
 
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
 export async function seedLateJoinClass(host: SeededHost, price: number) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED" },
   });

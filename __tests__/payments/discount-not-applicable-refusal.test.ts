@@ -9,10 +9,10 @@ const tx = {
   user: {
     findUnique: jest.fn(async () => ({
       id: "buyer",
-      consulteeProfile: { id: "ce-1", billingStateCode: null },
+      learnerProfile: { id: "ce-1", billingStateCode: null },
     })),
   },
-  subscriptionPlan: { findUnique: jest.fn() },
+  mentorshipPlan: { findUnique: jest.fn() },
   discountCode: {
     findUnique: jest.fn(),
     update: jest.fn(),
@@ -21,7 +21,7 @@ const tx = {
   platformFeeSchedule: { findFirst: jest.fn() },
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   membership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -52,7 +52,7 @@ const input: CheckoutInput = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  tx.subscriptionPlan.findUnique.mockResolvedValue({
+  tx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
     pricePaise: 100_000,
     priceCurrency: "INR",
@@ -87,14 +87,14 @@ beforeEach(() => {
   });
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
   tx.membership.findFirst.mockResolvedValue(null);
 });
 
 it.each([
   [
     "a live fee waiver",
-    () => tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
+    () => tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
   ],
   [
     "a host-organisation seller",
@@ -125,7 +125,7 @@ it("prices the same code on a marketplace order whose take funds promo", async (
 });
 
 it("does not refuse a waived order that carries no code", async () => {
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+  tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const priced = await calculateAmountAndValidate(
     { ...input, discountCode: undefined },
     "buyer",

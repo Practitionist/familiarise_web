@@ -116,7 +116,7 @@ const subscriptionBase = {
   schedulingTimezone: "Asia/Kolkata",
   sessionsTotal: 24,
   sessionsRefunded: 0,
-  subscriptionPlan,
+  mentorshipPlan: subscriptionPlan,
   requestedBy: profile("ce-2", "Rahul Sen"),
 };
 
@@ -193,8 +193,8 @@ const awaitingTrial = {
   notes: null,
   requestedAt: hoursAgo(10),
   paymentDueAt: hoursAhead(20),
-  consulteeProfile: profile("ce-3", "Meera Iyer"),
-  subscriptionPlan: {
+  learnerProfile: profile("ce-3", "Meera Iyer"),
+  mentorshipPlan: {
     id: "plan-s",
     title: "Weekly coaching",
     trialDurationMinutes: 30,
@@ -288,7 +288,7 @@ type MockModel = { findMany: jest.Mock; count: jest.Mock };
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
-  subscription: MockModel;
+  mentorship: MockModel;
   trial: MockModel;
   membership: { findMany: jest.Mock };
 }) {
@@ -297,8 +297,8 @@ export function serveInboxFixture(prisma: {
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);
-  prisma.subscription.findMany.mockImplementation(s.findMany);
-  prisma.subscription.count.mockImplementation(s.count);
+  prisma.mentorship.findMany.mockImplementation(s.findMany);
+  prisma.mentorship.count.mockImplementation(s.count);
   prisma.trial.findMany.mockImplementation(t.findMany);
   prisma.trial.count.mockImplementation(t.count);
   prisma.membership.findMany.mockResolvedValue([]);
@@ -309,7 +309,7 @@ export function serveInboxFixture(prisma: {
  * the proposal open (who asked, and whether they named times, vary by case).
  */
 export function movingConsultation(
-  initiatorRole: "CONSULTEE" | "CONSULTANT",
+  initiatorRole: "LEARNER" | "CONSULTANT",
   withTimes: boolean,
 ) {
   const appointment = wrapper("a-m", {

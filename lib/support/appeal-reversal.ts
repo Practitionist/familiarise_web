@@ -2,7 +2,7 @@ import type {
   ModerationAction,
   ModerationActionType,
   Prisma,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { recomputeConsultantRating } from "@/lib/reviews";
@@ -13,8 +13,8 @@ type ReversalResult =
   { ok: false; error: string } | { ok: true; consultantProfileId?: string };
 
 function reviewRestoration(actionType: ModerationActionType): {
-  where: Prisma.ConsultantReviewWhereInput;
-  data: Prisma.ConsultantReviewUpdateManyMutationInput;
+  where: Prisma.ExpertReviewWhereInput;
+  data: Prisma.ExpertReviewUpdateManyMutationInput;
   actionType: ModerationActionType;
 } {
   if (actionType === "REVIEW_REPLY_REMOVED")
@@ -43,7 +43,7 @@ async function restoreReview(
   actorId: string,
   rationale: string,
 ): Promise<ReversalResult> {
-  const review = await tx.consultantReview.findUniqueOrThrow({
+  const review = await tx.expertReview.findUniqueOrThrow({
     where: { id: reviewId },
   });
   const latest = await tx.moderationAction.findFirst({
@@ -71,7 +71,7 @@ async function restoreReview(
         "A newer moderation decision exists. Review that decision before restoring content.",
     };
   const restoration = reviewRestoration(action.actionType);
-  const restored = await tx.consultantReview.updateMany({
+  const restored = await tx.expertReview.updateMany({
     where: {
       id: reviewId,
       updatedAt: review.updatedAt,
@@ -153,7 +153,7 @@ async function restoreRating(
 export async function reverseAppealedModeration(
   tx: Tx,
   actionId: string,
-  actor: { userId: string; role: UserRole | null },
+  actor: { userId: string; role: PlatformRole | null },
   rationale: string,
 ): Promise<ReversalResult> {
   if (!hasBackofficePermission(actor.role, "users.moderate"))

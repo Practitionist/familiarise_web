@@ -167,7 +167,7 @@ const personalInfoStep: OnboardingStep = {
  * are never written down anywhere, which is what lets ORG_WORKSPACE be a normal
  * two-entry flow instead of a special case bolted onto the step machine.
  *
- * CONSULTEE is deliberately two screens (#onboarding-ux): demand-side users
+ * LEARNER is deliberately two screens (#onboarding-ux): demand-side users
  * reach marketplace value with one form + consent. Profile enrichment
  * (career stage, goals, about-me) is deferred to the consultee dashboard's
  * Settings tab and the lazy `ensureConsulteeProfile` path — the server payload
@@ -242,7 +242,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
       ),
     },
   ],
-  CONSULTEE: [
+  LEARNER: [
     personalInfoStep,
     {
       key: "agreement",
@@ -313,7 +313,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
 function resolveRegistryRole(role: unknown): OnboardingRole {
   return typeof role === "string" && Object.hasOwn(ONBOARDING_STEPS, role)
     ? (role as OnboardingRole)
-    : "CONSULTEE";
+    : "LEARNER";
 }
 
 /** Debounce for step-transition saves (coalesces rapid Next/Back clicks). */
@@ -1019,13 +1019,8 @@ export function OnboardingWizard({
         router.replace(
           `/dashboard/consultant/${String(result.user.consultantProfileId)}`,
         );
-      } else if (
-        finalData.role === "CONSULTEE" &&
-        result.user.consulteeProfileId
-      ) {
-        router.replace(
-          `/dashboard/consultee/${String(result.user.consulteeProfileId)}`,
-        );
+      } else if (finalData.role === "LEARNER" && result.user.learnerProfileId) {
+        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }

@@ -14,7 +14,7 @@ import {
   AppointmentStatus,
   AvailabilityWindowCustom,
   AvailabilityWindowWeekly,
-  SubscriptionPlan,
+  MentorshipPlan,
   WebinarPlan,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -271,7 +271,7 @@ const requestParticipants = (
       : ParticipantStatus.CONFIRMED;
   return {
     create: [
-      { userId: consultee.id, role: "CONSULTEE", status: consulteeStatus },
+      { userId: consultee.id, role: "LEARNER", status: consulteeStatus },
       ...(consultantUserId
         ? [
             {
@@ -318,10 +318,10 @@ const eventParticipants = (
             },
           ]
         : []),
-      { userId: consultee.id, role: "CONSULTEE", status: seat },
+      { userId: consultee.id, role: "LEARNER", status: seat },
       ...additionalParticipants.map((c) => ({
         userId: c.id,
-        role: "CONSULTEE" as const,
+        role: "LEARNER" as const,
         status: seat,
       })),
     ],
@@ -422,7 +422,7 @@ const createConsultationAppointment = (
     consultation: {
       create: {
         consultationPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
+        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
         ...requestLifecycle(args),
       },
     },
@@ -431,7 +431,7 @@ const createConsultationAppointment = (
 
 const createSubscriptionAppointment = (
   args: RequestArgs & {
-    plan: PlanRead<SubscriptionPlan>;
+    plan: PlanRead<MentorshipPlan>;
     start: Date;
     schedulingTimezone: string;
     sessionStarts: Date[];
@@ -464,10 +464,10 @@ const createSubscriptionAppointment = (
     ...(holdsCheckout(args)
       ? { payment: checkoutHold(args.consultee, plan, args.now) }
       : {}),
-    subscription: {
+    mentorship: {
       create: {
-        subscriptionPlan: { connect: { id: plan.id } },
-        requestedBy: { connect: { id: args.consultee.consulteeProfile!.id } },
+        mentorshipPlan: { connect: { id: plan.id } },
+        requestedBy: { connect: { id: args.consultee.learnerProfile!.id } },
         ...requestLifecycle(args),
         schedulingPeriodStartsAt: period.start,
         schedulingPeriodEndsAt: period.end,
@@ -491,7 +491,7 @@ const createSubscriptionAppointment = (
  */
 const subscriptionSessionStarts = (args: {
   calendar: HostCalendar;
-  plan: PlanRead<SubscriptionPlan>;
+  plan: PlanRead<MentorshipPlan>;
   start: Date;
   planEndsAt: Date;
   weeklyRows: AvailabilityWindowWeekly[];
@@ -700,12 +700,12 @@ const capturedPayment = (
 async function createSessionGapCohort(args: {
   consultees: UserWithProfiles[];
   consultationPlans: PlanRead<ConsultationPlan>[];
-  subscriptionPlans: PlanRead<SubscriptionPlan>[];
+  mentorshipPlans: PlanRead<MentorshipPlan>[];
   consultants: Record<string, { userId: string; timezone: string | null }>;
   now: Date;
 }): Promise<number> {
-  const buyers = args.consultees.filter((c) => c.consulteeProfile).slice(0, 4);
-  const subscriptionPlans = args.subscriptionPlans.slice(0, 3);
+  const buyers = args.consultees.filter((c) => c.learnerProfile).slice(0, 4);
+  const subscriptionPlans = args.mentorshipPlans.slice(0, 3);
   const consultationPlan = args.consultationPlans[0];
   if (buyers.length < 4 || subscriptionPlans.length < 3 || !consultationPlan) {
     return 0;
@@ -725,10 +725,10 @@ async function createSessionGapCohort(args: {
           consultant?.userId,
         ),
         payment: capturedPayment(consultee, plan, args.now),
-        subscription: {
+        mentorship: {
           create: {
-            subscriptionPlan: { connect: { id: plan.id } },
-            requestedBy: { connect: { id: consultee.consulteeProfile!.id } },
+            mentorshipPlan: { connect: { id: plan.id } },
+            requestedBy: { connect: { id: consultee.learnerProfile!.id } },
             status: AppointmentStatus.APPROVED,
             requestedAt: args.now,
             requestNotes: `${QA_COHORT_NOTE} awaiting scheduling`,
@@ -771,7 +771,7 @@ async function createSessionGapCohort(args: {
     consultation: {
       create: {
         consultationPlan: { connect: { id: consultationPlan.id } },
-        requestedBy: { connect: { id: consultee.consulteeProfile!.id } },
+        requestedBy: { connect: { id: consultee.learnerProfile!.id } },
         status: AppointmentStatus.APPROVED,
         requestedAt: args.now,
         requestNotes: `${QA_COHORT_NOTE} needs rescheduling`,
@@ -800,7 +800,7 @@ async function createAppointmentBatch(
   consultees: UserWithProfiles[],
   allSlots: SlotData[],
   consultationPlans: PlanRead<ConsultationPlan>[],
-  subscriptionPlans: PlanRead<SubscriptionPlan>[],
+  subscriptionPlans: PlanRead<MentorshipPlan>[],
   webinarPlans: PlanRead<WebinarPlan>[],
   classPlans: PlanRead<ClassPlan>[],
   weeklySlots: AvailabilityWindowWeekly[],
@@ -819,7 +819,7 @@ async function createAppointmentBatch(
     const consultee = consultees[i % consultees.length];
     const slotData = allSlots[i];
 
-    if (!consultee.consulteeProfile) {
+    if (!consultee.learnerProfile) {
       console.warn(`Skipping consultee ${consultee.id} - no profile found`);
       continue;
     }
@@ -1043,7 +1043,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
     take: NUM_APPOINTMENTS / 2,
   });
   const consultationPlans = await prisma.consultationPlan.findMany();
-  const subscriptionPlans = await prisma.subscriptionPlan.findMany();
+  const subscriptionPlans = await prisma.mentorshipPlan.findMany();
   const webinarPlans = await prisma.webinarPlan.findMany();
   const classPlans = await prisma.classPlan.findMany();
 
@@ -1052,7 +1052,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   // validateNoConflicts query (which filters by user.some.id = consultantUserId)
   // cannot detect conflicts against seed-generated appointments.
   // The consultant's zone is what checkout stamps on a subscription.
-  const consultantProfiles = await prisma.consultantProfile.findMany({
+  const consultantProfiles = await prisma.expertProfile.findMany({
     select: { id: true, userId: true, user: { select: { timezone: true } } },
   });
   const consultants: Record<
@@ -1117,7 +1117,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   const cohort = await createSessionGapCohort({
     consultees,
     consultationPlans,
-    subscriptionPlans,
+    mentorshipPlans: subscriptionPlans,
     consultants,
     now: new Date(),
   });

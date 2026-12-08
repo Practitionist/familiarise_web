@@ -1,7 +1,7 @@
 /**
  * Enterprise feature flag helpers.
  *
- * Host and hybrid organization capabilities (`canHost`, `MemberRole.EXPERT`,
+ * Host and hybrid organization capabilities (`canHost`, `OrgRole.EXPERT`,
  * 3-way revenue splits, rate cards, and organization payouts) are gated by
  * `ENABLE_HOST_ORGS="true"` (matching `lib/feature-flags.ts`).
  */

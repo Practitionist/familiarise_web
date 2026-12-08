@@ -40,7 +40,7 @@ const mockEmpty = () => ({
 });
 const mockDb = {
   payment: mockEmpty(),
-  consultantPayout: mockEmpty(),
+  expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
   organizationInvoice: mockEmpty(),
   dispute: {
@@ -48,7 +48,7 @@ const mockDb = {
     count: jest.fn(async () => 2),
   },
   webhookEvent: mockEmpty(),
-  failedEmail: {
+  emailOutbox: {
     findMany: mockRows(mockEmails, "updatedAt"),
     count: jest.fn(async () => 60),
   },

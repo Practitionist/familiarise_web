@@ -36,7 +36,7 @@ const earning = (id: string, share: number): Earning => ({
 function makeTx() {
   const created: Payout[] = [];
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async () => {
         const rows = ready();
         if (barrier && ++barrier.arrived === 2) barrier.open();
@@ -57,7 +57,7 @@ function makeTx() {
     },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantPayout: {
+    expertPayout: {
       create: async ({ data }: { data: Payout }) => {
         const keys = [...store.payouts, ...created].map(
           (p) => p.idempotencyKey,
@@ -82,7 +82,7 @@ function makeTx() {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    expertEarnings: {
       aggregate: async () => ({
         _sum: {
           consultantSharePaise: ready().reduce(
@@ -107,11 +107,11 @@ jest.mock("../../lib/prisma", () => ({
         isVerified: true,
       }),
     },
-    consultantTaxInfo: { findUnique: async () => null },
+    expertTaxInfo: { findUnique: async () => null },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantProfile: { findUnique: async () => null },
-    consultantPayout: { findFirst: async () => null },
+    expertProfile: { findUnique: async () => null },
+    expertPayout: { findFirst: async () => null },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const { tx, commit } = makeTx();
       const result = await fn(tx);

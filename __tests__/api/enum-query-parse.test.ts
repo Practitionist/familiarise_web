@@ -9,7 +9,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockUserFindMany(...a),
       count: jest.fn().mockResolvedValue(0),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "u-1" }),
     },
     membership: { findMany: jest.fn().mockResolvedValue([]) },
@@ -23,7 +23,7 @@ jest.mock("@/lib/auth-server", () => ({
 jest.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: jest.fn().mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "CONSULTEE", consulteeProfileId: "ce-1" },
+      user: { id: "u-1", role: "LEARNER", learnerProfileId: "ce-1" },
     },
   }),
   isPrivileged: () => false,

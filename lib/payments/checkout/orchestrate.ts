@@ -315,7 +315,7 @@ export async function handleCheckout(
       ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -574,13 +574,13 @@ export async function handleCheckout(
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
         subscriptionSchedulingPeriod,
       );
       await assertSubscriptionDemandRoom(
         prisma,
         purchase,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
       );
     }
 

@@ -307,13 +307,13 @@ export async function POST(req: NextRequest) {
 
       // #729 §AC4/AC5 + #819 — who-is-acting identity rule. Accepting an
       // invitation is the USER'S OWN consenting action, so the lightweight
-      // ConsulteeProfile may be lazy-created here (a sanctioned creation
+      // LearnerProfile may be lazy-created here (a sanctioned creation
       // point; see lib/profiles/ensure-consultee-profile.ts). EXPERT stays strict: a
       // consultant identity carries domain/rates/verification/payout
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
       if (normalizedRole === "EXPERT") {
-        const existingConsultant = await tx.consultantProfile.findUnique({
+        const existingConsultant = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         });
@@ -331,7 +331,7 @@ export async function POST(req: NextRequest) {
 
       // Profile FK + payoutRecipient defaults are computed by the
       // shared helper (see lib/api/organizations/membership-transitions.ts).
-      // LEARNER lazy-creates ConsulteeProfile (first consumer action).
+      // LEARNER lazy-creates LearnerProfile (first consumer action).
       // Operator roles (OWNER/MAINTAINER/MANAGER/SUPPORT) leave both FKs
       // null. The EXPERT pre-check above means the helper never reaches
       // its EXPERT lazy-create branch from this surface. Multi-org experts
@@ -344,7 +344,7 @@ export async function POST(req: NextRequest) {
 
       const roleData = {
         role: normalizedRole,
-        consulteeProfileId: roleEffects.consulteeProfileId,
+        learnerProfileId: roleEffects.learnerProfileId,
         consultantProfileId: roleEffects.consultantProfileId,
         payoutRecipient: roleEffects.payoutRecipient,
       };
@@ -456,7 +456,7 @@ export async function POST(req: NextRequest) {
 
   type RoleData = {
     role: typeof normalizedRole;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
     consultantProfileId: string | null;
     payoutRecipient: "SELF" | "ORGANIZATION";
   };

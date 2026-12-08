@@ -61,12 +61,12 @@ async function recordReviewRevisionIfChanged(
   if (!textChanged) return;
 
   // Allocated by an atomic increment (row lock), never from the earlier read.
-  const bumped = await tx.consultantReview.update({
+  const bumped = await tx.expertReview.update({
     where: { id: existing.id },
     data: { revisionNo: { increment: 1 }, editedAt: new Date() },
     select: { revisionNo: true },
   });
-  await tx.consultantReviewRevision.create({
+  await tx.expertReviewRevision.create({
     data: {
       reviewId: existing.id,
       revisionNo: bumped.revisionNo - 1,
@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
     }
     const { consultantId, search: searchTerm } = bounded.data;
 
-    const whereClause: Prisma.ConsultantReviewWhereInput = {};
+    const whereClause: Prisma.ExpertReviewWhereInput = {};
 
     if (rating !== null) {
       // `parseInt("4junk")` is 4 and `parseInt("abc")` is NaN; neither belongs
@@ -113,10 +113,10 @@ export async function GET(req: NextRequest) {
       whereClause.consultantProfileId = consultantId;
     }
 
-    // NO consulteeProfileId filter. This route is PUBLIC (middleware.ts) and
+    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
     // CDN-cached, so an unauthenticated caller could pass any profile id and
     // read back that person's reviews — including the ones they marked
-    // anonymous. Stripping `consulteeProfile` from the RESPONSE does nothing
+    // anonymous. Stripping `learnerProfile` from the RESPONSE does nothing
     // there: the caller supplied the identity, so the filter itself is the
     // de-anonymisation. Nothing in the app ever passed this parameter.
     // A "my reviews" surface must authenticate and derive the profile from the
@@ -131,7 +131,7 @@ export async function GET(req: NextRequest) {
 
     // #693 — moderation-removed reviews stay hidden
     whereClause.deletedAt = null;
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
       where: whereClause,
       take: 50,
       // The allowlist. This route is PUBLIC (middleware.ts marks it so) and its
@@ -185,8 +185,8 @@ export async function POST(req: NextRequest) {
     const validatedData = result.data;
 
     // Reviews are always authored as the session user's own consultee profile.
-    const sessionConsulteeProfileId = session.user.consulteeProfileId;
-    if (!sessionConsulteeProfileId) {
+    const sessionLearnerProfileId = session.user.learnerProfileId;
+    if (!sessionLearnerProfileId) {
       return NextResponse.json(
         { error: "You need a consultee profile to post a review" },
         { status: 403 },
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
     // being reviewed. One message for "not yours", "not held" and "not paid":
     // distinguishing them would leak whether an appointment exists.
     const reviewable = await resolveReviewableSession(
-      sessionConsulteeProfileId,
+      sessionLearnerProfileId,
       session.user.id,
       validatedData.appointmentId,
     );
@@ -221,10 +221,10 @@ export async function POST(req: NextRequest) {
           // #1549 — the pair's review for THIS (track, event), or a NULL-track legacy
           // row the write adopts. The same rule the composer uses (pickExistingReview),
           // so the form never shows a review this write would not update.
-          const candidates = await tx.consultantReview.findMany({
+          const candidates = await tx.expertReview.findMany({
             where: {
               consultantProfileId: reviewable.consultantProfileId,
-              consulteeProfileId: sessionConsulteeProfileId,
+              learnerProfileId: sessionLearnerProfileId,
               OR: [
                 {
                   track: reviewable.track,
@@ -274,7 +274,7 @@ export async function POST(req: NextRequest) {
                 user: { select: { name: true } },
               },
             },
-            consulteeProfile: {
+            learnerProfile: {
               select: { user: { select: { name: true, image: true } } },
             },
           } as const;
@@ -288,7 +288,7 @@ export async function POST(req: NextRequest) {
               validatedData.reviewDescription,
             );
 
-            created = await tx.consultantReview.update({
+            created = await tx.expertReview.update({
               where: { id: existing.id },
               data: {
                 rating: validatedData.rating,
@@ -311,12 +311,12 @@ export async function POST(req: NextRequest) {
               select,
             });
           } else {
-            created = await tx.consultantReview.create({
+            created = await tx.expertReview.create({
               data: {
                 rating: validatedData.rating,
                 reviewDescription: validatedData.reviewDescription,
                 consultantProfileId: reviewable.consultantProfileId,
-                consulteeProfileId: sessionConsulteeProfileId,
+                learnerProfileId: sessionLearnerProfileId,
                 appointmentId: reviewable.appointmentId,
                 isAnonymous: validatedData.isAnonymous ?? false,
                 ...resolveRatingCausePatch(
@@ -337,7 +337,7 @@ export async function POST(req: NextRequest) {
           const isNew = !existing || withdrawnByAuthor;
           const reviewerName = created.isAnonymous
             ? "A verified client"
-            : created.consulteeProfile?.user?.name || "User";
+            : created.learnerProfile?.user?.name || "User";
           const reviewsInboxHref = goHref("expert", "reviews");
           let stagedReviewBell = null;
           if (isNew) {

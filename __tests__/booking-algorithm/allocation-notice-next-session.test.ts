@@ -34,7 +34,7 @@ type OccurrenceWhere = {
 };
 
 const tx = {
-  subscription: {
+  mentorship: {
     findUnique: async (args: {
       select: {
         appointment: { select: { occurrences: { where: OccurrenceWhere } } };
@@ -50,7 +50,7 @@ const tx = {
             o.isTentative === where.isTentative),
       ).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
       return {
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly coaching",
           consultantProfile: { user: { id: "consultant-1", name: "Host" } },
         },
@@ -103,7 +103,7 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
   // The former collaborator still has a live staff row; the current one has none.
   const SEATS = [
     { role: "CONSULTANT", status: "CONFIRMED", user: user("host") },
-    { role: "CONSULTEE", status: "CONFIRMED", user: user("learner") },
+    { role: "LEARNER", status: "CONFIRMED", user: user("learner") },
     { role: "COLLABORATOR", status: "CONFIRMED", user: user("left-the-team") },
   ];
   const TEAM = [

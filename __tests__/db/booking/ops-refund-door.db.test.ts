@@ -131,7 +131,7 @@ async function seatEndedOrLive(
     data: {
       appointmentId: webinar.appointmentId,
       userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: ended ? "REFUNDED" : "CONFIRMED",
       paymentId,
     },

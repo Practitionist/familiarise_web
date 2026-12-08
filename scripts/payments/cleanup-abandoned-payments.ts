@@ -180,7 +180,7 @@ type LapsedLinkPlan = {
  *   (already moved, or in another status), with nothing written.
  */
 async function expireLapsedPayLink(
-  tx: Pick<Tx, "consultation" | "subscription" | "bookingStatusHistory">,
+  tx: Pick<Tx, "consultation" | "mentorship" | "bookingStatusHistory">,
   kind: "consultation" | "subscription",
   id: string,
 ): Promise<boolean> {
@@ -272,10 +272,10 @@ function abandonedInclude(paymentWhere: Prisma.PaymentWhereInput) {
         consultationPlan: LAPSED_LINK_PLAN_SELECT,
       },
     },
-    subscription: {
+    mentorship: {
       include: {
         ...LAPSED_LINK_PARTIES,
-        subscriptionPlan: LAPSED_LINK_PLAN_SELECT,
+        mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
       },
     },
     webinar: true,
@@ -667,14 +667,14 @@ async function expireRequestAndReleaseSlots(
 
   // #1703 D2 — a lapsed pay-link is claimed by the narrow CAS first, so the
   // consultee's notice is tied to that win whichever pass got here.
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   let notice: RequestExpiredNotice | null = null;
   if (request && (await expireLapsedPayLink(tx, kind, request.id))) {
     notice = lapsedLinkNotice(
       kind,
       request,
       appointment.consultation?.consultationPlan ??
-        appointment.subscription?.subscriptionPlan ??
+        appointment.mentorship?.mentorshipPlan ??
         null,
       appointment,
     );
@@ -694,12 +694,12 @@ async function expireRequestAndReleaseSlots(
       },
       to: AppointmentStatus.EXPIRED,
     });
-  } else if (appointment.subscription) {
+  } else if (appointment.mentorship) {
     // #1554 — one wrapper per subscription: the money predicate rides in the
     // CAS WHERE as "its wrapper carries no succeeded payment".
     await transitionSubscriptionRequest(tx, {
       where: {
-        id: appointment.subscription.id,
+        id: appointment.mentorship.id,
         appointment: {
           payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
@@ -802,7 +802,7 @@ async function cleanupAbandonedAppointment(
       }
       let notice: RequestExpiredNotice | null = null;
       let holdNotices: StagedBackupInterestNotices | null = null;
-      if (appointment.consultation || appointment.subscription) {
+      if (appointment.consultation || appointment.mentorship) {
         const expired = await expireRequestAndReleaseSlots(tx, appointment);
         notice = expired.notice;
         holdNotices = expired.holdNotices;
@@ -937,12 +937,13 @@ export async function cleanupAbandonedPayments(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => cleanupAbandonedPaymentsUnlocked(opts),
+    ({ signal }) => cleanupAbandonedPaymentsUnlocked(opts, signal),
   );
 }
 
 async function cleanupAbandonedPaymentsUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log("🧹 Starting abandoned payment cleanup...");
 
@@ -965,6 +966,7 @@ async function cleanupAbandonedPaymentsUnlocked(
 
     const liveSkips: string[] = [];
     for (const appointment of abandonedAppointments) {
+      if (signal.aborted) break;
       // #1464 — per appointment, so the gateway failures counted below belong
       // to this one and are not added again for the next.
       const failures: FailureSink = {
@@ -1041,12 +1043,13 @@ export async function cleanupExpiredApprovalPendingPayments(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => cleanupExpiredApprovalPendingPaymentsUnlocked(opts),
+    ({ signal }) => cleanupExpiredApprovalPendingPaymentsUnlocked(opts, signal),
   );
 }
 
 async function cleanupExpiredApprovalPendingPaymentsUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log(
     "🧹 Starting cleanup of expired APPROVED_PENDING_PAYMENT requests...",
@@ -1091,14 +1094,14 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
           consultationPlan: LAPSED_LINK_PLAN_SELECT,
         },
       }),
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         take: perKind,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         where: lapsedWhere,
         include: {
           appointment: lapsedAppointment,
           ...LAPSED_LINK_PARTIES,
-          subscriptionPlan: LAPSED_LINK_PLAN_SELECT,
+          mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
         },
       }),
     ]);
@@ -1110,6 +1113,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     );
 
     for (const consultation of expiredConsultations) {
+      if (signal.aborted) break;
       await expireOneLapsedRequest(
         "consultation",
         consultation,
@@ -1118,10 +1122,11 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       );
     }
     for (const subscription of expiredSubscriptions) {
+      if (signal.aborted) break;
       await expireOneLapsedRequest(
         "subscription",
         subscription,
-        subscription.subscriptionPlan,
+        subscription.mentorshipPlan,
         result,
       );
     }
@@ -1152,7 +1157,7 @@ function lapsedApprovalRequestWhere(now: Date) {
         },
       },
     },
-  } satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 }
 
 /**
@@ -1219,7 +1224,7 @@ async function expireOneLapsedRequest(
 /**
  * #1703 D2 — the half-window reminder. A request approved but unpaid gets one
  * nudge when half the pay-link window is left (12 h of 24). State-as-outbox
- * (ADR 27): the guard is the FailedEmail row the first send staged, keyed on
+ * (ADR 27): the guard is the EmailOutbox row the first send staged, keyed on
  * `payment:<id>` + the reminder email type, so a re-run finds it and skips.
  * Never after payment (the cohort and a re-read require a PENDING payment on
  * an APPROVED_PENDING_PAYMENT request) and never after expiry (`expiresAt`
@@ -1231,7 +1236,7 @@ export async function remindApprovalPaymentsDue(
   return withCronLock(
     "cleanup-abandoned-payments",
     { failMode: "closed" },
-    () => remindApprovalPaymentsDueUnlocked(opts),
+    ({ signal }) => remindApprovalPaymentsDueUnlocked(opts, signal),
   );
 }
 
@@ -1263,7 +1268,7 @@ function subscriptionReminderRequestWhere(
   return {
     ...reminderRequestWhere(paymentWhere),
     deletedAt: null,
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const REMINDER_PARTY_SELECT = {
@@ -1316,7 +1321,7 @@ async function findReminderCandidates(
         appointment: { select: { payment: paymentSelect } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       take: limit,
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       where: subscriptionReminderRequestWhere(paymentWhere),
@@ -1325,7 +1330,7 @@ async function findReminderCandidates(
         updatedAt: true,
         pendingPaymentUrl: true,
         ...REMINDER_PARTY_SELECT,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             consultantProfile: { select: { user: { select: { name: true } } } },
           },
@@ -1360,7 +1365,7 @@ async function findReminderCandidates(
       pendingPaymentUrl: row.pendingPaymentUrl,
       consultee: row.requestedBy.user,
       consultantName:
-        row.subscriptionPlan.consultantProfile.user.name ?? "Consultant",
+        row.mentorshipPlan.consultantProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
@@ -1378,7 +1383,7 @@ async function findReminderCandidates(
 /** The outbox rows the earlier reminders staged, by payment id. */
 async function alreadyReminded(paymentIds: string[]): Promise<Set<string>> {
   if (paymentIds.length === 0) return new Set();
-  const rows = await prisma.failedEmail.findMany({
+  const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: PAYMENT_LINK_REMINDER_EMAIL_TYPE,
       entityRef: { in: paymentIds.map((id) => `payment:${id}`) },
@@ -1393,7 +1398,8 @@ async function alreadyReminded(paymentIds: string[]): Promise<Set<string>> {
 }
 
 async function remindApprovalPaymentsDueUnlocked(
-  opts: CleanupAbandonedOptions = {},
+  opts: CleanupAbandonedOptions,
+  signal: AbortSignal,
 ): Promise<CleanupResult> {
   console.log("⏰ Starting approval pay-link reminders...");
   const result: CleanupResult = {
@@ -1412,6 +1418,7 @@ async function remindApprovalPaymentsDueUnlocked(
     result.totalProcessed = candidates.length;
 
     for (const candidate of candidates) {
+      if (signal.aborted) break;
       try {
         if (reminded.has(candidate.payment.id)) {
           result.skippedCount++;
@@ -1532,7 +1539,7 @@ export async function hasAbandonedPaymentWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  const subscription = await db.mentorship.findFirst({
     where: {
       OR: [
         lapsedApprovalRequestWhere(now),

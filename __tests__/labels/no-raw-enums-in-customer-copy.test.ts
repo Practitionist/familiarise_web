@@ -233,7 +233,7 @@ describe("the one booking status", () => {
     "DRAFT",
   ];
   const VIEWERS: StatusViewer[] = [
-    "CONSULTEE",
+    "LEARNER",
     "CONSULTANT",
     "ORG_ADMIN",
     "STAFF",

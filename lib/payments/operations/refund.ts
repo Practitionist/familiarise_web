@@ -53,7 +53,7 @@ import {
   PaymentStatus,
   Prisma,
   RefundStatus,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   attemptTrigger,
@@ -714,7 +714,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     // plus one queue per distinct staff profile — the same shape as
     // support-ticket opsRecipients.
     const ops = await prisma.user.findMany({
-      where: { role: { in: [UserRole.ADMIN, UserRole.STAFF] } },
+      where: { role: { in: [PlatformRole.ADMIN, PlatformRole.STAFF] } },
       select: { id: true, role: true },
     });
     const byQueue = new Map<string, string[]>();
@@ -723,7 +723,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       // refunds tab lives in the Money hub (the old refunds page 308s
       // there). Both roles hold refunds.read, so no one is skipped.
       const queue =
-        o.role === UserRole.ADMIN
+        o.role === PlatformRole.ADMIN
           ? "/dashboard/admin/money/refunds"
           : "/dashboard/staff/money/refunds";
       const bucket = byQueue.get(queue);
@@ -1112,7 +1112,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             }
             if (
               typeof tx.user?.findMany === "function" &&
-              typeof tx.failedEmail?.create === "function"
+              typeof tx.emailOutbox?.create === "function"
             ) {
               stagedEmails = await stageRefundProcessedEmail(
                 tx,
@@ -1275,7 +1275,7 @@ export async function applyRefundCascade(
       bookingUtilization: true,
       appointment: {
         select: {
-          subscription: { select: { status: true } },
+          mentorship: { select: { status: true } },
           trial: { select: { status: true } },
         },
       },
@@ -2180,7 +2180,7 @@ export async function applyRefundCascade(
     throw err;
   }
 
-  if (payment.appointment?.subscription?.status === "CANCELLED") {
+  if (payment.appointment?.mentorship?.status === "CANCELLED") {
     await stampTranchesOnCancel(tx, {
       paymentId: payment.id,
       now: new Date(),

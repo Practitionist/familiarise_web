@@ -101,8 +101,8 @@ async function seedUnpaidApproval(
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -300,7 +300,7 @@ describe("cancel × capture", () => {
 
   it("a retired SUCCEEDED payment on the booking does not read as a capture", async () => {
     const { booking, payment } = await seedUnpaidApproval();
-    const other = await seedUser("CONSULTEE");
+    const other = await seedUser("LEARNER");
     await prisma.payment.create({
       data: {
         ...paymentData(booking.appointmentId, other.userId, "SUCCEEDED"),

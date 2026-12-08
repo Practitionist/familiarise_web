@@ -9,7 +9,7 @@ import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
  * booking already approved, or one with a captured payment, is honoured and passes.
  */
 export async function assertUnpaidApprovalVerified(
-  tx: Pick<Tx, "consultation" | "subscription" | "$queryRaw">,
+  tx: Pick<Tx, "consultation" | "mentorship" | "$queryRaw">,
   kind: "consultation" | "subscription",
   id: string,
 ): Promise<void> {
@@ -24,7 +24,7 @@ export async function assertUnpaidApprovalVerified(
         },
       },
     },
-  } satisfies Prisma.ConsultationSelect & Prisma.SubscriptionSelect;
+  } satisfies Prisma.ConsultationSelect & Prisma.MentorshipSelect;
   const expert = { select: { consultantProfileId: true } } as const;
   const row =
     kind === "consultation"
@@ -32,14 +32,14 @@ export async function assertUnpaidApprovalVerified(
           where: { id },
           select: { ...select, consultationPlan: expert },
         })
-      : await tx.subscription.findUnique({
+      : await tx.mentorship.findUnique({
           where: { id },
-          select: { ...select, subscriptionPlan: expert },
+          select: { ...select, mentorshipPlan: expert },
         });
   if (!row || row.status === AppointmentStatus.APPROVED) return;
   if ((row.appointment?.payment?.length ?? 0) > 0) return;
   const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   const consultantProfileId = plan?.consultantProfileId;
   if (!consultantProfileId) return;
   await assertExpertStandsInTx(

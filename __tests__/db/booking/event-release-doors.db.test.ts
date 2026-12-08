@@ -122,7 +122,7 @@ describe("the host's series cancel on a class of three seats", () => {
     expect(await operatorRows(clear.paymentId)).toBe(0);
     expect(await operatorRows(recorded.paymentId)).toBe(0);
     const seats = await prisma.appointmentParticipant.findMany({
-      where: { appointmentId: cls.appointmentId, role: "CONSULTEE" },
+      where: { appointmentId: cls.appointmentId, role: "LEARNER" },
       select: { status: true },
     });
     expect(seats.map((s) => s.status)).toEqual([

@@ -59,7 +59,7 @@ async function buildReceipt(
     }),
     prisma.user.findUnique({
       where: { id: input.buyerId },
-      select: { consulteeProfileId: true, consultantProfileId: true },
+      select: { learnerProfileId: true, consultantProfileId: true },
     }),
   ]);
   if (!product) return null;
@@ -162,7 +162,7 @@ export async function stageOwedDigitalProductReceipts(
       });
       continue;
     }
-    // The retry-failed-emails sweep delivers what this stages.
+    // The drain-email-outbox sweep delivers what this stages.
     await prisma.$transaction((tx) => stageDigitalProductReceipt(tx, receipt));
     result.handled += 1;
   }

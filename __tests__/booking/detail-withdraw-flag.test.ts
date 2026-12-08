@@ -41,7 +41,7 @@ import {
 
 const sessionOf = (id: string, consultantProfileId: string | null = null) =>
   ({
-    user: { id, role: "CONSULTEE", consultantProfileId },
+    user: { id, role: "LEARNER", consultantProfileId },
   }) as unknown as Session;
 
 const LEARNER = sessionOf("u-buyer");
@@ -55,7 +55,7 @@ function detailWith(
     appointment: {
       id: "apt-1",
       consultationId: "con-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
       organizationId: "org-1",
@@ -63,7 +63,7 @@ function detailWith(
         requestedBy: { userId: "u-buyer" },
         consultationPlan: { consultantProfile: { userId: "u-expert" } },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       participants: [],
       payment: [],
@@ -74,7 +74,7 @@ function detailWith(
 
 const sponsorMove = () => {
   mockSponsorAdmins.add("u-sponsor");
-  return detailWith({ initiatedById: "u-sponsor", initiatorRole: "CONSULTEE" });
+  return detailWith({ initiatedById: "u-sponsor", initiatorRole: "LEARNER" });
 };
 
 beforeEach(() => {
@@ -105,7 +105,7 @@ describe("viewerMayWithdrawReschedule", () => {
   it("says yes to the initiator, and no to the sponsor's admin for the learner's own move", async () => {
     const own = detailWith({
       initiatedById: "u-buyer",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     });
     mockSponsorAdmins.add("u-sponsor");
     expect(await viewerMayWithdrawReschedule(own, LEARNER)).toBe(true);

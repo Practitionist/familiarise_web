@@ -312,16 +312,16 @@ export async function POST(req: NextRequest) {
     const startTime = new Date(startsAt);
     const endTime = new Date(endsAt);
 
-    // Lazy-create ConsulteeProfile on first consumer action — org-workspace
+    // Lazy-create LearnerProfile on first consumer action — org-workspace
     // operators and consultants who book approvals will otherwise 404 here.
     await ensureConsulteeProfile(prisma, session.user.id);
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
       // The name the expert's notice shows.
       include: { user: { select: { name: true } } },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -466,7 +466,7 @@ export async function POST(req: NextRequest) {
       `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
       `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
 
-    // DISTRIBUTED LOCKS: serialize on the CONSULTEE first, then the slot
+    // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
     // atoms. Order matters: direct checkout takes consultee → slot atoms
     // (lib/payments/checkout/orchestrate.ts), so this route must use the same
     // order — the reverse would let a checkout holding the consultee lock
@@ -515,7 +515,7 @@ export async function POST(req: NextRequest) {
       // (CodeRabbit triage on the TOCTOU).
       const activeRequests = await countActiveConsultationRequests(
         prisma,
-        consulteeProfile.id,
+        learnerProfile.id,
       );
       if (activeRequests >= MAX_ACTIVE_REQUESTS_PER_USER) {
         return NextResponse.json(
@@ -597,7 +597,7 @@ export async function POST(req: NextRequest) {
           consultantUserId: consultationPlan.consultantProfile.user.id,
           consultantName:
             consultationPlan.consultantProfile.user.name || "Consultant",
-          consulteeName: consulteeProfile.user.name || "A consultee",
+          consulteeName: learnerProfile.user.name || "A consultee",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
           startsAt: startTime,
@@ -634,7 +634,7 @@ export async function POST(req: NextRequest) {
                 session.user.id,
                 consultationPlan.consultantProfile.user.id,
               ],
-              consulteeProfileId: consulteeProfile.id,
+              learnerProfileId: learnerProfile.id,
               organizationId: organizationId ?? null,
               plan: { kind: "CONSULTATION", id: consultationPlanId },
             });
@@ -749,7 +749,7 @@ export async function POST(req: NextRequest) {
             const created = await tx.consultation.create({
               data: {
                 consultationPlanId: consultationPlanId,
-                requestedById: consulteeProfile.id,
+                requestedById: learnerProfile.id,
                 status: AppointmentStatus.PENDING,
                 requestNotes: requestNotes,
                 requestIdempotencyKey: idempotencyKey,
@@ -782,7 +782,7 @@ export async function POST(req: NextRequest) {
                     userId: consultationPlan.consultantProfile.user.id,
                     role: "CONSULTANT",
                   },
-                  { userId: session.user.id, role: "CONSULTEE" },
+                  { userId: session.user.id, role: "LEARNER" },
                 ],
                 { organizationId: organizationId ?? null, status: "HELD" },
               );

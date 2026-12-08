@@ -42,7 +42,7 @@ interface ValidationResult extends SlotConflictResult {
 }
 
 const subscriptionInclude = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     include: {
       consultantProfile: {
         select: {
@@ -101,7 +101,7 @@ export async function POST(
       const body = validationRequestSchema.parse(read.body);
 
       // Fetch subscription with necessary relations
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: subscriptionId },
         include: subscriptionInclude,
       });
@@ -113,7 +113,7 @@ export async function POST(
         );
       }
 
-      const { subscriptionPlan } = subscription;
+      const { mentorshipPlan: subscriptionPlan } = subscription;
       const { consultantProfile } = subscriptionPlan;
 
       if (!consultantProfile) {
@@ -131,7 +131,7 @@ export async function POST(
       // conflicts or double-counted against weekly/total limits.
       const excludeOccurrenceIds = await findTentativeOccurrenceIdsForEvent(
         prisma,
-        { subscriptionId },
+        { mentorshipId: subscriptionId },
       );
       const consulteeUserId = subscription.requestedBy?.user?.id;
 

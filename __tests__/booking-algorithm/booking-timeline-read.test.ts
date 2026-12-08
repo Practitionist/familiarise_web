@@ -79,7 +79,7 @@ function appointmentRow() {
   return {
     id: "appt-1",
     consultationId: "consult-1",
-    subscriptionId: null,
+    mentorshipId: null,
     webinarId: null,
     classId: null,
     trial: null,
@@ -90,7 +90,7 @@ function appointmentRow() {
         status: "ACCEPTED",
         round: 1,
         reason: "clashes with a standup",
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         // Deliberately BETWEEN the two history rows below.
         createdAt: new Date("2026-09-02T11:00:00.000Z"),
         resolvedAt: new Date("2026-09-02T12:00:00.000Z"),

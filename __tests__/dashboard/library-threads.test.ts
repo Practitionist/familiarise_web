@@ -12,7 +12,7 @@ function row(over: Partial<ThreadRow> & { id: string }): ThreadRow {
   return {
     rootDocumentId: null,
     versionNo: 1,
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     originalName: `${over.id}.pdf`,
     mimeType: "application/pdf",
     fileSize: 10,

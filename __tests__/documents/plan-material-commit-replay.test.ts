@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
     default: {
       user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
       consultationPlan: plan,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
       webinarPlan: plan,
       classPlan: plan,
       planMaterial: {
@@ -140,7 +140,7 @@ const configs: PlanMaterialsConfig[] = [
   {
     planType: "subscription",
     planIdField: "subscriptionPlanId",
-    planModel: "subscriptionPlan",
+    planModel: "mentorshipPlan",
   },
   {
     planType: "webinar",
@@ -174,7 +174,7 @@ function material(overrides: Partial<PlanMaterial> = {}): PlanMaterial {
     description: null,
     order: 0,
     consultationPlanId: "plan-1",
-    subscriptionPlanId: null,
+    mentorshipPlanId: null,
     webinarPlanId: null,
     classPlanId: null,
     sessionOrdinal: null,
@@ -331,7 +331,7 @@ it.each([
   ["different plan", { consultationPlanId: "plan-2" }],
   [
     "different plan type",
-    { consultationPlanId: null, subscriptionPlanId: "plan-1" },
+    { consultationPlanId: null, mentorshipPlanId: "plan-1" },
   ],
   [
     "different object",

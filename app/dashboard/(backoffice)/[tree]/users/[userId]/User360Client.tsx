@@ -413,7 +413,7 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
         actions={
           <div className="flex flex-wrap gap-2">
             {profile.consultantProfile && viewDashboard("consultant")}
-            {profile.consulteeProfile && viewDashboard("consultee")}
+            {profile.learnerProfile && viewDashboard("consultee")}
           </div>
         }
       />

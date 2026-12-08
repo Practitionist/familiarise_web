@@ -43,7 +43,7 @@ export async function lockBuyerSeatAtoms(
   eventId: string,
   lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<SlotBatchGrant | null> {
-  const buyer = await prisma.consultantProfile.findUnique({
+  const buyer = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
@@ -116,7 +116,7 @@ export async function getPlanDataForLock(
   }
 
   if (data.appointmentType === "SUBSCRIPTION") {
-    const plan = await prisma.subscriptionPlan.findUnique({
+    const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: data.planId },
       select: {
         consultantProfile: {
@@ -400,7 +400,7 @@ export async function verifyPlanExistsInsideLock(
       });
       break;
     case "SUBSCRIPTION":
-      plan = await tx.subscriptionPlan.findUnique({
+      plan = await tx.mentorshipPlan.findUnique({
         where: { id: planId },
         select,
       });

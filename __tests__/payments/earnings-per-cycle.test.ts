@@ -39,7 +39,7 @@ let subscriptionRow: unknown = null;
 
 jest.mock("../../lib/prisma", () => {
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: EarningsCreate }) => {
         created.push(data);
@@ -53,7 +53,7 @@ jest.mock("../../lib/prisma", () => {
       }),
     },
     appointment: {
-      findUnique: jest.fn(async () => ({ subscription: subscriptionRow })),
+      findUnique: jest.fn(async () => ({ mentorship: subscriptionRow })),
     },
     membership: { findFirst: jest.fn().mockResolvedValue(null) },
     paymentLeg: {
@@ -74,7 +74,7 @@ jest.mock("../../lib/prisma", () => {
     },
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -118,7 +118,7 @@ afterEach(() => jest.restoreAllMocks());
 it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the pool, residual on 0", async () => {
   subscriptionRow = {
     sessionsTotal: 10,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 10,
       sessionsPerWeek: 3,
       durationInMonths: 1,

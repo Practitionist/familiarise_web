@@ -478,7 +478,7 @@ async function holdBannedConsultantEarnings(
   });
   if (!target?.consultantProfileId) return undefined;
 
-  const holdable = await tx.consultantEarnings.findMany({
+  const holdable = await tx.expertEarnings.findMany({
     where: {
       consultantProfileId: target.consultantProfileId,
       status: { in: [...HOLDABLE_EARNING_STATUSES, EarningStatus.HELD] },
@@ -524,7 +524,7 @@ async function unverifyProfiles(
   const { staffUserId } = input;
   // Both fields: explore + the booking gate filter on verificationStatus,
   // while isVerified is the projected display flag.
-  const updated = await tx.consultantProfile.updateManyAndReturn({
+  const updated = await tx.expertProfile.updateManyAndReturn({
     where: { userId: targetUserId },
     data: { isVerified: false, verificationStatus: "REJECTED" },
     select: { id: true },
@@ -558,7 +558,7 @@ async function softDeleteReview(
   reviewId: string | null,
 ): Promise<TransactionalEffectResult> {
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
     select: { consultantProfileId: true, deletedAt: true, removedBy: true },
   });
@@ -569,7 +569,7 @@ async function softDeleteReview(
   // and reason are the report's ModerationAction row (#1562).
   if (review.deletedAt && review.removedBy === "MODERATION") return {};
   // CAS'd in the WHERE rather than trusting the read above.
-  const removed = await tx.consultantReview.updateMany({
+  const removed = await tx.expertReview.updateMany({
     where: { id: reviewId, OR: [{ deletedAt: null }, { removedBy: "AUTHOR" }] },
     data: { deletedAt: new Date(), removedBy: "MODERATION" },
   });
@@ -588,7 +588,7 @@ async function excludeReviewFromAggregate(
 ): Promise<TransactionalEffectResult> {
   const { reviewId } = report;
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
     select: {
       consultantProfileId: true,
@@ -601,7 +601,7 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  const updated = await tx.consultantReview.updateMany({
+  const updated = await tx.expertReview.updateMany({
     where: {
       id: reviewId,
       excludedFromAggregateAt: null,
@@ -933,12 +933,9 @@ export async function persistActionSideEffects(
   try {
     await write();
   } catch (first) {
-    // #1270 review — this row IS the outbox. `retry-moderation-enforcement`
-    // selects on `sideEffects.stream === "failed"`, so losing this write does
-    // not merely lose a status field: it loses the queue entry, and a ban that
-    // never reached Stream is then never retried and never surfaced. Swallowing
-    // it, as this used to, made the one durable record of an unlanded
-    // enforcement the most disposable thing in the flow.
+    // This row IS the outbox: `drain-vendor-revocations` selects on
+    // `sideEffects.stream === "failed"`, so a lost write loses the queue entry
+    // and a ban that never reached Stream is never retried or surfaced.
     captureModerationError(first);
     try {
       await write();

@@ -18,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultation.findMany(...args),
       count: (...args: unknown[]) => mockConsultation.count(...args),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(async () => []),
       count: jest.fn(async () => 0),
     },

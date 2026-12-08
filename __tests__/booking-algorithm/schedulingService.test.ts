@@ -33,11 +33,11 @@ jest.mock("../../lib/prisma", () => ({
     // The allocator counts what the event already holds to record how it was scheduled.
     appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -126,7 +126,7 @@ function makeMockTx() {
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -143,7 +143,7 @@ function makeMockTx() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     // #440 — createAppointments denormalizes the consultant onto each slot.
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
@@ -238,7 +238,7 @@ function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
     id: "sub-1",
     sessionsTotal: null,
     sessionsRefunded: 0,
-    subscriptionPlan: {
+    mentorshipPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
@@ -326,7 +326,7 @@ beforeEach(() => {
   // keeps driving them; writes still go through the txn's mockTx.
   prismaDb.appointment = mockTx.appointment;
   prismaDb.consultation.findUnique = mockTx.consultation.findUnique;
-  prismaDb.subscription.findUnique = mockTx.subscription.findUnique;
+  prismaDb.mentorship.findUnique = mockTx.mentorship.findUnique;
   prismaDb.webinar.findUnique = mockTx.webinar.findUnique;
   prismaDb.class.findUnique = mockTx.class.findUnique;
 
@@ -335,7 +335,7 @@ beforeEach(() => {
   // consultantProfileId + requestedBy.user.id those pre-fetches read). Tests
   // override per type as needed (including null for not-found cases).
   mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-  mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
   mockTx.webinar.findUnique.mockResolvedValue(makeWebinarEvent());
   mockTx.class.findUnique.mockResolvedValue(makeClassEvent());
 
@@ -671,7 +671,7 @@ describe("Manual allocation", () => {
   });
 
   it("should handle subscription manual allocation with correct appointment type", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     await allocate({
       eventType: "subscription",
@@ -682,12 +682,12 @@ describe("Manual allocation", () => {
 
     const createCall = mockTx.appointment.create.mock.calls[0][0];
     expect(createCall.data.appointmentType).toBe(AppointmentsType.SUBSCRIPTION);
-    expect(createCall.data.subscriptionId).toBe("sub-1");
+    expect(createCall.data.mentorshipId).toBe("sub-1");
   });
 
   it("creates ONE wrapper with one occurrence per call for a multi-call subscription", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ subscriptionPlan: subscriptionPlanOf(2) }),
+    mockTx.mentorship.findUnique.mockResolvedValue(
+      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
     );
 
     // #1554 — 4 slots → one Appointment carrying 2 occurrences (1hr sessions),
@@ -724,7 +724,7 @@ describe("Manual allocation", () => {
     // Week 2 of a three-call plan was released (RESCHEDULED + tentative). The
     // replacement must be call 2 again — max+1 would read 1,3,4 and break
     // every "N of M" display.
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         schedulingPeriodEndsAt: new Date("2025-01-24T00:00:00Z"),
       }),
@@ -1303,7 +1303,7 @@ describe("Auto allocation", () => {
       }),
     );
 
-    // The CONSULTEE is already booked (with another consultant) every Monday
+    // The LEARNER is already booked (with another consultant) every Monday
     // 09:00 in the search window → auto-allocate must skip Monday and pick the
     // mutually-free Tuesday block.
     const consulteeBusy: unknown[] = [];
@@ -1461,7 +1461,7 @@ describe("Auto allocation", () => {
           id: "expired-hold",
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
-          subscription: null,
+          mentorship: null,
           payment: [
             {
               paymentStatus: "PENDING",
@@ -1513,7 +1513,7 @@ describe("Auto allocation", () => {
           id: "live-hold",
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
-          subscription: null,
+          mentorship: null,
           payment: [
             {
               paymentStatus: "PENDING",
@@ -1651,9 +1651,9 @@ describe("Auto allocation", () => {
   });
 
   it("still caps subscriptions at one session per day", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: subscriptionPlanOf(3, {
+        mentorshipPlan: subscriptionPlanOf(3, {
           consultantProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
@@ -1769,7 +1769,7 @@ describe("Auto allocation", () => {
   });
 
   it("rolls a lapsed first-cycle end forward to now while the plan runs (#1766)", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         // The first cycle ended long ago, but the plan end (moved by returns
         // or an incident) is still ahead, so the cycle rolls to now.
@@ -1854,7 +1854,7 @@ describe("fetchEventData - config extraction", () => {
   });
 
   it("ignores a reversed stored period: the window is derived (#1766)", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         schedulingPeriodStartsAt: new Date("2025-02-01T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-01T00:00:00Z"), // before start!
@@ -1898,7 +1898,7 @@ describe("fetchEventData - config extraction", () => {
   });
 
   it("should extract subscription config including sessionsPerWeek and scheduling period", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     await allocate({
       eventType: "subscription",
@@ -2033,7 +2033,7 @@ describe("fetchEventData - config extraction", () => {
 
 describe("updateEventStatus", () => {
   it("should set APPROVED for subscription with existing scheduling period", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     await allocate({
       eventType: "subscription",
@@ -2042,7 +2042,7 @@ describe("updateEventStatus", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    expect(mockTx.subscription.updateMany).toHaveBeenCalledWith(
+    expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "sub-1" }),
         data: expect.objectContaining({
@@ -2051,12 +2051,12 @@ describe("updateEventStatus", () => {
       }),
     );
     // Should NOT overwrite existing scheduling period
-    const updateData = mockTx.subscription.updateMany.mock.calls[0][0].data;
+    const updateData = mockTx.mentorship.updateMany.mock.calls[0][0].data;
     expect(updateData.schedulingPeriodStartsAt).toBeUndefined();
   });
 
   it("never rewrites the stored period from a slot (#1766: the window is derived)", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         schedulingPeriodStartsAt: new Date("2024-12-30T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-06T00:00:00Z"),
@@ -2071,7 +2071,7 @@ describe("updateEventStatus", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    const updateData = mockTx.subscription.updateMany.mock.calls[0][0].data;
+    const updateData = mockTx.mentorship.updateMany.mock.calls[0][0].data;
     expect(updateData.schedulingPeriodStartsAt).toBeUndefined();
     expect(updateData.schedulingPeriodEndsAt).toBeUndefined();
   });
@@ -2204,8 +2204,8 @@ describe("updateEventStatus", () => {
 
 describe("createAppointments - grouping and validation", () => {
   it("should group 4 slots into 2 occurrences on one wrapper for 1-hour sessions", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ subscriptionPlan: subscriptionPlanOf(2) }),
+    mockTx.mentorship.findUnique.mockResolvedValue(
+      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
     );
 
     await allocate({
@@ -2230,10 +2230,10 @@ describe("createAppointments - grouping and validation", () => {
   });
 
   it("should group 6 slots into 2 occurrences on one wrapper for 1.5-hour sessions", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         // 3 slots per call
-        subscriptionPlan: subscriptionPlanOf(2, {
+        mentorshipPlan: subscriptionPlanOf(2, {
           sessionDurationInHours: 1.5,
         }),
       }),
@@ -2674,14 +2674,14 @@ describe("deleteExistingAppointments", () => {
       }),
     );
     // ...and the consultant is NOT in the reconnect set: createAppointments
-    // seats them as CONSULTANT itself, so the CONSULTEE re-seat names only
+    // seats them as CONSULTANT itself, so the LEARNER re-seat names only
     // the learner.
     const reseatCalls = mockTx.appointmentParticipant.createMany.mock.calls;
     const reseated = reseatCalls.flatMap((c: { data?: SeatRow[] }[]) =>
       (c[0]?.data ?? [])
         .filter(
           (row: SeatRow) =>
-            row.appointmentId === "new-class-apt" && row.role === "CONSULTEE",
+            row.appointmentId === "new-class-apt" && row.role === "LEARNER",
         )
         .map((row: SeatRow) => row.userId),
     );
@@ -2766,7 +2766,7 @@ describe("deleteExistingAppointments", () => {
   // REUSE (contrast the consultation/webinar REUSE tests below). #898 moved
   // this off the consultation fixture, which now exercises REUSE instead.
   it("B8: preserves a payment-bearing subscription placeholder on full-delete, deletes only its slots", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     // Placeholder: zero slots, carries the signup Payment.
     mockTx.appointment.findMany.mockResolvedValue([
@@ -2806,7 +2806,7 @@ describe("deleteExistingAppointments", () => {
   });
 
   it("B8: still hard-deletes a non-payment appointment on full-delete", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     mockTx.appointment.findMany.mockResolvedValue([
       {
@@ -2969,8 +2969,7 @@ describe("deleteExistingAppointments", () => {
       (c: { data?: SeatRow[] }[]) =>
         (c[0]?.data ?? []).some(
           (row: SeatRow) =>
-            row.appointmentId === "paid-webinar-apt" &&
-            row.role === "CONSULTEE",
+            row.appointmentId === "paid-webinar-apt" && row.role === "LEARNER",
         ),
     );
     expect(reseat).toBeDefined();
@@ -2997,7 +2996,7 @@ describe("deleteExistingAppointments", () => {
       startsAt: new Date("2024-12-30T10:00:00Z"),
       endsAt: new Date("2024-12-30T11:00:00Z"),
     };
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         appointment: { occurrences: [pastSession], payment: [] },
       }),
@@ -3058,7 +3057,7 @@ describe("partial reschedule slot count", () => {
   // appointments carry tentative slots → a partial reschedule of 2 sessions.
   const partialReschedSub = () =>
     makeSubscriptionEvent({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 2,
@@ -3104,7 +3103,7 @@ describe("partial reschedule slot count", () => {
   ];
 
   it("expects the rescheduled-session count (2), not the full total (10)", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(partialReschedSub());
+    mockTx.mentorship.findUnique.mockResolvedValue(partialReschedSub());
     mockTx.appointment.findMany.mockResolvedValue(twoTentativeAppointments);
 
     // Provide the WRONG count (3). The error must reference the PARTIAL expected
@@ -3126,7 +3125,7 @@ describe("partial reschedule slot count", () => {
   });
 
   it("accepts exactly the rescheduled-session count for a partial reschedule", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(partialReschedSub());
+    mockTx.mentorship.findUnique.mockResolvedValue(partialReschedSub());
     mockTx.appointment.findMany.mockResolvedValue(twoTentativeAppointments);
 
     // Provide the correct partial count (2) → no longer rejected.
@@ -3153,7 +3152,7 @@ describe("partial reschedule slot count", () => {
       startsAt: new Date(),
       endsAt: new Date(),
     });
-    mockTx.subscription.findUnique.mockResolvedValue(partialReschedSub());
+    mockTx.mentorship.findUnique.mockResolvedValue(partialReschedSub());
     mockTx.appointment.findMany.mockResolvedValue([
       ...twoTentativeAppointments,
       {
@@ -3298,6 +3297,7 @@ describe("Edge cases", () => {
       "webinar",
       "class",
     ] as const) {
+      const model = eventType === "subscription" ? "mentorship" : eventType;
       const freshTx = makeMockTx();
       (prisma.$transaction as jest.Mock).mockImplementation(
         async (cb: (tx: unknown) => unknown) => cb(freshTx),
@@ -3312,9 +3312,7 @@ describe("Edge cases", () => {
 
       // #908 — fetchEventData reads the BASE client (out of txn); writes go to
       // freshTx. Set the read on base prisma and assert the write on freshTx.
-      prismaDb[eventType].findUnique.mockResolvedValue(
-        eventFactories[eventType](),
-      );
+      prismaDb[model].findUnique.mockResolvedValue(eventFactories[eventType]());
 
       const slots = ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"];
 
@@ -3326,11 +3324,11 @@ describe("Edge cases", () => {
       });
 
       // Correct model was queried (read runs on the base client now)
-      expect(prismaDb[eventType].findUnique).toHaveBeenCalled();
+      expect(prismaDb[model].findUnique).toHaveBeenCalled();
       // Correct model was updated — ALL four types now go through
       // WHERE-guarded CAS transitions (updateMany): #836 for
       // consultation/subscription, EVENT_ALLOWED_FROM for webinar/class.
-      expect(freshTx[eventType].updateMany).toHaveBeenCalled();
+      expect(freshTx[model].updateMany).toHaveBeenCalled();
     }
   });
 });
@@ -3358,7 +3356,7 @@ describe("Manual allocation - distributed lock", () => {
 
   /** A weekly cap is a count the slot batch cannot see, so the key is consultant-wide. */
   it("takes the consultant-wide lock when a weekly cap applies", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     await allocate({
       eventType: "subscription",
@@ -3506,9 +3504,9 @@ describe("Auto allocation - timezone day shift", () => {
 
 describe("allocation resilience — error codes", () => {
   it("a lapsed first-cycle end is not PERIOD_ENDED while the plan runs (#1766)", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: subscriptionPlanOf(1, {
+        mentorshipPlan: subscriptionPlanOf(1, {
           consultantProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
@@ -3536,7 +3534,7 @@ describe("allocation resilience — error codes", () => {
   });
 
   it("an ended plan is PERIOD_ENDED: nothing is placed past the plan end", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         schedulingPeriodStartsAt: new Date("2024-01-01T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2024-01-08T00:00:00Z"),
@@ -3556,9 +3554,9 @@ describe("allocation resilience — error codes", () => {
   });
 
   it("SLOT_SHORTAGE when period is future but availability falls short", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(
+    mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfileId: "consultant-profile-1",
           durationInMonths: 1,
           sessionsPerWeek: 3, // needs 3/week but only 1 hour/week available
@@ -3596,7 +3594,7 @@ describe("#1206 partial allocation", () => {
   // week. #1766 — the first CYCLE asks for 3; only one of them fits.
   const shortOnAvailability = () =>
     makeSubscriptionEvent({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 3,
@@ -3614,7 +3612,7 @@ describe("#1206 partial allocation", () => {
     });
 
   beforeEach(() => {
-    mockTx.subscription.findUnique.mockResolvedValue(shortOnAvailability());
+    mockTx.mentorship.findUnique.mockResolvedValue(shortOnAvailability());
     mockTx.appointment.findMany.mockResolvedValue([]);
   });
 
@@ -3777,7 +3775,7 @@ describe("manual idempotent replay", () => {
   function stampBatch() {
     mockTx.appointment.findUnique.mockResolvedValue({
       consultationId: "consult-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
     });
@@ -3967,10 +3965,10 @@ describe("#1775 B-9 — allocation lands by money", () => {
   });
 
   it("an unpaid subscription is refused SUBSCRIPTION_UNPAID, never parked awaiting payment", async () => {
-    mockTx.subscription.findUnique.mockResolvedValue(makeSubscriptionEvent());
-    mockTx.subscription.updateMany.mockResolvedValue({ count: 0 });
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.updateMany.mockResolvedValue({ count: 0 });
     const unpaidCount = jest.fn().mockResolvedValue(1);
-    Object.assign(mockTx.subscription, { count: unpaidCount });
+    Object.assign(mockTx.mentorship, { count: unpaidCount });
 
     const result = await allocate({
       eventType: "subscription",
@@ -3982,8 +3980,8 @@ describe("#1775 B-9 — allocation lands by money", () => {
     expect(result.success).toBe(false);
     expect(result.errorCode).toBe("SUBSCRIPTION_UNPAID");
     // Only the settled CAS ran; the awaiting-payment edge is never tried.
-    expect(mockTx.subscription.updateMany).toHaveBeenCalledTimes(1);
-    expect(mockTx.subscription.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(mockTx.mentorship.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockTx.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
       AppointmentStatus.APPROVED,
     );
     expect(unpaidCount.mock.calls[0][0].where).toMatchObject({

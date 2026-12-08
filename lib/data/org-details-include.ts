@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
@@ -82,7 +82,7 @@ export type RedactedOrgDetails<T extends OrgMoneyShape> = Omit<
  */
 export function redactOrgDetailsForRole<T extends OrgMoneyShape>(
   org: T,
-  role: MemberRole,
+  role: OrgRole,
 ): RedactedOrgDetails<T> {
   const billingAccount =
     org.billingAccount && !hasOrgPermission(role, "billing.read")

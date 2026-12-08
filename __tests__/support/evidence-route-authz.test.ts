@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 it("returns 404 to a signed-in user who is not the evidence recipient", async () => {
-  mockRequireApiAuth.mockResolvedValue(session("customer", "CONSULTEE"));
+  mockRequireApiAuth.mockResolvedValue(session("customer", "LEARNER"));
   const res = await call();
   expect(res.status).toBe(404);
   expect(db.supportCaseEvidenceRequest.findFirst).toHaveBeenCalledWith(

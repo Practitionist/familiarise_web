@@ -249,14 +249,14 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       return `/dashboard/organization/${info.organizationId}/appointments`;
     }
 
-    const { role, consultantProfileId, consulteeProfileId, staffProfileId } =
+    const { role, consultantProfileId, learnerProfileId, staffProfileId } =
       session.user;
 
     if (role === "CONSULTANT" && consultantProfileId) {
       return `/dashboard/consultant/${consultantProfileId}/home`;
     }
-    if (role === "CONSULTEE" && consulteeProfileId) {
-      return `/dashboard/consultee/${consulteeProfileId}/home`;
+    if (role === "LEARNER" && learnerProfileId) {
+      return `/dashboard/consultee/${learnerProfileId}/home`;
     }
     if (role === "STAFF" && staffProfileId) {
       return "/dashboard/staff/support";

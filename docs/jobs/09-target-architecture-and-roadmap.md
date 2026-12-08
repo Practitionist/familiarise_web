@@ -11,7 +11,7 @@ This page opens with an executive summary of the problems, the experiments and t
 
 ### 1.1 Today
 
-About 80 scheduled targets (`TARGETS` in `lib/cron/schedule.ts` is the exact list) run from one Netlify Scheduled Function, `netlify/functions/cron-tick.mts`. Every five minutes it POSTs the due jobs. The schedule keeps every tick under 12 (`MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`; a test checks every tick over 400 simulated days), and the ticker enforces no cap: `capToTick` only drops `reconcile-ledgers` when more than 12 targets are due. Most land on Netlify functions in Singapore, and six land on Netlify Background Functions. Correctness comes from four things: state as the outbox, `withCronLock` leases (one run per job name, `lib/cron/with-cron-lock.ts`), compare-and-swap status writes, and the Postgres constraints and triggers in `prisma/sql/`.
+About 80 scheduled targets (`TARGETS` in `lib/cron/schedule.ts` is the exact list) run from one Netlify Scheduled Function, `netlify/functions/cron-tick.mts`. Every five minutes it POSTs the due jobs. The schedule keeps every tick under 12 (`MAX_TARGETS_PER_TICK` in `lib/cron/schedule.ts`; a test checks every tick over 400 simulated days), and at runtime `capToTick` drops only `reconcile-ledgers` above 12; from #3273 it admits at most 12 targets and lists any overflow by name under `deferred` (the ledger report first, then the catalog's tail), so an overflow is visible rather than silent. Most land on Netlify functions in Singapore, and six land on Netlify Background Functions. Correctness comes from four things: state as the outbox, `withCronLock` leases (one run per job name, `lib/cron/with-cron-lock.ts`), compare-and-swap status writes, and the Postgres constraints and triggers in `prisma/sql/`.
 
 ### 1.2 The problems, in order of impact
 
@@ -216,16 +216,16 @@ flowchart LR
 
 The table gives the same order with what each step changes. Steps 1 to 6 are on `dev`; steps 7 and 8 are planned.
 
-| Step | Change                                                             | Status on 2026-12-07                                                       |
-| ---: | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-|    1 | #2486 job-runtime documentation                                    | Merged                                                                     |
-|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                                                     |
-|    3 | #2497 observability ownership documentation                        | Merged                                                                     |
-|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Merged as #2500 (`stageOverdueNotices` in `jobs/billing/dunning.ts`)       |
-|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Merged as #2501 (`AdminRunRequest`, drained by `drain-admin-run-requests`) |
-|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Merged as #2504                                                            |
-|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned; no pull request found on `dev`                                    |
-|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                                                      |
+| Step | Change                                                             | Status on 2026-12-07                                                                                                      |
+| ---: | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+|    1 | #2486 job-runtime documentation                                    | Merged                                                                                                                    |
+|    2 | #2494 the ticker dispatches only targets that have work            | Merged                                                                                                                    |
+|    3 | #2497 observability ownership documentation                        | Merged                                                                                                                    |
+|    4 | PR A (issue #2489) stage overdue notices atomically with dunning   | Merged as #2500 (`stageOverdueNotices` in `jobs/billing/dunning.ts`)                                                      |
+|    5 | PR B (issue #2490) durable acceptance of admin background runs     | Merged as #2501 (`AdminRunRequest`, drained by `drain-admin-run-requests`)                                                |
+|    6 | Gaps PR 1: needs-attention inbox plus oldest-pending alerts        | Merged as #2504                                                                                                           |
+|    7 | Gaps PR 2: per-item Better Stack events plus the Entity trace link | Planned. The Entity trace itself is on `dev` (`lib/backoffice/entity-trace.ts`); the per-item events and the link are not |
+|    8 | Post-launch: #2491, #2492, #2493 and #2496                         | Planned, after launch                                                                                                     |
 
 ### 3.4 Merge-train status and the post-release check
 

@@ -7,12 +7,12 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: async (
     name: string,
     _options: unknown,
-    run: () => Promise<unknown>,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
   ) => {
     if (held.has(name)) throw new Error("lock held");
     held.add(name);
     try {
-      return await run();
+      return await run({ signal: new AbortController().signal });
     } finally {
       held.delete(name);
     }
@@ -31,9 +31,9 @@ const models = [
   "program",
   "bookingUtilization",
   "ledgerTransaction",
-  "consultantEarnings",
+  "expertEarnings",
   "organizationEarnings",
-  "consultantPayout",
+  "expertPayout",
   "payment",
   "creditNote",
   "refund",
@@ -125,7 +125,7 @@ test("resumes all missing-journal payment pages and only completes after every c
     { length: 105 },
     (_, index) => `payment-${String(index).padStart(3, "0")}`,
   );
-  reads.consultantEarnings.groupBy.mockImplementation(async (args: unknown) => {
+  reads.expertEarnings.groupBy.mockImplementation(async (args: unknown) => {
     const { _sum, where } = querySchema.parse(args);
     if (_sum) return [];
     jest.advanceTimersByTime(7_000);

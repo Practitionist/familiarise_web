@@ -16,14 +16,14 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { count: jest.fn() },
-    subscription: { count: jest.fn() },
+    mentorship: { count: jest.fn() },
     trial: { count: jest.fn() },
     membership: { findMany: jest.fn() },
     rescheduleRequest: { findMany: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
     appointmentDocument: { count: jest.fn() },
     collaborator: { count: jest.fn() },
-    consultantReview: { count: jest.fn() },
+    expertReview: { count: jest.fn() },
   },
 }));
 
@@ -44,14 +44,14 @@ const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 beforeEach(() => {
   jest.clearAllMocks();
   m.consultation.count.mockResolvedValue(2);
-  m.subscription.count.mockResolvedValue(3);
+  m.mentorship.count.mockResolvedValue(3);
   m.trial.count.mockResolvedValue(1);
   m.membership.findMany.mockResolvedValue([]);
   m.rescheduleRequest.findMany.mockResolvedValue([]);
   m.appointmentOccurrence.findMany.mockResolvedValue([]);
   m.appointmentDocument.count.mockResolvedValue(0);
   m.collaborator.count.mockResolvedValue(0);
-  m.consultantReview.count.mockResolvedValue(0);
+  m.expertReview.count.mockResolvedValue(0);
   (requireApiAuth as jest.Mock).mockResolvedValue({
     session: {
       user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
@@ -96,7 +96,7 @@ describe("one requests-to-answer number", () => {
 
   it("every subscription count reads live rows only", async () => {
     await getNeedsYouSummary("u-1", "cp-1");
-    for (const [{ where }] of m.subscription.count.mock.calls) {
+    for (const [{ where }] of m.mentorship.count.mock.calls) {
       expect(where.deletedAt).toBeNull();
     }
   });
@@ -122,8 +122,8 @@ describe("a move past its deadline is not a request to answer", () => {
   it("both counts exclude it, with one statement each", async () => {
     await countRequestsToAnswer({ consultantProfileId: "cp-1" });
     expect(m.consultation.count).toHaveBeenCalledTimes(1);
-    expect(m.subscription.count).toHaveBeenCalledTimes(1);
-    for (const model of [m.consultation, m.subscription]) {
+    expect(m.mentorship.count).toHaveBeenCalledTimes(1);
+    for (const model of [m.consultation, m.mentorship]) {
       const [{ where }] = model.count.mock.calls[0];
       const shape = JSON.stringify(where);
       expect(shape).toMatch(LAPSED);
@@ -138,7 +138,7 @@ it("Home's reschedule replies leave out a proposal past its deadline", async () 
   const [{ where }] = m.rescheduleRequest.findMany.mock.calls[0];
   expect(where).toMatchObject({
     status: "PENDING_REVIEW",
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     expiresAt: { gt: now },
   });
   expect(m.rescheduleRequest.findMany).toHaveBeenCalledTimes(1);
@@ -180,7 +180,7 @@ describe("countOpenRequestsForCap", () => {
     const now = new Date("2026-10-27T12:00:00Z");
     const tx = {
       consultation: { count: jest.fn().mockResolvedValue(2) },
-      subscription: { count: jest.fn().mockResolvedValue(1) },
+      mentorship: { count: jest.fn().mockResolvedValue(1) },
       trial: { count: jest.fn().mockResolvedValue(1) },
     };
     await expect(countOpenRequestsForCap("cp-1", tx, now)).resolves.toBe(3);
@@ -193,7 +193,7 @@ describe("countOpenRequestsForCap", () => {
       requestedAt: { gte: new Date("2026-10-25T12:00:00Z") },
       NOT: { appointment: BEING_MOVED },
     });
-    const [{ where: subscription }] = tx.subscription.count.mock.calls[0];
+    const [{ where: subscription }] = tx.mentorship.count.mock.calls[0];
     expect(subscription).toMatchObject({
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",

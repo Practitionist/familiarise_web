@@ -34,14 +34,14 @@ const ORGANISATION = [
 ] as const satisfies readonly EmailCategoryColumn[];
 
 const ViewerRoleSchema = z
-  .enum(["CONSULTEE", "CONSULTANT", "ORG_WORKSPACE", "STAFF", "ADMIN"])
-  .catch("CONSULTEE");
+  .enum(["LEARNER", "CONSULTANT", "ORG_WORKSPACE", "STAFF", "ADMIN"])
+  .catch("LEARNER");
 
 const ROLE_SWITCHES: Record<
   z.infer<typeof ViewerRoleSchema>,
   readonly EmailCategoryColumn[]
 > = {
-  CONSULTEE: PERSONAL,
+  LEARNER: PERSONAL,
   CONSULTANT: PERSONAL,
   // Operators file support cases and product feedback; they book nothing.
   ORG_WORKSPACE: ["supportUpdates", "feedbackAlerts", ...ORGANISATION],

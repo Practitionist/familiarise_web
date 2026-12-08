@@ -17,7 +17,7 @@ it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
     "utf8",
   );
   expect(src).toContain('TRIAL: "SUBSCRIPTION"');
-  expect(src).toContain("appointment.trial?.subscriptionPlan");
+  expect(src).toContain("appointment.trial?.mentorshipPlan");
   expect(src).toMatch(
     /const holdUntil = payment\.appointment\?\.trial\s*\? null/,
   );
@@ -28,7 +28,7 @@ it("completion stamps only the rows still waiting", async () => {
   const completedAt = new Date("2026-09-25T10:00:00Z");
   await stampTrialEarningsHold(
     {
-      consultantEarnings: {
+      expertEarnings: {
         updateMany,
         findMany: jest.fn().mockResolvedValue([{ consultantProfileId: "cp" }]),
         findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),

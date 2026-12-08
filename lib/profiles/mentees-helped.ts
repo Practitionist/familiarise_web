@@ -133,7 +133,7 @@ function attendeeSeat(
   return {
     AND: [
       liveParticipant(),
-      { role: "CONSULTEE" },
+      { role: "LEARNER" },
       { userId: { notIn: hostSideUserIds } },
     ],
   };
@@ -146,11 +146,7 @@ const ACCEPTED_COLLABORATORS = {
 
 type MenteesDb = Pick<
   Tx,
-  | "consultantProfile"
-  | "consultation"
-  | "subscription"
-  | "trial"
-  | "appointment"
+  "expertProfile" | "consultation" | "mentorship" | "trial" | "appointment"
 >;
 
 /**
@@ -168,7 +164,7 @@ export async function recomputeMenteesHelped(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       userId: true,
@@ -213,9 +209,9 @@ export async function recomputeMenteesHelped(
         },
         select: { requestedBy: { select: { userId: true } } },
       }),
-      db.subscription.findMany({
+      db.mentorship.findMany({
         where: {
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
@@ -229,7 +225,7 @@ export async function recomputeMenteesHelped(
           consultantProfileId,
           appointment: { occurrences: { some: delivered } },
         },
-        select: { consulteeProfile: { select: { userId: true } } },
+        select: { learnerProfile: { select: { userId: true } } },
       }),
       // Group events: a live SEAT on an event that actually delivered a session.
       // Both halves are needed. The seat is the person; the delivered occurrence
@@ -257,13 +253,13 @@ export async function recomputeMenteesHelped(
   const total = countDistinctMentees({
     oneToOne: consultations.map((r) => r.requestedBy.userId),
     subscription: subscriptions.map((r) => r.requestedBy.userId),
-    trial: trials.map((r) => r.consulteeProfile.userId),
+    trial: trials.map((r) => r.learnerProfile.userId),
     webinar: webinarSeats.flatMap((a) => a.participants.map((p) => p.userId)),
     class: classSeats.flatMap((a) => a.participants.map((p) => p.userId)),
   });
 
   if (total !== profile.totalMenteesHelped) {
-    await db.consultantProfile.update({
+    await db.expertProfile.update({
       where: { id: consultantProfileId },
       data: { totalMenteesHelped: total },
     });

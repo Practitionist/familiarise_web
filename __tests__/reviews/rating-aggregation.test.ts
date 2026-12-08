@@ -12,7 +12,7 @@
  * what it refuses to publish:
  *
  *   1. 1:1 counts distinct CLIENTS. The unique on
- *      (consultantProfileId, consulteeProfileId, track) means a review IS a data
+ *      (consultantProfileId, learnerProfileId, track) means a review IS a data
  *      point, so there is nothing to collapse.
  *   2. GROUP counts qualifying EVENTS. Every attendee of one webinar folds into
  *      one point, and the event only counts once at least
@@ -86,8 +86,8 @@ type Written = {
 async function score(rows: Row[]): Promise<Written> {
   const update = jest.fn().mockResolvedValue({});
   const client = {
-    consultantReview: { findMany: jest.fn().mockResolvedValue(rows) },
-    consultantProfile: { update },
+    expertReview: { findMany: jest.fn().mockResolvedValue(rows) },
+    expertProfile: { update },
   };
   await recomputeConsultantRating(client as never, "cp1", NOW);
   return update.mock.calls[0][0].data as Written;

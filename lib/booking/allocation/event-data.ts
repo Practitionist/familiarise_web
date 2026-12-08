@@ -228,7 +228,7 @@ export async function updateEventStatus(
         (args) => transitionSubscriptionRequest(tx, args),
         SETTLED_SUBSCRIPTION,
         async () => {
-          const unpaid = await tx.subscription.count({
+          const unpaid = await tx.mentorship.count({
             where: {
               id: eventId,
               status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
@@ -453,7 +453,7 @@ export async function fetchEventData(
     }
 
     case "subscription": {
-      const event = await db.subscription.findUnique({
+      const event = await db.mentorship.findUnique({
         where: { id: eventId },
         select: {
           sessionsTotal: true,
@@ -463,7 +463,7 @@ export async function fetchEventData(
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           planEndsAt: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
@@ -499,7 +499,7 @@ export async function fetchEventData(
         },
       });
       if (!event) return null;
-      consultantProfile = event.subscriptionPlan?.consultantProfile;
+      consultantProfile = event.mentorshipPlan?.consultantProfile;
       checkoutInProgress = isLiveCheckoutHold(
         event.bookingSource,
         (event.appointment?.payment ?? []).filter((p) => !p.deletedAt),
@@ -524,7 +524,7 @@ export async function fetchEventData(
         );
       }
       config = {
-        durationInMonths: event.subscriptionPlan.durationInMonths,
+        durationInMonths: event.mentorshipPlan.durationInMonths,
         // The terms frozen at purchase, not today's plan row.
         sessionsPerWeek: soldSessionsPerWeek(event),
         sessionDurationInHours: soldSessionMinutes(event) / 60,

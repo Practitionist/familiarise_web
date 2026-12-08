@@ -9,7 +9,7 @@
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/enterprise/system-events", () => ({
@@ -93,7 +93,7 @@ function find(rows: Row[], { where, take, orderBy }: FindArgs): Row[] {
 }
 
 const db = {
-  consultantPayout: {
+  expertPayout: {
     findMany: jest.fn(async (a: FindArgs) => find(tables.ConsultantPayout, a)),
   },
   organizationPayout: {
@@ -164,7 +164,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
   for (const k of Object.keys(visits)) delete visits[k];
   runNo = 0;
-  db.consultantPayout.findMany.mockClear();
+  db.expertPayout.findMany.mockClear();
   db.organizationPayout.findMany.mockClear();
 });
 
@@ -186,7 +186,7 @@ it("handle-stuck-payouts visits every stuck row before revisiting one, and keeps
     2,
   );
   for (const [{ where, take }] of [
-    ...db.consultantPayout.findMany.mock.calls,
+    ...db.expertPayout.findMany.mock.calls,
     ...db.organizationPayout.findMany.mock.calls,
   ]) {
     expect(take).toBe(2);
@@ -226,7 +226,7 @@ it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, a
     ["g0", "g1", "g2"],
     2,
   );
-  const stale = db.consultantPayout.findMany.mock.calls.find(
+  const stale = db.expertPayout.findMany.mock.calls.find(
     ([a]) => typeof a.where.status !== "string",
   );
   expect(stale?.[0].where.updatedAt).toEqual({
@@ -281,7 +281,7 @@ it("bounds every cohort at 100 rows when the caller passes no limit", async () =
   await handleStuckPayouts();
 
   const takes = [
-    ...db.consultantPayout.findMany.mock.calls,
+    ...db.expertPayout.findMany.mock.calls,
     ...db.organizationPayout.findMany.mock.calls,
   ].map(([a]) => a.take);
   expect(takes).toHaveLength(5);

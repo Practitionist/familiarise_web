@@ -16,8 +16,8 @@ jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: { groupBy: jest.fn() },
-    consultantPayout: { findMany: jest.fn() },
+    expertEarnings: { groupBy: jest.fn() },
+    expertPayout: { findMany: jest.fn() },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
@@ -32,8 +32,8 @@ jest.mock("../../lib/payments/payouts/payout-service", () => ({
   getConsultantPayouts: jest.fn().mockResolvedValue([]),
 }));
 
-const groupBy = prisma.consultantEarnings.groupBy as jest.Mock;
-const findMany = prisma.consultantPayout.findMany as jest.Mock;
+const groupBy = prisma.expertEarnings.groupBy as jest.Mock;
+const findMany = prisma.expertPayout.findMany as jest.Mock;
 
 it("a COMPLETED payout with netAmount null counts as amount − tdsDeducted in the tile", async () => {
   groupBy.mockResolvedValue([]);

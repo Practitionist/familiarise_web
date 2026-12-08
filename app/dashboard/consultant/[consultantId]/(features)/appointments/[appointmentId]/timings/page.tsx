@@ -75,8 +75,7 @@ async function manageTimingsGate(
     kind,
     upcomingOccurrences(detail.appointment.occurrences),
     // Buyers only: the host and co-hosts hold participant rows too.
-    detail.appointment.participants.filter((p) => p.role === "CONSULTEE")
-      .length,
+    detail.appointment.participants.filter((p) => p.role === "LEARNER").length,
   );
   if (allowed) return "allowed";
   return kind === "WEBINAR" || kind === "CLASS" ? "sold" : "refused";

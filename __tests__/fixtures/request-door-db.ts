@@ -44,10 +44,10 @@ export function requestDoorDb(
     appointment: { id: "apt_1", organizationId: null, occurrences: [] },
   });
   const db: Record<string, unknown> = {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ id: "cs_1", user: {} })),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({
         bookingMode: profileOf().bookingMode,
       })),
@@ -70,7 +70,7 @@ export function requestDoorDb(
       create: jest.fn(async () => created()),
       findUnique: jest.fn(async () => null),
     },
-    subscription: { count: (...a: unknown[]) => counts.subscription(...a) },
+    mentorship: { count: (...a: unknown[]) => counts.subscription(...a) },
     trial: { count: (...a: unknown[]) => counts.trial(...a) },
     // The share-locked standing read answers with the profile's own facts.
     $queryRaw: jest.fn(async () => [

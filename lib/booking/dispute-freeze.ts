@@ -120,12 +120,12 @@ async function markPlan(
 const FROZEN_PLAN_SELECT = {
   id: true,
   organizationId: true,
-  subscription: {
+  mentorship: {
     select: {
       id: true,
       status: true,
       requestedBy: { select: { user: { select: { id: true, name: true } } } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfile: {
@@ -163,7 +163,7 @@ async function returnPlacedSessions(
       createdAt: true,
       originStatus: true,
       releasedOccurrenceIds: true,
-      appointment: { select: { consultationId: true, subscriptionId: true } },
+      appointment: { select: { consultationId: true, mentorshipId: true } },
     },
   });
   if (proposal) {
@@ -273,7 +273,7 @@ export async function freezePlanForDispute(
     select: { appointment: { select: FROZEN_PLAN_SELECT } },
   });
   const wrapper = payment?.appointment;
-  const sub = wrapper?.subscription;
+  const sub = wrapper?.mentorship;
   if (!wrapper || !sub || !LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) {
     return null;
   }
@@ -300,13 +300,13 @@ export async function freezePlanForDispute(
     args.now,
   );
 
-  const expert = sub.subscriptionPlan.consultantProfile?.user;
+  const expert = sub.mentorshipPlan.consultantProfile?.user;
   const learner = sub.requestedBy?.user;
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
   );
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
-  const title = sub.subscriptionPlan.title;
+  const title = sub.mentorshipPlan.title;
   const bells = await stagePlanBells(tx, userIds, {
     key: `dispute-freeze:${args.disputeRowId}`,
     payload: {
@@ -404,7 +404,7 @@ const VERDICT_SELECT = {
       organizationId: true,
       classId: true,
       webinarId: true,
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -412,7 +412,7 @@ const VERDICT_SELECT = {
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           requestedBy: { select: { user: { select: { id: true } } } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               durationInMonths: true,
               title: true,
@@ -450,8 +450,8 @@ export async function applyDisputeVerdictToBooking(
   const payment = await readDisputedPayment(tx, args.paymentId);
   const booking = payment?.appointment;
   if (!payment || !booking) return;
-  if (booking.subscription) {
-    await applyVerdictToPlan(tx, booking, booking.subscription, args);
+  if (booking.mentorship) {
+    await applyVerdictToPlan(tx, booking, booking.mentorship, args);
   } else if (
     (booking.classId || booking.webinarId) &&
     args.settledAs === "lost"
@@ -505,7 +505,7 @@ export async function applyDisputeVerdictToBooking(
 async function applyVerdictToPlan(
   tx: Tx,
   booking: DisputedBooking,
-  sub: NonNullable<DisputedBooking["subscription"]>,
+  sub: NonNullable<DisputedBooking["mentorship"]>,
   args: VerdictArgs,
 ): Promise<void> {
   if (!LIVE_SUBSCRIPTION_STATUSES.includes(sub.status)) return;
@@ -524,7 +524,7 @@ async function applyVerdictToPlan(
     if (paused) await markPlan(tx, plan, PLAN_FREEZE_MARK.ended, args.now);
     if (endsAt.getTime() <= args.now.getTime()) return;
     // Closing a whole-plan proposal moves the plan off PENDING, so the write asks only that it is still live.
-    await tx.subscription.updateMany({
+    await tx.mentorship.updateMany({
       where: {
         id: sub.id,
         status: { in: LIVE_SUBSCRIPTION_STATUSES },
@@ -540,7 +540,7 @@ async function applyVerdictToPlan(
   }
   const frozenMs = Math.max(0, args.now.getTime() - paused.getTime());
   const newEnd = new Date(endsAt.getTime() + frozenMs);
-  const moved = await tx.subscription.updateMany({
+  const moved = await tx.mentorship.updateMany({
     where: { id: sub.id, status: sub.status, planEndsAt: sub.planEndsAt },
     data: { planEndsAt: newEnd },
   });
@@ -549,7 +549,7 @@ async function applyVerdictToPlan(
 
   // Staged with the verdict; the outbox relay delivers it.
   const userIds = [
-    sub.subscriptionPlan.consultantProfile?.user.id,
+    sub.mentorshipPlan.consultantProfile?.user.id,
     sub.requestedBy?.user.id,
   ].filter((id): id is string => typeof id === "string");
   const zones = await resolveRecipientTimezones(userIds, tx);
@@ -559,7 +559,7 @@ async function applyVerdictToPlan(
       recipients: [userId],
       payload: {
         title: "Plan resumed",
-        content: `The payment dispute on ${sub.subscriptionPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
+        content: `The payment dispute on ${sub.mentorshipPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
           newEnd,
           zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
         )}.`,
@@ -594,7 +594,7 @@ async function endDisputedSeat(
     where: {
       appointmentId,
       userId: payment.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
     select: { id: true, status: true },
@@ -602,7 +602,7 @@ async function endDisputedSeat(
   if (!seat) return false;
   const released = await releaseParticipant(
     tx,
-    { id: seat.id, role: "CONSULTEE" },
+    { id: seat.id, role: "LEARNER" },
     {
       fromIn: [seat.status],
       history: {

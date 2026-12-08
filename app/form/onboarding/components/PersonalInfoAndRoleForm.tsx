@@ -26,7 +26,7 @@ import { DATE_OF_BIRTH_HELPER } from "@/lib/compliance/age";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import { useSession } from "@/lib/auth-client";
 import { z } from "zod";
-import { UserRole, Gender } from "@prisma/client";
+import { PlatformRole, Gender } from "@prisma/client";
 
 type FormData = z.infer<typeof PersonalInfoAndRoleFormSchema>;
 // DateOfBirthSchema accepts a Date OR a `YYYY-MM-DD` string (the wizard
@@ -46,7 +46,7 @@ interface Props {
   lockedRole?: "CONSULTANT";
 }
 
-// User-facing copy avoids internal role jargon (#onboarding-ux): "CONSULTEE"
+// User-facing copy avoids internal role jargon (#onboarding-ux): "LEARNER"
 // means nothing to a new visitor — the picker answers "what do you want to
 // do?" instead. Enum VALUES are unchanged; only labels/descriptions differ.
 const ROLE_INFO: Record<string, { title: string; description: string }> = {
@@ -55,7 +55,7 @@ const ROLE_INFO: Record<string, { title: string; description: string }> = {
     description:
       "Create a consultant profile, get verified, and start taking sessions",
   },
-  CONSULTEE: {
+  LEARNER: {
     title: "I want expert guidance",
     description: "Find experienced professionals and book your first session",
   },
@@ -167,7 +167,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       email: session?.user?.email || "",
       onlineStatus: false,
       onboardingCompleted: false,
-      role: lockedRole ?? UserRole.CONSULTEE,
+      role: lockedRole ?? PlatformRole.LEARNER,
       gender: null,
       city: "",
       country: "",
@@ -190,7 +190,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           email: session?.user?.email || "",
           onlineStatus: false,
           onboardingCompleted: false,
-          role: lockedRole ?? UserRole.CONSULTEE,
+          role: lockedRole ?? PlatformRole.LEARNER,
           gender: null,
           city: "",
           country: "",
@@ -587,7 +587,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                         name={field.name}
                         value={role}
                         checked={selected}
-                        onChange={() => field.onChange(role as UserRole)}
+                        onChange={() => field.onChange(role as PlatformRole)}
                         onBlur={field.onBlur}
                         ref={field.ref}
                         className="sr-only"
@@ -625,7 +625,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                 consultees who need your expertise.
               </>
             )}
-            {selectedRole === "CONSULTEE" && (
+            {selectedRole === "LEARNER" && (
               <>
                 As a <strong>Consultee</strong>, you'll be able to browse
                 consultants, book sessions, and get personalized guidance from

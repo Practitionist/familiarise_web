@@ -85,7 +85,7 @@ jest.mock("../../lib/prisma", () => {
         class: { classPlan: { title: "Python", recordingEnabled: true } },
         participants: ["learner", "absent"].map((userId) => ({
           userId,
-          user: { consulteeProfileId: `cp-${userId}` },
+          user: { learnerProfileId: `cp-${userId}` },
         })),
       }),
     },
@@ -103,7 +103,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
     },
     user: { findMany: jest.fn().mockResolvedValue([]) },
-    failedEmail: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
+    emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
     emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
   };
   // Every write locks the rows and re-reads the room's end: unchanged and unsettled here.
@@ -150,12 +150,12 @@ const slot = (hostLeaves: number): OutcomeSlot => {
     },
     appointment: {
       organizationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       consultationId: null,
       classId: null,
       webinarId: null,
-      subscription: {
-        subscriptionPlan: { consultantProfile: { userId: "host" } },
+      mentorship: {
+        mentorshipPlan: { consultantProfile: { userId: "host" } },
       },
     },
   } as unknown as OutcomeSlot;
@@ -301,7 +301,7 @@ it.each([
             AND: [
               {
                 appointmentId: "apt-1",
-                role: "CONSULTEE",
+                role: "LEARNER",
                 userId: { in: ["host", "learner"] },
               },
               { status: { in: ["CONFIRMED"] } },
@@ -324,7 +324,7 @@ it.each([
     const group = slot(60);
     group.appointment = {
       ...group.appointment,
-      subscriptionId: null,
+      mentorshipId: null,
       classId: "cls-1",
     } as OutcomeSlot["appointment"];
     await decideSlotOutcome(group, {

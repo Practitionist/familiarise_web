@@ -12,8 +12,7 @@ import { seedUnpaidMemberOverage } from "./harness-overage";
 
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
@@ -66,7 +65,7 @@ async function seedTrustParkedParent() {
     select: { id: true, amountPaise: true },
   });
   const matured = new Date(Date.now() - HOUR_MS);
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: parent.id,
@@ -109,7 +108,7 @@ type Seeded = Awaited<ReturnType<typeof seedTrustParkedParent>>;
 
 const statuses = async (s: Seeded) => ({
   consultant: (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
       select: { status: true },
     })
@@ -135,7 +134,7 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
   expect(await statuses(s)).toEqual({ consultant: "PENDING", org: "PENDING" });
 
   // A row already READY when the overage was recorded is not batched either.
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },
     data: { status: "READY" },
     select: { id: true },

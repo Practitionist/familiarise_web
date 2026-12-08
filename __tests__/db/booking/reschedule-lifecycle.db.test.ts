@@ -86,8 +86,8 @@ async function paidConsultation(startsAt = hoursAhead(24 * 5)) {
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -337,8 +337,8 @@ describe("1:1 reschedule lifecycle on the database", () => {
     );
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };
@@ -415,12 +415,12 @@ describe("a release spanning two plan weeks", () => {
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    const sub = await prisma.subscription.findUniqueOrThrow({
-      where: { id: booking.subscriptionId! },
-      select: { subscriptionPlanId: true },
+    const sub = await prisma.mentorship.findUniqueOrThrow({
+      where: { id: booking.mentorshipId! },
+      select: { mentorshipPlanId: true },
     });
-    await prisma.subscriptionPlan.update({
-      where: { id: sub.subscriptionPlanId },
+    await prisma.mentorshipPlan.update({
+      where: { id: sub.mentorshipPlanId },
       data: { sessionsPerWeek: 1, durationInMonths: 1, totalSessions: 4 },
     });
     // This week's session and next week's (opened once this week was full).
@@ -438,8 +438,8 @@ describe("a release spanning two plan weeks", () => {
     });
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };

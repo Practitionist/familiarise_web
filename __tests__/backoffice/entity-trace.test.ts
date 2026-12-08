@@ -76,7 +76,7 @@ jest.mock("../../lib/prisma", () => ({
     ledgerTransaction: {
       findMany: mockFindMany("ledgerTransaction", () => []),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: mockFindMany("consultantEarnings", () => []),
     },
     consumerInvoice: { findMany: mockFindMany("consumerInvoice", () => []) },

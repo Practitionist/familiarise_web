@@ -4,7 +4,7 @@
  * Pure (no prisma client) so it is testable on its own.
  */
 
-import type { MemberRole, Prisma } from "@prisma/client";
+import type { OrgRole, Prisma } from "@prisma/client";
 import {
   isPublicExpertProfile,
   publicProfileFacts,
@@ -68,9 +68,9 @@ export const MEMBER_EXPERT_SELECT = {
   publishedRatingGroup: true,
   ratedClientsOneToOne: true,
   ...publicProfileFacts,
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
-type MemberExpertRow = Prisma.ConsultantProfileGetPayload<{
+type MemberExpertRow = Prisma.ExpertProfileGetPayload<{
   select: typeof MEMBER_EXPERT_SELECT;
 }>;
 
@@ -85,7 +85,7 @@ export function memberExpertOf(profile: MemberExpertRow | null) {
 }
 
 export function toRoleCounts(
-  groups: { role: MemberRole; _count: { _all: number } }[],
-): Partial<Record<MemberRole, number>> {
+  groups: { role: OrgRole; _count: { _all: number } }[],
+): Partial<Record<OrgRole, number>> {
   return Object.fromEntries(groups.map((g) => [g.role, g._count._all]));
 }

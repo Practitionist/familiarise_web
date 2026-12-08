@@ -150,7 +150,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -162,10 +162,10 @@ function subscriptionAppointment() {
     appointmentType: "SUBSCRIPTION",
     occurrences: [slot("slot-1", IN_TWO_DAYS), slot("slot-2", IN_THREE_DAYS)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: consultationAppointment().consultation.consultationPlan,
+      mentorshipPlan: consultationAppointment().consultation.consultationPlan,
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },
@@ -179,7 +179,7 @@ function makeMockTx(appointment: unknown) {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -239,7 +239,7 @@ beforeEach(() => {
       role: viewer.role,
       twoFactorEnabled: viewer.twoFactorEnabled,
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     },
     session: { createdAt: sessionCreatedAt },
   }));
@@ -258,7 +258,7 @@ describe("platform reschedule door — authorization", () => {
     },
   );
 
-  it.each([["CONSULTANT"], ["CONSULTEE"]])(
+  it.each([["CONSULTANT"], ["LEARNER"]])(
     "refuses a %s before the booking is read",
     async (role) => {
       viewer.role = role;
@@ -379,7 +379,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
       }),
     );
     // A partial release leaves the plan's own status alone.
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith(
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { updatedAt: expect.any(Date) } }),
     );
     expect(mockOpsRows[0]).toMatchObject({

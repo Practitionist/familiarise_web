@@ -22,13 +22,13 @@ const trialDetail = {
     trial: {
       id: "trial-row-1",
       status: "SCHEDULED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Mentorship",
         trialPricePaise: 0,
         trialDurationMinutes: 30,
         consultantProfile: { id: "cp-1", user: { name: "Hannah" } },
       },
-      consulteeProfile: { user: { name: "Charlotte" } },
+      learnerProfile: { user: { name: "Charlotte" } },
     },
   },
 } as unknown as TAppointmentDetail;

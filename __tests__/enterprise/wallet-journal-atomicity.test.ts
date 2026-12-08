@@ -24,7 +24,9 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_j: string, _o: unknown, fn: () => unknown) => fn()),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  ),
 }));
 jest.mock("../../lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: jest.fn(),

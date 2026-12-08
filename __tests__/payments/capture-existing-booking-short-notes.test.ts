@@ -36,9 +36,9 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
-  consultantProfile: { findUnique: jest.fn(async () => null) },
+  expertProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
-  subscription: { findUnique: jest.fn() },
+  mentorship: { findUnique: jest.fn() },
   trial: { findUnique: jest.fn() },
 };
 
@@ -273,7 +273,7 @@ function primePayment(booked: BookedType | null) {
       id: BUYER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: null,
+      learnerProfile: null,
     },
   };
   globalPaymentFindUnique.mockResolvedValue(row);
@@ -293,11 +293,11 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
             consultationPlan: { consultantProfileId: "consultant-profile-1" },
           }
         : null,
-    subscription:
+    mentorship:
       kind === "SUBSCRIPTION"
         ? {
             id: "sub-1",
-            subscriptionPlan: { consultantProfileId: "consultant-profile-1" },
+            mentorshipPlan: { consultantProfileId: "consultant-profile-1" },
           }
         : null,
     webinar: null,
@@ -385,7 +385,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.consultation.findUnique.mockResolvedValue({
     id: "cons-1",
     status: "PENDING",

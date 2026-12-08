@@ -60,7 +60,7 @@ const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
 async function departingPlanIds(
   db: Pick<
     PrismaLike,
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan"
+    "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan"
   >,
   userId: string,
 ): Promise<Record<PlanType, string[]>> {
@@ -76,7 +76,7 @@ async function departingPlanIds(
       where: { ...personal, ...NO_LEARNER_ENTITLED.consultation },
       select,
     }),
-    db.subscriptionPlan.findMany({
+    db.mentorshipPlan.findMany({
       where: { ...personal, ...NO_LEARNER_ENTITLED.subscription },
       select,
     }),
@@ -113,7 +113,7 @@ function departingMaterialsWhere(
     organizationId: null,
     OR: [
       { consultationPlanId: { in: plans.consultation } },
-      { subscriptionPlanId: { in: plans.subscription } },
+      { mentorshipPlanId: { in: plans.subscription } },
       { webinarPlanId: { in: plans.webinar } },
       { classPlanId: { in: plans.class } },
     ],
@@ -146,12 +146,12 @@ export async function scrubProfileFilesTx(
   userId: string,
   images: { image: string | null; profileDisplayImage: string | null },
 ): Promise<ErasedProfileFiles> {
-  const profile = await tx.consultantProfile.findUnique({
+  const profile = await tx.expertProfile.findUnique({
     where: { userId },
     select: { id: true, coverImagePath: true, videoIntroPath: true },
   });
   if (profile) {
-    await tx.consultantProfile.updateMany({
+    await tx.expertProfile.updateMany({
       where: { id: profile.id },
       data: {
         coverImagePath: null,
@@ -275,7 +275,7 @@ async function erasedFolders(
   db: Db,
   userId: string,
 ): Promise<Record<PurgeBucket, string[]>> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

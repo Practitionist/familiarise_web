@@ -65,9 +65,9 @@ export default async function TrialCheckoutPage({
         status: true,
         paymentDueAt: true,
         pendingPaymentUrl: true,
-        subscriptionPlanId: true,
-        consulteeProfile: { select: { userId: true } },
-        subscriptionPlan: {
+        mentorshipPlanId: true,
+        learnerProfile: { select: { userId: true } },
+        mentorshipPlan: {
           select: {
             title: true,
             trialPricePaise: true,
@@ -108,7 +108,7 @@ export default async function TrialCheckoutPage({
 
   // 404 rather than 403 for someone else's trial — an existence oracle on a
   // guessable id would leak who is trialling whom.
-  if (!trial || trial.consulteeProfile.userId !== session.user.id) notFound();
+  if (!trial || trial.learnerProfile.userId !== session.user.id) notFound();
 
   // #1589 T-P1-02 — the accept path's mint can fail or its persist can be
   // lost; while the pay window is open this read re-mints (reusing a live
@@ -143,10 +143,10 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPricePaise,
+    chargedPayment?.amountPaise ?? trial.mentorshipPlan.trialPricePaise,
   );
   const amountCurrency =
-    chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;
+    chargedPayment?.currency ?? trial.mentorshipPlan.priceCurrency;
   // #1775 P-1 — the button lands on our pay page for a Razorpay order id.
   const payHref = payLinkHref({
     paymentId: chargedPayment?.id,
@@ -170,11 +170,11 @@ export default async function TrialCheckoutPage({
         <CardContent className="space-y-5">
           <div>
             <p className="text-lg font-semibold text-foreground">
-              {trial.subscriptionPlan.title} — trial
+              {trial.mentorshipPlan.title} — trial
             </p>
             <p className="text-sm text-muted-foreground">
               with{" "}
-              {trial.subscriptionPlan.consultantProfile?.user?.name ??
+              {trial.mentorshipPlan.consultantProfile?.user?.name ??
                 "your expert"}
             </p>
           </div>
@@ -192,7 +192,7 @@ export default async function TrialCheckoutPage({
                 Duration
               </span>
               <span className="text-foreground">
-                {trial.subscriptionPlan.trialDurationMinutes} minutes
+                {trial.mentorshipPlan.trialDurationMinutes} minutes
               </span>
             </div>
             {startsAt && (

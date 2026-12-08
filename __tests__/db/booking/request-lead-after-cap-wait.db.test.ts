@@ -61,7 +61,7 @@ afterEach(() => {
 type Parties = {
   consultantProfileId: string;
   plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
-  learner: { userId: string; consulteeProfileId: string };
+  learner: { userId: string; learnerProfileId: string };
   organizationId: string | null;
 };
 
@@ -137,7 +137,7 @@ const HOLDS: [string, Hold][] = [
     "a learner profile delete that rolls back",
     rowHold(
       'DELETE FROM "ConsulteeProfile" WHERE "id" = $1',
-      (parties) => parties.learner.consulteeProfileId,
+      (parties) => parties.learner.learnerProfileId,
       "ROLLBACK",
     ),
   ],
@@ -228,7 +228,7 @@ async function stagedNotices(userIds: string[]) {
     prisma.notificationOutbox.count({
       where: { recipients: { hasSome: userIds } },
     }),
-    prisma.failedEmail.count({ where: { deliveryUserId: { in: userIds } } }),
+    prisma.emailOutbox.count({ where: { deliveryUserId: { in: userIds } } }),
   ]);
   return bells + emails;
 }
@@ -244,7 +244,7 @@ describe("a priced 1:1 request that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      await prisma.consultantProfile.update({
+      await prisma.expertProfile.update({
         where: { id: host.consultantProfileId },
         data: { acceptingRequests: true, bookingMode: "REQUEST" },
       });
@@ -331,7 +331,7 @@ describe("a paid trial that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Trial plan",
           pricePaise: BigInt(400_000),
@@ -348,8 +348,8 @@ describe("a paid trial that waits", () => {
       const buyer = await seedBuyer();
       sessionUser.current = {
         id: buyer.userId,
-        role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
+        role: "LEARNER",
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: null,
         name: "Buyer",
       };
@@ -375,9 +375,9 @@ describe("a paid trial that waits", () => {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                consulteeProfileId: buyer.consulteeProfileId,
+                learnerProfileId: buyer.learnerProfileId,
                 consultantProfileId: host.consultantProfileId,
-                subscriptionPlanId: plan.id,
+                mentorshipPlanId: plan.id,
                 slot: {
                   startsAt: startsAt.toISOString(),
                   endsAt: new Date(
@@ -399,7 +399,7 @@ describe("a paid trial that waits", () => {
       expect({
         ...res,
         trials: await prisma.trial.count({
-          where: { subscriptionPlanId: plan.id },
+          where: { mentorshipPlanId: plan.id },
         }),
         held: await heldOccurrences(host),
         notices: await stagedNotices([host.userId, buyer.userId]),

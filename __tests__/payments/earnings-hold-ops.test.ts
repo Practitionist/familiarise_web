@@ -39,7 +39,7 @@ function db(
     updateMany,
     holdUpdateMany,
     db: {
-      consultantEarnings: {
+      expertEarnings: {
         findUnique: jest.fn(async () => r),
         findMany: jest.fn(async () => [r]),
         updateMany,

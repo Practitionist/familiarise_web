@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: (...args: unknown[]) =>
         mockConsultantProfileFindUnique(...args),
     },
@@ -43,14 +43,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockRecordingFindMany(...args),
       findUnique: (...args: unknown[]) => mockRecordingFindUnique(...args),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: (...args: unknown[]) =>
         mockConsulteeProfileFindUnique(...args),
     },
     consultation: {
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
-    subscription: {
+    mentorship: {
       findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
     },
     webinar: {

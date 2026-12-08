@@ -141,7 +141,7 @@ jest.mock("../../lib/email", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
@@ -162,7 +162,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: async () => null,
     },
-    failedEmail: { findMany: jest.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
     // The no-show claim writes the expert's reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
     supportTicket: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -216,7 +216,7 @@ function paidPlanRow(id: string) {
     id,
     requestedAt: hoursAgo(40),
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
       consultantProfile: {
         id: "cp-1",
@@ -336,15 +336,15 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     });
     mockDriveRefundOwed.mockImplementation(forwardOwedMarker);
     db.consultation.findMany.mockResolvedValue([]);
-    db.subscription.findMany.mockResolvedValue([]);
+    db.mentorship.findMany.mockResolvedValue([]);
     db.appointment.findMany.mockResolvedValue([]);
     db.payment.findMany.mockResolvedValue([]);
     db.refund.findMany.mockResolvedValue([]);
     db.bookingStatusHistory.findMany.mockResolvedValue([]);
     db.bookingStatusHistory.create.mockResolvedValue({});
     db.notificationOutbox.findMany.mockResolvedValue([]);
-    db.failedEmail.findMany.mockResolvedValue([]);
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.emailOutbox.findMany.mockResolvedValue([]);
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     db.consultation.updateMany.mockResolvedValue({ count: 1 });
   });
 
@@ -382,7 +382,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
   // above, so the same payment must not collide.
   it("keys the APPROVED-unallocated arm separately from the PENDING arm", async () => {
     db.payment.findMany.mockResolvedValue([{ id: "pay-1" }]);
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async ({
         where,
         select,
@@ -410,7 +410,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
   // from the APPROVED arm's — both are subscription arms, which is exactly why
   // the key cannot be built from the wrapper.
   it("keys the PENDING-subscription arm separately from the APPROVED arm", async () => {
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async ({ where }: { where: Record<string, unknown> }) =>
         isThirtyDayPendingCohort(where) ? [paidPlanRow("sub-p")] : [],
     );
@@ -463,7 +463,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
       },
     );
     db.consultation.findFirst.mockResolvedValue(noShowCandidate("pay-1"));
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async ({
         where,
         select,
@@ -533,20 +533,20 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
       rail: "GATEWAY",
     });
     db.consultation.findMany.mockResolvedValue([]);
-    db.subscription.findMany.mockResolvedValue([]);
+    db.mentorship.findMany.mockResolvedValue([]);
     db.appointment.findMany.mockResolvedValue([]);
     db.payment.findMany.mockResolvedValue([]);
     db.refund.findMany.mockResolvedValue([]);
     db.bookingStatusHistory.findMany.mockResolvedValue([]);
     db.notificationOutbox.findMany.mockResolvedValue([]);
-    db.failedEmail.findMany.mockResolvedValue([]);
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.emailOutbox.findMany.mockResolvedValue([]);
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("excludes a live RESCHEDULED occurrence from the cohort read", async () => {
     await expireStaleRequests();
 
-    const cohort = db.subscription.findMany.mock.calls
+    const cohort = db.mentorship.findMany.mock.calls
       .map(([args]) => args.where as Record<string, unknown>)
       .find(isPaidUnallocatedCohort);
     expect(cohort).toBeDefined();
@@ -560,17 +560,17 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
   // must not be expired — the re-stated predicate in the CAS WHERE is what
   // turns that into zero rows and a skip rather than a refund.
   it("re-states the exclusion in the CAS WHERE, so a release between read and write skips the row", async () => {
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async ({ where }: { where: Record<string, unknown> }) =>
         isPaidUnallocatedCohort(where) ? [paidPlanRow("sub-stranded")] : [],
     );
     // The release landed after the cohort read: the CAS matches nothing.
-    db.subscription.updateMany.mockResolvedValue({ count: 0 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 0 });
     db.payment.findMany.mockResolvedValue([{ id: "pay-1" }]);
 
     const result = await expireStaleRequests();
 
-    const cas = db.subscription.updateMany.mock.calls
+    const cas = db.mentorship.updateMany.mock.calls
       .map(([args]) => args.where as Record<string, unknown>)
       .find((where) => where.id === "sub-stranded");
     expect(cas).toBeDefined();
@@ -582,7 +582,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
   });
 
   it("still expires and refunds an ordinary unallocated paid plan", async () => {
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async ({ where }: { where: Record<string, unknown> }) =>
         isPaidUnallocatedCohort(where) ? [paidPlanRow("sub-plain")] : [],
     );
@@ -598,7 +598,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
   it("leaves the paid money predicate and the live-session guard in place", async () => {
     await expireStaleRequests();
 
-    const cohort = db.subscription.findMany.mock.calls
+    const cohort = db.mentorship.findMany.mock.calls
       .map(([args]) => args.where as Record<string, unknown>)
       .find(isPaidUnallocatedCohort)!;
     const serialised = JSON.stringify(cohort);

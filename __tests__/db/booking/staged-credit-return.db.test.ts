@@ -133,7 +133,7 @@ async function seedCreditSeat(
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId,
       sessionsPurchased: sessions,
@@ -262,7 +262,7 @@ async function creditOf(paymentId: string) {
 }
 
 const revocationIntents = (userId: string) =>
-  prisma.streamRevocationRetry.count({ where: { userId } });
+  prisma.streamRevocationOutbox.count({ where: { userId } });
 
 describe("₹1,000 of credit over three sessions, which 3 does not divide", () => {
   const ONE_THOUSAND = 100_000;
@@ -322,7 +322,7 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
 it("a cancelled credit-funded plan of three sessions gets every paisa back over two returns", async () => {
   const host = await seedHost();
   const buyer = await seedConsultee();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier plan",
       pricePaise: BigInt(100_000),
@@ -333,10 +333,10 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     },
     select: { id: true },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: "CANCELLED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 3,
@@ -347,7 +347,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     select: { id: true },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
     select: { id: true },
   });
   const { paymentId } = await creditPayment(
@@ -415,7 +415,7 @@ async function seedPayable(
 ) {
   const { credit, expert, org = 0, taxPaise = 0, couponPaise = 0 } = shape;
   const fee = credit + couponPaise - expert - org - taxPaise;
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: s.consultantProfileId,
       paymentId: s.paymentId,
@@ -526,7 +526,7 @@ const allNetZero = (net: Record<string, number>) =>
   Object.fromEntries(Object.keys(net).map((k) => [k, 0]));
 
 async function earningOf(id: string) {
-  const row = await prisma.consultantEarnings.findUniqueOrThrow({
+  const row = await prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
     select: { status: true, refundedShareAmount: true },
   });

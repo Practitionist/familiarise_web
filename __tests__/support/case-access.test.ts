@@ -4,7 +4,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     membership: { findUnique: jest.fn(), findMany: jest.fn() },
     appointment: { findMany: jest.fn() },
-    consultantProfile: { findMany: jest.fn() },
+    expertProfile: { findMany: jest.fn() },
   },
 }));
 import {
@@ -23,12 +23,12 @@ const prismaMock = jest.requireMock<{
   default: {
     membership: { findUnique: jest.Mock; findMany: jest.Mock };
     appointment: { findMany: jest.Mock };
-    consultantProfile: { findMany: jest.Mock };
+    expertProfile: { findMany: jest.Mock };
   };
 }>("../../lib/prisma").default;
 const membership = prismaMock.membership;
 const appointment = prismaMock.appointment;
-const consultantProfile = prismaMock.consultantProfile;
+const consultantProfile = prismaMock.expertProfile;
 const personal = {
   ownershipScope: "PERSONAL" as const,
   organizationId: "org",
@@ -47,11 +47,11 @@ it("organization tagging does not grant access to a member's personal correspond
   expect(
     await canCorrespondOnCase(personal, {
       userId: "subject",
-      role: "CONSULTEE",
+      role: "LEARNER",
     }),
   ).toBe(false);
   expect(
-    await canCorrespondOnCase(personal, { userId: "filer", role: "CONSULTEE" }),
+    await canCorrespondOnCase(personal, { userId: "filer", role: "LEARNER" }),
   ).toBe(true);
   expect(membership.findUnique).not.toHaveBeenCalled();
 });
@@ -108,17 +108,17 @@ it("external complainants cannot be mistaken for the queue custodian's personal 
   expect(
     await canCorrespondOnCase(
       { ...personal, externalRequesterEmail: "outside@example.invalid" },
-      { userId: "filer", role: "CONSULTEE" },
+      { userId: "filer", role: "LEARNER" },
     ),
   ).toBe(false);
   expect(
-    await visibleCaseWhere({ userId: "filer", role: "CONSULTEE" }),
+    await visibleCaseWhere({ userId: "filer", role: "LEARNER" }),
   ).toMatchObject({ externalRequesterEmail: null });
 });
 it("lists a presenter's ordinary cases through a relational predicate, not an ID list", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   expect(access.where.OR).toContainEqual({
     externalRequesterEmail: null,
@@ -147,7 +147,7 @@ it("lists a presenter's ordinary cases through a relational predicate, not an ID
 it("marks a row presenter only when the page lookup proves it and the case is safe", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,
@@ -172,7 +172,7 @@ it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
   async (category) => {
     const access = await visibleCaseAccess({
       userId: "presenter",
-      role: "CONSULTEE",
+      role: "LEARNER",
     });
     const row = {
       ownershipScope: "PERSONAL" as const,
@@ -192,7 +192,7 @@ it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
 it("hides a sensitive issue type even when the category is null", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,
@@ -211,7 +211,7 @@ it("hides a sensitive issue type even when the category is null", async () => {
 it("never grants presenter access to an anonymous external requester's case", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   const row = {
     ownershipScope: "PERSONAL" as const,
@@ -233,7 +233,7 @@ it("resolves presenters from the booking's accepted collaborators only", async (
       id: "appt-presenter",
       participants: [],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         webinarPlan: {
           consultantProfileId: "host-profile",

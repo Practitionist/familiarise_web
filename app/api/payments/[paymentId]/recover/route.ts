@@ -11,7 +11,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
-import { PaymentGateway, PaymentStatus, UserRole } from "@prisma/client";
+import { PaymentGateway, PaymentStatus, PlatformRole } from "@prisma/client";
 import { validateWebhookMetadata } from "@/schemas/webhooks/metadata";
 import { z, ZodError } from "zod";
 
@@ -34,8 +34,8 @@ export async function GET(
     const session = await getSession();
     if (
       !session?.user?.id ||
-      (session.user.role !== UserRole.ADMIN &&
-        session.user.role !== UserRole.STAFF)
+      (session.user.role !== PlatformRole.ADMIN &&
+        session.user.role !== PlatformRole.STAFF)
     ) {
       return NextResponse.json(
         { error: "Unauthorized - Admin access required" },
@@ -51,13 +51,13 @@ export async function GET(
       include: {
         user: {
           include: {
-            consulteeProfile: true,
+            learnerProfile: true,
           },
         },
         appointment: {
           include: {
             consultation: true,
-            subscription: true,
+            mentorship: true,
             webinar: true,
             class: true,
           },
@@ -289,7 +289,7 @@ export const POST = withOpsAction(
           appointment: {
             include: {
               consultation: true,
-              subscription: true,
+              mentorship: true,
               webinar: true,
               class: true,
             },

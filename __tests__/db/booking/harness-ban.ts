@@ -7,11 +7,11 @@ import { seedHost } from "./harness";
 /** Bans a learner, as an admin; the ban reads the profile ids off the user row, so they are set first. */
 export async function banLearner(userId: string) {
   const [consultant, consultee] = await Promise.all([
-    prisma.consultantProfile.findFirst({
+    prisma.expertProfile.findFirst({
       where: { userId },
       select: { id: true },
     }),
-    prisma.consulteeProfile.findFirst({
+    prisma.learnerProfile.findFirst({
       where: { userId },
       select: { id: true },
     }),
@@ -20,7 +20,7 @@ export async function banLearner(userId: string) {
     where: { id: userId },
     data: {
       consultantProfileId: consultant?.id ?? null,
-      consulteeProfileId: consultee?.id ?? null,
+      learnerProfileId: consultee?.id ?? null,
     },
   });
   const admin = await seedHost();

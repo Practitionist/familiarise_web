@@ -20,11 +20,11 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: {
@@ -73,7 +73,7 @@ import { SOLD_TERMS_DEFAULTS } from "../fixtures/booking.mockData";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: {
     findMany: jest.Mock;
     findUnique: jest.Mock;
@@ -128,7 +128,7 @@ const subscription = {
   schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
   schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
   schedulingTimezone: "UTC",
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Intensive",
     consultantProfileId: "consultant-profile-1",
     durationInMonths: 3,
@@ -150,11 +150,11 @@ const subscription = {
 const mockTx = {
   // The expert-standing read under a share lock; no row reads as standing.
   $queryRaw: jest.fn(async () => []),
-  subscription: {
+  mentorship: {
     findUnique: jest.fn().mockResolvedValue(subscription),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   appointment: {
@@ -207,7 +207,7 @@ beforeEach(() => {
   mockPrisma.$transaction.mockImplementation(
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
-  mockPrisma.subscription.findUnique.mockResolvedValue(subscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(subscription);
   mockPrisma.appointment.findMany.mockResolvedValue([wrapper]);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);

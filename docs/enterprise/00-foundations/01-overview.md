@@ -486,9 +486,9 @@ erDiagram
         string       id                 PK
         string       organizationId     FK
         string       userId             FK
-        MemberRole   role
+        OrgRole   role
         MemberStatus status
-        string       consulteeProfileId FK
+        string       learnerProfileId FK
         string       consultantProfileId FK
         string       rateCardOverrideId FK
         PayoutRecipient payoutRecipient
@@ -728,7 +728,7 @@ Every doc below defers to the following files when the prose drifts:
 - `lib/enterprise/role-transitions.ts` — `isBlockedRoleTransition`, the
   single source of truth for the disjoint LEARNER ↔ EXPERT rule.
 - `lib/labels/personal-dashboard.ts` — `resolvePersonalDashboardHref`
-  (priority: `orgWorkspaceProfile → consultantProfile → consulteeProfile`).
+  (priority: `orgWorkspaceProfile → consultantProfile → learnerProfile`).
 - `lib/labels/org-errors.ts` — humanized copy for `ORG_NOT_VERIFIED`
   and `ROLE_TRANSITION_BLOCKED` (surfaced via `humanizeOrgError`).
 - `lib/profiles/ensure-consultee-profile.ts` — lazy
@@ -736,7 +736,7 @@ Every doc below defers to the following files when the prose drifts:
   request-for-approval, and LEARNER invite accept.
 - `lib/auth.ts` (the `customSession` hook) — the live session payload;
   also the `databaseHooks.user.create.after` hook, which no longer
-  force-creates a `ConsulteeProfile` on signup.
+  force-creates a `LearnerProfile` on signup.
 - `lib/auth-helpers.ts` — `requireOrgAccess`, whose `permission` option
   names a key of the org permission matrix. `ORG_ROLE_RANK` lives in
   `lib/auth/role-ranks.ts` and is a display order, never an
@@ -779,7 +779,7 @@ The customSession hook flattens each active membership into:
   organizationName,
   organizationSlug,
   organizationLogo,
-  role,                // MemberRole
+  role,                // OrgRole
   departmentLabel,
   canSponsor,
   canHost,
@@ -795,7 +795,7 @@ directly — labels come from `lib/labels/org-labels.ts`.
 
 At the user level (outside the `organizationMemberships[]` list) the
 session also carries the four profile-id FKs — `consultantProfileId`,
-`consulteeProfileId`, `staffProfileId`, `adminProfileId`,
+`learnerProfileId`, `staffProfileId`, `adminProfileId`,
 `orgWorkspaceProfileId` — surfaced from `lib/auth.ts` so client code can
 resolve the "Personal Dashboard" href via
 `resolvePersonalDashboardHref` without re-querying the DB.
@@ -817,7 +817,7 @@ across `prisma migrate reset`). Source: `prisma/seedFiles/14a-create-organizatio
 
 **Tour owner:** `tour-owner@familiarise.dev`, password from
 `SEED_PASSWORD` (default: the seed default in `prisma/seedFiles/1a-create-users.ts`). Created with
-`UserRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
+`PlatformRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
 the operator portfolio (`/dashboard/org-workspace/<id>/home`) renders
 populated on first sign-in.
 

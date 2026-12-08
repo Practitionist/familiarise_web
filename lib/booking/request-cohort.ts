@@ -20,7 +20,7 @@ export const ANSWERABLE_SUBSCRIPTION = {
     { bookingSource: { not: "DIRECT_CHECKOUT" } },
     { appointment: { payment: { some: SUCCEEDED } } },
   ],
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 /** An unpaid direct checkout whose pay window is still open at `now`. */
 export function liveCheckoutHold(now: Date) {
@@ -32,7 +32,7 @@ export function liveCheckoutHold(now: Date) {
         none: SUCCEEDED,
       },
     },
-  } satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 }
 
 /** The refusal for answering a booking whose buyer is still paying for it. */
@@ -65,8 +65,8 @@ type HoldCounters = {
   consultation: {
     count: (args: { where: Prisma.ConsultationWhereInput }) => Promise<number>;
   };
-  subscription: {
-    count: (args: { where: Prisma.SubscriptionWhereInput }) => Promise<number>;
+  mentorship: {
+    count: (args: { where: Prisma.MentorshipWhereInput }) => Promise<number>;
   };
 };
 
@@ -81,6 +81,6 @@ export async function assertNoLiveCheckoutHold(
   const live =
     kind === "consultation"
       ? await db.consultation.count({ where })
-      : await db.subscription.count({ where });
+      : await db.mentorship.count({ where });
   if (live > 0) throw checkoutInProgressError();
 }

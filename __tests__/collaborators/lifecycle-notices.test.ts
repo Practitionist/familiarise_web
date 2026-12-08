@@ -114,14 +114,14 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
     createManyAndReturn: jest.Mock;
   };
   notificationOutbox: { upsert: jest.Mock; createManyAndReturn: jest.Mock };
-  failedEmail: { create: jest.Mock; createManyAndReturn: jest.Mock };
+  emailOutbox: { create: jest.Mock; createManyAndReturn: jest.Mock };
   membership: { findFirst: jest.Mock; findMany: jest.Mock };
   appointmentParticipant: { findMany: jest.Mock };
   collaborator: { findMany: jest.Mock; updateManyAndReturn: jest.Mock };
 } = {
   $transaction: jest.fn(async (run: (db: unknown) => unknown) => run(tx)),
   webinarPlan: { findUnique: jest.fn(async () => plan) },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
       where.id === "cp-guest"
         ? { userId: "u-guest", user: { name: "Guest", erasedAt: null } }
@@ -145,7 +145,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
       q.data.map((d, i) => ({ id: `page-${i}`, ...d })),
     ),
   },
-  failedEmail: {
+  emailOutbox: {
     create: jest.fn(async () => ({ id: "fe" })),
     createManyAndReturn: jest.fn(async (q: { data: { recipient: string }[] }) =>
       q.data.map((d, i) => ({ id: `fe-${i}`, recipient: d.recipient })),
@@ -218,7 +218,7 @@ const bells = (): Created[] =>
   );
 const bellsTo = () => bells().map((b) => b.recipients);
 const emailsTo = () =>
-  tx.failedEmail.create.mock.calls.map(
+  tx.emailOutbox.create.mock.calls.map(
     ([q]) => (q as { data: { recipient: string } }).data.recipient,
   );
 const learnerBells = (): Created[] =>
@@ -226,7 +226,7 @@ const learnerBells = (): Created[] =>
     ([q]) => (q as { data: Created[] }).data,
   );
 const learnerEmailsTo = () =>
-  tx.failedEmail.createManyAndReturn.mock.calls.flatMap(([q]) =>
+  tx.emailOutbox.createManyAndReturn.mock.calls.flatMap(([q]) =>
     (q as { data: { recipient: string }[] }).data.map((d) => d.recipient),
   );
 const stage = (
@@ -427,7 +427,7 @@ describe("the seat holders' emails, once the change has committed", () => {
   };
   const addressOf = (id: string) => `${id}@example.com`;
   const rowsPerInsert = () =>
-    tx.failedEmail.createManyAndReturn.mock.calls.map(
+    tx.emailOutbox.createManyAndReturn.mock.calls.map(
       ([q]) => (q as { data: unknown[] }).data.length,
     );
 

@@ -64,7 +64,7 @@ async function aboutToStart() {
 
 const seatOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.findFirst({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
     select: { sessionsPurchased: true, holdStartedAt: true },
   });
 

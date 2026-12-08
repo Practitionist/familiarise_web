@@ -13,7 +13,7 @@ export async function checkConsultantVerification(
   status: ConsultantVerificationStatus;
   message?: string;
 }> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       verificationStatus: true,
@@ -66,7 +66,7 @@ export async function checkConsultantVerificationByUserId(
   consultantProfileId?: string;
   message?: string;
 }> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: {
       id: true,

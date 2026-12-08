@@ -55,7 +55,7 @@ const leave = (webinarId: string, userId: string) =>
   leaveAsShown({ kind: "webinar", eventId: webinarId, userId });
 
 const openSeatIntents = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.count({
+  prisma.streamRevocationOutbox.count({
     where: {
       kind: "SEAT_ACCESS_REVOKE",
       planId: appointmentId,
@@ -67,7 +67,7 @@ const openSeatIntents = (appointmentId: string, userId: string) =>
 const seatStatus = async (appointmentId: string, userId: string) =>
   (
     await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
+      where: { appointmentId, userId, role: "LEARNER" },
       select: { status: true },
     })
   ).status;

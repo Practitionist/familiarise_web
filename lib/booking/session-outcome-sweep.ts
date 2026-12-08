@@ -111,7 +111,7 @@ export const OUTCOME_SLOT_SELECT = {
   appointment: {
     select: {
       organizationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       consultationId: true,
       classId: true,
       webinarId: true,
@@ -375,7 +375,7 @@ async function writeSlotOutcomeTransaction(
           tx,
           {
             appointmentId: slot.appointmentId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             userId: { in: presentUserIds },
           },
           "ATTENDED",
@@ -647,13 +647,13 @@ async function buildSeatMissedRecordingBell(
   tx: Tx,
   args: {
     slot: BellSlot;
-    seat: { userId: string; user: { consulteeProfileId: string | null } };
+    seat: { userId: string; user: { learnerProfileId: string | null } };
     planTitle: string;
     zone?: string;
   },
 ): Promise<StagedTrigger | null> {
   const { slot, seat, planTitle, zone } = args;
-  const profileId = seat.user.consulteeProfileId;
+  const profileId = seat.user.learnerProfileId;
   const recordingUrl = profileId
     ? personalHref("consultee", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
@@ -689,10 +689,10 @@ async function stageMissedRecordingBells(
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
       participants: {
-        where: { role: "CONSULTEE", ...liveParticipant() },
+        where: { role: "LEARNER", ...liveParticipant() },
         select: {
           userId: true,
-          user: { select: { consulteeProfileId: true } },
+          user: { select: { learnerProfileId: true } },
         },
       },
     },
@@ -807,7 +807,7 @@ export async function escalateAgedNeedsHuman(
     where: {
       AND: [
         where,
-        { appointment: { subscription: { planEndsAt: { lte: now } } } },
+        { appointment: { mentorship: { planEndsAt: { lte: now } } } },
       ],
     },
   });

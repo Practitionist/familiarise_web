@@ -67,8 +67,8 @@ async function movingBooking(kind: "consultation" | "subscription") {
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -85,7 +85,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
     id: host.userId,
     role: "CONSULTANT",
     consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     name: "Host",
   };
   return booking;
@@ -121,7 +121,7 @@ describe.each([
 ] as const)("declining a %s being moved (%s door)", (kind, door) => {
   it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
     const booking = await movingBooking(kind);
-    const id = (booking.consultationId ?? booking.subscriptionId)!;
+    const id = (booking.consultationId ?? booking.mentorshipId)!;
 
     const res = await decline(kind, door, id);
     expect(res.status).toBe(409);
@@ -136,7 +136,7 @@ describe.each([
             })
           ).status
         : (
-            await prisma.subscription.findUniqueOrThrow({
+            await prisma.mentorship.findUniqueOrThrow({
               where: { id },
               select: { status: true },
             })
@@ -168,7 +168,7 @@ describe.each(["consultation", "subscription"] as const)(
   (kind) => {
     it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
       const booking = await movingBooking(kind);
-      const id = (booking.consultationId ?? booking.subscriptionId)!;
+      const id = (booking.consultationId ?? booking.mentorshipId)!;
       const base = `http://localhost/api/bookings/${kind}s/${id}`;
       const req = json(base, "PATCH", { status: "APPROVED" });
       const res =
@@ -233,7 +233,7 @@ describe("a stranded booking (released, no open proposal)", () => {
 });
 
 describe("a booking being moved is not a new request", () => {
-  async function released(by: "CONSULTEE" | "CONSULTANT") {
+  async function released(by: "LEARNER" | "CONSULTANT") {
     const host = await seedHost();
     // An expert's proposed times are checked against their published hours.
     await publishEveryHour(host);
@@ -252,11 +252,11 @@ describe("a booking being moved is not a new request", () => {
       },
     );
     sessionUser.current =
-      by === "CONSULTEE"
+      by === "LEARNER"
         ? {
             id: buyer.userId,
-            role: "CONSULTEE",
-            consulteeProfileId: buyer.consulteeProfileId,
+            role: "LEARNER",
+            learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: null,
             name: "Buyer",
           }
@@ -264,7 +264,7 @@ describe("a booking being moved is not a new request", () => {
             id: host.userId,
             role: "CONSULTANT",
             consultantProfileId: host.consultantProfileId,
-            consulteeProfileId: null,
+            learnerProfileId: null,
             name: "Host",
           };
     // The consultant names times (a proposal the client must accept); the
@@ -303,7 +303,7 @@ describe("a booking being moved is not a new request", () => {
   });
 
   it("the client's proposal is still the consultant's to answer", async () => {
-    const { host } = await released("CONSULTEE");
+    const { host } = await released("LEARNER");
     expect(
       await countRequestsToAnswer({
         consultantProfileId: host.consultantProfileId,
@@ -312,10 +312,10 @@ describe("a booking being moved is not a new request", () => {
   });
 
   it("neither request cap counts it", async () => {
-    const { host, buyer } = await released("CONSULTEE");
+    const { host, buyer } = await released("LEARNER");
     expect(await countOpenRequestsForCap(host.consultantProfileId)).toBe(0);
     expect(
-      await countActiveConsultationRequests(prisma, buyer.consulteeProfileId),
+      await countActiveConsultationRequests(prisma, buyer.learnerProfileId),
     ).toBe(0);
   });
 });

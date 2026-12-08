@@ -3,7 +3,7 @@ import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import prisma from "@/lib/prisma";
 
 const consultantProfileExists = cache(async (id: string) => {
-  const row = await prisma.consultantProfile.findUnique({
+  const row = await prisma.expertProfile.findUnique({
     where: { id },
     select: { id: true },
   });
@@ -11,7 +11,7 @@ const consultantProfileExists = cache(async (id: string) => {
 });
 
 const consulteeProfileExists = cache(async (id: string) => {
-  const row = await prisma.consulteeProfile.findUnique({
+  const row = await prisma.learnerProfile.findUnique({
     where: { id },
     select: { id: true },
   });
@@ -21,7 +21,7 @@ const consulteeProfileExists = cache(async (id: string) => {
 type Viewer = {
   role: string;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
 };
 
 /** False for a missing profile, or for someone else's unless the viewer is an operator. Owners and strangers cost no query. */
@@ -33,7 +33,7 @@ export async function viewerMayOpenProfile(
   const owned =
     kind === "consultant"
       ? viewer.consultantProfileId
-      : viewer.consulteeProfileId;
+      : viewer.learnerProfileId;
   if (owned === profileId) return true;
   if (!isOperatorRole(viewer.role)) return false;
   return kind === "consultant"

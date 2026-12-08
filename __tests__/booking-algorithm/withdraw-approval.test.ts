@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -81,14 +81,14 @@ const session: {
     id: string;
     role: string;
     consultantProfileId: string | null;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -145,7 +145,7 @@ beforeEach(() => {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
 });
@@ -181,7 +181,7 @@ describe("lapseApprovedRequest (B-1)", () => {
   });
 
   it("a won CAS carries the money predicate in the WHERE, then tombstones the open order and releases the holds", async () => {
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     const out = await lapseApprovedRequest(prisma, {
       kind: "subscription",
       id: "s-1",
@@ -189,13 +189,13 @@ describe("lapseApprovedRequest (B-1)", () => {
       actorUserId: "u-consultant",
     });
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    const where = db.subscription.updateMany.mock.calls[0][0].where;
+    const where = db.mentorship.updateMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
     expect(JSON.stringify(where)).toContain('"paymentStatus":"SUCCEEDED"');
     // A deliberate withdrawal is CANCELLED on the REQUEST row. The Payment
     // tombstone below is still EXPIRED — an order a party let go of, whatever
     // the request is now called.
-    expect(db.subscription.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
       "CANCELLED",
     );
     expect(db.payment.findMany).toHaveBeenCalledWith(
@@ -259,9 +259,9 @@ describe("POST …/withdraw-approval (B-2)", () => {
   it("the consultee cannot withdraw the consultant's approval → 403, no writes", async () => {
     session.user = {
       id: "u-buyer",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
-      consulteeProfileId: "cee-1",
+      learnerProfileId: "cee-1",
     };
     db.consultation.findUnique.mockResolvedValue(
       consultationRow("APPROVED_PENDING_PAYMENT"),

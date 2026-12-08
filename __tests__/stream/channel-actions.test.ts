@@ -520,7 +520,7 @@ describe("Channel Actions", () => {
 
     it("should reject a non-privileged caller who is not the creator", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "random-user", role: "CONSULTEE" },
+        user: { id: "random-user", role: "LEARNER" },
       });
       // mockReset flushes unconsumed query Onces leaked from earlier tests
       // (clearAllMocks doesn't), which would otherwise shift this value
@@ -783,9 +783,9 @@ describe("Entity Channel Creation", () => {
 
   describe("createSubscriptionChannel", () => {
     it("should create messaging channel for subscription", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: "subscriber-1" } },
@@ -815,7 +815,7 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when subscription not found", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce(null);
 
       const { createSubscriptionChannel } =
         await import("../../actions/stream/chat/channel.action");
@@ -826,9 +826,9 @@ describe("Entity Channel Creation", () => {
     });
 
     it("should throw error when participants missing", async () => {
-      mockPrisma.subscription.findUnique.mockResolvedValueOnce({
+      mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: null } },

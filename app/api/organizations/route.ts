@@ -177,7 +177,7 @@ export async function POST(req: NextRequest) {
   const body = parsed.data;
   const onboarding = body.onboarding;
 
-  // Only UserRole.ORG_WORKSPACE (or a platform ADMIN seeding fixtures) creates
+  // Only PlatformRole.ORG_WORKSPACE (or a platform ADMIN seeding fixtures) creates
   // organizations. A not-yet-onboarded account becomes ORG_WORKSPACE only by
   // sending `onboarding`, committed atomically below; consultants and
   // consultees join orgs by invitation.
@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
   const firstTimeOwner =
     onboarding !== undefined &&
     auth.session.user.onboardingCompleted !== true &&
-    (creatorRole === "CONSULTEE" || creatorRole === "ORG_WORKSPACE");
+    (creatorRole === "LEARNER" || creatorRole === "ORG_WORKSPACE");
   if (
     !firstTimeOwner &&
     creatorRole !== "ORG_WORKSPACE" &&

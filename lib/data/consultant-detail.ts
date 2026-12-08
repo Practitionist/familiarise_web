@@ -26,7 +26,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   // error from `tdsRate: Decimal?` (added by the enterprise compliance
   // scaffolds). Add new fields here only if the public profile actually
   // renders them. Surfaced during May 2026 enterprise readiness audit.
-  const consultant = await prisma.consultantProfile.findUnique({
+  const consultant = await prisma.expertProfile.findUnique({
     relationLoadStrategy: "join",
     where: {
       id: consultantId,
@@ -115,11 +115,11 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
         where: oneOnOnePlanDiscoverableWhere(),
         orderBy: [{ durationInHours: "asc" }, { id: "asc" }],
       },
-      subscriptionPlans: {
+      mentorshipPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
         orderBy: [{ durationInMonths: "asc" }, { id: "asc" }],
         include: {
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" as const },
           },
         },
@@ -187,7 +187,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
 
 export const getConsultantReviews = cache(
   async (consultantProfileId: string) => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
       relationLoadStrategy: "join",
       // #693 — moderation-removed reviews stay hidden from the public page
       where: { consultantProfileId, deletedAt: null },
@@ -195,7 +195,7 @@ export const getConsultantReviews = cache(
       // #1300 — the ALLOWLIST, not a bare `include`. `sanitisePublicReviews` only
       // strips the anonymous reviewer and a removed reply; swapping the sanitiser
       // while leaving the projection wide still shipped `removedBy`,
-      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole ConsulteeProfile
+      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole LearnerProfile
       // row into this page's client props.
       select: publicReviewSelect,
       // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.
@@ -215,7 +215,7 @@ export const getConsultantReviews = cache(
  */
 export const getConsultantReviewTracks = cache(
   async (consultantProfileId: string): Promise<TReviewTrackPresence> => {
-    const rows = await prisma.consultantReview.groupBy({
+    const rows = await prisma.expertReview.groupBy({
       by: ["track"],
       where: { consultantProfileId, deletedAt: null, track: { not: null } },
     });

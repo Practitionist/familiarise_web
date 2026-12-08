@@ -48,7 +48,7 @@ export interface RestorableRequest {
   releasedOccurrenceIds: string[];
   appointment: {
     consultationId: string | null;
-    subscriptionId: string | null;
+    mentorshipId: string | null;
   } | null;
 }
 
@@ -189,9 +189,9 @@ export async function settleParentAfterReschedule(
   // parent actually sits in PENDING — i.e., this proposal was a whole-booking
   // flip; partial proposals left the parent APPROVED and must not be touched
   // (#448). The CAS keeps the concurrent-answer race modelled.
-  const subscriptionId = request.appointment?.subscriptionId;
+  const subscriptionId = request.appointment?.mentorshipId;
   if (subscriptionId) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: { status: true },
     });
@@ -356,9 +356,9 @@ export async function parkParentForUnrestoredEnding(
         where: { id: request.appointment.consultationId },
         select: { status: true },
       })
-    : request.appointment?.subscriptionId
-      ? await tx.subscription.findUnique({
-          where: { id: request.appointment.subscriptionId },
+    : request.appointment?.mentorshipId
+      ? await tx.mentorship.findUnique({
+          where: { id: request.appointment.mentorshipId },
           select: { status: true },
         })
       : null;

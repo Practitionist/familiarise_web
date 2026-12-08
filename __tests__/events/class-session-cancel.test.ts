@@ -125,7 +125,7 @@ jest.mock("../../lib/prisma", () => {
       // The attendee's own calendar is free at the make-up time.
       findFirst: async () => null,
     },
-    consultantProfile: { findMany: async () => [] },
+    expertProfile: { findMany: async () => [] },
     collaborator: {
       // Answers the recipients read only; the batch and calendar reads see no co-host.
       findMany: async (args: {
@@ -143,7 +143,7 @@ jest.mock("../../lib/prisma", () => {
     appointmentParticipant: { findMany: async () => [{ userId: "u-1" }] },
     systemEvent: { findFirst: async () => db.flagged },
     user: { findMany: async () => [] },
-    failedEmail: { create: async () => ({ id: "fe-1" }) },
+    emailOutbox: { create: async () => ({ id: "fe-1" }) },
   };
   return {
     __esModule: true,
@@ -158,7 +158,7 @@ jest.mock("../../lib/prisma", () => {
       },
       collaborator: { findMany: async () => [] },
       user: { findMany: async () => [] },
-      failedEmail: { create: async () => ({ id: "fe-1" }) },
+      emailOutbox: { create: async () => ({ id: "fe-1" }) },
     },
   };
 });

@@ -13,7 +13,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
     membership: { findMany: jest.fn() },
   },
@@ -127,7 +127,7 @@ function subscription(
     sessionsTotal: 24,
     sessionsRefunded: 0,
     planEndsAt: null,
-    subscriptionPlan,
+    mentorshipPlan: subscriptionPlan,
     requestedBy: learner(`ce-${id}`),
     appointment,
   };
@@ -171,8 +171,8 @@ function trial(
     notes: null,
     requestedAt,
     paymentDueAt,
-    consulteeProfile: learner(`ce-${id}`),
-    subscriptionPlan: {
+    learnerProfile: learner(`ce-${id}`),
+    mentorshipPlan: {
       id: "plan-s",
       title: "Weekly coaching",
       trialDurationMinutes: 30,
@@ -186,7 +186,7 @@ function trial(
 
 /** Serves `rows` for one model, in request-age order like the SQL. */
 function only(
-  model: "consultation" | "subscription" | "trial",
+  model: "consultation" | "mentorship" | "trial",
   rows: { status: string; requestedAt: Date }[],
 ) {
   const byAge = [...rows].sort(
@@ -219,7 +219,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
   it("a newer request whose requested start is sooner comes before an older one", async () => {
     // Older: asked 10 days ago for a session in 10 days. Newer: asked
     // yesterday for a session in 2 days.
-    only("subscription", [
+    only("mentorship", [
       subscription(
         "s-old",
         "PENDING",

@@ -24,14 +24,14 @@ export async function GET(request: NextRequest) {
 
   const type = searchParams.get("type")?.toUpperCase();
   const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   const userId = searchParams.get("userId");
 
   // Get specific event IDs for filtering
   const webinarId = searchParams.get("webinarId");
   const classId = searchParams.get("classId");
   const consultationId = searchParams.get("consultationId");
-  const subscriptionId = searchParams.get("subscriptionId");
+  const subscriptionId = searchParams.get("mentorshipId");
 
   // Get status for each appointment type
   const consultationStatus = searchParams
@@ -50,15 +50,20 @@ export async function GET(request: NextRequest) {
     const hasOwnFilter =
       (consultantProfileId &&
         consultantProfileId === session.user.consultantProfileId) ||
-      (consulteeProfileId &&
-        consulteeProfileId === session.user.consulteeProfileId) ||
+      (learnerProfileId &&
+        learnerProfileId === session.user.learnerProfileId) ||
       (userId && userId === session.user.id);
     const allowed =
       hasOwnFilter ||
       (await canReadEventSlots({
         userId: session.user.id,
-        filter: { consultantProfileId, consulteeProfileId },
-        eventIds: { webinarId, classId, consultationId, subscriptionId },
+        filter: { consultantProfileId, learnerProfileId },
+        eventIds: {
+          webinarId,
+          classId,
+          consultationId,
+          mentorshipId: subscriptionId,
+        },
       }));
     if (!allowed) {
       return NextResponse.json(
@@ -168,7 +173,7 @@ export async function GET(request: NextRequest) {
     const { rows, nextCursor } = await readConsultantAppointmentsPage({
       type: type as AppointmentsType | undefined,
       consultantProfileId,
-      consulteeProfileId,
+      learnerProfileId,
       userId,
       statuses: {
         consultation: consultationStatus || undefined,
@@ -182,7 +187,7 @@ export async function GET(request: NextRequest) {
         webinarId,
         classId,
         consultationId,
-        subscriptionId,
+        mentorshipId: subscriptionId,
       },
       // #674 defect 13 / B2B gap 9 — the Scope goes down whole. The
       // hand-rolled projection this replaces tested only `kind === "org"`, so

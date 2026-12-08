@@ -38,7 +38,7 @@ Do not add per-job cleanup route files, parallel implementations or new `GITHUB_
 
 ### The maintenance gate
 
-The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron.ts` before invoking the core. The phase is read from Upstash Redis with a short cache.
+The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron.ts` before invoking the core. The Postgres window decides the phase on each 15-second refresh, read alongside its Upstash Redis mirror, which the gate rewrites when it disagrees.
 
 | Phase      | Effect on scheduled work                                               |
 | ---------- | ---------------------------------------------------------------------- |
@@ -46,7 +46,7 @@ The cleanup route calls `assertNotInMaintenance(job)` from `lib/maintenance-cron
 | `DEGRADED` | Names in `FINANCIAL_JOB_NAMES` (`lib/cron/financial-jobs.ts`) are held |
 | `OFFLINE`  | All jobs passing through this gate are held                            |
 
-A hold raises `MaintenanceActiveError`; the route returns `503` with the phase, and the ticker records a hold. An absent or unreadable Redis phase falls back to the Postgres `MaintenanceWindow` (`readMaintenancePhase` through `getMaintenanceState`); only when Postgres cannot answer either is guarded work refused with an operational `503`, an availability failure, not evidence of planned maintenance. Neither a cached phase nor a later maintenance change cancels work already in flight.
+A hold raises `MaintenanceActiveError`; the route returns `503` with the phase, and the ticker records a hold. The gate reads the Postgres `MaintenanceWindow` (`readMaintenancePhase` through `getMaintenanceState`) together with its Redis mirror on each 15-second refresh; the window decides, and a mirror that disagrees is rewritten. Only when neither can be read is guarded work refused with an operational `503`, an availability failure, not evidence of planned maintenance. Neither a cached phase nor a later maintenance change cancels work already in flight.
 
 ## Response codes
 
@@ -264,7 +264,7 @@ Issue 2157 (infrastructure and maintenance audit) and its sub-issues carry the r
 
 **An hourly GitHub Actions backstop for the booking sweeps.** The sub-hourly sweeps' duplicate Actions twins were removed once their handlers learned to loop within a time budget. Comments in the registry still refer to the old twin.
 
-**A generic `OutboundWebhook` polling daemon.** Replaced by `OutboundWebhookDelivery` rows drained by a single registered job.
+**A generic `OutboundWebhook` polling daemon.** Replaced by `WebhookOutbox` rows drained by a single registered job.
 
 **A keep-warm Netlify function.** Deleted once disabling Next.js entry preloading removed the cold-start stall it existed to fight. A test asserts the file stays absent.
 

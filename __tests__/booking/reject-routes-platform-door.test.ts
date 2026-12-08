@@ -30,7 +30,7 @@ const requestRow = () => ({
     user: { id: "u-learner", name: "Priya", email: "p@x.test", image: null },
   },
   consultationPlan: party,
-  subscriptionPlan: party,
+  mentorshipPlan: party,
 });
 
 jest.mock("../../lib/prisma", () => ({
@@ -40,7 +40,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => requestRow()),
       findUniqueOrThrow: jest.fn(async () => requestRow()),
     },
-    subscription: { findUnique: jest.fn(async () => requestRow()) },
+    mentorship: { findUnique: jest.fn(async () => requestRow()) },
     $transaction: (...a: unknown[]) => mockTransaction(...(a as [])),
   },
 }));
@@ -107,7 +107,7 @@ const operator = (role: string, consultantProfileId: string | null = null) => ({
   id: "u-ops",
   role,
   consultantProfileId,
-  consulteeProfileId: null,
+  learnerProfileId: null,
 });
 
 beforeEach(() => jest.clearAllMocks());

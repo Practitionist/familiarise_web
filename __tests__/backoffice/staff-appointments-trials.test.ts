@@ -56,7 +56,7 @@ const base = {
   rescheduleRequests: [],
   _count: { participants: 0, occurrences: 0 },
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };
@@ -72,14 +72,14 @@ const pricedTrial = {
   trial: {
     status: "AWAITING_PAYMENT",
     agreedPricePaise: 17_800,
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Guitar basics",
       trialPricePaise: 0,
       trialDurationMinutes: 30,
       consultantProfile: { userId: "u-expert" },
     },
     consultantProfile: { userId: "u-host" },
-    consulteeProfile: { userId: "u-learner" },
+    learnerProfile: { userId: "u-learner" },
   },
 };
 
@@ -145,13 +145,13 @@ it("searches a trial's plan, expert and learner", async () => {
     expect.arrayContaining([
       {
         trial: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: { contains: "ravi", mode: "insensitive" },
           },
         },
       },
       { trial: { consultantProfile: { user: people } } },
-      { trial: { consulteeProfile: { user: people } } },
+      { trial: { learnerProfile: { user: people } } },
     ]),
   );
   // The plan's author is not the trial's expert.

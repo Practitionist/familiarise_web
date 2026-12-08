@@ -10,7 +10,7 @@ import {
 
 interface ProfilePair {
   consultantProfileId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 interface Direction {
@@ -64,11 +64,11 @@ export async function canDirectMessage(
   const [a, b] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userIdA },
-      select: { consultantProfileId: true, consulteeProfileId: true },
+      select: { consultantProfileId: true, learnerProfileId: true },
     }),
     prisma.user.findUnique({
       where: { id: userIdB },
-      select: { consultantProfileId: true, consulteeProfileId: true },
+      select: { consultantProfileId: true, learnerProfileId: true },
     }),
   ]);
 
@@ -118,17 +118,17 @@ function fetchDirectBookings(directions: Direction[]) {
         appointment: { select: { organizationId: true } },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
         OR: directions.map((d) => ({
-          subscriptionPlan: { consultantProfileId: d.consultantProfileId },
+          mentorshipPlan: { consultantProfileId: d.consultantProfileId },
           requestedById: d.requestedById,
         })),
       },
       select: {
-        subscriptionPlan: { select: { organizationId: true } },
+        mentorshipPlan: { select: { organizationId: true } },
         appointment: { select: { organizationId: true } },
       },
     }),
@@ -144,7 +144,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
     participants: {
       some: {
         ...liveParticipant(participantUserId),
-        role: "CONSULTEE" as const,
+        role: "LEARNER" as const,
       },
     },
   });
@@ -191,11 +191,11 @@ export async function pairBookingContexts(
   const [a, b] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userIdA },
-      select: { consultantProfileId: true, consulteeProfileId: true },
+      select: { consultantProfileId: true, learnerProfileId: true },
     }),
     prisma.user.findUnique({
       where: { id: userIdB },
-      select: { consultantProfileId: true, consulteeProfileId: true },
+      select: { consultantProfileId: true, learnerProfileId: true },
     }),
   ]);
   if (!a || !b) return empty;
@@ -293,10 +293,10 @@ export type ContextAppointmentRow = {
       consultantProfile?: { userId: string } | null;
     } | null;
   } | null;
-  subscription?: {
+  mentorship?: {
     status: string;
     requestedBy?: { userId: string } | null;
-    subscriptionPlan?: {
+    mentorshipPlan?: {
       title: string;
       consultantProfile?: { userId: string } | null;
     } | null;
@@ -430,13 +430,13 @@ export function resolveVerifiedBookingContextTitle(
       counterpartyUserId,
     );
   }
-  if (appt.subscription) {
+  if (appt.mentorship) {
     return resolveDirectBookingTitle(
-      appt.subscription.status,
-      appt.subscription.subscriptionPlan?.title,
+      appt.mentorship.status,
+      appt.mentorship.mentorshipPlan?.title,
       "Subscription",
-      appt.subscription.subscriptionPlan?.consultantProfile?.userId,
-      appt.subscription.requestedBy?.userId,
+      appt.mentorship.mentorshipPlan?.consultantProfile?.userId,
+      appt.mentorship.requestedBy?.userId,
       userId,
       counterpartyUserId,
     );
@@ -444,7 +444,7 @@ export function resolveVerifiedBookingContextTitle(
 
   const learnerIds = new Set(
     (appt.participants ?? [])
-      .filter((p) => !p.role || p.role === "CONSULTEE")
+      .filter((p) => !p.role || p.role === "LEARNER")
       .map((p) => p.userId),
   );
 
@@ -479,16 +479,16 @@ export function resolveVerifiedBookingContextTitle(
 
 function buildDirections(a: ProfilePair, b: ProfilePair): Direction[] {
   const directions: Direction[] = [];
-  if (a.consultantProfileId && b.consulteeProfileId) {
+  if (a.consultantProfileId && b.learnerProfileId) {
     directions.push({
       consultantProfileId: a.consultantProfileId,
-      requestedById: b.consulteeProfileId,
+      requestedById: b.learnerProfileId,
     });
   }
-  if (b.consultantProfileId && a.consulteeProfileId) {
+  if (b.consultantProfileId && a.learnerProfileId) {
     directions.push({
       consultantProfileId: b.consultantProfileId,
-      requestedById: a.consulteeProfileId,
+      requestedById: a.learnerProfileId,
     });
   }
   return directions;
@@ -545,12 +545,12 @@ async function hasSubscriptionLink(
   const directions = buildDirections(a, b);
   if (directions.length === 0) return false;
 
-  const found = await prisma.subscription.findFirst({
+  const found = await prisma.mentorship.findFirst({
     where: {
       status: dmEligibleStatusFilter(),
       ...excludeNonDmDirectBooking(),
       OR: directions.map((d) => ({
-        subscriptionPlan: { consultantProfileId: d.consultantProfileId },
+        mentorshipPlan: { consultantProfileId: d.consultantProfileId },
         requestedById: d.requestedById,
       })),
     },
@@ -579,7 +579,7 @@ async function hasWebinarLink(
           participants: {
             some: {
               ...liveParticipant(d.participantUserId),
-              role: "CONSULTEE",
+              role: "LEARNER",
             },
           },
         },
@@ -610,7 +610,7 @@ async function hasClassLink(
           participants: {
             some: {
               ...liveParticipant(d.participantUserId),
-              role: "CONSULTEE",
+              role: "LEARNER",
             },
           },
         },

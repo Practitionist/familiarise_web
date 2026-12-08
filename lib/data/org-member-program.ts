@@ -32,9 +32,9 @@ export async function getMyProgramData(params: {
   orgId: string;
   membershipId: string;
   userId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }) {
-  const { orgId, membershipId, userId, consulteeProfileId } = params;
+  const { orgId, membershipId, userId, learnerProfileId } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -101,11 +101,11 @@ export async function getMyProgramData(params: {
       organizationId: orgId,
       occurrences: { some: { endsAt: { gte: now } } },
       OR: [
-        ...(consulteeProfileId
+        ...(learnerProfileId
           ? [
-              { consultation: { requestedById: consulteeProfileId } },
-              { subscription: { requestedById: consulteeProfileId } },
-              { trial: { consulteeProfileId } },
+              { consultation: { requestedById: learnerProfileId } },
+              { mentorship: { requestedById: learnerProfileId } },
+              { trial: { learnerProfileId } },
             ]
           : []),
         {
@@ -130,8 +130,8 @@ export async function getMyProgramData(params: {
           consultationPlan: { select: { title: true } },
         },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -146,7 +146,7 @@ export async function getMyProgramData(params: {
       const slot = a.occurrences[0];
       const title =
         a.consultation?.consultationPlan?.title ??
-        a.subscription?.subscriptionPlan?.title ??
+        a.mentorship?.mentorshipPlan?.title ??
         a.webinar?.webinarPlan?.title ??
         a.class?.classPlan?.title ??
         a.appointmentType;

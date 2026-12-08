@@ -158,11 +158,11 @@ const subscriptionEndSelect = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   cancelledAt: true,
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type SubscriptionEnd = Prisma.SubscriptionGetPayload<{
+type SubscriptionEnd = Prisma.MentorshipGetPayload<{
   select: typeof subscriptionEndSelect;
 }>;
 
@@ -183,8 +183,8 @@ async function subscriptionChainEnd(
   for (let hop = 0; hop < 60; hop++) {
     if (Date.now() >= deadline)
       throw new Error("Retention resolution time budget exhausted");
-    const next = await db.subscription.findUnique({
-      where: { renewedFromSubscriptionId: current.id },
+    const next = await db.mentorship.findUnique({
+      where: { renewedFromMentorshipId: current.id },
       select: subscriptionEndSelect,
     });
     if (!next) return endOf(current);
@@ -217,7 +217,7 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              subscription: { select: subscriptionEndSelect },
+              mentorship: { select: subscriptionEndSelect },
               trial: { select: { id: true } },
               occurrences: {
                 where: liveOccurrenceWhere,
@@ -267,11 +267,11 @@ async function resolveSession(
       lastSessionEndsAt: appointment.occurrences[0]?.endsAt ?? sessionEndedAt,
     };
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return {
       kind: "SUBSCRIPTION",
       subscriptionEndsAt: await cachedChainEnd(
-        appointment.subscription,
+        appointment.mentorship,
         chainEnds,
         deadline,
         db,

@@ -63,7 +63,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
 | `trialDurationMinutes`                                   | 30 or 60      | Trial session length                                                |
 | `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
-| `subscriptionContents[]`                                 | Array         | Session-by-session curriculum (title, description, order)           |
+| `mentorshipContents[]`                                   | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
 | `learningOutcomes[]`                                     | Array         | What the consultee will learn                                       |
 | `language`, `level`, `prerequisites`, `materialProvided` | Strings       | Metadata                                                            |
@@ -81,10 +81,10 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 
 ### 2b. Class Plan
 
-**UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForClass.tsx`
-**Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/events/class-service.ts`
-**API:** `POST /api/plans/classes` (`app/api/plans/classes/route.ts`)
-**Schema validation:** `ClassPlanBodySchema` in `schemas/plans.ts`
+**UI Component:** the offering editor's class adapter (`OFFERING_ADAPTERS` in `components/offerings/editor/adapters.ts`)
+**Service:** `ClassService` in `components/planner/services/events/class-service.ts`
+**API:** `POST /api/bookings/classes/crud-with-plan` (`app/api/bookings/classes/crud-with-plan/route.ts`), which creates the plan and its first class together. `/api/plans/classes` only lists plans (`GET`); it has no create handler.
+**Schema validation:** `PostClassWithPlanBodySchema`, built on `ClassPlanBodySchema` in `schemas/plans.ts`
 
 **Additional class-specific fields:**
 

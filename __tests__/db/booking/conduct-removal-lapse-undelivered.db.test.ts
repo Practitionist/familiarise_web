@@ -127,14 +127,14 @@ async function seatOn(
     data: {
       appointmentId: event.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: seat.sessions,
       createdAt: seat.boughtAt,
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: event.host.consultantProfileId,
       paymentId: payment.id,

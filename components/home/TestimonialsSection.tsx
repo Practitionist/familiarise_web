@@ -30,16 +30,16 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border border-zinc-700">
             <AvatarImage
-              src={review.consulteeProfile?.user?.image ?? ""}
-              alt={review.consulteeProfile?.user?.name || "Consultee"}
+              src={review.learnerProfile?.user?.image ?? ""}
+              alt={review.learnerProfile?.user?.name || "Consultee"}
             />
             <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
-              {review.consulteeProfile?.user?.name?.charAt(0) ?? "U"}
+              {review.learnerProfile?.user?.name?.charAt(0) ?? "U"}
             </AvatarFallback>
           </Avatar>
           <div>
             <p className="font-medium text-white text-sm">
-              {review.consulteeProfile?.user?.name || "Anonymous"}
+              {review.learnerProfile?.user?.name || "Anonymous"}
             </p>
             <p className="text-xs text-zinc-400">
               Session with {review.consultantProfile?.user?.name}

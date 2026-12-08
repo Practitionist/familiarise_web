@@ -64,8 +64,8 @@ export async function canManagePlanImage(
       );
     case "subscription-plans":
       return (
-        (await prisma.subscriptionPlan.findUnique(ownerSelect))
-          ?.consultantProfile?.userId === userId
+        (await prisma.mentorshipPlan.findUnique(ownerSelect))?.consultantProfile
+          ?.userId === userId
       );
     case "digital-products": {
       const product = await prisma.digitalProduct.findUnique({
@@ -135,7 +135,7 @@ export async function authorizeImageSubject(
       return { ok: true, owner: { target: subject.target, userId } };
     case "CONSULTANT_COVER": {
       const { consultantProfileId } = subject;
-      const owned = await prisma.consultantProfile.findFirst({
+      const owned = await prisma.expertProfile.findFirst({
         where: { id: consultantProfileId, userId, deletedAt: null },
         select: { id: true },
       });

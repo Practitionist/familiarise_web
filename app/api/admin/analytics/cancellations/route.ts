@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     });
 
     // Get cancelled subscriptions with reasons
-    const cancelledSubscriptions = await prisma.subscription.findMany({
+    const cancelledSubscriptions = await prisma.mentorship.findMany({
       where: {
         status: "CANCELLED",
         cancelledAt: {
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
         cancelledAt: true,
         cancelledBy: true,
         createdAt: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             pricePaise: true,
             priceCurrency: true,
@@ -90,8 +90,8 @@ export async function GET(req: NextRequest) {
       ...cancelledSubscriptions.map((s) => ({
         ...s,
         type: "SUBSCRIPTION" as const,
-        pricePaise: s.subscriptionPlan.pricePaise,
-        currency: s.subscriptionPlan.priceCurrency,
+        pricePaise: s.mentorshipPlan.pricePaise,
+        currency: s.mentorshipPlan.priceCurrency,
       })),
     ];
 
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
           },
         },
       }),
-      prisma.subscription.count({
+      prisma.mentorship.count({
         where: {
           createdAt: {
             gte: startDate,

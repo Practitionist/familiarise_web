@@ -65,7 +65,7 @@ const reportRow = (latestAction: unknown) => ({
     name: "Target",
     email: "t@x.com",
     image: null,
-    role: "CONSULTEE",
+    role: "LEARNER",
     banned: true,
     banExpires: null,
   },

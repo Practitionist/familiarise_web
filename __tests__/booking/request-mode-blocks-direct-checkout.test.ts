@@ -54,7 +54,7 @@ function stage(bookingMode: "REQUEST" | "INSTANT", price?: number, extra = {}) {
   resetDouble({
     "user.findUnique": () => buyerRow(),
     "consultationPlan.findUnique": () => plan,
-    "subscriptionPlan.findUnique": () => plan,
+    "mentorshipPlan.findUnique": () => plan,
     "webinar.findUnique": () => ({ ...event, webinarPlan: plan }),
     "class.findUnique": () => ({ ...event, classPlan: plan }),
     ...extra,
@@ -139,7 +139,7 @@ describe.each([
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: plan.consultantProfile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),
@@ -200,7 +200,7 @@ describe("a 1:1 checkout that meets a held time in the database", () => {
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: plan.consultantProfile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),

@@ -61,7 +61,7 @@ const webhookTx = {
     update: jest.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 2 }),
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),
@@ -237,7 +237,7 @@ function primePhase1() {
       id: CONSULTEE_USER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
@@ -254,7 +254,7 @@ function primePhase1() {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],
@@ -269,7 +269,7 @@ function primePhase1() {
         consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   });

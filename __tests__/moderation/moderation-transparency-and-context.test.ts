@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get user() {
@@ -151,7 +151,7 @@ jest.mock("../../lib/api/appointment-access", () => ({
 }));
 
 jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("CONSULTEE"),
+  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
   heldOccurrence: jest.fn().mockReturnValue({}),
 }));
 
@@ -227,7 +227,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
+        learnerProfile: { userId: authorUserId },
         consultantProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
@@ -254,7 +254,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
+        learnerProfile: { userId: authorUserId },
         consultantProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });

@@ -121,7 +121,7 @@ import {
 
 /** One published hour at 09:00 UTC on each of `days`. */
 async function publishMornings(host: SeededHost, days: number[]) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
@@ -169,7 +169,7 @@ async function paymentsOf(userId: string): Promise<number> {
 
 async function placedStarts(subscriptionId: string): Promise<number[]> {
   const rows = await prisma.appointmentOccurrence.findMany({
-    where: { appointment: { subscriptionId }, deletedAt: null },
+    where: { appointment: { mentorshipId: subscriptionId }, deletedAt: null },
     select: { startsAt: true },
     orderBy: { startsAt: "asc" },
   });
@@ -193,7 +193,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     guardGate.current = paused;
     const allocating = allocate({
       eventType: "subscription",
-      eventId: sub.subscriptionId,
+      eventId: sub.mentorshipId,
       mode: "auto",
     });
     await Promise.race([
@@ -226,7 +226,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     const allocation = await allocating;
 
     expect(allocation).toMatchObject({ success: true });
-    expect(await placedStarts(sub.subscriptionId)).toEqual([
+    expect(await placedStarts(sub.mentorshipId)).toEqual([
       futureAt(3, 9).getTime(),
       futureAt(5, 9).getTime(),
     ]);
@@ -267,7 +267,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
 
     const allocation = await allocate({
       eventType: "subscription",
-      eventId: sub.subscriptionId,
+      eventId: sub.mentorshipId,
       mode: "auto",
     });
     g1.open();
@@ -276,7 +276,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
 
     // Re-searched past the held mornings, inside one search budget.
     expect(allocation).toMatchObject({ success: true });
-    expect(await placedStarts(sub.subscriptionId)).toEqual([
+    expect(await placedStarts(sub.mentorshipId)).toEqual([
       futureAt(5, 9).getTime(),
       futureAt(6, 9).getTime(),
     ]);
@@ -309,7 +309,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     searchGate.current = paused;
     const allocating = allocate({
       eventType: "subscription",
-      eventId: sub.subscriptionId,
+      eventId: sub.mentorshipId,
       mode: "auto",
     });
     await Promise.race([
@@ -331,7 +331,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
       errorCode: "VALIDATION_ERROR",
       httpStatus: 400,
     });
-    expect(await placedStarts(sub.subscriptionId)).toEqual([]);
+    expect(await placedStarts(sub.mentorshipId)).toEqual([]);
     expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
   }, 45_000);
 
@@ -347,7 +347,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     batchGate.current = paused;
     const allocating = allocate({
       eventType: "subscription",
-      eventId: sub.subscriptionId,
+      eventId: sub.mentorshipId,
       mode: "auto",
     });
     await Promise.race([
@@ -368,7 +368,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
       errorCode: "SLOT_TAKEN",
       httpStatus: 409,
     });
-    expect(await placedStarts(sub.subscriptionId)).toEqual([]);
+    expect(await placedStarts(sub.mentorshipId)).toEqual([]);
     expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
   }, 45_000);
 });

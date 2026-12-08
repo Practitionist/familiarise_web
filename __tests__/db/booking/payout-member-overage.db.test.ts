@@ -72,7 +72,7 @@ jest.mock("../../../lib/redis", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/feature-flags", () => ({
   ...jest.requireActual("../../../lib/feature-flags"),
@@ -313,7 +313,7 @@ describe("the consultant rail", () => {
       select: { id: true },
     });
     const overage = await seedParentWithFailedOverage(buyer.userId);
-    const earning = await prisma.consultantEarnings.create({
+    const earning = await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: overage.parentId,
@@ -327,12 +327,12 @@ describe("the consultant rail", () => {
     });
     const run = await createPayoutBatch([host.consultantProfileId]);
     expect(run).toMatchObject({ minted: 1, failed: 0 });
-    const payout = await prisma.consultantPayout.findFirstOrThrow({
+    const payout = await prisma.expertPayout.findFirstOrThrow({
       where: { consultantProfileId: host.consultantProfileId },
       select: { id: true, amount: true },
     });
     expect(payout.amount).toBe(SHARE);
-    await prisma.consultantPayout.update({
+    await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { status: "APPROVED", approvedBy: "admin_dbtier" },
       select: { id: true },
@@ -341,13 +341,13 @@ describe("the consultant rail", () => {
     return { buyer, overage, payoutId: payout.id, earningId: earning.id };
   }
   const payoutOf = (id: string) =>
-    prisma.consultantPayout.findUniqueOrThrow({
+    prisma.expertPayout.findUniqueOrThrow({
       where: { id },
       select: { status: true, netAmount: true, providerPayoutId: true },
     });
   const linked = async (earningId: string, payoutId: string) =>
     expect(
-      await prisma.consultantEarnings.findUniqueOrThrow({
+      await prisma.expertEarnings.findUniqueOrThrow({
         where: { id: earningId },
         select: { status: true, payoutId: true },
       }),
@@ -416,7 +416,7 @@ describe("the consultant rail", () => {
     expect(mockAfterGate).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
     expect(
-      await prisma.consultantPayout.findUniqueOrThrow({
+      await prisma.expertPayout.findUniqueOrThrow({
         where: { id: s.payoutId },
         select: {
           status: true,
@@ -458,7 +458,7 @@ describe("the consultant rail", () => {
 
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(
-      await prisma.consultantPayout.findUniqueOrThrow({
+      await prisma.expertPayout.findUniqueOrThrow({
         where: { id: s.payoutId },
         select: { status: true, providerPayoutId: true, retryCount: true },
       }),

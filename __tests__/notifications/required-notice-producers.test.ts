@@ -151,7 +151,7 @@ it.each([
           requestedBy: party("c"),
           consultationPlan: { title: "Plan", consultantProfile: party("e") },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
       },
     });
@@ -177,7 +177,7 @@ it("a completed trial: the learner's bell and email open the plan, the expert ge
     consultantName: "Asha",
     consulteeName: "Ravi",
     planTitle: "Coaching",
-    subscriptionPlanId: "plan-1",
+    mentorshipPlanId: "plan-1",
     dashboardUrl: "/dashboard/go/auto/appointments",
   });
 
@@ -232,7 +232,7 @@ it("a staging failure is logged as a scrubbed summary, never the error object", 
     consultantName: "Asha",
     consulteeName: "Ravi",
     planTitle: "Coaching",
-    subscriptionPlanId: "plan-1",
+    mentorshipPlanId: "plan-1",
     dashboardUrl: "/d",
   });
 

@@ -497,7 +497,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
           prisma.classPlan.findMany(covered),
           prisma.webinarPlan.findMany(covered),
           prisma.consultationPlan.findMany(covered),
-          prisma.subscriptionPlan.findMany(covered),
+          prisma.mentorshipPlan.findMany(covered),
           prisma.digitalProduct.findMany({
             where: { coverImagePath: notNull },
             select: { coverImagePath: true },
@@ -520,7 +520,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
       );
     }
     case "profile-media": {
-      const profiles = await prisma.consultantProfile.findMany({
+      const profiles = await prisma.expertProfile.findMany({
         where: {
           OR: [{ coverImagePath: notNull }, { videoIntroPath: notNull }],
         },
@@ -577,7 +577,7 @@ async function erasedOwnerValues(
     );
   }
   // ConsultantProfile survives erasure, so its user carries the erasure.
-  const rows = await prisma.consultantProfile.findMany({
+  const rows = await prisma.expertProfile.findMany({
     where: { id: { in: ids }, user: { erasedAt: { not: null } } },
     select: { id: true, coverImagePath: true, videoIntroPath: true },
   });

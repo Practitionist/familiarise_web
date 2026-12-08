@@ -458,7 +458,7 @@ describe("Request again closes the old order first", () => {
   it("a paid trial's lapsed order closes, the trial is cancelled and its time is announced", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Request again trial plan",
         pricePaise: BigInt(400_000),
@@ -526,7 +526,7 @@ describe("Request again closes the old order first", () => {
     expect(await paymentStatus(mine.payment.id)).toBe("EXPIRED");
     expect(await paymentStatus(theirs.payment.id)).toBe("PENDING");
     const seats = await prisma.appointmentParticipant.findMany({
-      where: { appointmentId: webinar.appointmentId, role: "CONSULTEE" },
+      where: { appointmentId: webinar.appointmentId, role: "LEARNER" },
       select: { userId: true, status: true },
     });
     expect(Object.fromEntries(seats.map((s) => [s.userId, s.status]))).toEqual({

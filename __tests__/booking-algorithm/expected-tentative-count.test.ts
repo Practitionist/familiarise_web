@@ -14,11 +14,11 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -64,7 +64,7 @@ import { allocate } from "@/lib/booking/allocation";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findFirst: jest.Mock };
   appointmentOccurrence: { count: jest.Mock };
 };
@@ -72,7 +72,7 @@ const mockPrisma = prisma as unknown as {
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
 const richSubscription = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     consultantProfileId: "cp-1",
     consultantProfile: {
       user: { id: "consultant-user-1" },
@@ -96,7 +96,7 @@ const richSubscription = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.subscription.findUnique.mockResolvedValue(richSubscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(richSubscription);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 });

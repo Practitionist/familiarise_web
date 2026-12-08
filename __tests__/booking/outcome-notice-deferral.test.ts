@@ -71,7 +71,7 @@ jest.mock("../../lib/prisma", () => {
     },
     appointmentParticipant: { updateMany: jest.fn(async () => ({ count: 0 })) },
     notificationOutbox: { createManyAndReturn: jest.fn(async () => []) },
-    failedEmail: {
+    emailOutbox: {
       createManyAndReturn: (...a: unknown[]) =>
         emailRows(...(a as [{ data: { recipient: string }[] }])),
     },
@@ -102,8 +102,8 @@ function at(m: number) {
 const PARTIES = {
   organizationId: null,
   consultation: null,
-  subscription: {
-    subscriptionPlan: {
+  mentorship: {
+    mentorshipPlan: {
       title: "Weekly mentoring",
       recordingEnabled: false,
       consultantProfile: { userId: "host" },
@@ -138,12 +138,12 @@ const slot = {
   },
   appointment: {
     organizationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultationId: null,
     classId: null,
     webinarId: null,
-    subscription: {
-      subscriptionPlan: { consultantProfile: { userId: "host" } },
+    mentorship: {
+      mentorshipPlan: { consultantProfile: { userId: "host" } },
     },
   },
 } as unknown as OutcomeSlot;

@@ -49,6 +49,17 @@ objects live in checked-in SQL and are applied and asserted by scripts.
 | `prisma/sql/known-drift.json`          | The reviewed allowlist of divergences the drift guard tolerates. Every entry carries an owner, a reason and an expiry.                                                                                                                                                                |
 | `prisma/sql/database-settings.sql`     | The database's own settings: its time zone is UTC (see "Session time zone" below).                                                                                                                                                                                                    |
 
+Every function in the sidecars ends `SET search_path = public, pg_temp`, helpers
+as well as trigger functions. A function without it resolves bare names through
+the caller's path, where the session's temporary schema comes first, so any
+connection could shadow `"Payment"` with a temporary table; `pg_temp` last is the
+PostgreSQL manual's pattern. `__tests__/db/sidecar-search-path.db.test.ts` fails the
+DB tier on an unpinned function, and a test that exercises a sidecar function
+writes real rows in a rolled-back transaction, never temporary stand-ins. A
+`DROP ... IF EXISTS` stays only while the same file recreates the object or the
+live database may still hold it. Record:
+`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
+
 The push command chains all of this together, so the schema and the sidecars can
 no longer separate:
 
@@ -113,6 +124,12 @@ reads as already past. Join loading
 offset, so on a non-UTC session it disagrees with query loading for the same
 column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
 private connection to the disposable database.
+
+Raw SQL that names a calendar day must not depend on the column's type. The
+shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
+column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
+Go through the epoch instead, as `istDayOf` in `lib/backoffice/job-run-metrics.ts`
+does, so the reader survives the `timestamptz` cutover unchanged.
 
 Three pieces set and check it.
 
@@ -278,6 +295,19 @@ migration workflow the moment a migration merges (`ci-migrations.md`). Only
 additive (expand) changes are acceptable at that point; anything destructive waits
 for the release that stopped using the object. Treat "merged to `dev`" and "live
 in production" as the same event for the database.
+
+## Ids are format-agnostic until the UUIDv7 cutover
+
+Today's rows carry cuids and uuids; after the cutover every id is a UUIDv7 in a `uuid` column. Code written now must work on both:
+
+- Check an id with `isId` or `idSchema` from `schemas/common/id.ts`. Never add `.cuid()`, `.uuid()` or another id regex.
+- A search box never runs `contains`, `startsWith` or `endsWith` on an id column. Take `const qId = searchId(q)` (or `searchUserId` for a `userId` column), add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields.
+- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2023` on a malformed value instead of matching no row.
+- Raw SQL never casts an id parameter so that it is compared with an id column as text (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `gen_random_uuid()`, never `gen_random_uuid()::text` or `SELECT ${randomUUID()}`.
+- The one exception is an `unnest` that carries per-row values: it needs a typed array (`unnest(${ids}::text[], ...)`), so it matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index, as `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` does.
+- Leave `prisma/sql` alone for this: its four `text` id parameters change with the baseline.
+
+The rules, the evidence and the cutover list: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
 
 ## The cutover to versioned migrations
 

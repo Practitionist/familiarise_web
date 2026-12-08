@@ -16,7 +16,7 @@ let intent: Intent | null = null;
 
 const mockDb = {
   collaborator: { findFirst: jest.fn() },
-  streamRevocationRetry: {
+  streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { nextRetryAt?: Date };
@@ -116,7 +116,7 @@ beforeEach(() => {
 describe("a collaborator's revocation intent", () => {
   it("is written through the ending transaction at a generation it returns", async () => {
     const tx = {
-      streamRevocationRetry: {
+      streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -129,20 +129,20 @@ describe("a collaborator's revocation intent", () => {
       "u-1",
     );
 
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({ ...collabIntent, nextRetryAt: generation }),
       ],
       skipDuplicates: true,
     });
     expect(generation.getTime()).toBeGreaterThan(Date.now());
-    expect(mockDb.streamRevocationRetry.createMany).not.toHaveBeenCalled();
+    expect(mockDb.streamRevocationOutbox.createMany).not.toHaveBeenCalled();
   });
 
   it("is written before any lookup or Stream call when the caller holds no generation", async () => {
     await (await revocation()).revokeCollaboratorAccess(ref, "u-1");
 
-    const written = mockDb.streamRevocationRetry.createMany.mock;
+    const written = mockDb.streamRevocationOutbox.createMany.mock;
     expect(written.calls[0][0]).toMatchObject({ data: [collabIntent] });
     const firstOf = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
     expect(written.invocationCallOrder[0]).toBeLessThan(
@@ -222,7 +222,7 @@ describe("the drive", () => {
     expect(mockDb.appointmentParticipant.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         userId: "u-1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         OR: expect.any(Array),
         appointmentId: { in: ["a-1", "a-2"] },
       }),
@@ -382,7 +382,7 @@ describe("the grant fence", () => {
       verified: true,
       lost: false,
     });
-    expect(mockDb.streamRevocationRetry.createMany).not.toHaveBeenCalled();
+    expect(mockDb.streamRevocationOutbox.createMany).not.toHaveBeenCalled();
   });
 
   it("takes the grant back when the collaboration has ended", async () => {
@@ -410,7 +410,7 @@ describe("the grant fence", () => {
       verified: false,
     });
 
-    expect(mockDb.streamRevocationRetry.createMany).toHaveBeenCalledWith(
+    expect(mockDb.streamRevocationOutbox.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining(collabIntent)],
       }),

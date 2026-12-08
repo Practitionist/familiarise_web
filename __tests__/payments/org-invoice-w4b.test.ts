@@ -47,11 +47,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: (
-    _name: string,
-    _options: unknown,
-    run: () => Promise<unknown>,
-  ) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/observability/standing-finding", () => ({
   reportStandingFinding: jest.fn(async () => false),
@@ -267,7 +263,7 @@ function invoiceWorld(init: {
     payment: { updateMany: jest.fn(async () => ({ count: 2 })) },
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    consultantEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
     membership: { findMany: jest.fn(async () => []) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
@@ -537,7 +533,7 @@ describe("bank transfer receipts", () => {
       "invoicereceipt:rcpt-2",
     ]);
     // The gateway path's downstream: PENDING_TRUST released.
-    expect(raw.consultantEarnings.updateMany).toHaveBeenCalledTimes(1);
+    expect(raw.expertEarnings.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -647,6 +643,34 @@ describe("gateway capture", () => {
     expect(await capture("pay_net", 100_000)).toEqual({
       kind: "ALREADY_APPLIED",
     });
+  });
+
+  it("dates the receipt with the IST day of the capture", async () => {
+    // 02:00 IST on 8 December is still 7 December in UTC.
+    jest.useFakeTimers({
+      now: new Date("2026-12-07T20:30:00.000Z"),
+      doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+    });
+    try {
+      const { tx, raw } = invoiceWorld({
+        status: "ISSUED",
+        totalPaise: 118_000,
+      });
+
+      const outcome = await applyOrgInvoiceCapture(tx, {
+        invoiceId: "inv-1",
+        gatewayPaymentId: "pay_night",
+        capturedPaise: 118_000,
+        notesOrganizationId: "org-1",
+      });
+
+      expect(outcome.kind).toBe("PAID");
+      const [{ data }] = raw.organizationInvoiceReceipt.create.mock
+        .calls[0] as unknown as [{ data: { receivedOn: Date } }];
+      expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

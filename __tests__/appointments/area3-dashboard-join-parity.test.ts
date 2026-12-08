@@ -73,7 +73,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
           {
             id: "trial-1",
             status: "SCHEDULED",
-            subscriptionPlan: {
+            mentorshipPlan: {
               title: "Growth Mentorship",
               consultantProfile: {
                 user: { name: "Dr. Ada", image: null },
@@ -229,7 +229,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               id: "trial-pay",
               status: "AWAITING_PAYMENT",
               requestedAt: "2026-08-01T00:00:00.000Z",
-              subscriptionPlan: {
+              mentorshipPlan: {
                 id: "sub-plan-1",
                 title: "Mentorship",
                 pricePaise: 5000,
@@ -284,7 +284,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
             {
               id: "trial-row-1",
               status: "SCHEDULED",
-              consulteeProfile: {
+              learnerProfile: {
                 id: "ce-1",
                 user: {
                   id: "u-ce-1",
@@ -292,7 +292,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
                   image: null,
                 },
               },
-              subscriptionPlan: {
+              mentorshipPlan: {
                 id: "sp-1",
                 title: "Backend Mastery",
               },
@@ -334,10 +334,10 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
         trial: {
           id: "tr-1",
           status: "SCHEDULED",
-          consulteeProfile: {
+          learnerProfile: {
             user: { name: "Learner Jane", image: "https://img.example/j.png" },
           },
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Backend Mastery",
             trialDurationMinutes: 30,
           },

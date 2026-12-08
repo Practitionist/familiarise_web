@@ -69,7 +69,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
         organizationId: true,
       },
     }),
-    prisma.consultantPayout.findMany({
+    prisma.expertPayout.findMany({
       where: {
         mustPayByDate: { lte: windowEnd, not: null },
         status: { notIn: ["COMPLETED"] },

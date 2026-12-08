@@ -11,7 +11,7 @@
  * mark is deduplicated by Novu instead of rung twice.
  * Outcomes: SENT; RETRY on the shared backoff ladder (lib/retry/backoff.ts);
  * DEAD_LETTER after MAX_ATTEMPTS or on a terminal 4xx. The table is the queue
- * (ADR 27), as for FailedEmail and OutboundWebhookDelivery.
+ * (ADR 27), as for EmailOutbox and WebhookOutbox.
  */
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -121,6 +121,8 @@ export async function runNotificationDrainTick(params: {
   maxBatch?: number;
   /** Injectable attempt so the drain's own logic can be pinned without Novu. */
   attempt?: typeof attemptTrigger;
+  /** The run's lease; once it aborts no further wave starts. */
+  signal?: AbortSignal;
 }): Promise<NotificationDrainResult> {
   const runBody = async (
     span?: Sentry.Span,
@@ -216,7 +218,7 @@ export async function runNotificationDrainTick(params: {
       return outcome.retryAfterMs === undefined;
     };
 
-    if (dueRows.length > 0) {
+    if (dueRows.length > 0 && !params.signal?.aborted) {
       const startedAt = Date.now();
       const firstRow = dueRows[0];
       const firstOutcome = await attempt(firstRow, {
@@ -227,7 +229,12 @@ export async function runNotificationDrainTick(params: {
       if (recordOutcome(firstRow, firstOutcome)) {
         const rest = dueRows.slice(1);
         for (let i = 0; i < rest.length; i += DRAIN_CONCURRENCY) {
-          if (Date.now() - startedAt > WAVE_START_BUDGET_MS) break;
+          if (
+            params.signal?.aborted ||
+            Date.now() - startedAt > WAVE_START_BUDGET_MS
+          ) {
+            break;
+          }
           const chunk = rest.slice(i, i + DRAIN_CONCURRENCY);
           const outcomes = await Promise.all(
             chunk.map((row) =>
@@ -334,7 +341,10 @@ export async function runNotificationDrainTick(params: {
 export async function drainNotificationOutbox(opts?: {
   limit?: number;
 }): Promise<NotificationDrainResult> {
-  return withCronLock("drain-notification-outbox", { failMode: "closed" }, () =>
-    runNotificationDrainTick({ prisma, maxBatch: opts?.limit }),
+  return withCronLock(
+    "drain-notification-outbox",
+    { failMode: "closed" },
+    ({ signal }) =>
+      runNotificationDrainTick({ prisma, maxBatch: opts?.limit, signal }),
   );
 }

@@ -639,13 +639,13 @@ export async function restoreSessionCredits(input: {
       paymentIntent: true,
       createdAt: true,
       appointmentId: true,
-      appointment: { select: { classId: true, subscriptionId: true } },
+      appointment: { select: { classId: true, mentorshipId: true } },
       refundOwedKey: true,
     },
   });
   if (
     !payment?.appointmentId ||
-    (!payment.appointment?.classId && !payment.appointment?.subscriptionId)
+    (!payment.appointment?.classId && !payment.appointment?.mentorshipId)
   ) {
     throw new RefundValidationError(
       "This payment is not for a class seat or a subscription, so it has no session credits to restore.",
@@ -886,11 +886,11 @@ async function subscriptionCreditBounds(
   const row = await tx.appointment.findUnique({
     where: { id: appointmentId },
     select: {
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
     },
@@ -902,8 +902,8 @@ async function subscriptionCreditBounds(
       completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
     },
   });
-  const total = row?.subscription ? sessionsTotalOf(row.subscription) : 0;
-  const status = row?.subscription?.status;
+  const total = row?.mentorship ? sessionsTotalOf(row.mentorship) : 0;
+  const status = row?.mentorship?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
   return {
     ledger: {

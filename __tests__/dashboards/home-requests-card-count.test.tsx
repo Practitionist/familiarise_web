@@ -84,7 +84,7 @@ type Rows = Parameters<typeof serve>[0];
 function serveRows(consultations: Rows, subscriptions: Rows) {
   const models = {
     consultation: serve(consultations),
-    subscription: serve(subscriptions),
+    mentorship: serve(subscriptions),
     trial: serve([]),
   };
   for (const [model, rows] of Object.entries(models)) {
@@ -119,7 +119,7 @@ function serveRoute(body?: unknown) {
 beforeEach(() => {
   serveRows([], [paidUnallocatedSubscription]);
   db.membership.findMany.mockResolvedValue([]);
-  db.consultantProfile = {
+  db.expertProfile = {
     findUnique: jest.fn(async () => ({ acceptingRequests: true })),
   };
   serveRoute();
@@ -209,7 +209,7 @@ it("leaves out the expert's own move with times, as the count does", async () =>
   serveRows(
     [
       movingConsultation("CONSULTANT", true),
-      { ...movingConsultation("CONSULTEE", true), id: "c-learner-move" },
+      { ...movingConsultation("LEARNER", true), id: "c-learner-move" },
     ],
     [],
   );

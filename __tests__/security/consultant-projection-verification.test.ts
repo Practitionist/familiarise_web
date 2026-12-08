@@ -31,7 +31,7 @@ jest.mock("../../lib/verification/review-route", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfileVerification: {
+    expertProfileVerification: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
@@ -42,14 +42,14 @@ jest.mock("../../lib/prisma", () => ({
 
 const verificationDb = (
   prisma as unknown as {
-    consultantProfileVerification: {
+    expertProfileVerification: {
       findUnique: jest.Mock;
       findMany: jest.Mock;
       count: jest.Mock;
       groupBy: jest.Mock;
     };
   }
-).consultantProfileVerification;
+).expertProfileVerification;
 const mockedAuth = requireBackofficeSurface as unknown as jest.Mock;
 const QUEUE_ARGS = {
   status: "PENDING" as const,

@@ -120,7 +120,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -132,10 +132,10 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
     appointmentType: "SUBSCRIPTION",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
         consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
@@ -154,7 +154,7 @@ function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
     appointmentType: "WEBINAR",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -178,7 +178,7 @@ function makeMockTx(appointmentData: unknown) {
       // B2 — the cancel/reschedule CAS guards use updateMany.
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       update: jest.fn(),
       // Each transition helper reads the from-status before its CAS.
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
@@ -239,8 +239,8 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
       user: {
         id: "stranger",
         consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        learnerProfileId: "ce-stranger",
+        role: "LEARNER",
       },
     });
 
@@ -267,8 +267,8 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
       user: {
         id: "stranger",
         consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        learnerProfileId: "ce-stranger",
+        role: "LEARNER",
       },
     });
 
@@ -299,7 +299,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -362,7 +362,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -419,7 +419,7 @@ describe("Reschedule — 24-hour policy", () => {
       user: {
         id: "user-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -506,7 +506,7 @@ describe("Reschedule — Response shape", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });

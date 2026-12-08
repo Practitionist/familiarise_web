@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     payment: {
       findMany: jest.fn(async () => [{ id: "pay-seat" }]),
     },
@@ -34,7 +34,7 @@ const PRICED = {
   taxAmount: 0,
   currency: "INR",
   creditsApplied: 0,
-  consulteeProfileId: "cp-1",
+  learnerProfileId: "cp-1",
   gstRegime: "UNREGISTERED",
   discountCodeId: null,
   subscriptionSchedulingPeriod: null,

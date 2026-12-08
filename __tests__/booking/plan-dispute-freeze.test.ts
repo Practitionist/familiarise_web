@@ -124,11 +124,11 @@ function planTx(
           organizationId: null,
           classId: null,
           webinarId: null,
-          subscription: sub,
+          mentorship: sub,
         },
       })),
     },
-    subscription: { updateMany },
+    mentorship: { updateMany },
     bookingStatusHistory: {
       findFirst: jest.fn(async () => world.mark ?? null),
       create: writeMark,
@@ -153,7 +153,7 @@ const openProposal = {
   createdAt: PAUSED_AT,
   originStatus: "APPROVED",
   releasedOccurrenceIds: ["occ-released"],
-  appointment: { consultationId: null, subscriptionId: "sub-1" },
+  appointment: { consultationId: null, mentorshipId: "sub-1" },
 };
 const placed = (id: string, daysAhead: number) => ({
   id,
@@ -168,7 +168,7 @@ const livePlan = (planEndsAt: Date = ENDS) => ({
   schedulingPeriodStartsAt: new Date("2027-01-01T00:00:00.000Z"),
   schedulingTimezone: "UTC",
   requestedBy: { user: { id: "u-learner" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     durationInMonths: 3,
     title: "Twelve weeks",
     consultantProfile: { user: { id: "u-expert" } },
@@ -380,7 +380,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
             organizationId: null,
             classId: "class-1",
             webinarId: null,
-            subscription: null,
+            mentorship: null,
           },
         })),
       },
@@ -393,7 +393,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
     expect(releaseParticipant).toHaveBeenCalledWith(
       expect.anything(),
-      { id: "seat-1", role: "CONSULTEE" },
+      { id: "seat-1", role: "LEARNER" },
       {
         fromIn: ["CONFIRMED"],
         history: {

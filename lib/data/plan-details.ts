@@ -234,7 +234,7 @@ const planOwnerSelect = {
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
   if (!isEventIdFormat(subscriptionPlanId)) return null;
-  const plan = await prisma.subscriptionPlan.findUnique({
+  const plan = await prisma.mentorshipPlan.findUnique({
     relationLoadStrategy: "join",
     where: {
       id: subscriptionPlanId,
@@ -245,7 +245,7 @@ export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
       consultantProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
-      subscriptionContents: { orderBy: { order: "asc" } },
+      mentorshipContents: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,
     },
   });

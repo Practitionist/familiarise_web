@@ -26,11 +26,11 @@ jest.mock("../../lib/prisma", () => ({
     // The allocator counts what the event already holds to record how it was scheduled.
     appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: {
@@ -104,7 +104,7 @@ function morningOn(day: DayOfWeek) {
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findUnique: jest.Mock };
 };
 
@@ -157,7 +157,7 @@ function makeSubscription(
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
     schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
     schedulingTimezone: "UTC",
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Weekly coaching",
       consultantProfileId: "consultant-profile-1",
       durationInMonths: 1,
@@ -188,11 +188,11 @@ function makeNoDeleteTx() {
   return {
     // The expert-standing read under a share lock; no row reads as standing.
     $queryRaw: jest.fn(async () => []),
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
     },
     appointment: {
@@ -269,9 +269,9 @@ beforeEach(() => {
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
   notifyBooked.mockResolvedValue([{ success: true, staged: STAGED_ROW }]);
-  mockTx.subscription.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
-  mockPrisma.subscription.findUnique.mockImplementation(() =>
-    mockTx.subscription.findUnique(),
+  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
+  mockPrisma.mentorship.findUnique.mockImplementation(() =>
+    mockTx.mentorship.findUnique(),
   );
   // One array answers all three reads: the event's own wrapper, the
   // consultant's occupancy scan and the consultee's. The confirmed session
@@ -333,9 +333,7 @@ describe("#1206 top-up allocation", () => {
   it("returns noChange and notifies nobody once the plan is complete", async () => {
     // Both cycles placed: all four sessions confirmed.
     const complete = [WEEK_1, WEEK_2, WEEK_3, WEEK_4];
-    mockTx.subscription.findUnique.mockResolvedValue(
-      makeSubscription(complete),
-    );
+    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription(complete));
     mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith(complete)]);
 
     const result = await allocate({

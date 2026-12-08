@@ -1,4 +1,4 @@
-import type { MemberRole, MemberStatus, Prisma } from "@prisma/client";
+import type { OrgRole, MemberStatus, Prisma } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -45,14 +45,14 @@ export class MembershipGuardError extends Error {
 export type MembershipActor = {
   kind: "member";
   membershipId: string;
-  role: MemberRole;
+  role: OrgRole;
 };
 
 export interface GuardedMembership {
   id: string;
   organizationId: string;
   userId: string;
-  role: MemberRole;
+  role: OrgRole;
   status: MemberStatus;
   consultantProfileId: string | null;
 }
@@ -152,17 +152,14 @@ export async function isActiveOrgExpert(
 }
 
 /** #1851 decision 6 — only an OWNER grants or takes away these roles. */
-const OWNER_GATED_ROLES: ReadonlySet<MemberRole> = new Set([
+const OWNER_GATED_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
 ]);
 
 /** The roles that consume or deliver sessions and so carry booking history. */
-const PARTICIPANT_ROLES: ReadonlySet<MemberRole> = new Set([
-  "LEARNER",
-  "EXPERT",
-]);
+const PARTICIPANT_ROLES: ReadonlySet<OrgRole> = new Set(["LEARNER", "EXPERT"]);
 
 const DEAD_OCCURRENCE = ["CANCELLED", "RESCHEDULED"] as const;
 
@@ -184,8 +181,8 @@ function isSelf(actor: MembershipActor, membershipId: string): boolean {
  */
 export function assertActorMayManage(
   actor: MembershipActor,
-  targetRole: MemberRole,
-  nextRole?: MemberRole,
+  targetRole: OrgRole,
+  nextRole?: OrgRole,
 ): void {
   if (actorHolds(actor, "members.role.grant.governance")) return;
   if (
@@ -238,7 +235,7 @@ export async function countMemberHistory(
     | "payment"
     | "programAssignment"
     | "appointmentOccurrence"
-    | "consultantEarnings"
+    | "expertEarnings"
   >,
   m: GuardedMembership,
 ): Promise<number> {
@@ -258,7 +255,7 @@ export async function countMemberHistory(
         })
       : 0,
     m.consultantProfileId
-      ? tx.consultantEarnings.count({
+      ? tx.expertEarnings.count({
           where: {
             consultantProfileId: m.consultantProfileId,
             payment: { appointment: { organizationId: orgId } },
@@ -271,7 +268,7 @@ export async function countMemberHistory(
 
 export interface RoleChangeInput {
   membership: GuardedMembership;
-  to: MemberRole;
+  to: OrgRole;
   actor: MembershipActor;
   org: { canHost: boolean; canSponsor: boolean };
 }
@@ -296,7 +293,7 @@ export function assertNotTombstone(m: Pick<GuardedMembership, "status">): void {
  */
 export async function assertRoleChangeAllowed(
   tx: Parameters<typeof countMemberHistory>[0] &
-    Pick<Tx, "membership" | "consultantProfile">,
+    Pick<Tx, "membership" | "expertProfile">,
   input: RoleChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor, org } = input;
@@ -337,7 +334,7 @@ export async function assertRoleChangeAllowed(
         400,
       );
     }
-    const profile = await tx.consultantProfile.findUnique({
+    const profile = await tx.expertProfile.findUnique({
       where: { userId: m.userId },
       select: { id: true },
     });
@@ -424,7 +421,7 @@ export async function countRemovalObligations(
     | "appointmentOccurrence"
     | "programAssignment"
     | "overageEvent"
-    | "consultantEarnings"
+    | "expertEarnings"
     | "refund"
     | "dispute"
   >,
@@ -455,7 +452,7 @@ export async function countRemovalObligations(
             some: {
               userId: m.userId,
               organizationId: orgId,
-              role: "CONSULTEE",
+              role: "LEARNER",
               status: { in: LIVE_PARTICIPANT_STATUSES },
             },
           },
@@ -485,7 +482,7 @@ export async function countRemovalObligations(
       },
     }),
     m.consultantProfileId
-      ? tx.consultantEarnings.count({
+      ? tx.expertEarnings.count({
           where: {
             consultantProfileId: m.consultantProfileId,
             status: {

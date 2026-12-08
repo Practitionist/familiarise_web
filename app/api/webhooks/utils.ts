@@ -318,7 +318,7 @@ export async function handleOrgPaymentSuccess(
             }),
             ...(owners.length > 0 &&
             typeof prisma.user?.findMany === "function" &&
-            typeof prisma.failedEmail?.create === "function"
+            typeof prisma.emailOutbox?.create === "function"
               ? [
                   sendOrgBillingEmail(
                     {
@@ -1314,7 +1314,7 @@ async function placeDisputeHolds(
 
   const hold = { reason: EarningsHoldReason.DISPUTE, sourceRef: disputeRowId };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
       select: { id: true },
     })
@@ -1637,7 +1637,7 @@ export async function handleDisputeCreated(
         stagedNotification = notifications?.[0]?.staged ?? null;
         if (
           typeof tx.user?.findMany === "function" &&
-          typeof tx.failedEmail?.create === "function"
+          typeof tx.emailOutbox?.create === "function"
         ) {
           stagedDisputeEmails = await stageDisputeNoticeEmail(tx, {
             userId: payment.userId,
@@ -2016,7 +2016,7 @@ async function releaseDisputeHolds(
     sourceRef: dispute.id,
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId: dispute.paymentId },
       select: { id: true },
     })
@@ -2089,7 +2089,7 @@ export async function settleLostDispute(
         )
       : sharePaise;
 
-  const lostConsultantEarnings = await tx.consultantEarnings.findMany({
+  const lostConsultantEarnings = await tx.expertEarnings.findMany({
     where: {
       paymentId: dispute.paymentId,
       status: { in: LOST_REVERSIBLE },
@@ -2481,7 +2481,7 @@ async function stageDisputeUpdatedNotification(
 }> {
   const canStageEmail =
     typeof tx.user?.findMany === "function" &&
-    typeof tx.failedEmail?.create === "function";
+    typeof tx.emailOutbox?.create === "function";
   const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
 
   if (priorStatus === "UNDER_REVIEW" && mappedStatus === "NEEDS_RESPONSE") {

@@ -87,8 +87,8 @@ jest.mock("@/lib/prisma", () => ({
       findMany: async (args: unknown) =>
         db.findMany ? db.findMany(args) : db.rows,
     },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
-    subscription: { findUnique: async () => null },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    mentorship: { findUnique: async () => null },
     multipartUpload: {
       create: (a: never) => db.create(a),
       updateMany: (a: never) => db.updateMany(a),
@@ -154,7 +154,7 @@ function oneToOne(over: Record<string, unknown> = {}) {
       consultationId: "c-1",
       webinarId: null as string | null,
       classId: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       occurrences: [],
       webinar: null as Record<string, unknown> | null,

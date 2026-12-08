@@ -35,7 +35,7 @@ export interface MobileDayListPickerProps {
   consultantId: string;
   consulteeUserId?: string;
   /** The subscription being moved, so the plan's limits show. */
-  subscriptionId?: string;
+  mentorshipId?: string;
   /** Sessions being moved; the limit overlay counts them as free. */
   releasingIds?: readonly string[];
   /** The plan's per-day session cap and the zone its days are counted in. */
@@ -116,7 +116,7 @@ function NoTimesNote({
 export function MobileDayListPicker({
   consultantId,
   consulteeUserId,
-  subscriptionId,
+  mentorshipId: subscriptionId,
   releasingIds,
   dayCap,
   zone,
@@ -168,7 +168,7 @@ export function MobileDayListPicker({
     endUtc: range.end,
     timezone: zone,
     consulteeUserId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     releasingIds,
     lead,
     // Midnight moves the window; keep the list instead of a skeleton.

@@ -113,10 +113,10 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else if (eventType === "subscription") {
-    const row = await prisma.subscription.findUnique({
+    const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             consultantProfile: {
@@ -144,14 +144,14 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     context = {
       userIds: [
-        row.subscriptionPlan.consultantProfile.user.id,
+        row.mentorshipPlan.consultantProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
       consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
-        row.subscriptionPlan.consultantProfile.user.name || "Consultant",
+        row.mentorshipPlan.consultantProfile.user.name || "Consultant",
       consulteeName: row.requestedBy.user.name || "Consultee",
-      planTitle: row.subscriptionPlan.title,
+      planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
       appointmentId: row.appointment.id,

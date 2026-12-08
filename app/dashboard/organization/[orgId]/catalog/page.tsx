@@ -54,7 +54,7 @@ export default async function OrgCatalogPage({
           description: true,
           uploadedAt: true,
           consultationPlan: { select: { id: true, title: true } },
-          subscriptionPlan: { select: { id: true, title: true } },
+          mentorshipPlan: { select: { id: true, title: true } },
           webinarPlan: { select: { id: true, title: true } },
           classPlan: { select: { id: true, title: true } },
           ...materialScopeSelect,
@@ -124,7 +124,7 @@ async function readOrgPlans(orgId: string) {
   const select = { id: true, title: true } as const;
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultationPlan.findMany({ where, select, take: 100 }),
-    prisma.subscriptionPlan.findMany({ where, select, take: 100 }),
+    prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
     prisma.webinarPlan.findMany({ where, select, take: 100 }),
     prisma.classPlan.findMany({ where, select, take: 100 }),
   ]);

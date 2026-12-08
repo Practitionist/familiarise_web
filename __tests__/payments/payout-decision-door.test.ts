@@ -63,7 +63,7 @@ const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findUnique: jest.fn(async () => ({
         status: "PENDING",
         kind: "INSTANT",

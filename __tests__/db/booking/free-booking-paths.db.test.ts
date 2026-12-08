@@ -182,7 +182,7 @@ it("a moved webinar sells against its live session, not the replaced one", async
 it("a free trial request commits its trial with both bells and both emails", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Free trial plan",
       pricePaise: BigInt(400_000),
@@ -199,8 +199,8 @@ it("a free trial request commits its trial with both bells and both emails", asy
   const buyer = await seedBuyer();
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -211,9 +211,9 @@ it("a free trial request commits its trial with both bells and both emails", asy
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         slot: {
           startsAt: startsAt.toISOString(),
           endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -241,7 +241,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
   );
   expect(bells.every((b) => b.kind === "SINGLE")).toBe(true);
   expect(
-    await prisma.failedEmail.count({
+    await prisma.emailOutbox.count({
       where: { entityRef: `trial:${data.id}` },
     }),
   ).toBe(2);

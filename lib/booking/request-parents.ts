@@ -6,7 +6,7 @@ import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 export interface RequestParents {
   /** The learner's and the expert's accounts (the participants' foreign keys). */
   userIds: readonly string[];
-  consulteeProfileId: string;
+  learnerProfileId: string;
   /** The organisation the appointment or trial is tagged with, or null. */
   organizationId: string | null;
   plan: { kind: "CONSULTATION" | "SUBSCRIPTION"; id: string };
@@ -25,7 +25,7 @@ export async function lockRequestParentsInTx(
 ): Promise<void> {
   const userIds = [...new Set(parents.userIds)].sort(byCodeUnit);
   await tx.$executeRaw`SELECT 1 FROM users WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR KEY SHARE`;
-  await tx.$executeRaw`SELECT 1 FROM "ConsulteeProfile" WHERE "id" = ${parents.consulteeProfileId} FOR KEY SHARE`;
+  await tx.$executeRaw`SELECT 1 FROM "ConsulteeProfile" WHERE "id" = ${parents.learnerProfileId} FOR KEY SHARE`;
   if (parents.organizationId) {
     await tx.$executeRaw`SELECT 1 FROM "organizations" WHERE "id" = ${parents.organizationId} FOR KEY SHARE`;
   }

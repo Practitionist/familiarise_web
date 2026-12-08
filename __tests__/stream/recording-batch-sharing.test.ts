@@ -169,7 +169,7 @@ function bookingRow(run: Run) {
     id: run.appointmentId,
     appointmentType: world.kind,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar:
       world.kind === "WEBINAR"
@@ -275,10 +275,10 @@ function answerQueries() {
   (prisma.user.findUnique as jest.Mock).mockImplementation(
     async (args: { where: { id: string } }) =>
       userIdOf(args) === "u-host"
-        ? { consultantProfile: { id: "host" }, consulteeProfile: null }
+        ? { consultantProfile: { id: "host" }, learnerProfile: null }
         : {
             consultantProfile: null,
-            consulteeProfile: { id: `cp-${userIdOf(args)}` },
+            learnerProfile: { id: `cp-${userIdOf(args)}` },
           },
   );
   (prisma.appointment.findFirst as jest.Mock).mockImplementation(

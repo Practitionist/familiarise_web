@@ -126,7 +126,7 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
       );
     }
     case "CONSULTANT_COVER": {
-      const profile = await prisma.consultantProfile.findUnique({
+      const profile = await prisma.expertProfile.findUnique({
         where: { id: owner.consultantProfileId },
         select: { coverImagePath: true },
       });
@@ -161,7 +161,7 @@ async function readPlanCover(
     case "consultation-plans":
       return (await prisma.consultationPlan.findUnique(args))?.imageUrl ?? null;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.findUnique(args))?.imageUrl ?? null;
+      return (await prisma.mentorshipPlan.findUnique(args))?.imageUrl ?? null;
     case "digital-products":
       return (
         (
@@ -222,7 +222,7 @@ async function swapColumn(
     case "CONSULTANT_COVER": {
       // The owner predicate rides in the same statement as the swap.
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
-        tx.consultantProfile.updateMany({
+        tx.expertProfile.updateMany({
           where: {
             id: owner.consultantProfileId,
             userId: owner.userId,
@@ -276,7 +276,7 @@ async function swapPlanCover(
     case "consultation-plans":
       return (await prisma.consultationPlan.updateMany(args)).count === 1;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.updateMany(args)).count === 1;
+      return (await prisma.mentorshipPlan.updateMany(args)).count === 1;
     case "digital-products": {
       const { count } = await prisma.digitalProduct.updateMany({
         where: { id: planId, coverImagePath: previous },

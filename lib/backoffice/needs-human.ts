@@ -330,7 +330,7 @@ type UnsentPlan = {
   planEndsAt: Date | null;
   schedulingPeriodStartsAt: Date;
   schedulingTimezone: string;
-  subscriptionPlan: { durationInMonths: number };
+  mentorshipPlan: { durationInMonths: number };
 } | null;
 
 /**
@@ -397,14 +397,14 @@ export async function readUnsentSupportRefunds(now = new Date()) {
         select: {
           appointment: {
             select: {
-              subscription: {
+              mentorship: {
                 select: {
                   id: true,
                   status: true,
                   planEndsAt: true,
                   schedulingPeriodStartsAt: true,
                   schedulingTimezone: true,
-                  subscriptionPlan: { select: { durationInMonths: true } },
+                  mentorshipPlan: { select: { durationInMonths: true } },
                 },
               },
             },
@@ -415,10 +415,10 @@ export async function readUnsentSupportRefunds(now = new Date()) {
   });
   return rows.map((row) => ({
     id: row.id,
-    message: `Support case ${row.supportCase.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.subscription ?? null, now)}`,
+    message: `Support case ${row.supportCase.referenceNumber}: an approved refund of ${inr(Number(row.amountPaise))} ${row.refund ? "failed" : "was never sent"}. Retry or void it on the case.${planNote(row.sessionsRemoved, row.payment.appointment?.mentorship ?? null, now)}`,
     details: planRefs(
       row.sessionsRemoved,
-      row.payment.appointment?.subscription ?? null,
+      row.payment.appointment?.mentorship ?? null,
       row.id,
     ),
     createdAt: row.decidedAt ?? row.createdAt,

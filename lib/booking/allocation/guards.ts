@@ -59,7 +59,7 @@ export async function guardAllocationInTx(
   if (
     (eventType === "consultation" || eventType === "subscription") &&
     (await bookingIsFrozen(tx, {
-      appointment: { [`${eventType}Id`]: eventId },
+      appointment: { [`${getEventRelationField(eventType)}Id`]: eventId },
     }))
   ) {
     throw new AllocationConflictError(DISPUTE_FREEZE_REFUSAL, "DISPUTE_ACTIVE");
@@ -132,7 +132,7 @@ export async function assertGroupEventUnsoldInTx(
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
       ...liveParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,

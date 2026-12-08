@@ -90,8 +90,8 @@ async function seedDeliveredPlanSession(
     payment: { status: "SUCCEEDED", expiresAt: null },
   });
   const boughtAt = new Date(window.startsAt.getTime() - 10 * DAY_MS);
-  await prisma.subscription.update({
-    where: { id: booking.subscriptionId! },
+  await prisma.mentorship.update({
+    where: { id: booking.mentorshipId! },
     data: { sessionsTotal: 4 },
   });
   await prisma.payment.update({
@@ -226,7 +226,7 @@ describe("an incident after the plan was settled", () => {
         data: {
           appointmentId: appointment.id,
           userId: buyer.userId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "CANCELLED",
           paymentId: payment.id,
           sessionsPurchased: 10,

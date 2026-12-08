@@ -146,7 +146,7 @@ const tx = {
       appointment: { organizationId: null },
     }),
   },
-  subscription: { findUnique: async () => null },
+  mentorship: { findUnique: async () => null },
   multipartUpload: {
     findUnique: jest.fn(async () => {
       unlessAborted();
@@ -176,8 +176,8 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: (a: never) => tx.multipartUpload.updateMany(a),
     },
     appointmentOccurrence: { findMany: async () => state.rows },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
-    subscription: { findUnique: async () => null },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    mentorship: { findUnique: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
       events.push("tx:begin");
       try {
@@ -243,7 +243,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
     consultationId: null,
     webinarId: null,
     classId: "cls-1",
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ endsAt }],
     webinar: null,

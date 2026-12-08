@@ -84,7 +84,7 @@ function makeTxStub() {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -115,9 +115,9 @@ jest.mock("../../lib/prisma", () => ({
         consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: async () => ({
-        subscriptionPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { consultantProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -283,12 +283,12 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
     releasedOccurrenceIds: RELEASED_IDS,
     appointment: {
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { userId: CONSULTEE_USER },
         consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -312,7 +312,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
       organizationId: null,
       appointmentType: "CONSULTATION",
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
         consultationPlan: {
@@ -322,7 +322,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
           },
         },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -650,7 +650,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
 
   const learnerProposal = (releasedInHours: number, proposedInHours: number) =>
     proposalRow({
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       releasedOccurrenceIds: ["released-slot-1"],
       releasedSessions: [
         {
@@ -1115,11 +1115,11 @@ describe("the respond route drives the loop for the counterparty", () => {
       openRequestRow({
         appointment: {
           consultationId: null,
-          subscriptionId: "sub-1",
+          mentorshipId: "sub-1",
           consultation: null,
-          subscription: {
+          mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
-            subscriptionPlan: {
+            mentorshipPlan: {
               consultantProfile: { userId: CONSULTANT_USER },
             },
           },
@@ -1195,16 +1195,16 @@ describe("who counts as the counterparty", () => {
     return openRequestRow({
       initiatedById,
       initiatorRole:
-        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "CONSULTEE",
+        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
-        subscriptionId: null,
+        mentorshipId: null,
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: CONSULTEE_USER },
           consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
         },
-        subscription: null,
+        mentorship: null,
       },
     });
   }

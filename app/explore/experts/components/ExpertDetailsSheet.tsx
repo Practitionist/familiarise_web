@@ -76,7 +76,7 @@ export default function ExpertDetailsSheet({
       },
     );
   };
-  const plans = consultant?.subscriptionPlans ?? [];
+  const plans = consultant?.mentorshipPlans ?? [];
   const cheapest =
     plans.length > 0
       ? [...plans].sort((a, b) => a.pricePaise - b.pricePaise)[0]

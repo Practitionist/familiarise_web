@@ -35,12 +35,12 @@ const ROWS: Record<string, unknown[]> = {
     {
       ...person,
       image: null,
-      role: "CONSULTEE",
+      role: "LEARNER",
       onboardingCompleted: true,
       createdAt: AT,
     },
   ],
-  consultantProfileVerification: [
+  expertProfileVerification: [
     {
       id: "v-1",
       status: "PENDING",
@@ -109,7 +109,7 @@ const ROWS: Record<string, unknown[]> = {
       streamMessageId: null,
       streamChannelCid: null,
       reportCount: 1,
-      reportedBy: { ...person, image: null, role: "CONSULTEE" },
+      reportedBy: { ...person, image: null, role: "LEARNER" },
       targetUser: {
         id: "u-2",
         name: "Aarav Anderson",
@@ -136,7 +136,7 @@ const ROWS: Record<string, unknown[]> = {
       resolvedAt: null,
     },
   ],
-  consultantReview: [
+  expertReview: [
     {
       id: "rev-1",
       rating: 2,
@@ -159,7 +159,7 @@ const ROWS: Record<string, unknown[]> = {
           image: null,
         },
       },
-      consulteeProfile: {
+      learnerProfile: {
         id: "ce-1",
         user: { name: "Priya Anderson", image: null },
       },
@@ -301,7 +301,7 @@ const cases: ListCase[] = [
   },
   {
     name: "verification queue",
-    model: "consultantProfileVerification",
+    model: "expertProfileVerification",
     call: () => verificationsGet(req("/api/admin/verification")),
     schema: verificationQueuePageSchema,
     maxTake: 100,
@@ -325,7 +325,7 @@ const cases: ListCase[] = [
   },
   {
     name: "moderation reviews",
-    model: "consultantReview",
+    model: "expertReview",
     call: () => reviewsGet(req("/api/staff/moderation/reviews")),
     schema: moderationReviewsPageSchema,
     maxTake: 100,
@@ -434,7 +434,7 @@ it("the verification list sends no stored document URL", async () => {
   ).json()) as { verifications: { documents: Record<string, unknown>[] }[] };
   expect(body.verifications[0].documents[0]).not.toHaveProperty("fileUrl");
   const [, args] = mockFindMany.mock.calls.find(
-    ([m]) => m === "consultantProfileVerification",
+    ([m]) => m === "expertProfileVerification",
   ) as [
     string,
     { include: { documents: { select: Record<string, boolean> } } },

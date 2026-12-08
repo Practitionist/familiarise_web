@@ -1,4 +1,4 @@
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -45,15 +45,15 @@ export async function getPlatformTotals(
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.user.count({ where: { role: UserRole.CONSULTANT } }),
+    prisma.user.count({ where: { role: PlatformRole.CONSULTANT } }),
     prisma.user.count({
-      where: { role: UserRole.CONSULTANT, onboardingCompleted: true },
+      where: { role: PlatformRole.CONSULTANT, onboardingCompleted: true },
     }),
-    prisma.user.count({ where: { role: UserRole.CONSULTEE } }),
+    prisma.user.count({ where: { role: PlatformRole.LEARNER } }),
     prisma.user.count({
-      where: { role: UserRole.CONSULTEE, onboardingCompleted: true },
+      where: { role: PlatformRole.LEARNER, onboardingCompleted: true },
     }),
-    prisma.user.count({ where: { role: UserRole.STAFF } }),
+    prisma.user.count({ where: { role: PlatformRole.STAFF } }),
     prisma.appointment.count(),
     // A booking counts as completed once any of its sessions has ended.
     prisma.appointment.count({

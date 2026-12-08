@@ -11,7 +11,7 @@ import { NextRequest } from "next/server";
 
 const mockCreate = jest.fn();
 const tx = {
-  consultantReview: { findMany: jest.fn(async () => []), create: mockCreate },
+  expertReview: { findMany: jest.fn(async () => []), create: mockCreate },
 };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -19,7 +19,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
-    user: { id: "u_daniel", consulteeProfileId: "ce_daniel" },
+    user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({
@@ -74,7 +74,7 @@ function createdRow(verificationStatus: string, deletedAt: Date | null) {
       deletedAt,
       user: { name: "Michael Anderson" },
     },
-    consulteeProfile: { user: { name: "Daniel Brown", image: null } },
+    learnerProfile: { user: { name: "Daniel Brown", image: null } },
   };
 }
 

@@ -72,9 +72,9 @@ const createdData = (tx: ReturnType<typeof fakeTx>["tx"]) =>
   (tx.trial.create.mock.calls[0] as unknown as [{ data: object }])[0].data;
 
 const args = (paid: boolean) => ({
-  consulteeProfileId: "cee-1",
+  learnerProfileId: "cee-1",
   consultantProfileId: "cp-1",
-  subscriptionPlanId: "plan-1",
+  mentorshipPlanId: "plan-1",
   notes: null,
   organizationId: null,
   consulteeUserId: "u-buyer",
@@ -220,7 +220,7 @@ describe("three trials in any 24 hours, counted where the trial is written", () 
     await bookTrialInTx(tx as unknown as Tx, args(false));
     expect(tx.trial.findMany).toHaveBeenCalledWith({
       where: {
-        consulteeProfileId: "cee-1",
+        learnerProfileId: "cee-1",
         requestedAt: { gt: hoursAgo(24) },
       },
       orderBy: { requestedAt: "desc" },

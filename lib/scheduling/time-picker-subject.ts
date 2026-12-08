@@ -34,7 +34,7 @@ export interface RescheduleSubject {
   /** Owner of the grid — the answer the consultee's route params cannot give. */
   consultantProfileId: string;
   /** The booking's consultee, for the page's ownership check. */
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   consulteeUserId?: string;
   /** Counterpart names for the page header — already on the plan/requestedBy
    * includes `readAppointmentDetail` selects, so no second query. */
@@ -68,10 +68,10 @@ function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
  * schedulable total and the entitlement a reschedule window is cut from.
  */
 function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
-  const subscription = appointment.subscription;
-  const plan = subscription?.subscriptionPlan;
+  const subscription = appointment.mentorship;
+  const plan = subscription?.mentorshipPlan;
   if (!subscription || !plan) return {};
-  const sold = { ...subscription, subscriptionPlan: plan };
+  const sold = { ...subscription, mentorshipPlan: plan };
   return {
     sessionDurationInHours: soldSessionMinutes(sold) / 60,
     sessionsPerWeek: soldSessionsPerWeek(sold),
@@ -106,7 +106,7 @@ export function buildRescheduleSubject(
 
   const resolved = ((): {
     consultantProfileId?: string;
-    consulteeProfileId?: string;
+    learnerProfileId?: string;
     consulteeUserId?: string;
     consultantName?: string;
     consulteeName?: string;
@@ -133,7 +133,7 @@ export function buildRescheduleSubject(
         const booked = bookedSessionMinutes(appointment.occurrences);
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: appointment.consultation?.requestedBy?.id,
+          learnerProfileId: appointment.consultation?.requestedBy?.id,
           consulteeUserId: appointment.consultation?.requestedBy?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
           consulteeName: appointment.consultation?.requestedBy?.user?.name,
@@ -146,11 +146,11 @@ export function buildRescheduleSubject(
         };
       }
       case "SUBSCRIPTION": {
-        const plan = appointment.subscription?.subscriptionPlan;
-        const subscription = appointment.subscription;
+        const plan = appointment.mentorship?.mentorshipPlan;
+        const subscription = appointment.mentorship;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: subscription?.requestedBy?.id,
+          learnerProfileId: subscription?.requestedBy?.id,
           consulteeUserId: subscription?.requestedBy?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
           consulteeName: subscription?.requestedBy?.user?.name,
@@ -208,13 +208,13 @@ export function buildRescheduleSubject(
         };
       }
       case "TRIAL": {
-        const plan = appointment.trial?.subscriptionPlan;
+        const plan = appointment.trial?.mentorshipPlan;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: appointment.trial?.consulteeProfile?.id,
-          consulteeUserId: appointment.trial?.consulteeProfile?.userId,
+          learnerProfileId: appointment.trial?.learnerProfile?.id,
+          consulteeUserId: appointment.trial?.learnerProfile?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
-          consulteeName: appointment.trial?.consulteeProfile?.user?.name,
+          consulteeName: appointment.trial?.learnerProfile?.user?.name,
           title: plan?.title ?? "Trial session",
           typeLabel: "Trial",
           sessionDurationInHours: plan?.sessionDurationInHours,
@@ -235,7 +235,7 @@ export function buildRescheduleSubject(
     title: resolved.title,
     typeLabel: resolved.typeLabel,
     consultantProfileId: resolved.consultantProfileId,
-    consulteeProfileId: resolved.consulteeProfileId,
+    learnerProfileId: resolved.learnerProfileId,
     consulteeUserId: resolved.consulteeUserId,
     consultantName: resolved.consultantName,
     consulteeName: resolved.consulteeName,

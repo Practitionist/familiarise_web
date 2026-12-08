@@ -56,7 +56,7 @@ const APPOINTMENT_ROW = {
       consultantProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -67,7 +67,7 @@ const PAYMENT = {
   userId: "booker-1",
   amountPaise: 150_000,
   currency: "INR",
-  user: { id: "booker-1", name: "Riya", consulteeProfile: null },
+  user: { id: "booker-1", name: "Riya", learnerProfile: null },
 } as unknown as PaymentWithUser;
 
 function confirmationTx() {

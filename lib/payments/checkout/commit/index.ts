@@ -62,7 +62,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
   } = input;
   const {
     amount,
-    consulteeProfileId,
+    learnerProfileId,
     classSessionsQuoted,
     subscriptionSchedulingPeriod,
   } = input.priced;
@@ -178,7 +178,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             const consultationResult = await handleConsultationCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               userId,
               skipPayment,
               appointmentOrganizationId,
@@ -196,7 +196,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             const subscriptionResult = await handleSubscriptionCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,

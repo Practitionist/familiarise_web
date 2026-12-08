@@ -56,7 +56,7 @@ const USER = {
   id: "user-1",
   email: "ada@example.com",
   emailVerified: true,
-  role: "CONSULTEE",
+  role: "LEARNER",
   onboardingCompleted: false,
 };
 

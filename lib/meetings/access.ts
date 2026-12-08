@@ -99,9 +99,9 @@ const MEETING_SESSION_INCLUDE = {
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
@@ -144,7 +144,7 @@ const MEETING_SESSION_INCLUDE = {
             select: {
               consultantProfileId: true,
               status: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
@@ -331,7 +331,7 @@ export async function resolveMeetingAccess(
 
   const consultantProfileId =
     appointment.consultation?.consultationPlan?.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan?.consultantProfileId ??
+    appointment.mentorship?.mentorshipPlan?.consultantProfileId ??
     appointment.webinar?.webinarPlan?.consultantProfileId ??
     appointment.class?.classPlan?.consultantProfileId ??
     appointment.trial?.consultantProfileId ??
@@ -350,7 +350,7 @@ export async function resolveMeetingAccess(
   ): Promise<MeetingAccess> => {
     const bookingStatus =
       appointment.consultation?.status ??
-      appointment.subscription?.status ??
+      appointment.mentorship?.status ??
       appointment.webinar?.status ??
       appointment.class?.status ??
       appointment.trial?.status ??

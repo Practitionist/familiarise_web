@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   default: { organizationInvoice: { findMany: jest.fn() } },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: jest.fn(),

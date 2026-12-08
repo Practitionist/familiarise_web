@@ -1,11 +1,11 @@
 /**
- * Per-org MemberRole transition policy.
+ * Per-org OrgRole transition policy.
  *
  * The product rule is that LEARNER and EXPERT are disjoint roles:
  * a member cannot flip between consuming services and delivering
  * them within the same Membership. They should be removed and
  * re-invited under the new role, which forces a fresh Membership
- * row with the right profile FKs (ConsulteeProfile vs
+ * row with the right profile FKs (LearnerProfile vs
  * ConsultantProfile) and a clean audit entry.
  *
  * The other role rules (operator roles switch freely, a LEARNER or
@@ -15,17 +15,11 @@
  * members PATCH route and bulk import (#1846).
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
-const BLOCKED_PAIRS = new Set<string>([
-  "LEARNER>EXPERT",
-  "EXPERT>LEARNER",
-]);
+const BLOCKED_PAIRS = new Set<string>(["LEARNER>EXPERT", "EXPERT>LEARNER"]);
 
-export function isBlockedRoleTransition(
-  from: MemberRole,
-  to: MemberRole,
-): boolean {
+export function isBlockedRoleTransition(from: OrgRole, to: OrgRole): boolean {
   if (from === to) return false;
   return BLOCKED_PAIRS.has(`${from}>${to}`);
 }

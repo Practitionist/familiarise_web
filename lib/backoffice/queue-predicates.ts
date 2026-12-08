@@ -29,7 +29,7 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
 
 // ── Verification ────────────────────────────────────────────────────────
 
-export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ConsultantProfileVerificationWhereInput =
+export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
   { status: "PENDING" };
 
 /** Waiting on us: submitted, not verified, and not bounced back to the owner. */
@@ -107,7 +107,7 @@ export const UNREPORTED_BREACH_WHERE: Prisma.DataBreachWhereInput = {
  * and policy/suppression refusals are expected, not failures. `lastError: null`
  * stays in: SQL `<>` and `NOT LIKE` drop NULLs.
  */
-export const DEAD_LETTER_EMAIL_WHERE: Prisma.FailedEmailWhereInput = {
+export const DEAD_LETTER_EMAIL_WHERE: Prisma.EmailOutboxWhereInput = {
   status: "DEAD_LETTER",
   OR: [
     { lastError: null },

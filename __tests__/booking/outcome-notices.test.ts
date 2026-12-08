@@ -68,7 +68,7 @@ const BOOKED = new Date("2026-11-01T09:00:00Z");
 const consultation: OutcomePartiesRow = {
   organizationId: null,
   consultation: { consultationPlan: plan("Career review") },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -133,7 +133,7 @@ const txWith = () => {
   );
   const tx = {
     notificationOutbox: { createManyAndReturn },
-    failedEmail: { createManyAndReturn: jest.fn(async () => []) },
+    emailOutbox: { createManyAndReturn: jest.fn(async () => []) },
   } as unknown as Tx;
   return { tx, createManyAndReturn };
 };
@@ -142,8 +142,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   findAppointment.mockResolvedValue(consultation);
   findUsers.mockResolvedValue([
-    { id: "host", consultantProfileId: "cp-1", consulteeProfileId: null },
-    { id: "learner", consultantProfileId: null, consulteeProfileId: "ce-1" },
+    { id: "host", consultantProfileId: "cp-1", learnerProfileId: null },
+    { id: "learner", consultantProfileId: null, learnerProfileId: "ce-1" },
   ]);
 });
 

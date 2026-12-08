@@ -18,7 +18,7 @@ jest.mock("resend", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    failedEmail: {
+    emailOutbox: {
       create: (...args: unknown[]) => mockCreate(...args),
       update: jest.fn(),
       updateMany: jest.fn(async () => ({ count: 1 })),
@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
-import type { FailedEmail, Prisma } from "@prisma/client";
+import type { EmailOutbox, Prisma } from "@prisma/client";
 import { deliver } from "@/lib/email/deliver";
 import {
   EmailHeldError,
@@ -125,18 +125,18 @@ describe("pre-launch delivery guard", () => {
   });
 
   it("dead-letters a held outbox row instead of retrying it", async () => {
-    const updates: Prisma.FailedEmailUpdateManyArgs[] = [];
+    const updates: Prisma.EmailOutboxUpdateManyArgs[] = [];
     const row = {
       id: "fe-9",
       recipient: "seeded.user@yahoo.com",
       emailType: "WELCOME",
       status: "PENDING",
-    } as FailedEmail;
+    } as EmailOutbox;
     const store: FailedEmailStore = {
       user: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         findMany: jest.fn().mockResolvedValue([row]),
-        updateMany: jest.fn(async (args: Prisma.FailedEmailUpdateManyArgs) => {
+        updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
           updates.push(args);
           return { count: 1 };
         }),
@@ -145,7 +145,7 @@ describe("pre-launch delivery guard", () => {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
       },
-      failedEmailBatch: {
+      emailBatchOutbox: {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn(),
       },

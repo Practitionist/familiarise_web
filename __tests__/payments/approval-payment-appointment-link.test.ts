@@ -147,7 +147,7 @@ jest.mock("../../lib/prisma", () => ({
         paymentDueAt: state.trialDueAt ?? null,
         // A row from before the column: the price falls back to the parent plan's.
         agreedPricePaise: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Trial Plan",
           pricePaise: 500_000,
           priceCurrency: Currency.INR,
@@ -250,7 +250,7 @@ prismaMockRef.paymentLeg.updateMany = mockedLegUpdate;
 
 function freshState(): State {
   return {
-    user: { id: CUID, consulteeProfile: { id: "consultee-1" } },
+    user: { id: CUID, learnerProfile: { id: "consultee-1" } },
     consultationPlan: {
       title: "Career Clarity",
       pricePaise: 500_000,
@@ -439,6 +439,14 @@ describe("the approval mint is durable before the gateway call", () => {
     const notes = mockCreatePaymentIntent.mock.calls[0][0].metadata;
     expect(Object.keys(notes)[0]).toBe("familiarisePaymentId");
     expect(notes.familiarisePaymentId).toBe("pay-new");
+  });
+
+  it("records the gateway charge as CARD, the value every other writer stores", async () => {
+    await createApprovalPaymentIntent(mintParams());
+
+    expect(mockedPaymentCreate.mock.calls[0][0].data.paymentMethod).toBe(
+      "CARD",
+    );
   });
 
   it("a gateway failure after the row write expires the pre-mint row", async () => {
@@ -892,7 +900,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "IN",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     const result = await createApprovalPaymentIntent(mintParams());
@@ -918,7 +926,7 @@ describe("approval pay-links charge the same tax as checkout (#1583 C-P0-01)", (
     state.user = {
       id: CUID,
       country: "GB",
-      consulteeProfile: { id: "consultee-1" },
+      learnerProfile: { id: "consultee-1" },
     };
 
     await createApprovalPaymentIntent(mintParams());
@@ -1003,7 +1011,7 @@ describe("the approval mint snapshots the buyer's saved GST state", () => {
   const buyer = (country: string, billingStateCode: string | null) => ({
     id: CUID,
     country,
-    consulteeProfile: { id: "consultee-1", billingStateCode },
+    learnerProfile: { id: "consultee-1", billingStateCode },
   });
 
   it.each([

@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...args: unknown[]) => mockConsultationFindFirst(...args),
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
-    subscription: {
+    mentorship: {
       findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
       findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
     },
@@ -72,8 +72,8 @@ describe("DM eligibility rules and channel provisioning", () => {
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
           where.id === "consultant-u1"
-            ? { consultantProfileId: "cp-1", consulteeProfileId: null }
-            : { consultantProfileId: null, consulteeProfileId: "ce-2" },
+            ? { consultantProfileId: "cp-1", learnerProfileId: null }
+            : { consultantProfileId: null, learnerProfileId: "ce-2" },
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
@@ -155,7 +155,7 @@ describe("DM eligibility rules and channel provisioning", () => {
         : [
             {
               consultationPlan: { organizationId: null },
-              subscriptionPlan: { organizationId: null },
+              mentorshipPlan: { organizationId: null },
               appointment: { organizationId: null },
             },
           ];
@@ -182,7 +182,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       payment: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-2",
         webinarPlan: {
@@ -210,7 +210,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       organizationId: null,
       payment: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: { consultantProfile: { userId: "consultant-1" } },
@@ -237,7 +237,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       payment: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-1",
         webinarPlan: {

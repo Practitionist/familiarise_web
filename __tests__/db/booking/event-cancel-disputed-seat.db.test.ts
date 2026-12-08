@@ -721,7 +721,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     host: { consultantProfileId: string },
     paymentId: string,
   ) =>
-    prisma.consultantEarnings.create({
+    prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId,
@@ -743,11 +743,11 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: paymentId },
       select: { userId: true },
     });
-    const consultant = await prisma.consultantProfile.findFirst({
+    const consultant = await prisma.expertProfile.findFirst({
       where: { userId },
       select: { id: true },
     });
-    const consultee = await prisma.consulteeProfile.findFirst({
+    const consultee = await prisma.learnerProfile.findFirst({
       where: { userId },
       select: { id: true },
     });
@@ -755,7 +755,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: userId },
       data: {
         consultantProfileId: consultant?.id ?? null,
-        consulteeProfileId: consultee?.id ?? null,
+        learnerProfileId: consultee?.id ?? null,
       },
     });
     const admin = await seedHost();
@@ -1295,7 +1295,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   it("the follow-up stops at the run's deadline, and a share recorded beyond its window is offered to a person by hand", async () => {
     const seat = await seatOwingIncident();
     // The host's unpaid earning, so the top-up's hold keeps its row listed at any age.
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: seat.host.consultantProfileId,
         paymentId: seat.paymentId,

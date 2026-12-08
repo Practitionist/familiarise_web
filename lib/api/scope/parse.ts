@@ -99,7 +99,7 @@ export interface ResolveScopeContext {
    * `null` means the org row is gone, and is refused like DEACTIVATED.
    */
   orgStatus?: OrgStatus | null;
-  /** Top-level UserRole — used to gate `?orgScope=all`. */
+  /** Top-level PlatformRole — used to gate `?orgScope=all`. */
   userRole: string | null | undefined;
   /** Caller's user id — needed to build the `orgMember` downgrade below. */
   userId: string;

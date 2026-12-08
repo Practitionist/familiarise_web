@@ -342,14 +342,14 @@ export async function createApprovalPaymentIntent(
     // BUG-D: Validate user has consultee profile (required for webhook to succeed)
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
-      include: { consulteeProfile: true },
+      include: { learnerProfile: true },
     });
 
     if (!user) {
       throw new Error("User not found");
     }
 
-    if (!user.consulteeProfile) {
+    if (!user.learnerProfile) {
       throw new Error(
         "User does not have a consultee profile. Please complete profile setup first.",
       );
@@ -360,7 +360,7 @@ export async function createApprovalPaymentIntent(
     const buyerCountry = detectBuyerCountry({ userCountry: user.country });
     // A domestic buyer's saved state is the invoice's place of supply; an invalid one counts as missing.
     const savedState = consumerStateCodeSchema.safeParse(
-      user.consulteeProfile.billingStateCode,
+      user.learnerProfile.billingStateCode,
     );
     const consumerStateCode =
       buyerCountry === "IN" && savedState.success ? savedState.data : null;
@@ -635,7 +635,7 @@ async function createPreMintRow(
           consumerStateCode: fields.consumerStateCode,
           currency: fields.currency,
           description: fields.description,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: fields.preMintIntent,
           paymentGateway: params.paymentGateway,
           paymentStatus: PaymentStatus.PENDING,
@@ -909,7 +909,7 @@ async function calculateAmount(
       where: { id: params.trialId },
       select: {
         agreedPricePaise: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             trialPricePaise: true,
@@ -926,7 +926,7 @@ async function calculateAmount(
     if (!trial) {
       throw new Error("Trial not found");
     }
-    const plan = trial.subscriptionPlan;
+    const plan = trial.mentorshipPlan;
     // Every mint and re-mint prices here, so an unverified or deleted expert's link is never issued.
     if (!isPublicExpertProfile(plan.consultantProfile)) {
       throw expertNotVerifiedError(MINT_LABEL.TRIAL);

@@ -108,7 +108,7 @@ Team changes and schedule changes on one plan queue behind a row lock on the pla
 
 ## Related rows
 
-- **`StreamRevocationRetry` of kind `COLLAB_REVOKE`.** The order to take a former team member's Stream access back. It carries the user, the plan id and the plan type, is written in the ending transaction, and is described in [04 — Stream chat](04-stream-chat-integration.md#revocation).
+- **`StreamRevocationOutbox` of kind `COLLAB_REVOKE`.** The order to take a former team member's Stream access back. It carries the user, the plan id and the plan type, is written in the ending transaction, and is described in [04 — Stream chat](04-stream-chat-integration.md#revocation).
 - **`ConsultantEarnings` and `OrganizationEarnings`.** One row per party per payment, with `role` `OWNER` or `COLLABORATOR`. They are written at settlement from the team as of the capture and are not touched when a collaboration ends. See [03 — Revenue sharing](03-revenue-sharing.md).
 - **`AppointmentParticipant` with role `COLLABORATOR`.** Not written. Rows that exist are history: they open no room, join no chat and count as nobody. When a former collaborator buys a seat, `recordParticipants` (`lib/booking/participants.ts`) takes such a row over as a new learner seat.
 

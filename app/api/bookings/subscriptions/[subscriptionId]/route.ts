@@ -77,10 +77,10 @@ export async function GET(
     const { subscriptionId } = await params;
     const malformedId = refuseMalformedEventId(subscriptionId);
     if (malformedId) return malformedId;
-    const subscriptionData = await prisma.subscription.findUniqueOrThrow({
+    const subscriptionData = await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: HOST_PROFILE_SELECT,
           },
@@ -107,12 +107,12 @@ export async function GET(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!subscriptionData.subscriptionPlan?.consultantProfile?.id &&
-      subscriptionData.subscriptionPlan.consultantProfile.id ===
+      !!subscriptionData.mentorshipPlan?.consultantProfile?.id &&
+      subscriptionData.mentorshipPlan.consultantProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!subscriptionData.requestedById &&
-      subscriptionData.requestedById === session.user.consulteeProfileId;
+      subscriptionData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only view subscriptions you are a participant in",
@@ -210,10 +210,10 @@ export async function PATCH(
     if (malformedId) return malformedId;
 
     // First fetch the subscription to validate it exists and get all necessary data
-    const existingSubscription = await prisma.subscription.findUnique({
+    const existingSubscription = await prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: PARTY_PROFILE_SELECT,
           },
@@ -235,12 +235,12 @@ export async function PATCH(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingSubscription.subscriptionPlan?.consultantProfile?.id &&
-      existingSubscription.subscriptionPlan.consultantProfile.id ===
+      !!existingSubscription.mentorshipPlan?.consultantProfile?.id &&
+      existingSubscription.mentorshipPlan.consultantProfile.id ===
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.consulteeProfileId;
+      existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only modify subscriptions you are a participant in",
@@ -254,7 +254,7 @@ export async function PATCH(
     });
     if (doorRefusal) return doorRefusal;
 
-    if (!existingSubscription.subscriptionPlan?.consultantProfile?.user?.id) {
+    if (!existingSubscription.mentorshipPlan?.consultantProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid subscription: missing consultant information" },
         { status: 400 },
@@ -270,7 +270,7 @@ export async function PATCH(
 
     if (
       APPROVAL_STATUSES_DETAIL_ONLY.has(status) &&
-      existingSubscription.subscriptionPlan.consultantProfile.user.id ===
+      existingSubscription.mentorshipPlan.consultantProfile.user.id ===
         existingSubscription.requestedBy.user.id &&
       !isPrivileged(session.user.role)
     ) {
@@ -310,10 +310,10 @@ export async function PATCH(
         return prisma.$transaction(
           async (tx) => {
             // Fetch current state inside transaction
-            const currentSubscription = await tx.subscription.findUnique({
+            const currentSubscription = await tx.mentorship.findUnique({
               where: { id: subscriptionId },
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   include: {
                     consultantProfile: PARTY_PROFILE_SELECT,
                   },
@@ -364,7 +364,7 @@ export async function PATCH(
             }
             await assertNotBeingMoved(
               tx,
-              { subscriptionId },
+              { mentorshipId: subscriptionId },
               status === AppointmentStatus.REJECTED ? "decline" : "approve",
             );
             // #836 — allowed-from guard rides the WHERE; the idempotency
@@ -383,7 +383,7 @@ export async function PATCH(
               status === AppointmentStatus.REJECTED
                 ? await releaseDeclinedRequestHold(
                     tx,
-                    { subscriptionId },
+                    { mentorshipId: subscriptionId },
                     session.user.id,
                   )
                 : null;
@@ -396,10 +396,10 @@ export async function PATCH(
                     actor: isConsultant ? "CONSULTANT" : "PLATFORM",
                   })
                 : null;
-            const subscription = await tx.subscription.findUniqueOrThrow({
+            const subscription = await tx.mentorship.findUniqueOrThrow({
               where: { id: subscriptionId },
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   include: {
                     consultantProfile: PARTY_PROFILE_SELECT,
                   },
@@ -425,7 +425,7 @@ export async function PATCH(
                 "subscription",
                 subscriptionId,
               );
-              const settled = await tx.subscription.count({
+              const settled = await tx.mentorship.count({
                 where: { id: subscriptionId, ...SETTLED_SUBSCRIPTION },
               });
               if (settled === 0) {
@@ -502,9 +502,9 @@ export async function PATCH(
         const consulteeUserId = subData.requestedBy?.user?.id;
 
         if (status === AppointmentStatus.APPROVED && consulteeUserId) {
-          const planTitle = subData.subscriptionPlan?.title || "Subscription";
+          const planTitle = subData.mentorshipPlan?.title || "Subscription";
           const consultantName =
-            subData.subscriptionPlan?.consultantProfile?.user?.name ||
+            subData.mentorshipPlan?.consultantProfile?.user?.name ||
             "Consultant";
           const dashboardUrl = goHref("client", "appointments");
           const [bellResult, emailRows] = await Promise.all([
@@ -549,7 +549,7 @@ export async function PATCH(
         try {
           const subData = result.data;
           const consultantUid =
-            subData.subscriptionPlan?.consultantProfile?.user?.id;
+            subData.mentorshipPlan?.consultantProfile?.user?.id;
           const consulteeUid = subData.requestedBy?.user?.id;
 
           if (consultantUid && consulteeUid) {
@@ -567,7 +567,7 @@ export async function PATCH(
             );
             streamLogger.info(
               "Stream DM channel ensured on subscription approval",
-              { subscriptionId: subData.id, organizationId: dmOrgId },
+              { mentorshipId: subData.id, organizationId: dmOrgId },
             );
           }
         } catch (channelError) {
@@ -580,7 +580,7 @@ export async function PATCH(
           streamLogger.error(
             "Auto-channel creation failed on subscription approval",
             channelError,
-            { subscriptionId },
+            { mentorshipId: subscriptionId },
           );
         }
       }

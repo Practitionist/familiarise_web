@@ -15,7 +15,7 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
       // The send boundary reads the payout and its account again.
       findUnique: jest.fn(),
@@ -25,14 +25,14 @@ jest.mock("../../lib/prisma", () => ({
     },
     $transaction: jest.fn(),
     overageEvent: { updateMany: jest.fn() },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
         _sum: { consultantSharePaise: 500000, refundedShareAmount: 0 },
       }),
     },
-    consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
@@ -71,15 +71,15 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 
 /** The Prisma surface processApprovedPayouts touches in these tests. */
 interface PayoutPrismaMock {
-  consultantPayout: {
+  expertPayout: {
     findMany: jest.Mock;
     findUnique: jest.Mock;
     updateMany: jest.Mock;
     update: jest.Mock;
   };
   $transaction: jest.Mock;
-  consultantEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
-  consultantTaxInfo: { findUnique: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
+  expertTaxInfo: { findUnique: jest.Mock };
 }
 
 // One seam over the generated client (repo-wide mock idiom): everything
@@ -129,45 +129,45 @@ beforeEach(() => {
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   stubGlobalFetch(gatewayFetch);
-  mocks.consultantTaxInfo.findUnique.mockResolvedValue(null);
-  mocks.consultantPayout.findUnique.mockResolvedValue(APPROVED);
+  mocks.expertTaxInfo.findUnique.mockResolvedValue(null);
+  mocks.expertPayout.findUnique.mockResolvedValue(APPROVED);
   mocks.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
     fn(mocks),
   );
-  mocks.consultantPayout.updateMany.mockResolvedValue({ count: 1 });
-  mocks.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
+  mocks.expertPayout.updateMany.mockResolvedValue({ count: 1 });
+  mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
 });
 
 describe("consultant rail — live-dispute disbursement block (#1020)", () => {
   it("a disputed earning blocks submission BEFORE the CAS claim or any gateway call", async () => {
-    mocks.consultantPayout.findMany.mockResolvedValue([APPROVED]);
-    mocks.consultantEarnings.findFirst.mockResolvedValue({ id: "ce_1" });
+    mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
+    mocks.expertEarnings.findFirst.mockResolvedValue({ id: "ce_1" });
 
     const results = await processApprovedPayouts();
 
     // Guard fires pre-claim: no APPROVED→PROCESSING write, no gateway fetch.
-    expect(mocks.consultantEarnings.findFirst).toHaveBeenCalledWith(
+    expect(mocks.expertEarnings.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ payoutId: "po_1" }),
       }),
     );
-    expect(mocks.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).not.toHaveBeenCalled();
     expect(gatewayFetch).not.toHaveBeenCalled();
     expect(results[0]).toMatchObject({ success: false, skipped: true });
 
     // Earnings stay linked + BATCHED — the dispute resolves first, then the
     // normal batch/release flow resumes.
-    expect(mocks.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(mocks.expertEarnings.updateMany).not.toHaveBeenCalled();
   });
 
   it("no live dispute → the normal claim + submit path runs", async () => {
-    mocks.consultantPayout.findMany.mockResolvedValue([APPROVED]);
-    mocks.consultantEarnings.findFirst.mockResolvedValue(null);
+    mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
+    mocks.expertEarnings.findFirst.mockResolvedValue(null);
 
     await processApprovedPayouts();
 
     // Reached the claim (gateway call happens past it).
-    expect(mocks.consultantPayout.updateMany).toHaveBeenCalled();
+    expect(mocks.expertPayout.updateMany).toHaveBeenCalled();
     expect(gatewayFetch).toHaveBeenCalled();
   });
 });
@@ -179,12 +179,12 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
   /** Approved payouts, oldest first; the ones named in `held` sit on a disputed payment. */
   const queue = (rows: [id: string, amount: number][], held: string[]) => {
     const payouts = rows.map(([id, amount]) => ({ ...APPROVED, id, amount }));
-    mocks.consultantPayout.findMany.mockResolvedValue(payouts);
-    mocks.consultantPayout.findUnique.mockImplementation(
+    mocks.expertPayout.findMany.mockResolvedValue(payouts);
+    mocks.expertPayout.findUnique.mockImplementation(
       async ({ where }: { where: { id: string } }) =>
         payouts.find((p) => p.id === where.id) ?? null,
     );
-    mocks.consultantEarnings.findFirst.mockImplementation(
+    mocks.expertEarnings.findFirst.mockImplementation(
       async ({ where }: { where: { payoutId: string } }) =>
         held.includes(where.payoutId) ? { id: "ce_disputed" } : null,
     );
@@ -230,8 +230,8 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
 describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
   it("an unset TDS_ENGINE withholds 194-O on the full payout instead of the LEGACY gate", async () => {
     delete process.env.TDS_ENGINE;
-    mocks.consultantPayout.findMany.mockResolvedValue([APPROVED]);
-    mocks.consultantEarnings.findFirst.mockResolvedValue(null);
+    mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
+    mocks.expertEarnings.findFirst.mockResolvedValue(null);
 
     await processApprovedPayouts();
 
@@ -239,7 +239,7 @@ describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
     // 194-O taxes the full amount — at the 5 % no-PAN rate here, since the
     // fixture has no ConsultantTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
-    const processingWrite = mocks.consultantPayout.updateMany.mock.calls.find(
+    const processingWrite = mocks.expertPayout.updateMany.mock.calls.find(
       ([arg]: [{ data: { tdsDeducted?: number } }]) =>
         arg.data.tdsDeducted !== undefined && arg.data.tdsDeducted > 0,
     );

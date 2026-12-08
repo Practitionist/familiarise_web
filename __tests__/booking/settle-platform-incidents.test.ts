@@ -47,7 +47,7 @@ jest.mock("../../lib/prisma", () => {
     occurrence: {
       appointmentId: "appt-1",
       completionStatus: "VOIDED",
-      appointment: { subscriptionId: "sub-1", trial: null },
+      appointment: { mentorshipId: "sub-1", trial: null },
     },
   });
   const client: Record<string, unknown> = {
@@ -95,7 +95,7 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockOnLock = jest.fn();
 jest.mock("../../utils/appointmentlock", () => ({

@@ -94,7 +94,7 @@ export function openSaleOrdersWhere(
     appointment: {
       OR: [
         { consultation: { consultationPlan: { consultantProfileId } } },
-        { subscription: { subscriptionPlan: { consultantProfileId } } },
+        { mentorship: { mentorshipPlan: { consultantProfileId } } },
         { trial: { consultantProfileId } },
         { webinar: { webinarPlan: { consultantProfileId } } },
         { class: { classPlan: { consultantProfileId } } },
@@ -247,15 +247,15 @@ async function expireOrders(
 async function oneOnOneSales(
   ctx: EndingContext,
   consultantProfileId: string,
-  where: Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput,
+  where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
     where: { ...where, consultationPlan: { consultantProfileId } },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
-  const subscriptions = await ctx.tx.subscription.findMany({
-    where: { ...where, subscriptionPlan: { consultantProfileId } },
-    select: { ...PARTIES, subscriptionPlan: PLAN },
+  const subscriptions = await ctx.tx.mentorship.findMany({
+    where: { ...where, mentorshipPlan: { consultantProfileId } },
+    select: { ...PARTIES, mentorshipPlan: PLAN },
   });
   return [
     ...consultations.map((r) => ({
@@ -266,7 +266,7 @@ async function oneOnOneSales(
     ...subscriptions.map((r) => ({
       kind: "subscription" as const,
       row: r,
-      plan: r.subscriptionPlan,
+      plan: r.mentorshipPlan,
     })),
   ];
 }
@@ -349,7 +349,7 @@ async function declineOpenRequests(
         ctx.tx,
         kind === "consultation"
           ? { consultationId: row.id }
-          : { subscriptionId: row.id },
+          : { mentorshipId: row.id },
         ctx.actorUserId,
       ),
     );
@@ -380,10 +380,10 @@ async function releaseTrialHolds(
     },
     select: {
       id: true,
-      consulteeProfile: {
+      learnerProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
-      subscriptionPlan: PLAN,
+      mentorshipPlan: PLAN,
       appointment: {
         select: { id: true, organizationId: true, occurrences: FIRST_SESSION },
       },
@@ -432,9 +432,9 @@ async function releaseTrialHolds(
         "trial",
         NOTICE_TYPE.trial,
         trial.id,
-        trial.consulteeProfile,
+        trial.learnerProfile,
         trial.appointment,
-        trial.subscriptionPlan,
+        trial.mentorshipPlan,
         orders.orderExisted,
       ),
     );
@@ -448,7 +448,7 @@ async function releaseUnpaidSeats(
 ): Promise<void> {
   const seats = await ctx.tx.appointmentParticipant.findMany({
     where: {
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       NOT: { payment: { is: { paymentStatus: PaymentStatus.SUCCEEDED } } },
       appointment: {

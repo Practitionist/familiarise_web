@@ -21,11 +21,11 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -135,7 +135,7 @@ function subscriptionFixture(
 ) {
   return {
     id: "sub-1",
-    subscriptionPlan: {
+    mentorshipPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
@@ -170,12 +170,12 @@ function subscriptionFixture(
 }
 
 const mockTx = {
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     update: jest.fn(),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
@@ -224,10 +224,10 @@ beforeEach(() => {
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
-  base.subscription.findUnique = mockTx.subscription.findUnique;
+  base.mentorship.findUnique = mockTx.mentorship.findUnique;
   base.rescheduleRequest.findFirst.mockResolvedValue(null);
 
-  mockTx.subscription.findUnique.mockResolvedValue(subscriptionFixture());
+  mockTx.mentorship.findUnique.mockResolvedValue(subscriptionFixture());
   mockTx.appointment.findMany.mockResolvedValue([]);
   // The wrapper comes back with the row this batch attached (ordinal 1).
   mockTx.appointment.update.mockResolvedValue({
@@ -277,7 +277,7 @@ async function allocateOneSession() {
  * post-write utilization read sees the state the scenario describes.
  */
 function wrapperAfterWrite(occurrences: ReturnType<typeof occurrence>[]) {
-  mockTx.subscription.findUnique.mockImplementation(async () =>
+  mockTx.mentorship.findUnique.mockImplementation(async () =>
     mockTx.appointment.update.mock.calls.length > 0
       ? subscriptionFixture(occurrences)
       : subscriptionFixture(),

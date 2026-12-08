@@ -32,7 +32,7 @@ jest.mock("../../lib/prisma", () => {
     },
     membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findMany: jest.fn(async () => []) },
+    expertProfile: { findMany: jest.fn(async () => []) },
     supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
     $transaction: jest.fn(),
   };
@@ -97,7 +97,7 @@ const presenterBooking = () => ({
   id: "appt-1",
   participants: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: {
     webinarPlan: {
       consultantProfileId: null,
@@ -112,7 +112,7 @@ const mockPresenter = () => {
   (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
     presenterBooking(),
   ]);
-  (prisma.consultantProfile.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.expertProfile.findMany as jest.Mock).mockResolvedValueOnce([
     { id: "presenter-profile", user: { id: "presenter" } },
   ]);
 };
@@ -129,7 +129,7 @@ beforeEach(() => {
   });
   (prisma.membership.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.appointment.findMany as jest.Mock).mockReset().mockResolvedValue([]);
-  (prisma.consultantProfile.findMany as jest.Mock)
+  (prisma.expertProfile.findMany as jest.Mock)
     .mockReset()
     .mockResolvedValue([]);
   (prisma.user.findMany as jest.Mock)
@@ -489,7 +489,7 @@ it("never exposes internal notes or assignment details to the customer", async (
   );
   const result = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     isStaff: false,
   });
   expect(result?.messages).toEqual([{ id: "public", isInternal: false }]);
@@ -523,7 +523,7 @@ it("does not reveal external complainants through a personal case read", async (
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "CONSULTEE",
+      role: "LEARNER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -573,7 +573,7 @@ it("gives a presenter the ordinary thread with the presenter marker and redactio
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "LEARNER",
     isStaff: false,
   });
   expect(view).toMatchObject({
@@ -597,7 +597,7 @@ it("hides a sensitive presenter case from a direct read", async () => {
   expect(
     await readSupportCaseForViewer("case", {
       userId: "presenter",
-      role: "CONSULTEE",
+      role: "LEARNER",
       isStaff: false,
     }),
   ).toBeNull();

@@ -5,15 +5,15 @@
  * past the budget is missed and no consultant's group is split.
  */
 const mockPrisma = {
-  consultantProfile: {
+  expertProfile: {
     count: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
   },
-  subscription: { findMany: jest.fn() },
+  mentorship: { findMany: jest.fn() },
   notificationPreference: { findMany: jest.fn() },
   notificationOutbox: { findMany: jest.fn() },
-  failedEmail: { findMany: jest.fn() },
+  emailOutbox: { findMany: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -67,7 +67,7 @@ const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
   schedulingTimezone: "Asia/Kolkata",
   planEndsAt: null,
   requestedBy: { user: { name: consulteeName } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Weekly coaching",
     totalSessions: 72,
     sessionsPerWeek: 3,
@@ -90,15 +90,15 @@ function runAt(iso: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.consultantProfile.count.mockResolvedValue(1);
-  mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.expertProfile.count.mockResolvedValue(1);
+  mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi"),
   ]);
   mockPrisma.notificationPreference.findMany.mockResolvedValue([]);
   mockPrisma.notificationOutbox.findMany.mockResolvedValue([]);
-  mockPrisma.failedEmail.findMany.mockResolvedValue([]);
+  mockPrisma.emailOutbox.findMany.mockResolvedValue([]);
   mockSendEmail.mockResolvedValue({ sent: 1, failed: 0 });
 });
 afterEach(() => jest.useRealTimers());
@@ -174,18 +174,18 @@ describe("rotation", () => {
   });
 
   it("reads consultants from the pivot to the end, then from the start", async () => {
-    mockPrisma.consultantProfile.count.mockResolvedValue(2500);
-    mockPrisma.consultantProfile.findFirst.mockResolvedValue({
+    mockPrisma.expertProfile.count.mockResolvedValue(2500);
+    mockPrisma.expertProfile.findFirst.mockResolvedValue({
       id: "cp-pivot",
     });
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([]);
     const now = "2026-03-09T10:00:00.000Z";
     await runAt(now);
     const offset = rotationOffset(2500, 1000, new Date(now));
-    expect(mockPrisma.consultantProfile.findFirst).toHaveBeenCalledWith(
+    expect(mockPrisma.expertProfile.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ skip: offset, orderBy: { id: "asc" } }),
     );
-    const segments = mockPrisma.consultantProfile.findMany.mock.calls.map(
+    const segments = mockPrisma.expertProfile.findMany.mock.calls.map(
       ([args]) => args.where.AND[1],
     );
     expect(segments).toEqual([
@@ -196,16 +196,16 @@ describe("rotation", () => {
 
   it("reads every plan of each selected consultant, so a group is never split", async () => {
     // A tiny budget (one page of consultants): the two plans still go together.
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
     jest.useFakeTimers({
       now: new Date("2026-03-09T10:00:00.000Z"),
       doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "setTimeout"],
     });
     expect((await nudgeUnplacedPlanWeeks({ maxRequests: 1 })).nudged).toBe(1);
-    const { where, take } = mockPrisma.subscription.findMany.mock.calls[0][0];
+    const { where, take } = mockPrisma.mentorship.findMany.mock.calls[0][0];
     expect(take).toBeUndefined();
     expect(where.AND[1]).toEqual({
-      subscriptionPlan: { consultantProfileId: { in: ["cp-1"] } },
+      mentorshipPlan: { consultantProfileId: { in: ["cp-1"] } },
     });
     expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
       expect.objectContaining({ consulteeName: "Priya" }),
@@ -225,7 +225,7 @@ it("reminds on the week's first day, however the plan was first scheduled", asyn
 it("never sends a reminder at 08:00 that would use up the day's batch", async () => {
   // Priya's plan is on day +1 of its week; Ravi's started a day later and is
   // on day 0 (due from 09:00). Both go out together at 09:00 London.
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi", 1),
   ]);

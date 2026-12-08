@@ -22,18 +22,18 @@ import {
   type BackofficeSurface,
 } from "../../lib/auth/backoffice-permissions";
 
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
-/** Every value of the real `UserRole` enum — no invented roles. */
-const ROLES: UserRole[] = [
+/** Every value of the real `PlatformRole` enum — no invented roles. */
+const ROLES: PlatformRole[] = [
   "CONSULTANT",
-  "CONSULTEE",
+  "LEARNER",
   "STAFF",
   "ADMIN",
   "ORG_WORKSPACE",
 ];
 
-function allowedRoles(surface: BackofficeSurface): UserRole[] {
+function allowedRoles(surface: BackofficeSurface): PlatformRole[] {
   return ROLES.filter((role) => hasBackofficePermission(role, surface));
 }
 
@@ -62,7 +62,7 @@ describe("back-office session surfaces (#1856 review)", () => {
   });
 
   it("refuses the session surfaces to every non-staff role", () => {
-    for (const role of ["CONSULTANT", "CONSULTEE", "ORG_WORKSPACE"] as const) {
+    for (const role of ["CONSULTANT", "LEARNER", "ORG_WORKSPACE"] as const) {
       expect(hasBackofficePermission(role, "users.read")).toBe(false);
       expect(hasBackofficePermission(role, "users.moderate")).toBe(false);
     }

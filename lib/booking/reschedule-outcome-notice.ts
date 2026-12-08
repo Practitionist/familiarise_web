@@ -21,18 +21,18 @@ export const RESCHEDULE_PARTIES_SELECT = {
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       requestedBy: PARTY_USER,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: { title: true, consultantProfile: PARTY_USER },
       },
     },
   },
   trial: {
     select: {
-      consulteeProfile: PARTY_USER,
-      subscriptionPlan: {
+      learnerProfile: PARTY_USER,
+      mentorshipPlan: {
         select: { title: true, consultantProfile: PARTY_USER },
       },
     },
@@ -57,13 +57,13 @@ export function rescheduleParties(appointment: {
     requestedBy: { user: PartyUser };
     consultationPlan: PlanSide;
   } | null;
-  subscription?: {
+  mentorship?: {
     requestedBy: { user: PartyUser };
-    subscriptionPlan: PlanSide;
+    mentorshipPlan: PlanSide;
   } | null;
   trial?: {
-    consulteeProfile: { user: PartyUser };
-    subscriptionPlan: PlanSide;
+    learnerProfile: { user: PartyUser };
+    mentorshipPlan: PlanSide;
   } | null;
 }): RescheduleParties | null {
   const pick = (consultee: PartyUser, plan: PlanSide): RescheduleParties => ({
@@ -77,16 +77,16 @@ export function rescheduleParties(appointment: {
       appointment.consultation.consultationPlan,
     );
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return pick(
-      appointment.subscription.requestedBy.user,
-      appointment.subscription.subscriptionPlan,
+      appointment.mentorship.requestedBy.user,
+      appointment.mentorship.mentorshipPlan,
     );
   }
   if (appointment.trial) {
     return pick(
-      appointment.trial.consulteeProfile.user,
-      appointment.trial.subscriptionPlan,
+      appointment.trial.learnerProfile.user,
+      appointment.trial.mentorshipPlan,
     );
   }
   return null;

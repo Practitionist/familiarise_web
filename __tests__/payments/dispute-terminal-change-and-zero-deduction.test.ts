@@ -71,7 +71,7 @@ jest.mock("@/lib/payments/core/razorpay-disputes", () => ({
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/payments/discovery/dispute-discovery", () =>
   jest
@@ -375,7 +375,7 @@ function makeTx(): Tx {
     },
     // Present in production; the notice stager itself is stubbed above.
     user: { findMany: jest.fn(async () => []) },
-    failedEmail: { create: jest.fn() },
+    emailOutbox: { create: jest.fn() },
   });
 }
 

@@ -42,7 +42,7 @@ describe("unverifiedUserPurgeWhere", () => {
   it("selects never-verified consumers older than 7 days", () => {
     expect(where).toMatchObject({
       emailVerified: false,
-      role: "CONSULTEE",
+      role: "LEARNER",
       erasedAt: null,
       createdAt: { lt: new Date("2026-10-02T03:00:00Z") },
     });
@@ -52,7 +52,7 @@ describe("unverifiedUserPurgeWhere", () => {
     expect(where).toMatchObject({
       accounts: { every: { providerId: "credential" } },
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,
       orgWorkspaceProfileId: null,

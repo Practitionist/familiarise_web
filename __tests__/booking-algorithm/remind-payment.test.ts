@@ -16,8 +16,8 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    subscription: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    failedEmail: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
+    mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
+    emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
   },
 }));
 
@@ -51,7 +51,7 @@ const session = {
     id: "u-consultant",
     role: "CONSULTANT",
     consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({

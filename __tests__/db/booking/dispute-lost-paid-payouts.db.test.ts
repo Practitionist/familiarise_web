@@ -36,7 +36,7 @@ async function seedCompletedPayout(
   consultantProfileId: string,
   amountPaise: number,
 ) {
-  const payout = await prisma.consultantPayout.create({
+  const payout = await prisma.expertPayout.create({
     data: {
       consultantProfileId,
       provider: "RAZORPAY",
@@ -124,7 +124,7 @@ async function seedPlanPaidInTwoPayouts() {
     100_000,
   );
   for (const [cycleOrdinal, earning] of EARNINGS.entries()) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId,
         paymentId: payment.id,
@@ -218,13 +218,13 @@ async function balancePaise(
 async function books(plan: PaidPlan, disputeId: string) {
   const payouts = await Promise.all(
     [plan.firstPayoutId, plan.secondPayoutId].map((id) =>
-      prisma.consultantPayout.findUniqueOrThrow({
+      prisma.expertPayout.findUniqueOrThrow({
         where: { id },
         select: { status: true, clawbackAmountPaise: true },
       }),
     ),
   );
-  const earnings = await prisma.consultantEarnings.findMany({
+  const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
     select: { status: true, refundedShareAmount: true },

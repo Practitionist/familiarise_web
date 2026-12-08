@@ -6,7 +6,7 @@
  * via the outbox (`lib/novu/outbox.ts`).
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { payoutNoticeReason } from "@/lib/dashboard/earnings-state";
 import {
@@ -127,7 +127,7 @@ async function triggerManyZoned(
 
 export async function rosterForOrg(
   orgId: string,
-  roles: MemberRole[],
+  roles: OrgRole[],
   db: Pick<PrismaLike, "membership"> = prisma,
 ): Promise<string[]> {
   if (roles.length === 0 || !db.membership?.findMany) return [];
@@ -138,13 +138,9 @@ export async function rosterForOrg(
   return Array.from(new Set(members.map((m) => m.userId)));
 }
 
-export const OPERATOR_ROLES: MemberRole[] = ["OWNER", "MAINTAINER"];
-export const VISIBILITY_ROLES: MemberRole[] = [
-  "OWNER",
-  "MAINTAINER",
-  "MANAGER",
-];
-export const OWNER_ONLY: MemberRole[] = ["OWNER"];
+export const OPERATOR_ROLES: OrgRole[] = ["OWNER", "MAINTAINER"];
+export const VISIBILITY_ROLES: OrgRole[] = ["OWNER", "MAINTAINER", "MANAGER"];
+export const OWNER_ONLY: OrgRole[] = ["OWNER"];
 
 // ============================================================================
 // Declarative org notifier builders
@@ -162,7 +158,7 @@ function zonedDate(raw: string, timezone: string): string {
 
 function defineOrgRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId | ((payload: TInput) => NovuWorkflowId),
-  roles: MemberRole[],
+  roles: OrgRole[],
   mapPayload: (payload: TInput) => Record<string, unknown> = () => ({}),
 ) {
   return async (
@@ -188,7 +184,7 @@ function defineOrgRosterNotifier<TInput extends { orgName: string }>(
 
 function defineOrgZonedRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId,
-  roles: MemberRole[],
+  roles: OrgRole[],
   mapPayload: (payload: TInput, timezone: string) => Record<string, unknown>,
 ) {
   return async (
@@ -213,7 +209,7 @@ function defineOrgZonedRosterNotifier<TInput extends { orgName: string }>(
 
 function defineOrgAssigneeRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId,
-  roles: MemberRole[],
+  roles: OrgRole[],
 ) {
   return async (
     orgId: string,

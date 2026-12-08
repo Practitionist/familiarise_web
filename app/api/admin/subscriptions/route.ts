@@ -30,8 +30,8 @@ const NULL_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+  mentorshipPlan: { select: { durationInMonths: true } },
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * Rows from before plan ends were stored carry none; each is bucketed by its
@@ -49,9 +49,9 @@ async function nullEndBuckets(
   };
   let cursor: string | null = null;
   for (let read = 0; read < NULL_END_CAP; read += NULL_END_PAGE) {
-    const rows: Prisma.SubscriptionGetPayload<{
+    const rows: Prisma.MentorshipGetPayload<{
       select: typeof NULL_END_SELECT;
-    }>[] = await prisma.subscription.findMany({
+    }>[] = await prisma.mentorship.findMany({
       where: {
         planEndsAt: null,
         status: { not: "CANCELLED" },
@@ -87,11 +87,11 @@ function buildSubscriptionFilter(
   now: Date,
   soonThreshold: Date,
   nullEnds: Record<PlanEndBucket, string[]>,
-): Prisma.SubscriptionWhereInput | undefined {
+): Prisma.MentorshipWhereInput | undefined {
   const byEnd = (
     bucket: PlanEndBucket,
     planEndsAt: Prisma.DateTimeNullableFilter,
-  ): Prisma.SubscriptionWhereInput => ({
+  ): Prisma.MentorshipWhereInput => ({
     status: { not: "CANCELLED" },
     OR: [{ planEndsAt }, { planEndsAt: null, id: { in: nullEnds[bucket] } }],
   });
@@ -153,7 +153,7 @@ export async function GET(req: NextRequest) {
     const where: Prisma.PaymentWhereInput = {
       appointment: {
         appointmentType: "SUBSCRIPTION",
-        subscription: subscriptionFilter,
+        mentorship: subscriptionFilter,
       },
     };
 
@@ -187,7 +187,7 @@ export async function GET(req: NextRequest) {
           ...baseWhere,
           appointment: {
             appointmentType: "SUBSCRIPTION",
-            subscription: filterFor(bucket),
+            mentorship: filterFor(bucket),
           },
         },
       });
@@ -212,9 +212,9 @@ export async function GET(req: NextRequest) {
                     completionStatus: true,
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       include: {
                         consultantProfile: PARTY_PROFILE_SELECT,
                       },
@@ -240,8 +240,8 @@ export async function GET(req: NextRequest) {
       ]);
 
     const formattedSubscriptions = subscriptions.map((s) => {
-      const subscription = s.appointment?.subscription;
-      const plan = subscription?.subscriptionPlan;
+      const subscription = s.appointment?.mentorship;
+      const plan = subscription?.mentorshipPlan;
       const consultantUser = plan?.consultantProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
@@ -270,7 +270,7 @@ export async function GET(req: NextRequest) {
         id: s.id,
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
-        subscriptionId: subscription?.id ?? null,
+        mentorshipId: subscription?.id ?? null,
         amountPaise: s.amountPaise,
         currency: s.currency,
         gateway: s.paymentGateway,
@@ -328,7 +328,7 @@ export async function GET(req: NextRequest) {
 }
 
 const MutateSubscriptionShape = {
-  subscriptionId: z.string().trim().min(1),
+  mentorshipId: z.string().trim().min(1),
   action: z.literal("CANCEL"),
 };
 
@@ -338,10 +338,10 @@ export const POST = withOpsAction(
   MutateSubscriptionShape,
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
+    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
-      const existing = await prisma.subscription.findUnique({
-        where: { id: body.subscriptionId },
+      const existing = await prisma.mentorship.findUnique({
+        where: { id: body.mentorshipId },
         select: {
           id: true,
           status: true,
@@ -400,7 +400,7 @@ export const POST = withOpsAction(
         target: { kind: "Subscription", id: existing.id },
         status: 200,
         response: {
-          subscriptionId: existing.id,
+          mentorshipId: existing.id,
           previousStatus: existing.status,
           status: "CANCELLED",
         },

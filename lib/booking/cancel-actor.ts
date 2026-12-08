@@ -18,11 +18,10 @@ type CancelActorRequest = {
 export type CancelActorAppointment = {
   organizationId: string | null;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   consultation:
     (CancelActorRequest & { consultationPlan: CancelActorPlan }) | null;
-  subscription:
-    (CancelActorRequest & { subscriptionPlan: CancelActorPlan }) | null;
+  mentorship: (CancelActorRequest & { mentorshipPlan: CancelActorPlan }) | null;
   webinar: { webinarPlan: CancelActorPlan } | null;
   class: { classPlan: CancelActorPlan } | null;
 };
@@ -31,7 +30,7 @@ export type CancelActorUser = {
   id: string;
   role?: string | null;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
 };
 
 /** Who is cancelling and on which side of the refund tiers they sit. */
@@ -58,7 +57,7 @@ export type CancelActor = {
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
   return (
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
     null
@@ -96,7 +95,7 @@ export async function resolveCancelActor(
   user: CancelActorUser,
 ): Promise<CancelActor> {
   const plan = planOf(appointment);
-  const request = appointment.consultation ?? appointment.subscription ?? null;
+  const request = appointment.consultation ?? appointment.mentorship ?? null;
   const consultantUserId = plan?.consultantProfile?.user.id ?? null;
   const consulteeUserId = request?.requestedBy.user.id ?? null;
   const hostProfileId = plan?.consultantProfileId ?? null;
@@ -111,8 +110,8 @@ export async function resolveCancelActor(
   // is the organiser's whole-event cancel.
   const isLearner =
     !!request &&
-    !!user.consulteeProfileId &&
-    user.consulteeProfileId === request.requestedById;
+    !!user.learnerProfileId &&
+    user.learnerProfileId === request.requestedById;
   const isParticipant = isPlanConsultant || isLearner || isHostOrgOperator;
 
   const isPrivilegedUser = isPrivileged(user.role);

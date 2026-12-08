@@ -1,13 +1,6 @@
 import { createHash } from "node:crypto";
 
-/**
- * Stream caps channel ids at 64 characters. Nothing used to check that, and we
- * are closer to the ceiling than anyone realised: a seeded cuid pair already
- * produces 54 characters and the longest live channel measured 61. Two users on
- * 36-character uuid ids — 17 accounts carry them — would produce 76 and be
- * rejected by Stream at runtime, silently, because the create action's
- * `channelIdSchema` only asserts `min(1)`.
- */
+/** Stream caps channel ids at 64 characters; the create action's `channelIdSchema` checks only `min(1)`. */
 export const STREAM_CHANNEL_ID_MAX = 64;
 
 /** Short, stable digest. Hex, so the result is always `[a-f0-9]` — Stream-safe. */
@@ -16,21 +9,9 @@ function digest(value: string, chars: number): string {
 }
 
 /**
- * Personal ids are `dm-<a>-<b>`, which fits comfortably for cuid users (54–61
- * chars) but NOT for the 17 accounts still on 36-char uuids: two of those
- * produce 76 chars.
- *
- * Throwing there was wrong. `getDmPairsForUser` and the `expectedChannelIds`
- * map in `syncUserEventChannels` call this synchronously and un-isolated —
- * unlike the add-pass, which is wrapped in `Promise.allSettled` — so a single
- * legacy-id pair would reject the whole reconciliation and break channel sync
- * for everyone paired with that account. Before the guard existed the same call
- * simply produced a long id and failed later at the Stream API, affecting one
- * channel rather than the run.
- *
- * So it degrades instead: a deterministic hashed form under a distinct prefix.
- * Same input, same id, every time — and no id already in use changes, because
- * every existing channel is under the cap.
+ * Personal ids are `dm-<a>-<b>` while they fit in 64 characters (two cuids give 54). A pair with a
+ * 36-character uuid always overflows (65 with a cuid, 76 with another uuid), so it takes the
+ * deterministic `dmh-` form instead of throwing, which would break the whole sync run for that user.
  */
 function fitOrHash(channelId: string, hashInput: string): string {
   if (channelId.length <= STREAM_CHANNEL_ID_MAX) return channelId;
@@ -53,8 +34,8 @@ function fitOrHash(channelId: string, hashInput: string): string {
  * The two forms are deliberately different shapes rather than one scheme with an
  * appended segment:
  *
- *   personal   `dm-<a>-<b>`              54–61 chars, byte-identical to before
- *   org        `dmo-<org8>-<pair16>`     29 chars
+ *   personal   `dm-<a>-<b>`              up to 64 chars, else `dmh-<40 hex>` (44)
+ *   org        `dmo-<org16>-<pair24>`    45 chars
  *
  * Personal ids are unchanged, so every existing conversation keeps its channel —
  * and there was no headroom to extend them in any case (61 of 64). The org form
@@ -130,7 +111,7 @@ export function getDmChannelId(
  */
 export function bookingOrgId(booking: {
   consultationPlan?: { organizationId: string | null } | null;
-  subscriptionPlan?: { organizationId: string | null } | null;
+  mentorshipPlan?: { organizationId: string | null } | null;
   // #1280 PR 7 — event plans too. The precedence is the same rule (plan first,
   // then appointment) and the point of this helper is that there is exactly ONE
   // answer to "which org funded this". A second resolver for webinars and
@@ -142,7 +123,7 @@ export function bookingOrgId(booking: {
 }): string | null {
   return (
     booking.consultationPlan?.organizationId ??
-    booking.subscriptionPlan?.organizationId ??
+    booking.mentorshipPlan?.organizationId ??
     booking.webinarPlan?.organizationId ??
     booking.classPlan?.organizationId ??
     booking.appointment?.organizationId ??

@@ -1,4 +1,4 @@
-import type { MemberRole, OrgDataExportKind } from "@prisma/client";
+import type { OrgRole, OrgDataExportKind } from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 
@@ -24,7 +24,7 @@ const KIND_GRANT: Record<DataExportKind, OrgSurface> = {
   FINANCE: "dataExports.finance",
 };
 
-export function dataExportKindsFor(role: MemberRole): DataExportKind[] {
+export function dataExportKindsFor(role: OrgRole): DataExportKind[] {
   return DATA_EXPORT_KINDS.filter((kind) =>
     hasOrgPermission(role, KIND_GRANT[kind]),
   );
@@ -36,7 +36,7 @@ export function bundleKinds(kind: OrgDataExportKind): DataExportKind[] {
 }
 
 export function canHandleExportKind(
-  role: MemberRole,
+  role: OrgRole,
   kind: OrgDataExportKind,
 ): boolean {
   const held = dataExportKindsFor(role);

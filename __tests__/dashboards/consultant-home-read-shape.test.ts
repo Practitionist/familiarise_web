@@ -16,18 +16,18 @@ import { consultantHomeStatus } from "@/lib/appointments/map-consultant";
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn() },
+    expertProfile: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     consultation: { count: jest.fn() },
-    subscription: { count: jest.fn() },
+    mentorship: { count: jest.fn() },
     trial: { count: jest.fn() },
-    consultantEarnings: { count: jest.fn(), groupBy: jest.fn() },
+    expertEarnings: { count: jest.fn(), groupBy: jest.fn() },
     rescheduleRequest: { findMany: jest.fn() },
     appointmentDocument: { count: jest.fn() },
     bookingStatusHistory: { findMany: jest.fn() },
     collaborator: { count: jest.fn() },
-    consultantReview: { count: jest.fn() },
+    expertReview: { count: jest.fn() },
   },
 }));
 
@@ -41,7 +41,7 @@ const NOW = new Date("2026-10-31T20:00:00Z");
 describe("consultant Home read shape", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    m.consultantProfile.findUnique.mockResolvedValue({
+    m.expertProfile.findUnique.mockResolvedValue({
       publishedRatingOneToOne: 4.8,
       publishedRatingGroup: null,
       ratedClientsOneToOne: 12,
@@ -59,7 +59,7 @@ describe("consultant Home read shape", () => {
         availabilityWindowsWeekly: 0,
         availabilityWindowsCustom: 0,
         consultationPlans: 0,
-        subscriptionPlans: 0,
+        mentorshipPlans: 0,
         webinarPlans: 0,
         classPlans: 0,
         digitalProducts: 0,
@@ -72,15 +72,15 @@ describe("consultant Home read shape", () => {
       },
     });
     m.collaborator.count.mockResolvedValue(0);
-    m.consultantReview.count.mockResolvedValue(0);
+    m.expertReview.count.mockResolvedValue(0);
     slotFindMany.mockResolvedValue([]);
     apptFindMany.mockResolvedValue([]);
     m.appointmentOccurrence.count.mockResolvedValue(0);
-    for (const model of ["consultation", "subscription", "trial"]) {
+    for (const model of ["consultation", "mentorship", "trial"]) {
       m[model].count.mockResolvedValue(0);
     }
-    m.consultantEarnings.count.mockResolvedValue(0);
-    m.consultantEarnings.groupBy.mockResolvedValue([]);
+    m.expertEarnings.count.mockResolvedValue(0);
+    m.expertEarnings.groupBy.mockResolvedValue([]);
     m.rescheduleRequest.findMany.mockResolvedValue([]);
     m.appointmentDocument.count.mockResolvedValue(0);
     m.bookingStatusHistory.findMany.mockResolvedValue([]);
@@ -141,7 +141,7 @@ describe("consultant Home read shape", () => {
       reason: null,
       // Live against the real clock: a lapsed move is no longer open.
       expiresAt: new Date(Date.now() + 2 * 86_400_000),
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "u-learner",
       proposedTimes: [
         {
@@ -166,7 +166,7 @@ describe("consultant Home read shape", () => {
           },
           requestedBy: { id: "ce-1", user: { name: "Lee", image: null } },
         },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,
@@ -190,7 +190,7 @@ describe("consultant Home read shape", () => {
       status,
       _sum: { consultantSharePaise: share, refundedShareAmount: refunded },
     });
-    m.consultantEarnings.groupBy.mockResolvedValue([
+    m.expertEarnings.groupBy.mockResolvedValue([
       group("READY", BigInt(50_000), BigInt(5_000)),
       group("BATCHED", BigInt(20_000), BigInt(0)),
     ]);
@@ -199,7 +199,7 @@ describe("consultant Home read shape", () => {
       await getConsultantDashboard("cp-1", NOW);
 
     expect(financialSummary).toEqual({ availableEarnings: 65_000 });
-    expect(m.consultantEarnings.groupBy).toHaveBeenCalledWith(
+    expect(m.expertEarnings.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         by: ["status"],
         where: {
@@ -219,7 +219,7 @@ describe("consultant Home read shape", () => {
   it("derives the setup checklist from the one profile read, not extra reads", async () => {
     const { firstRun } = await getConsultantDashboard("cp-1", NOW);
 
-    expect(m.consultantProfile.findUnique).toHaveBeenCalledTimes(1);
+    expect(m.expertProfile.findUnique).toHaveBeenCalledTimes(1);
     expect(firstRun?.steps.map((step) => step.key)).toEqual([
       "verify",
       "profile",

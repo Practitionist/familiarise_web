@@ -15,7 +15,7 @@ export const pricingTx = {
   /** The row lock the commit takes on the code; a case may move the clock inside it. */
   $executeRaw: jest.fn(),
   user: reads("findUnique"),
-  subscriptionPlan: reads("findUnique"),
+  mentorshipPlan: reads("findUnique"),
   discountCode: reads("findUnique", "update"),
   payment: reads("findMany", "count"),
   paymentLeg: reads("create"),
@@ -25,7 +25,7 @@ export const pricingTx = {
   platformFeeSchedule: reads("findFirst"),
   referralProgramConfig: reads("findUnique"),
   expertCustomerRelationship: reads("findUnique"),
-  consultantFeeWaiver: reads("findFirst"),
+  expertFeeWaiver: reads("findFirst"),
   membership: reads("findFirst"),
 };
 
@@ -48,7 +48,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     pricingTx.referralProgramConfig.findUnique,
     pricingTx.referral.findFirst,
     pricingTx.expertCustomerRelationship.findUnique,
-    pricingTx.consultantFeeWaiver.findFirst,
+    pricingTx.expertFeeWaiver.findFirst,
     pricingTx.membership.findFirst,
   ];
   for (const read of unset) read.mockResolvedValue(null);
@@ -68,9 +68,9 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
   });
   pricingTx.user.findUnique.mockResolvedValue({
     id: "buyer",
-    consulteeProfile: { id: "ce-1", billingStateCode: null },
+    learnerProfile: { id: "ce-1", billingStateCode: null },
   });
-  pricingTx.subscriptionPlan.findUnique.mockResolvedValue({
+  pricingTx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
     status: "PUBLISHED",
     visibility: "PUBLIC",

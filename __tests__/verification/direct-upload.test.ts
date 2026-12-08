@@ -66,7 +66,7 @@ const db = {
   user: {
     findUnique: jest.fn(async () => ({ erasedAt: null as Date | null })),
   },
-  consultantProfile: { findUnique: jest.fn() },
+  expertProfile: { findUnique: jest.fn() },
   profileVerificationDocument: {
     aggregate: jest.fn(async () => ({
       _sum: { fileSize: counters.ownedBytes },
@@ -138,7 +138,7 @@ beforeEach(() => {
   mockGetSession.mockResolvedValue({
     user: { id: "u1", role: "CONSULTANT", onboardingCompleted: false },
   });
-  db.consultantProfile.findUnique.mockResolvedValue({ id: "cp1" });
+  db.expertProfile.findUnique.mockResolvedValue({ id: "cp1" });
   db.profileVerificationDocument.findFirst.mockResolvedValue(null);
   mockVerify.mockResolvedValue({
     ok: true,
@@ -188,7 +188,7 @@ describe("POST /api/verification/documents/upload-url", () => {
   });
 
   it("refuses a caller with no expert profile outside onboarding", async () => {
-    db.consultantProfile.findUnique.mockResolvedValue(null);
+    db.expertProfile.findUnique.mockResolvedValue(null);
     const res = await post(uploadUrl, {
       ...declared,
       onboarding: false,
@@ -357,7 +357,7 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
   });
 
   it.each([
-    ["the uploader", { id: "uploader", role: "CONSULTEE" }],
+    ["the uploader", { id: "uploader", role: "LEARNER" }],
     ["the owning consultant", { id: "consultant", role: "CONSULTANT" }],
     ["ADMIN", { id: "a", role: "ADMIN" }],
     ["STAFF", { id: "s", role: "STAFF" }],

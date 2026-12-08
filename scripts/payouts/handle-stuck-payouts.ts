@@ -69,6 +69,7 @@ import {
   SWEEP_START_DEADLINE_MS,
   startDeadline,
   startDeadlineShare,
+  untilAborted,
   type RunDeadline,
 } from "@/lib/cron/run-deadline";
 import {
@@ -142,7 +143,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
         }
       : {};
   const [consultant, org] = [
-    await prisma.consultantPayout.findMany({
+    await prisma.expertPayout.findMany({
       where: {
         status: PayoutStatus.PROCESSING,
         providerPayoutId: null,
@@ -233,7 +234,7 @@ function stuckPayoutWhere(stuckThreshold: Date) {
     status: PayoutStatus.PROCESSING,
     updatedAt: { lt: stuckThreshold },
     ...NOT_PARKED,
-  } satisfies Prisma.ConsultantPayoutWhereInput &
+  } satisfies Prisma.ExpertPayoutWhereInput &
     Prisma.OrganizationPayoutWhereInput;
 }
 
@@ -247,7 +248,7 @@ export async function hasStuckPayoutWork(
     now.getTime() - STUCK_THRESHOLD_HOURS * 60 * 60 * 1000,
   );
   if (outOfTime()) return true;
-  const consultant = await db.consultantPayout.findFirst({
+  const consultant = await db.expertPayout.findFirst({
     where: stuckPayoutWhere(stuckThreshold),
     select: { id: true },
   });
@@ -278,9 +279,13 @@ export async function handleStuckPayouts(
   return withCronLock(
     "handle-stuck-payouts",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    async () => {
+    async ({ signal }) => {
       try {
-        const result = await handleStuckPayoutsUnlocked(limit, startedAt);
+        const result = await handleStuckPayoutsUnlocked(
+          limit,
+          startedAt,
+          signal,
+        );
         if (result.failedCount > 0 || !result.success) {
           await recordSystemEvent({
             category: "PAYOUT",
@@ -316,11 +321,12 @@ const RUN_END_MS = SWEEP_START_DEADLINE_MS + 5_000;
 async function handleStuckPayoutsUnlocked(
   limit: number,
   startedAt: number,
+  signal: AbortSignal,
 ): Promise<StuckPayoutsResult> {
   // Each rail has half of the run's start budget: the rail that goes first stops starting rows at the
   // half, the second runs to the end and so inherits what the first left. They alternate by run.
-  const firstRail = startDeadlineShare(0.5, startedAt);
-  const secondRail = startDeadline(startedAt);
+  const firstRail = untilAborted(startDeadlineShare(0.5, startedAt), signal);
+  const secondRail = untilAborted(startDeadline(startedAt), signal);
   const orgFirst = Math.floor(startedAt / RUN_SLOT_MS) % 2 === 1;
   const runEndsAt = startedAt + RUN_END_MS;
   const errors: string[] = [];
@@ -374,7 +380,7 @@ async function handleStuckPayoutsUnlocked(
   );
 
   // Find payouts stuck in PROCESSING for too long
-  const stuckPayouts = await prisma.consultantPayout.findMany({
+  const stuckPayouts = await prisma.expertPayout.findMany({
     where: stuckPayoutWhere(stuckThreshold),
     include: {
       consultantProfile: {
@@ -411,6 +417,7 @@ async function handleStuckPayoutsUnlocked(
       pastDeadline,
       runEndsAt,
       failures,
+      signal,
     );
   const orgWentFirst = orgFirst ? await orgRail(firstRail) : null;
 
@@ -461,6 +468,11 @@ async function handleStuckPayoutsUnlocked(
         const ref = await findRazorpayPayoutByReference(payout, {
           neverSent: payout.netAmount === null,
         });
+        // Whatever the lookup answered, the run that took the lease over decides this row.
+        if (signal.aborted) {
+          skippedCount++;
+          return;
+        }
         if (ref.kind === "other_debit_account") {
           const out = await parkConsultantPayoutForOperator(
             payout.id,
@@ -488,7 +500,7 @@ async function handleStuckPayoutsUnlocked(
           return;
         }
         if (ref.kind === "found") {
-          await prisma.consultantPayout.updateMany({
+          await prisma.expertPayout.updateMany({
             where: { id: payout.id, providerPayoutId: null },
             data: { providerPayoutId: ref.providerPayoutId },
           });
@@ -506,6 +518,7 @@ async function handleStuckPayoutsUnlocked(
           // Staged, so it may have been sent: sent again in place through the send gate, or parked for a person. Never failed here.
           const retry = await retryStagedConsultantPayout(payout.id, failures, {
             deadlineAt: runEndsAt,
+            signal,
           });
           console.log(`   Retry in place: ${retry.kind}`);
           const outcome = noteRetry(retry, payout, failures);
@@ -533,7 +546,7 @@ async function handleStuckPayoutsUnlocked(
           // Claimed but never staged, so nothing was ever sent: back to APPROVED for
           // the disbursement run. A CAS, because a concurrent run or a webhook can
           // move the row while this job is out on the gateway.
-          const reset = await prisma.consultantPayout.updateMany({
+          const reset = await prisma.expertPayout.updateMany({
             where: {
               id: payout.id,
               status: PayoutStatus.PROCESSING,
@@ -698,6 +711,7 @@ async function handleStuckOrgPayouts(
   pastDeadline: RunDeadline,
   runEndsAt: number,
   failures: RunFailureReporter,
+  signal: AbortSignal,
 ): Promise<StuckOrgPayoutsRun> {
   const run: StuckOrgPayoutsRun = {
     processed: 0,
@@ -736,7 +750,7 @@ async function handleStuckOrgPayouts(
       ),
     async (payout) => {
       try {
-        await reconcileStuckOrgPayout(payout, run, runEndsAt, failures);
+        await reconcileStuckOrgPayout(payout, run, runEndsAt, failures, signal);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         run.errors.push(`OrgPayout ${payout.id}: ${message}`);
@@ -756,6 +770,7 @@ async function reconcileStuckOrgPayout(
   run: StuckOrgPayoutsRun,
   runEndsAt: number,
   failures: RunFailureReporter,
+  signal: AbortSignal,
 ): Promise<void> {
   const parkOnOtherAccount = async (other: OtherDebitAccount) => {
     const out = await parkOrgPayoutForOperator(
@@ -769,6 +784,11 @@ async function reconcileStuckOrgPayout(
   let gatewayPayoutId = payout.gatewayPayoutId;
   if (!gatewayPayoutId) {
     const ref = await findRazorpayPayoutByReference(payout);
+    // Whatever the lookup answered, the run that took the lease over decides this row.
+    if (signal.aborted) {
+      run.skipped++;
+      return;
+    }
     if (ref.kind === "other_debit_account") return parkOnOtherAccount(ref);
     if (ref.kind === "gateway_error" || ref.kind === "ambiguous") {
       run.errors.push(
@@ -780,6 +800,7 @@ async function reconcileStuckOrgPayout(
       // The same retry in place, ceiling and key window as the consultant rail.
       const retry = await retryStagedOrgPayout(payout.id, {
         deadlineAt: runEndsAt,
+        signal,
       });
       const outcome = noteRetry(retry, payout, failures);
       if (outcome === "retried") run.retried++;

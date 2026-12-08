@@ -76,7 +76,7 @@ jest.mock("../../lib/prisma", () => {
     profileVerificationDocument: { findMany: jest.fn() },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     certification: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findMany: jest.fn(async () => []) },
+    expertProfile: { findMany: jest.fn(async () => []) },
   };
   client.$transaction.mockImplementation(
     async (fn: (tx: typeof client) => Promise<unknown>) => fn(client),
@@ -182,7 +182,7 @@ describe("purge-deleted-documents", () => {
         consultantProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [
       {

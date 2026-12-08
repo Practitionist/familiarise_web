@@ -71,7 +71,7 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       consultationPlan: ownedPlan,
-      subscriptionPlan: ownedPlan,
+      mentorshipPlan: ownedPlan,
       webinarPlan: {
         ...ownedPlan,
         findUnique: jest.fn(async () => ({ webinars: [] })),
@@ -102,7 +102,7 @@ jest.mock("../../lib/prisma", () => {
           classId: null,
           webinarId: null,
           consultationPlan: null,
-          subscriptionPlan: null,
+          mentorshipPlan: null,
           webinarPlan: null,
           classPlan: {
             id: "plan-1",
@@ -184,7 +184,7 @@ const CONSULTATION: PlanMaterialsConfig = {
 const SUBSCRIPTION: PlanMaterialsConfig = {
   planType: "subscription",
   planIdField: "subscriptionPlanId",
-  planModel: "subscriptionPlan",
+  planModel: "mentorshipPlan",
 };
 
 const file = (config: PlanMaterialsConfig) => ({

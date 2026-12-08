@@ -67,10 +67,10 @@ type RejectionArgs = {
   kind: "consultation" | "subscription";
   requestId: string;
   /**
-   * Who declined. `CONSULTEE` must never reach here — the PATCH routes reject
+   * Who declined. `LEARNER` must never reach here — the PATCH routes reject
    * it with a 403 — and this is the second lock on that door, not the first.
    */
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "CONSULTANT" | "PLATFORM" | "LEARNER";
 };
 
 /**
@@ -82,11 +82,11 @@ export async function stampRejectionRefundOwed(
   tx: Tx,
   args: RejectionArgs,
 ): Promise<RejectionRefundPlan | null> {
-  if (args.actor === "CONSULTEE") return null;
+  if (args.actor === "LEARNER") return null;
   const ctx = await resolveBookingRefundContext(
     args.kind === "consultation"
       ? { consultationId: args.requestId }
-      : { subscriptionId: args.requestId },
+      : { mentorshipId: args.requestId },
     undefined,
     tx,
   );
@@ -134,7 +134,7 @@ export async function refundRejectedRequest(
     plan: RejectionRefundPlan | null;
   },
 ): Promise<RejectionRefundOutcome | null> {
-  if (args.actor === "CONSULTEE") {
+  if (args.actor === "LEARNER") {
     void recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",

@@ -100,7 +100,7 @@ async function capture(
       platformFeeBps: true,
     },
   });
-  const earning = await prisma.consultantEarnings.findFirstOrThrow({
+  const earning = await prisma.expertEarnings.findFirstOrThrow({
     where: { paymentId: payment.id },
     select: { platformFeePaise: true, consultantSharePaise: true },
   });
@@ -212,7 +212,7 @@ describe("an expert's product sale and its fee source", () => {
   it("under a live fee waiver charges no fee but still stamps the source and records the relationship", async () => {
     const host = await seedHost();
     const { userId: buyerId } = await seedConsultee();
-    const waiver = await prisma.consultantFeeWaiver.create({
+    const waiver = await prisma.expertFeeWaiver.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         reason: "FOUNDING_EXPERT",
@@ -235,7 +235,7 @@ describe("an expert's product sale and its fee source", () => {
       consultantSharePaise: PRICE,
     });
     await expect(
-      prisma.consultantFeeWaiver.findUniqueOrThrow({
+      prisma.expertFeeWaiver.findUniqueOrThrow({
         where: { id: waiver.id },
         select: { sessionsRemaining: true },
       }),

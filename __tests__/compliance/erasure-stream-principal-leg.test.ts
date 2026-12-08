@@ -71,11 +71,11 @@ const tx = {
     findUnique: jest.fn(async () => ({ consultantProfileId: null })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  learnerProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
   trial: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 0),
@@ -84,7 +84,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 0 })),
     count: jest.fn(async () => 0),
   },
-  subscription: { count: jest.fn(async () => 0) },
+  mentorship: { count: jest.fn(async () => 0) },
   appointment: { count: jest.fn(async () => 0) },
   collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -94,7 +94,7 @@ const tx = {
   erasureRequest: {
     findFirst: jest.fn(async () => ({ id: "er-principal-1" })),
   },
-  streamRevocationRetry: { createMany: jest.fn(async () => ({ count: 1 })) },
+  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
 
 const db = {
@@ -109,7 +109,7 @@ const db = {
   ...supportScrubModels(),
   membership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationRetry: { update: jest.fn(async () => ({})) },
+  streamRevocationOutbox: { update: jest.fn(async () => ({})) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
@@ -125,7 +125,7 @@ describe("DPDP erasure Stream principal leg", () => {
     const result = await scrubUser(db as never, "u-erased-1");
 
     expect(result.scrubbed).toBe(true);
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         {
           erasureRequestId: "er-principal-1",
@@ -143,7 +143,7 @@ describe("DPDP erasure Stream principal leg", () => {
       user: "hard",
       messages: "hard",
     });
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
       where: {
         erasureRequestId_planType_planId: {
           erasureRequestId: "er-principal-1",
@@ -164,7 +164,7 @@ describe("DPDP erasure Stream principal leg", () => {
 
     await scrubUser(db as never, "u-erased-1");
 
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
       where: {
         erasureRequestId_planType_planId: {
           erasureRequestId: "er-principal-1",
@@ -298,14 +298,14 @@ describe("erasure purges the public caches after commit", () => {
   it("purges the review surfaces when the erased user has reviews", async () => {
     const reviewCount = jest.fn(async () => 1);
     await scrubUser(
-      { ...dbWithCaches, consultantReview: { count: reviewCount } } as never,
+      { ...dbWithCaches, expertReview: { count: reviewCount } } as never,
       "u-erased-1",
     );
 
     expect(reviewCount).toHaveBeenCalledWith({
       where: {
         OR: [
-          { consulteeProfile: { userId: "u-erased-1" } },
+          { learnerProfile: { userId: "u-erased-1" } },
           { consultantProfile: { userId: "u-erased-1" } },
         ],
       },
@@ -317,7 +317,7 @@ describe("erasure purges the public caches after commit", () => {
     await scrubUser(
       {
         ...dbWithCaches,
-        consultantReview: { count: jest.fn(async () => 0) },
+        expertReview: { count: jest.fn(async () => 0) },
       } as never,
       "u-erased-1",
     );

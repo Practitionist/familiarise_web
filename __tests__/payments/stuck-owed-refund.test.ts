@@ -350,7 +350,7 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         appointment: {
           appointmentType: "SUBSCRIPTION",
           consultation: null,
-          subscription: { subscriptionPlan: { title: "Weekly coaching" } },
+          mentorship: { mentorshipPlan: { title: "Weekly coaching" } },
           webinar: null,
           class: null,
           trial: null,

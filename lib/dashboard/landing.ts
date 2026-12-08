@@ -15,7 +15,7 @@ export interface LandingUser {
   staffProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
   /** The session's ACTIVE memberships of ACTIVE orgs. */
   organizationMemberships?: readonly FallbackOrgCandidate[] | null;
 }
@@ -54,8 +54,8 @@ export function resolveDashboardLanding(
   // Consumer identities: the onboarding role's home, then any personal facet,
   // then the highest-ranked org (deterministic across logins).
   let roleHome: string | null = null;
-  if (user.role === "CONSULTEE" && user.consulteeProfileId) {
-    roleHome = `/dashboard/consultee/${user.consulteeProfileId}/home`;
+  if (user.role === "LEARNER" && user.learnerProfileId) {
+    roleHome = `/dashboard/consultee/${user.learnerProfileId}/home`;
   } else if (user.role === "CONSULTANT" && user.consultantProfileId) {
     roleHome = `/dashboard/consultant/${user.consultantProfileId}/home`;
   }

@@ -41,14 +41,14 @@ describe("webinar re-time", () => {
     const newStart = futureAt(9, 14);
     // The attendee already has a 1:1 with another expert at the new time.
     const other = await seedHost();
-    const profile = await prisma.consulteeProfile.findUniqueOrThrow({
+    const profile = await prisma.learnerProfile.findUniqueOrThrow({
       where: { userId: buyer.userId },
       select: { id: true },
     });
     await seedOneToOne(
       "consultation",
       other,
-      { userId: buyer.userId, consulteeProfileId: profile.id },
+      { userId: buyer.userId, learnerProfileId: profile.id },
       { startsAt: newStart, endsAt: new Date(newStart.getTime() + HOUR_MS) },
       {
         status: "APPROVED",
@@ -121,14 +121,14 @@ describe("webinar re-time", () => {
     }
     const newStart = futureAt(9, 16);
     const busy = seats[17].buyer;
-    const profile = await prisma.consulteeProfile.findUniqueOrThrow({
+    const profile = await prisma.learnerProfile.findUniqueOrThrow({
       where: { userId: busy.userId },
       select: { id: true },
     });
     await seedOneToOne(
       "consultation",
       await seedHost(),
-      { userId: busy.userId, consulteeProfileId: profile.id },
+      { userId: busy.userId, learnerProfileId: profile.id },
       { startsAt: newStart, endsAt: new Date(newStart.getTime() + HOUR_MS) },
       {
         status: "APPROVED",

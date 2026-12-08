@@ -108,7 +108,7 @@ const mockConsultantPayoutFindFirst = jest.fn(
   async (_a: { where: Where }): Promise<Row | null> => null,
 );
 const mockDb = strict("prisma", {
-  consultantPayout: strict("prisma.consultantPayout", {
+  expertPayout: strict("prisma.expertPayout", {
     findFirst: (a: { where: Where }) => mockConsultantPayoutFindFirst(a),
   }),
   organizationPayout: strict("prisma.organizationPayout", {
@@ -209,7 +209,7 @@ const mockDb = strict("prisma", {
   }),
   // Two administrators, so maker-checker applies.
   user: strict("prisma.user", { count: jest.fn(async () => 2) }),
-  failedEmail: strict("prisma.failedEmail", {}),
+  emailOutbox: strict("prisma.emailOutbox", {}),
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
   }),

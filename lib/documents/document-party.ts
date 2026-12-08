@@ -84,7 +84,7 @@ export const documentBookingSelect = {
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       cancelledAt: true,
@@ -93,7 +93,7 @@ export const documentBookingSelect = {
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       requestedBy: personSelect,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           durationInMonths: true,
@@ -106,9 +106,9 @@ export const documentBookingSelect = {
     select: {
       status: true,
       updatedAt: true,
-      consulteeProfile: personSelect,
+      learnerProfile: personSelect,
       consultantProfile: personSelect,
-      subscriptionPlan: { select: { title: true } },
+      mentorshipPlan: { select: { title: true } },
     },
   },
   occurrences: {
@@ -167,15 +167,15 @@ export function toDocumentBooking(
       expert,
       activeUntil: null,
     };
-  } else if (row.subscription) {
-    const s = row.subscription;
+  } else if (row.mentorship) {
+    const s = row.mentorship;
     const learner = person(s.requestedBy);
-    const expert = person(s.subscriptionPlan.consultantProfile);
+    const expert = person(s.mentorshipPlan.consultantProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(s.status);
     core = {
       kind: "SUBSCRIPTION",
-      title: s.subscriptionPlan.title,
+      title: s.mentorshipPlan.title,
       terminal,
       terminalAt: terminal
         ? (s.cancelledAt ?? terminalHistoryAt ?? s.updatedAt)
@@ -187,13 +187,13 @@ export function toDocumentBooking(
     };
   } else if (row.trial) {
     const t = row.trial;
-    const learner = person(t.consulteeProfile);
+    const learner = person(t.learnerProfile);
     const expert = person(t.consultantProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_TRIAL_STATUSES.includes(t.status);
     core = {
       kind: "TRIAL",
-      title: t.subscriptionPlan.title,
+      title: t.mentorshipPlan.title,
       terminal,
       terminalAt: terminal ? (terminalHistoryAt ?? t.updatedAt) : null,
       confirmed: CONFIRMED_TRIAL_STATUSES.includes(t.status),
@@ -235,11 +235,11 @@ export function documentPartyWhere(
       {
         consultation: { consultationPlan: { consultantProfile: ownsProfile } },
       },
-      { subscription: { requestedBy: ownsProfile } },
+      { mentorship: { requestedBy: ownsProfile } },
       {
-        subscription: { subscriptionPlan: { consultantProfile: ownsProfile } },
+        mentorship: { mentorshipPlan: { consultantProfile: ownsProfile } },
       },
-      { trial: { consulteeProfile: ownsProfile } },
+      { trial: { learnerProfile: ownsProfile } },
       { trial: { consultantProfile: ownsProfile } },
     ],
   };

@@ -70,7 +70,7 @@ beforeEach(() => {
       id: "appt-web",
       appointmentType: "WEBINAR",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: { webinarPlan: { title: "Deep work" } },
       class: null,
       occurrences: [
@@ -154,9 +154,9 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
         kind === "CONSULTATION"
           ? { ...request, consultationPlan: { title: "Career call" } }
           : null,
-      subscription:
+      mentorship:
         kind === "SUBSCRIPTION"
-          ? { ...request, subscriptionPlan: { title: "Six weeks" } }
+          ? { ...request, mentorshipPlan: { title: "Six weeks" } }
           : null,
       webinar: null,
       class: null,

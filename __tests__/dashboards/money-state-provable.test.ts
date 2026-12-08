@@ -59,7 +59,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (args: Row) => mockInbox.findMany(args as never),
       count: (args: Row) => mockInbox.count(args as never),
     },
-    subscription: {
+    mentorship: {
       findMany: () => Promise.resolve([]),
       count: () => Promise.resolve(0),
     },
@@ -124,7 +124,7 @@ const webinarSeat = (seat: string) => ({
   participants: [
     {
       userId: "u-l",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: seat,
       deletedAt: null,
       user: learner.user,
@@ -238,7 +238,7 @@ async function screens() {
       }),
       sponsorOrgName: null,
     }),
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: ZONE },
   ).moneyState;
   const history = await readConsulteePayments({
@@ -248,7 +248,7 @@ async function screens() {
   });
   const historyRow = derivePaymentPresentation(
     history.payments[0].presentation,
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: ZONE },
   ).moneyState;
   const paymentPage = await readConsulteePaymentDetail({

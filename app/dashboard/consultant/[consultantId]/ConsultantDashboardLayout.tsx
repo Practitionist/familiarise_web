@@ -200,8 +200,8 @@ function ConsultantLayoutInner({ children, params }: Readonly<PageProps>) {
         if (user.consultantProfileId) {
           return `/dashboard/consultant/${user.consultantProfileId}/home`;
         }
-        if (user.consulteeProfileId) {
-          return `/dashboard/consultee/${user.consulteeProfileId}/home`;
+        if (user.learnerProfileId) {
+          return `/dashboard/consultee/${user.learnerProfileId}/home`;
         }
         return "/dashboard";
       }}

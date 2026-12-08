@@ -22,7 +22,7 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/prisma", () => {
   const tx = {
@@ -57,8 +57,8 @@ const db = prisma as unknown as {
 const lapsed = {
   id: "trial-1",
   appointmentId: "appt-1",
-  consulteeProfile: { user: { id: "u1", name: "Sam" } },
-  subscriptionPlan: {
+  learnerProfile: { user: { id: "u1", name: "Sam" } },
+  mentorshipPlan: {
     title: "Plan",
     consultantProfile: { user: { name: "Olivia" } },
   },
