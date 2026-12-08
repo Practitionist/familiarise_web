@@ -108,7 +108,9 @@ function txFor(org: ReturnType<typeof wipro>) {
         ...data,
       })),
       findFirst: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
+        count: 1,
+      })),
     },
     orgAuditLog: { create: jest.fn() },
   };

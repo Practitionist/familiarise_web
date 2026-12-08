@@ -58,9 +58,13 @@ const TOP_UP_REUSE_SELECT = {
   billingAccount: { select: { ownerOrgId: true, currency: true } },
 } satisfies Prisma.WalletTopUpSelect;
 
-type ReusableTopUp = Prisma.WalletTopUpGetPayload<{
-  select: typeof TOP_UP_REUSE_SELECT;
-}>;
+/** The fields a reuse answer reads, as the extended client returns them. */
+type ReusableTopUp = {
+  clientIdempotencyKey: string;
+  amountPaise: number;
+  status: string;
+  billingAccount: { currency: string };
+};
 
 /** A replay of a key whose order is already minted answers with that order. */
 function reusedOrderResponse(topUp: ReusableTopUp, gatewayOrderId: string) {
