@@ -6,6 +6,7 @@ import { Prisma, RefundStatus, PaymentGateway } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { RefundListItem } from "@/lib/backoffice/money-list-schemas";
+import { refundSearchWhere } from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
@@ -84,9 +85,7 @@ export async function GET(req: NextRequest) {
     const where: Prisma.RefundWhereInput = {
       ...(status ? { status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search
-        ? { refundId: { contains: search, mode: "insensitive" } }
-        : {}),
+      ...(search ? refundSearchWhere(search) : {}),
     };
 
     // The status counts are dashboard-wide, unfiltered by search or gateway.

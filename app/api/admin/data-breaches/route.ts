@@ -1,16 +1,11 @@
 /**
- * GET  /api/admin/data-breaches — #1527 Q5, the Compliance page's read-only
- *      list (newest first; `?unreported=1` is the nav badge's predicate).
- * POST /api/admin/data-breaches
+ * GET  /api/admin/data-breaches — the Compliance page's list, newest first;
+ *      `?open=1` is the nav badge's predicate.
+ * POST /api/admin/data-breaches — records a breach and starts the 72-hour
+ *      Board-notification clock; the databreach-deadline-alerts job picks up
+ *      a breach the Board has not been told about.
  *
- * LCY-4 (#701) — DPDP breach-reporting intake. The DataBreach model and
- * DATA_BREACH_REPORTED audit action existed since the MVP but had zero
- * writers — a compliance gap where a 72-hour statutory clock had no
- * starting mechanism.
- *
- * Creates the breach record, starts the 72-hour Board-notification clock,
- * and emits an hourly-alert-eligible event (databreach-deadline-alerts cron
- * picks up unreported breaches automatically).
+ * Each notification step is recorded by PATCH on `[breachId]`.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -18,7 +13,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
-import { UNREPORTED_BREACH_WHERE } from "@/lib/backoffice/queue-predicates";
+import { OPEN_BREACH_WHERE } from "@/lib/backoffice/queue-predicates";
 import { reportSentryError } from "@/lib/observability/report";
 import { readJsonBody } from "@/lib/api/parse";
 
@@ -31,9 +26,9 @@ export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("compliance.manage");
   if (auth.error) return auth.error;
   const searchParams = new URL(req.url).searchParams;
-  const unreported = searchParams.get("unreported") === "1";
+  const open = searchParams.get("open") === "1";
   const { page, limit, skip } = readPageParams(searchParams);
-  const where = unreported ? UNREPORTED_BREACH_WHERE : undefined;
+  const where = open ? OPEN_BREACH_WHERE : undefined;
   const total = await prisma.dataBreach.count({ where });
   const breaches = await prisma.dataBreach.findMany({
     where,
@@ -47,6 +42,7 @@ export async function GET(req: NextRequest) {
       rootCause: true,
       dpbReference: true,
       principalsNotifiedAt: true,
+      principalNotificationChannel: true,
       // A count, not the ids: the list never needs who, only how many.
       affectedUserIds: true,
     },

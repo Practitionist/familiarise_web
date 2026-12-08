@@ -57,7 +57,10 @@ export const paymentListItemSchema = z.object({
   /** Paise. */
   amountPaise: z.number(),
   currency: z.string(),
+  /** The gateway order id (`order_…`). */
   paymentIntent: z.string(),
+  /** The gateway payment id (`pay_…`); null until a capture exists. */
+  gatewayPaymentId: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
   paymentStatus: z.nativeEnum(PaymentStatus),
   isMockPayment: z.boolean(),

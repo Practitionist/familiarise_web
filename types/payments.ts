@@ -61,7 +61,10 @@ export interface PaymentDetail {
   description: string | null;
   receiptUrl: string | null;
   paymentMethod: string;
+  /** The gateway order id (`order_…`). */
   paymentIntent: string;
+  /** The gateway payment id (`pay_…`); null until a capture exists. */
+  gatewayPaymentId: string | null;
   paymentGateway: string;
   paymentStatus: string;
   isMockPayment?: boolean;

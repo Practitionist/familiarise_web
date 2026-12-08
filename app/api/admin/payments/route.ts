@@ -12,6 +12,7 @@ import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { PaymentListItem } from "@/lib/backoffice/money-list-schemas";
+import { paymentSearchWhere } from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 
 const FiltersSchema = z.object({
@@ -28,6 +29,7 @@ const PAYMENT_LIST_SELECT = {
   amountPaise: true,
   currency: true,
   paymentIntent: true,
+  gatewayPaymentId: true,
   paymentGateway: true,
   paymentStatus: true,
   isMockPayment: true,
@@ -64,9 +66,7 @@ export async function GET(req: NextRequest) {
     const where: Prisma.PaymentWhereInput = {
       ...(status ? { paymentStatus: status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search
-        ? { paymentIntent: { contains: search, mode: "insensitive" } }
-        : {}),
+      ...(search ? paymentSearchWhere(search) : {}),
       ...(appointmentType ? { appointment: { appointmentType } } : {}),
       // A support drill into one tenant's payments.
       ...(orgId ? { organizationId: orgId } : {}),
@@ -91,6 +91,7 @@ export async function GET(req: NextRequest) {
       amountPaise: Number(p.amountPaise),
       currency: p.currency,
       paymentIntent: p.paymentIntent,
+      gatewayPaymentId: p.gatewayPaymentId,
       paymentGateway: p.paymentGateway,
       paymentStatus: p.paymentStatus,
       isMockPayment: p.isMockPayment,

@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -21,6 +21,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
@@ -31,7 +38,13 @@ import {
   emailReplayRefusalSchema,
 } from "@/lib/email/replay-policy";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
+import {
+  BREACH_NOTICE_CHANNELS,
+  BREACH_NOTICE_CHANNEL_LABEL,
+  type BreachNoticeChannel,
+} from "@/schemas/backoffice/data-breach";
 import { GstRegisterDownload } from "./GstRegisterDownload";
 
 const PAGE_SIZE = 20;
@@ -75,9 +88,13 @@ function Pager({
   );
 }
 
-async function postJson(url: string, body?: Record<string, unknown>) {
+async function postJson(
+  url: string,
+  body?: Record<string, unknown>,
+  method: "POST" | "PATCH" = "POST",
+) {
   const res = await fetch(url, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -225,14 +242,22 @@ export const breachSchema = z.object({
   rootCause: z.string(),
   dpbReference: z.string().nullable(),
   principalsNotifiedAt: z.string().nullable(),
+  principalNotificationChannel: z.string().nullable(),
   affectedCount: z.number().int().nonnegative(),
 });
 type Breach = z.infer<typeof breachSchema>;
 
 const HOUR_MS = 3_600_000;
 
+const noticeChannelLabel = (value: string) => {
+  const known = BREACH_NOTICE_CHANNELS.find((c) => c === value);
+  return known ? BREACH_NOTICE_CHANNEL_LABEL[known] : humanizeEnum(value);
+};
+
 function breachDeadline(b: Breach) {
-  if (b.reportedAt) return <StatusBadge label="Board told" tone="success" />;
+  if (b.reportedAt) {
+    return <StatusBadge label="Board notified" tone="success" />;
+  }
   const due =
     new Date(b.detectedAt).getTime() +
     BREACH_REPORTING_DEADLINE_HOURS * HOUR_MS;
@@ -241,6 +266,116 @@ function breachDeadline(b: Breach) {
     <StatusBadge label={`Overdue, was due ${when}`} tone="critical" />
   ) : (
     <StatusBadge label={`Board due ${when}`} tone="warning" />
+  );
+}
+
+/** Records one notification step of a breach; a step is recorded once. */
+function RecordBreachNotice({
+  breach,
+  step,
+  onRecorded,
+}: Readonly<{
+  breach: Breach;
+  step: "board" | "people";
+  onRecorded: () => void;
+}>) {
+  const [wallTime, setWallTime] = useState("");
+  const [reference, setReference] = useState("");
+  const [channel, setChannel] = useState<BreachNoticeChannel>("EMAIL");
+  const fieldId = useId();
+  const board = step === "board";
+  return (
+    <ConfirmDialog
+      trigger={
+        <Button variant="outline" size="sm">
+          {board ? "Record Board notice" : "Record notice to people"}
+        </Button>
+      }
+      title={
+        board
+          ? "Record the notice to the Data Protection Board"
+          : "Record the notice to the affected people"
+      }
+      description="This is recorded once and cannot be changed afterwards."
+      confirmLabel="Record"
+      requireReason={{
+        label: board ? "Note for the audit log" : "What they were told",
+        minLength: 5,
+      }}
+      onConfirm={async ({ reason }) => {
+        const notifiedAt = fromOperatorWallTime(wallTime);
+        if (!notifiedAt) {
+          throw new Error("Enter the date and time the notice was given.");
+        }
+        if (board && !reference.trim()) {
+          throw new Error("Enter the Board's acknowledgement reference.");
+        }
+        await postJson(
+          `/api/admin/data-breaches/${breach.id}`,
+          board
+            ? {
+                step,
+                notifiedAt: notifiedAt.toISOString(),
+                dpbReference: reference.trim(),
+                reason,
+              }
+            : {
+                step,
+                notifiedAt: notifiedAt.toISOString(),
+                channel,
+                note: reason,
+                reason,
+              },
+          "PATCH",
+        );
+        onRecorded();
+      }}
+    >
+      <div className="space-y-3">
+        <div className="space-y-1.5">
+          <Label htmlFor={`${fieldId}-at`}>Notice given (IST)</Label>
+          <Input
+            id={`${fieldId}-at`}
+            type="datetime-local"
+            value={wallTime}
+            onChange={(e) => setWallTime(e.target.value)}
+          />
+        </div>
+        {board ? (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${fieldId}-ref`}>Board reference</Label>
+            <Input
+              id={`${fieldId}-ref`}
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              placeholder="The acknowledgement number the Board gave"
+            />
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <Label htmlFor={`${fieldId}-channel`}>How they were told</Label>
+            <Select
+              value={channel}
+              onValueChange={(value) => {
+                const next = BREACH_NOTICE_CHANNELS.find((c) => c === value);
+                if (next) setChannel(next);
+              }}
+            >
+              <SelectTrigger id={`${fieldId}-channel`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BREACH_NOTICE_CHANNELS.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {BREACH_NOTICE_CHANNEL_LABEL[c]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
+    </ConfirmDialog>
   );
 }
 
@@ -275,14 +410,47 @@ function BreachesTab() {
     { key: "board", header: "Board (72 h)", cell: breachDeadline },
     {
       key: "people",
-      header: "People told",
+      header: "People notified",
       cell: (b) =>
-        b.principalsNotifiedAt ? ago(b.principalsNotifiedAt) : "Not yet",
+        b.principalsNotifiedAt ? (
+          <span>
+            <OperatorTime value={b.principalsNotifiedAt} />
+            {b.principalNotificationChannel &&
+              ` · ${noticeChannelLabel(b.principalNotificationChannel)}`}
+          </span>
+        ) : (
+          "Not yet"
+        ),
     },
     {
       key: "ref",
       header: "Board reference",
       cell: (b) => b.dpbReference ?? "—",
+    },
+    {
+      key: "actions",
+      header: "",
+      cell: (b) =>
+        b.reportedAt && b.principalsNotifiedAt ? (
+          <StatusBadge label="Closed" tone="neutral" />
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {!b.reportedAt && (
+              <RecordBreachNotice
+                breach={b}
+                step="board"
+                onRecorded={() => invalidate("compliance-breaches")}
+              />
+            )}
+            {!b.principalsNotifiedAt && (
+              <RecordBreachNotice
+                breach={b}
+                step="people"
+                onRecorded={() => invalidate("compliance-breaches")}
+              />
+            )}
+          </div>
+        ),
     },
   ];
   return (

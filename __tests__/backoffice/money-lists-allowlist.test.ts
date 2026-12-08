@@ -71,6 +71,7 @@ const paymentRow = {
   amountPaise: 150_000,
   currency: "INR",
   paymentIntent: "order_1",
+  gatewayPaymentId: "pay_1",
   paymentGateway: "RAZORPAY",
   paymentStatus: "SUCCEEDED",
   isMockPayment: false,
@@ -122,6 +123,10 @@ describe("payments list", () => {
     expect(keysDeep(body).filter((k) => PII.includes(k))).toEqual([]);
     const page = paymentListPageSchema.parse(body);
     expect(page.payments[0].buyer?.name).toBe("Priya Anderson");
+    expect(page.payments[0]).toMatchObject({
+      paymentIntent: "order_1",
+      gatewayPaymentId: "pay_1",
+    });
     expect(page.payments[0].booking).toEqual({
       id: "appt-1",
       type: "CLASS",
@@ -132,6 +137,13 @@ describe("payments list", () => {
     expect(mockPaymentFindMany.mock.calls[0][0].relationLoadStrategy).toBe(
       "join",
     );
+  });
+
+  it("finds a payment by the payment id as well as the order id", async () => {
+    await call(paymentsGet, "/api/admin/payments?search=pay_1");
+    expect(mockPaymentFindMany.mock.calls[0][0].where).toEqual({
+      gatewayPaymentId: { contains: "pay_1", mode: "insensitive" },
+    });
   });
 
   it("orders pages by creation and then id, so tied rows never repeat", async () => {

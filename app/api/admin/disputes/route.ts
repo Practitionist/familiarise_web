@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { disputeSearchWhere } from "@/lib/backoffice/money-search";
 import {
   disputeStatusFilterSchema,
   OPEN_DISPUTES_FILTER,
@@ -235,13 +236,6 @@ export async function GET(req: NextRequest) {
       where.paymentGateway = gateway;
     }
 
-    if (search) {
-      where.disputeId = {
-        contains: search,
-        mode: "insensitive",
-      };
-    }
-
     if (orgId) {
       where.payment = { is: { organizationId: orgId } };
     }
@@ -250,6 +244,11 @@ export async function GET(req: NextRequest) {
     const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
     const withEmail =
       role.success && hasBackofficePermission(role.data, "disputes.manage");
+
+    // A viewer who is not sent payer emails cannot search by them either.
+    if (search) {
+      where.AND = [disputeSearchWhere(search, { email: withEmail })];
+    }
 
     const [total, urgent, underReviewCount, wonCount, disputes] =
       await Promise.all([
