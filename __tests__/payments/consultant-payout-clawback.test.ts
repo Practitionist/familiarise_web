@@ -120,7 +120,7 @@ const asTx = (tx: TxStub) =>
 const SOURCE = {
   kind: "CONSULTANT_CLAWBACK",
   consultantPayoutId: "cpay-1",
-  consultantProfileId: "cp_xyz",
+  expertProfileId: "cp_xyz",
 } as const;
 
 beforeEach(() => {
@@ -154,7 +154,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // The cash never came back, so CASH must not move.
     expect(arg.postings.map((p) => p.account.kind)).not.toContain("CASH");
     expect(debit).toEqual({
-      account: { kind: "CONSULTANT_RECEIVABLE", consultantProfileId: "cp_xyz" },
+      account: { kind: "CONSULTANT_RECEIVABLE", expertProfileId: "cp_xyz" },
       direction: "DEBIT",
       amountPaise: 50_000,
     });
@@ -163,7 +163,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
       "PLATFORM_FEE",
     );
     expect(credit).toEqual({
-      account: { kind: "CONSULTANT_PAYABLE", consultantProfileId: "cp_xyz" },
+      account: { kind: "CONSULTANT_PAYABLE", expertProfileId: "cp_xyz" },
       direction: "CREDIT",
       amountPaise: 50_000,
     });

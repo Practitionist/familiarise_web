@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
     const { session } = authResult;
 
     const { searchParams } = new URL(request.url);
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     const learnerProfileId = searchParams.get("learnerProfileId");
     // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
     const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -74,10 +74,12 @@ export async function GET(request: NextRequest) {
     if (!isPrivileged(session.user.role)) {
       const ownershipArms: Prisma.ConsultationWhereInput[] = [];
       if (consultantProfileId) {
-        if (consultantProfileId !== session.user.consultantProfileId) {
+        if (consultantProfileId !== session.user.expertProfileId) {
           return forbiddenResponse("Access denied");
         }
-        ownershipArms.push({ consultationPlan: { consultantProfileId } });
+        ownershipArms.push({
+          consultationPlan: { expertProfileId: consultantProfileId },
+        });
       }
       if (learnerProfileId) {
         if (learnerProfileId !== session.user.learnerProfileId) {
@@ -87,10 +89,10 @@ export async function GET(request: NextRequest) {
       }
       if (ownershipArms.length === 0) {
         // No explicit side → union whichever profiles the session carries.
-        if (session.user.consultantProfileId) {
+        if (session.user.expertProfileId) {
           ownershipArms.push({
             consultationPlan: {
-              consultantProfileId: session.user.consultantProfileId,
+              expertProfileId: session.user.expertProfileId,
             },
           });
         }
@@ -155,7 +157,7 @@ export async function GET(request: NextRequest) {
               id: true,
               title: true,
               durationInHours: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
@@ -215,7 +217,7 @@ export async function PATCH(request: NextRequest) {
     const isConsultant =
       !!existingConsultation.consultationPlan?.expertProfile?.id &&
       existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.consultantProfileId;
+        session.user.expertProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;

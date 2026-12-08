@@ -69,7 +69,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   // "Any time works": a whole-booking release that re-enters PENDING.
@@ -84,7 +84,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
   sessionUser.current = {
     id: host.userId,
     role: "CONSULTANT",
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
   };
@@ -257,13 +257,13 @@ describe("a booking being moved is not a new request", () => {
             id: buyer.userId,
             role: "LEARNER",
             learnerProfileId: buyer.learnerProfileId,
-            consultantProfileId: null,
+            expertProfileId: null,
             name: "Buyer",
           }
         : {
             id: host.userId,
             role: "CONSULTANT",
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             learnerProfileId: null,
             name: "Host",
           };
@@ -297,7 +297,7 @@ describe("a booking being moved is not a new request", () => {
     const { host } = await released("CONSULTANT");
     expect(
       await countRequestsToAnswer({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       }),
     ).toBe(0);
   });
@@ -306,14 +306,14 @@ describe("a booking being moved is not a new request", () => {
     const { host } = await released("LEARNER");
     expect(
       await countRequestsToAnswer({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       }),
     ).toBe(1);
   });
 
   it("neither request cap counts it", async () => {
     const { host, buyer } = await released("LEARNER");
-    expect(await countOpenRequestsForCap(host.consultantProfileId)).toBe(0);
+    expect(await countOpenRequestsForCap(host.expertProfileId)).toBe(0);
     expect(
       await countActiveConsultationRequests(prisma, buyer.learnerProfileId),
     ).toBe(0);

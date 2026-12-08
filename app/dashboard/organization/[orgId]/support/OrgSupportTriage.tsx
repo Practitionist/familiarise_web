@@ -63,7 +63,7 @@ interface FeedbackSummary {
   respondents30d: number | null;
   minRespondents: number;
   byConsultant: {
-    consultantProfileId: string;
+    expertProfileId: string;
     name: string | null;
     average: number | null;
     responses: number | null;
@@ -293,7 +293,7 @@ export function OrgSupportTriage({ orgId }: { orgId: string }) {
             <ul className="divide-y divide-border rounded-lg border border-border">
               {s?.byConsultant.map((c) => (
                 <li
-                  key={c.consultantProfileId}
+                  key={c.expertProfileId}
                   className="flex items-center justify-between gap-3 px-3 py-2"
                 >
                   <span className="truncate text-sm text-foreground">

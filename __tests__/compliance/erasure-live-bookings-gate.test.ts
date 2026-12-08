@@ -106,7 +106,7 @@ jest.mock("../../lib/prisma", () => {
       },
       trial: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "consultantProfileId" in where ? hosted.trials : live.trials,
+          "expertProfileId" in where ? hosted.trials : live.trials,
         ),
       },
       expertProfile: {
@@ -196,7 +196,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
   // hosts or on a webinar or class they co-host by an accepted invitation.
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfileId: "expert-profile", status: "ACCEPTED" },
+      some: { expertProfileId: "expert-profile", status: "ACCEPTED" },
     },
   };
   expect(mockUnderWayCount).toHaveBeenCalledWith({
@@ -210,7 +210,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
           appointment: {
             deletedAt: null,
             webinar: {
-              webinarPlan: { consultantProfileId: "expert-profile" },
+              webinarPlan: { expertProfileId: "expert-profile" },
             },
           },
         },

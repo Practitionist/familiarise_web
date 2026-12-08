@@ -194,7 +194,7 @@ Each section also lists:
 
 ### B.3 Payouts — ✅ Wired (HOST orgs)
 
-- **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
+- **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
 - **Code paths:** [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
 - **Org dashboard surface:** `/payouts` (and `/billing`)
 - **Why:** Payouts run as a weekly batch; per-org idempotency keys ensure re-running the cron in the same window is a no-op. The Novu fan-out is co-located with the status transition so a future status-change call site cannot silently forget to notify.

@@ -81,7 +81,7 @@ const requiredFor = (
 export type CollaboratorNoticeRow = Pick<
   Collaborator,
   | "id"
-  | "consultantProfileId"
+  | "expertProfileId"
   | "webinarPlanId"
   | "classPlanId"
   | "invitedById"
@@ -300,7 +300,7 @@ export async function stageCollaboratorNotifications(
           select: PLAN_SELECT,
         });
   const invitee: Person = await tx.expertProfile.findUnique({
-    where: { id: row.consultantProfileId },
+    where: { id: row.expertProfileId },
     select: PERSON,
   });
   const owner: Person = plan?.expertProfile ?? null;

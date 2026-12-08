@@ -177,7 +177,7 @@ const plan = (hostUserId: string) => ({
 const webinarSeatContext = {
   deletedAt: null,
   organizationId: null,
-  occurrences: [] as { consultantProfileId: string | null }[],
+  occurrences: [] as { expertProfileId: string | null }[],
   webinar: { id: "w1", status: "SCHEDULED", webinarPlan: plan("host-1") },
   class: null,
   consultation: null,
@@ -860,7 +860,7 @@ describe("grant fence when the seat check cannot be read", () => {
   it("spares an occurrence host who also holds a lapsed client seat", async () => {
     mockRevocationPrisma.appointment.findUnique.mockResolvedValue({
       ...webinarSeatContext,
-      occurrences: [{ consultantProfileId: "cp-occ" }],
+      occurrences: [{ expertProfileId: "cp-occ" }],
     });
     mockRevocationPrisma.user.findMany.mockResolvedValue([{ id: "occ-host" }]);
     seats.holders = ["occ-host"];
@@ -872,7 +872,7 @@ describe("grant fence when the seat check cannot be read", () => {
       lost: [],
     });
     expect(mockRevocationPrisma.user.findMany).toHaveBeenCalledWith({
-      where: { consultantProfileId: { in: ["cp-occ"] } },
+      where: { expertProfileId: { in: ["cp-occ"] } },
       select: { id: true },
     });
     expect(mockRevocationUpdateCallMembers).not.toHaveBeenCalled();
@@ -886,7 +886,7 @@ describe("grant fence when the seat check cannot be read", () => {
     async (_label, userId) => {
       mockRevocationPrisma.appointment.findUnique.mockResolvedValue({
         ...webinarSeatContext,
-        occurrences: [{ consultantProfileId: "cp-occ" }],
+        occurrences: [{ expertProfileId: "cp-occ" }],
       });
       mockRevocationPrisma.user.findMany.mockResolvedValue([
         { id: "occ-host" },

@@ -15,6 +15,10 @@ export const NEEDS_REPLY_WHERE = {
 /** Live reviews of this consultant still awaiting their reply. */
 export function countReviewsNeedingReply(consultantProfileId: string) {
   return prisma.expertReview.count({
-    where: { consultantProfileId, deletedAt: null, ...NEEDS_REPLY_WHERE },
+    where: {
+      expertProfileId: consultantProfileId,
+      deletedAt: null,
+      ...NEEDS_REPLY_WHERE,
+    },
   });
 }

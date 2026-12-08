@@ -265,7 +265,7 @@ export function NotificationPreferencesPanel() {
     .filter((name): name is string => !!name);
   const viewer = {
     role: user?.role,
-    consultantProfileId: user?.consultantProfileId,
+    expertProfileId: user?.expertProfileId,
     email: user?.email,
     hasOrgMembership: memberships.length > 0,
   };

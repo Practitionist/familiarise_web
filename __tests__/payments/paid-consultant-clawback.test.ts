@@ -32,7 +32,7 @@ const owed = () =>
     [
       "po_1",
       {
-        consultantProfileId: "cprof_1",
+        expertProfileId: "cprof_1",
         netAmountPaise: 40_000,
         clawbackInitiatedAt: null,
       },

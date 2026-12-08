@@ -29,7 +29,7 @@ const mockTx = new Proxy(
             txLog.push(`${model}.${String(method)}`);
             // Inside the transaction the team holds an expert accepted since the batch was taken.
             return model === "collaborator"
-              ? [{ consultantProfileId: "cp-accepted-since" }]
+              ? [{ expertProfileId: "cp-accepted-since" }]
               : null;
           },
         },
@@ -88,7 +88,7 @@ const SESSION = {
 };
 const PLAN = {
   id: "plan-1",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,
   sessionsPerWeek: 1,

@@ -21,7 +21,7 @@ export const POST = withOpsAction(
         body.payee === "CONSULTANT"
           ? await tx.payoutAccount.updateMany({
               where: {
-                consultantProfileId: body.payeeId,
+                expertProfileId: body.payeeId,
                 payoutsFrozenAt: { not: null },
               },
               data: { payoutsFrozenAt: null },

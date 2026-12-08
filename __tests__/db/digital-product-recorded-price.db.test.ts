@@ -6,7 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-const mockSession = { consultantProfileId: "" };
+const mockSession = { expertProfileId: "" };
 jest.mock("server-only", () => ({}));
 jest.mock("react", () => ({
   ...jest.requireActual("react"),
@@ -22,7 +22,7 @@ jest.mock("../../lib/auth-helpers", () => ({
     session: {
       user: {
         id: "u_db",
-        consultantProfileId: mockSession.consultantProfileId,
+        expertProfileId: mockSession.expertProfileId,
       },
     },
   }),
@@ -46,10 +46,10 @@ const DAY = 86_400_000;
 
 async function seedDraft() {
   const host = await seedHost();
-  mockSession.consultantProfileId = host.consultantProfileId;
+  mockSession.expertProfileId = host.expertProfileId;
   const product = await prisma.digitalProduct.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       title: "Recorded price guide",
       slug: `db-tier-${randomUUID()}`,
       description: "A product for the database tier.",
@@ -67,7 +67,7 @@ async function seedDraft() {
     },
     select: { id: true, slug: true },
   });
-  return { ...product, consultantProfileId: host.consultantProfileId };
+  return { ...product, expertProfileId: host.expertProfileId };
 }
 
 const history = async (productId: string) =>
@@ -134,9 +134,7 @@ it("strikes the publication price through on the cards and the page after a cut"
     550_000, 200_000,
   ]);
 
-  const [card] = await getConsultantDigitalProducts(
-    product.consultantProfileId,
-  );
+  const [card] = await getConsultantDigitalProducts(product.expertProfileId);
   const cutAt = (await history(product.id))[1].effectiveFrom.getTime();
   expect(card).toMatchObject({
     id: product.id,
@@ -214,9 +212,7 @@ it("shows a product published before price history no earlier price until its re
       writeListingEditTx(tx, product.id, { pricePaise }, new Date()),
     );
   const shown = async () => {
-    const [card] = await getConsultantDigitalProducts(
-      product.consultantProfileId,
-    );
+    const [card] = await getConsultantDigitalProducts(product.expertProfileId);
     const page = await getPublicDigitalProductBySlug(product.slug);
     return [card.struckPricePaise, page?.struckPricePaise];
   };

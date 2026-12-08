@@ -30,7 +30,7 @@ columns.
 Ledger accounts use a deterministic composite string id derived from their
 scope rather than a UUID. The id is computed by `ledgerAccountId(ref)` in
 `lib/payments/ledger/post.ts` as `${kind}|${organizationId ??
-"_"}|${consultantProfileId ?? "_"}|${currency}` — the account kind, the
+"_"}|${expertProfileId ?? "_"}|${currency}` — the account kind, the
 org id (or the sentinel `_`), the consultant-profile id (or `_`), and the
 currency, joined by pipes. Because the id is a pure function of the scope,
 two concurrent posts to the same scope compute the _same_ id, and account
@@ -42,7 +42,7 @@ two rows can represent one scope. The schema makes the id the primary key
 the docblock on the model spells out why.
 
 This sidesteps the Postgres nullable-unique gotcha directly. The model
-does also carry `@@unique([organizationId, consultantProfileId, kind,
+does also carry `@@unique([organizationId, expertProfileId, kind,
 currency])` as a belt, but a Postgres unique index treats two `NULL`s as
 distinct, so for platform-scoped accounts (both owners null) that index
 does _not_ dedupe — two platform `CASH` rows would both satisfy it. The
@@ -69,7 +69,7 @@ constraint and a find-or-create helper. This lost on two counts. First,
 find-or-create is a read-then-write race that needs either an advisory
 lock or a retry loop to be correct under the concurrency that booking and
 top-up flows actually produce. Second — and decisively — the scope tuple
-has nullable columns (`organizationId` and `consultantProfileId` are both
+has nullable columns (`organizationId` and `expertProfileId` are both
 null for platform accounts), and Postgres does not dedupe `NULL`s in a
 unique index, so the very accounts most contended at startup (`CASH`,
 `PLATFORM_FEE`) are exactly the ones the unique constraint fails to

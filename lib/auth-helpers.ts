@@ -177,7 +177,7 @@ export function checkOwnership(
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
-    consultant: "consultantProfileId",
+    consultant: "expertProfileId",
     consultee: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
@@ -232,7 +232,7 @@ async function authorizeOneToOneEvent(
           select: {
             requestedById: true,
             consultationPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         })
@@ -241,7 +241,7 @@ async function authorizeOneToOneEvent(
           select: {
             requestedById: true,
             mentorshipPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         });
@@ -251,7 +251,7 @@ async function authorizeOneToOneEvent(
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
     (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.consultantProfileId) ||
+      consultantProfileId === plan.expertProfileId) ||
     (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
@@ -272,7 +272,7 @@ async function authorizeGroupEvent(
             webinarPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -284,7 +284,7 @@ async function authorizeGroupEvent(
             classPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -296,7 +296,7 @@ async function authorizeGroupEvent(
   // The plan's own expert, on an organisation's plan only while its active expert.
   const managesAsNamedExpert =
     !!consultantProfileId &&
-    consultantProfileId === plan.consultantProfileId &&
+    consultantProfileId === plan.expertProfileId &&
     !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
     managesAsNamedExpert ||
@@ -311,7 +311,7 @@ async function authorizeGroupEvent(
       ...(eventType === "webinar"
         ? { webinarPlanId: plan.id }
         : { classPlanId: plan.id }),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "ACCEPTED",
     },
   });
@@ -335,14 +335,14 @@ export async function authorizeEventAccess(
     eventType === "consultation" || eventType === "subscription"
       ? await authorizeOneToOneEvent(
           session.user.id,
-          session.user.consultantProfileId,
+          session.user.expertProfileId,
           session.user.learnerProfileId,
           eventType,
           eventId,
         )
       : await authorizeGroupEvent(
           session.user.id,
-          session.user.consultantProfileId,
+          session.user.expertProfileId,
           method.toUpperCase() === "GET",
           eventType,
           eventId,
@@ -558,7 +558,7 @@ export async function requireOrgAccess(
       role: "OWNER",
       departmentLabel: null,
       learnerProfileId: null,
-      consultantProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
       exclusiveEngagement: false,
@@ -583,7 +583,7 @@ export async function requireOrgAccess(
 }
 
 type EventPlanOwner = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 };
 
@@ -592,7 +592,7 @@ async function findEventPlanOwner(
   eventId: string,
 ): Promise<EventPlanOwner | null> {
   const planSelect = {
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   } as const;
   switch (eventType) {
     case "consultation": {
@@ -633,7 +633,7 @@ async function findEventPlanOwner(
  */
 export async function resolveEventHostActor(
   session: {
-    user: Pick<Session["user"], "id" | "role" | "consultantProfileId">;
+    user: Pick<Session["user"], "id" | "role" | "expertProfileId">;
   },
   eventType: EventType,
   eventId: string,
@@ -644,8 +644,8 @@ export async function resolveEventHostActor(
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.consultantProfileId;
-  if (consultantProfileId && consultantProfileId === plan.consultantProfileId) {
+  const consultantProfileId = session.user.expertProfileId;
+  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
     return "consultant";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))

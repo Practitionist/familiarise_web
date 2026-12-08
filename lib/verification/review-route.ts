@@ -68,7 +68,7 @@ export const reviewVerificationDoor = withOpsAction(
         },
         // VERIFIED puts the consultant on the public surfaces, anything else takes them off.
         afterCommit: async () => {
-          purgeExpertSurfaces(decided.consultantProfileId);
+          purgeExpertSurfaces(decided.expertProfileId);
           if (bell?.success && bell.staged) await attemptTrigger(bell.staged);
           if (email) await attemptOnboardingEmail(email);
         },

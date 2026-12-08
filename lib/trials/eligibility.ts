@@ -20,7 +20,7 @@ export const TRIAL_PAIR_BLOCKING_INDEX = "trial_one_blocking_per_pair_key";
 /** The pair's trial that blocks a new request; the index allows at most one. */
 export function blockingTrialWhere(pair: {
   learnerProfileId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
 }): Prisma.TrialWhereInput {
   return { ...pair, status: { in: TRIAL_REQUEST_BLOCKING_STATUSES } };
 }

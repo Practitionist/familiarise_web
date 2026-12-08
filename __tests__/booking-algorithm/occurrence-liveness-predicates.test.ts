@@ -80,7 +80,7 @@ function occurrence(
 const subscriptionRow = {
   sessionsTotal: null,
   mentorshipPlan: {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     durationInMonths: 1,
     sessionsPerWeek: 1,
     sessionDurationInHours: 1,

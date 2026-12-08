@@ -474,7 +474,7 @@ export async function manualAllocate(
         consulteeUserId,
         excludeOccurrenceIds: occurrenceIdsToExclude,
         // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         leadTimeMs,
         // The consultant explicitly accepting these times as-is.
         overrideAvailabilityWindow: override,
@@ -499,7 +499,7 @@ export async function manualAllocate(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       consulteeUserId,
     });
     slotGrant = await lockPickedSlots(slots, batchProfiles);
@@ -657,7 +657,7 @@ export async function manualAllocate(
           excludeRescheduleRequestId,
         );
         await txOptions.inTx?.(tx, {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           freedWindows: isReschedule ? freedWindows : [],
           placed: appointments.flatMap((a) => a.occurrences ?? []),
         });

@@ -13,7 +13,7 @@ export async function seedWebinar(
 ) {
   const host = await seedHost();
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const startsAt = args.startsAt ?? futureAt(6, 9);
@@ -23,7 +23,7 @@ export async function seedWebinar(
       title: `Database tier webinar ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(args.price ?? 50_000),
       maxParticipants: args.capacity,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const webinar = await prisma.webinar.create({
@@ -43,7 +43,7 @@ export async function seedWebinar(
       startsAt,
       endsAt,
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   await prisma.appointmentParticipant.create({

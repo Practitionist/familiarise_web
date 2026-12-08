@@ -16,8 +16,8 @@ it.each(["ORG", "CONSULTANT"] as const)(
     const voidDirection = rail === "ORG" ? "DEBIT" : "CREDIT";
     const account =
       rail === "ORG"
-        ? { organizationId: "org-1", consultantProfileId: null }
-        : { consultantProfileId: "consultant-1", organizationId: null };
+        ? { organizationId: "org-1", expertProfileId: null }
+        : { expertProfileId: "consultant-1", organizationId: null };
     const entries = [
       {
         direction: owedDirection,
@@ -88,7 +88,7 @@ it("voiding a newer origin cannot hide an older outstanding clawback", () => {
 });
 
 it("still ignores a lapsed collection while preserving the voided portion of its origin", async () => {
-  const account = { organizationId: "org-1", consultantProfileId: null };
+  const account = { organizationId: "org-1", expertProfileId: null };
   const entries = [
     {
       direction: "CREDIT",

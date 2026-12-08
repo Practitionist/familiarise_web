@@ -83,7 +83,7 @@ export async function PUT(
       where: { id: id },
       select: {
         learnerProfileId: true,
-        consultantProfileId: true,
+        expertProfileId: true,
         deletedAt: true,
       },
     });
@@ -159,7 +159,7 @@ export async function PUT(
             select: publicReviewSelect,
           });
 
-          await recomputeConsultantRating(tx, review.consultantProfileId);
+          await recomputeConsultantRating(tx, review.expertProfileId);
 
           return updated;
         },
@@ -167,7 +167,7 @@ export async function PUT(
       ),
     );
 
-    purgeReviewSurfaces(review.consultantProfileId);
+    purgeReviewSurfaces(review.expertProfileId);
 
     return NextResponse.json(sanitisePublicReview(updatedReview), {
       status: 200,
@@ -207,7 +207,7 @@ export async function DELETE(
       where: { id: id },
       select: {
         learnerProfileId: true,
-        consultantProfileId: true,
+        expertProfileId: true,
         deletedAt: true,
         removedBy: true,
       },
@@ -244,13 +244,13 @@ export async function DELETE(
             data: { deletedAt: new Date(), removedBy: "AUTHOR" },
           });
           if (removed.count === 0) return;
-          await recomputeConsultantRating(tx, review.consultantProfileId);
+          await recomputeConsultantRating(tx, review.expertProfileId);
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
 
-    purgeReviewSurfaces(review.consultantProfileId);
+    purgeReviewSurfaces(review.expertProfileId);
 
     return NextResponse.json(
       { message: "Review deleted successfully" },

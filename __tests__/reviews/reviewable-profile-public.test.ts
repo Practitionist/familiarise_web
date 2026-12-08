@@ -34,7 +34,7 @@ const consultation = (
   consultation: {
     consultationPlan: {
       title: "Career consultation",
-      consultantProfileId: `cp_${id}`,
+      expertProfileId: `cp_${id}`,
       expertProfile: {
         verificationStatus,
         deletedAt,

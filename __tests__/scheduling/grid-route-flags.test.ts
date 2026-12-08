@@ -300,7 +300,7 @@ describe("quota overlay", () => {
         where: expect.objectContaining({
           id: "sub-1",
           deletedAt: null,
-          mentorshipPlan: { consultantProfileId: CONSULTANT_ID },
+          mentorshipPlan: { expertProfileId: CONSULTANT_ID },
         }),
       }),
     );
@@ -403,7 +403,7 @@ describe("an event's own sessions on a move", () => {
       classPlan: {
         collaborators: [
           {
-            consultantProfileId: "cohost-1",
+            expertProfileId: "cohost-1",
             expertProfile: { id: "cohost-1", userId: "user-cohost" },
           },
         ],
@@ -417,7 +417,7 @@ describe("an event's own sessions on a move", () => {
       );
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = await GET(request(query), { params });
     expect(own.status).toBe(200);
@@ -426,7 +426,7 @@ describe("an event's own sessions on a move", () => {
 
     mockedAppointments.mockClear();
     mockedSession.mockResolvedValue({
-      user: { id: "user-other", consultantProfileId: "consultant-2" },
+      user: { id: "user-other", expertProfileId: "consultant-2" },
     });
     const other = await GET(request(query), { params });
     expect(other.status).toBe(200);
@@ -449,7 +449,7 @@ describe("a co-host's published hours", () => {
       classPlan: {
         collaborators: [
           {
-            consultantProfileId: "cohost-1",
+            expertProfileId: "cohost-1",
             expertProfile: {
               id: "cohost-1",
               userId: "user-cohost",
@@ -503,7 +503,7 @@ describe("a co-host's published hours", () => {
     expect(anonymous.some((c) => "outsideCoHostHoursOf" in c)).toBe(false);
 
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${query}&includeAppointmentDetails=true`), {
@@ -625,7 +625,7 @@ describe("an expert buyer's own calendar", () => {
 
   beforeEach(() => {
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     mockedProfile.mockImplementation(
       async ({ where }: { where: { id?: string; userId?: string } }) =>
@@ -635,7 +635,7 @@ describe("an expert buyer's own calendar", () => {
     mockedAppointments.mockImplementation(
       async ({ where }: { where: unknown }) =>
         JSON.stringify(where).includes(
-          '"collaborators":{"some":{"consultantProfileId":"buyer-profile","status":"ACCEPTED"}}',
+          '"collaborators":{"some":{"expertProfileId":"buyer-profile","status":"ACCEPTED"}}',
         )
           ? [
               {
@@ -707,7 +707,7 @@ describe("a trial on the host's detail grid", () => {
       },
     ]);
     mockedSession.mockResolvedValue({
-      user: { id: "user-consultant", consultantProfileId: CONSULTANT_ID },
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
     });
     const own = (await cellsOf(
       await GET(request(`${DAY_QUERY}&includeAppointmentDetails=true`), {

@@ -78,13 +78,13 @@ describe("an expert's hosted bookings and erasure", () => {
       data: {
         title: "Free trial plan",
         pricePaise: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     await prisma.trial.create({
       data: {
         learnerProfileId: buyer.learnerProfileId,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         mentorshipPlanId: plan.id,
         status: "SCHEDULED",
       },
@@ -120,7 +120,7 @@ describe("a session the expert hosts or co-hosts and erasure", () => {
     const invite = await prisma.collaborator.create({
       data: {
         ...plan,
-        consultantProfileId: cohost.consultantProfileId,
+        expertProfileId: cohost.expertProfileId,
         collaboratorType: isWebinar ? "WEBINAR" : "CLASS",
         role: isWebinar ? "CO_HOST" : "CO_INSTRUCTOR",
         tier: "PRESENTER",

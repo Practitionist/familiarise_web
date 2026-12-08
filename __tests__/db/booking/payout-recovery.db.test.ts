@@ -102,7 +102,7 @@ async function seedPayee() {
   const buyer = await seedConsultee();
   const account = await prisma.payoutAccount.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -135,7 +135,7 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
   const payment = await seedCardPayment(userId);
   const row = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
@@ -152,7 +152,7 @@ async function batch(consultantProfileId: string) {
   const run = await createPayoutBatch([consultantProfileId]);
   expect(run).toMatchObject({ minted: 1, failed: 0 });
   return prisma.expertPayout.findFirstOrThrow({
-    where: { consultantProfileId, batchId: run.batchId },
+    where: { expertProfileId: consultantProfileId, batchId: run.batchId },
   });
 }
 
@@ -190,11 +190,8 @@ const earningOf = (id: string) =>
 
 it("a staged payout the gateway never received is sent again in place, with the staged amount under its own key", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id);
   createPayout.mockResolvedValue({ id: `pout_${randomUUID()}` });
 
@@ -219,11 +216,8 @@ it("a staged payout the gateway never received is sent again in place, with the 
 
 it("at the ceiling a confirmed none parks the payout for a person: nothing fails, nothing is released", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id, { retryCount: 2 });
 
   const run = await handleStuckPayouts({ limit: 500 });
@@ -271,11 +265,8 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
 
 it("a gateway id the gateway does not know holds the payout and marks it for an operator, who fails it and returns the earnings", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await stageStuck(payout.id);
   const providerPayoutId = `pout_${randomUUID()}`;
   await prisma.expertPayout.update({
@@ -321,8 +312,8 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
 
 it("a payout the bank returns after it completed freezes the account it was sent to; the next batch pays the expert's other account", async () => {
   const { host, buyer, account } = await seedPayee();
-  await seedReadyEarning(host.consultantProfileId, buyer.userId);
-  const payout = await batch(host.consultantProfileId);
+  await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   const providerPayoutId = `pout_${randomUUID()}`;
   await prisma.expertPayout.update({
     where: { id: payout.id },
@@ -345,7 +336,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
   ).toMatchObject({ payoutsFrozenAt: expect.any(Date) });
 
   // The returned earning is READY again, and the frozen default account is skipped.
-  const skipped = await createPayoutBatch([host.consultantProfileId]);
+  const skipped = await createPayoutBatch([host.expertProfileId]);
   expect(skipped).toMatchObject({ minted: 0, failed: 0 });
 
   // The expert's other verified account, already past its cooling-off, becomes the default: it is paid.
@@ -355,7 +346,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
   });
   const other = await prisma.payoutAccount.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
@@ -363,17 +354,14 @@ it("a payout the bank returns after it completed freezes the account it was sent
       isDefault: true,
     },
   });
-  const next = await batch(host.consultantProfileId);
+  const next = await batch(host.expertProfileId);
   expect(next).toMatchObject({ payoutAccountId: other.id, amount: SHARE });
 });
 
 it("an owed refund leaves alone an open payout that was claimed before, with its earnings", async () => {
   const { host, buyer } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.consultantProfileId,
-    buyer.userId,
-  );
-  const payout = await batch(host.consultantProfileId);
+  const earning = await seedReadyEarning(host.expertProfileId, buyer.userId);
+  const payout = await batch(host.expertProfileId);
   await prisma.expertPayout.update({
     where: { id: payout.id },
     data: { retryCount: 1 },
@@ -621,10 +609,10 @@ describe("the first send's destination is recorded on the payout", () => {
     async function sentAndParked() {
       const { host, buyer, account } = await seedPayee();
       const earning = await seedReadyEarning(
-        host.consultantProfileId,
+        host.expertProfileId,
         buyer.userId,
       );
-      const payout = await batch(host.consultantProfileId);
+      const payout = await batch(host.expertProfileId);
       await prisma.expertPayout.update({
         where: { id: payout.id },
         data: { status: "APPROVED", approvedBy: "admin_dbtier" },

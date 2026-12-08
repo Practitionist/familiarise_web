@@ -144,7 +144,7 @@ import {
 
 const payout = (id: string, amount: number) => ({
   id,
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   amount,
   currency: "INR",
   provider: "RAZORPAY",

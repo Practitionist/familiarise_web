@@ -190,7 +190,7 @@ export const getConsultantReviews = cache(
     const reviews = await prisma.expertReview.findMany({
       relationLoadStrategy: "join",
       // #693 — moderation-removed reviews stay hidden from the public page
-      where: { consultantProfileId, deletedAt: null },
+      where: { expertProfileId: consultantProfileId, deletedAt: null },
       take: 20,
       // #1300 — the ALLOWLIST, not a bare `include`. `sanitisePublicReviews` only
       // strips the anonymous reviewer and a removed reply; swapping the sanitiser
@@ -217,7 +217,11 @@ export const getConsultantReviewTracks = cache(
   async (consultantProfileId: string): Promise<TReviewTrackPresence> => {
     const rows = await prisma.expertReview.groupBy({
       by: ["track"],
-      where: { consultantProfileId, deletedAt: null, track: { not: null } },
+      where: {
+        expertProfileId: consultantProfileId,
+        deletedAt: null,
+        track: { not: null },
+      },
     });
     const present = new Set(rows.map((r) => r.track));
     return {

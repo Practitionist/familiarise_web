@@ -229,7 +229,7 @@ function seatRefundOf(
 interface Party {
   userId: string;
   side: NoticeSide;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   learnerProfileId: string | null;
   /** The scope the notice belongs to: a class or webinar seat's own organisation, otherwise the booking's. */
   organizationId: string | null;
@@ -256,7 +256,7 @@ async function readParties(
   const ids = [...new Set([...hosts, ...learners])];
   const users = await prisma.user.findMany({
     where: { id: { in: ids } },
-    select: { id: true, consultantProfileId: true, learnerProfileId: true },
+    select: { id: true, expertProfileId: true, learnerProfileId: true },
   });
   const byId = new Map(users.map((u) => [u.id, u]));
   const seats = new Map(heldSeats.map((p) => [p.userId, p]));
@@ -269,7 +269,7 @@ async function readParties(
     return {
       userId,
       side: seat ? "learner" : "host",
-      consultantProfileId: byId.get(userId)?.consultantProfileId ?? null,
+      expertProfileId: byId.get(userId)?.expertProfileId ?? null,
       learnerProfileId: byId.get(userId)?.learnerProfileId ?? null,
       organizationId:
         seat && isGroup ? seat.organizationId : row.organizationId,
@@ -281,15 +281,15 @@ async function readParties(
 
 /** The recipient's own support request page for this booking, opened on a no-show report about this session. */
 export function reportHref(
-  party: Pick<Party, "side" | "consultantProfileId" | "learnerProfileId">,
+  party: Pick<Party, "side" | "expertProfileId" | "learnerProfileId">,
   appointmentId: string,
   occurrenceId: string,
 ): string {
   const page = `support/requests/${caseKeyOf({ kind: "booking", id: appointmentId })}`;
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
-  if (party.side === "host" && party.consultantProfileId) {
-    base = `/dashboard/consultant/${party.consultantProfileId}/${page}`;
+  if (party.side === "host" && party.expertProfileId) {
+    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
     base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
   } else {

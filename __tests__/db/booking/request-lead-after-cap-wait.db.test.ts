@@ -59,7 +59,7 @@ afterEach(() => {
 
 /** The rows a request touches: the expert, the plan it is for, the learner, and the organisation it is tagged with. */
 type Parties = {
-  consultantProfileId: string;
+  expertProfileId: string;
   plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
   learner: { userId: string; learnerProfileId: string };
   organizationId: string | null;
@@ -73,9 +73,7 @@ type Hold = {
   sponsored?: true;
 };
 
-const capKey = (parties: Parties) => [
-  `request-cap:${parties.consultantProfileId}`,
-];
+const capKey = (parties: Parties) => [`request-cap:${parties.expertProfileId}`];
 
 /** A row lock taken by `sql` in an open transaction, and let go by `end`. */
 const rowHold = (
@@ -116,7 +114,7 @@ const HOLDS: [string, Hold][] = [
     "the expert's profile row",
     rowHold(
       'SELECT "id" FROM "ConsultantProfile" WHERE "id" = $1 FOR UPDATE',
-      (parties) => parties.consultantProfileId,
+      (parties) => parties.expertProfileId,
       "COMMIT",
     ),
   ],
@@ -235,7 +233,7 @@ async function stagedNotices(userIds: string[]) {
 
 const heldOccurrences = (host: SeededHost) =>
   prisma.appointmentOccurrence.count({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
   });
 
 describe("a priced 1:1 request that waits", () => {
@@ -245,19 +243,19 @@ describe("a priced 1:1 request that waits", () => {
       const host = await seedHost();
       await publishEveryHour(host);
       await prisma.expertProfile.update({
-        where: { id: host.consultantProfileId },
+        where: { id: host.expertProfileId },
         data: { acceptingRequests: true, bookingMode: "REQUEST" },
       });
       const plan = await prisma.consultationPlan.create({
         data: {
           title: "Noon consultation",
           pricePaise: BigInt(150_000),
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           durationInHours: 1,
         },
       });
       const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       });
       const consultee: SeededConsultee = await seedConsultee();
@@ -271,7 +269,7 @@ describe("a priced 1:1 request that waits", () => {
       const res = await sendBehind(
         hold,
         {
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           plan: { table: "ConsultationPlan", id: plan.id },
           learner: consultee,
           organizationId,
@@ -288,7 +286,7 @@ describe("a priced 1:1 request that waits", () => {
                   "Idempotency-Key": randomUUID(),
                 },
                 body: JSON.stringify({
-                  consultantProfileId: host.consultantProfileId,
+                  expertProfileId: host.expertProfileId,
                   consultationPlanId: plan.id,
                   availabilityWindowCustomId: row.id,
                   startsAt: startsAt.toISOString(),
@@ -335,7 +333,7 @@ describe("a paid trial that waits", () => {
         data: {
           title: "Trial plan",
           pricePaise: BigInt(400_000),
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           sessionsPerWeek: 1,
           durationInMonths: 1,
           sessionDurationInHours: 1,
@@ -350,7 +348,7 @@ describe("a paid trial that waits", () => {
         id: buyer.userId,
         role: "LEARNER",
         learnerProfileId: buyer.learnerProfileId,
-        consultantProfileId: null,
+        expertProfileId: null,
         name: "Buyer",
       };
       jest.mocked(createPaymentIntent).mockClear();
@@ -363,7 +361,7 @@ describe("a paid trial that waits", () => {
       const res = await sendBehind(
         hold,
         {
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           plan: { table: "SubscriptionPlan", id: plan.id },
           learner: buyer,
           organizationId,
@@ -376,7 +374,7 @@ describe("a paid trial that waits", () => {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 learnerProfileId: buyer.learnerProfileId,
-                consultantProfileId: host.consultantProfileId,
+                expertProfileId: host.expertProfileId,
                 mentorshipPlanId: plan.id,
                 slot: {
                   startsAt: startsAt.toISOString(),

@@ -141,7 +141,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       status: "APPROVED",
       consultationPlan: {
         title: "Career review",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           userId: "expert-user",
           user: { name: "Dr. Smith" },
@@ -238,7 +238,7 @@ beforeEach(() => {
       name: "Operator",
       role: viewer.role,
       twoFactorEnabled: viewer.twoFactorEnabled,
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
     },
     session: { createdAt: sessionCreatedAt },

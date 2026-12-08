@@ -40,16 +40,16 @@ function hasPage(dir: string, segments: readonly string[]): boolean {
 }
 
 const VIEWERS: Record<string, GoViewer> = {
-  expertOnly: { role: "CONSULTANT", consultantProfileId: "c1" },
+  expertOnly: { role: "CONSULTANT", expertProfileId: "c1" },
   clientOnly: { role: "LEARNER", learnerProfileId: "e1" },
   dualExpert: {
     role: "CONSULTANT",
-    consultantProfileId: "c1",
+    expertProfileId: "c1",
     learnerProfileId: "e1",
   },
   dualClient: {
     role: "LEARNER",
-    consultantProfileId: "c1",
+    expertProfileId: "c1",
     learnerProfileId: "e1",
   },
   workspace: { role: "ORG_WORKSPACE", orgWorkspaceProfileId: "w1" },

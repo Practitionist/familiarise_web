@@ -220,7 +220,7 @@ export function UnpaidRequestedBookingControls({
 function deriveConsulteeActionMeta(vm: AppointmentVM) {
   // Both next steps open the expert's public profile, which 404s until it is served.
   const profileLinkable =
-    Boolean(vm.consultantProfileId) && vm.expertProfileIsPublic === true;
+    Boolean(vm.expertProfileId) && vm.expertProfileIsPublic === true;
   const canRebook =
     profileLinkable && (vm.bucket === "past" || vm.bucket === "cancelled");
   const seatGone = seatLapsedOrReleased(vm);
@@ -363,7 +363,7 @@ export function ConsulteeExtraActions({
       )}
       {isCompletedOneOnOne && (
         <Button variant="default" size="sm" asChild>
-          <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+          <Link href={`/explore/experts/${vm.expertProfileId}`}>
             <ArrowRight className="mr-1.5 h-4 w-4" />
             Continue with {expertName}
           </Link>
@@ -372,7 +372,7 @@ export function ConsulteeExtraActions({
       {canRebook && (
         <RequestAgainButton
           appointmentId={vm.appointmentId}
-          href={`/explore/experts/${vm.consultantProfileId}`}
+          href={`/explore/experts/${vm.expertProfileId}`}
           payments={rebookPayments}
           seat={isGroupKind(vm.kind)}
         >
@@ -390,7 +390,7 @@ export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
   const completed = vm.status === "COMPLETED";
   if (
     vm.kind !== "TRIAL" ||
-    !vm.consultantProfileId ||
+    !vm.expertProfileId ||
     vm.expertProfileIsPublic !== true ||
     !(live || completed)
   ) {
@@ -419,7 +419,7 @@ export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
         </p>
       </div>
       <Button size="sm" variant={completed ? "default" : "outline"} asChild>
-        <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+        <Link href={`/explore/experts/${vm.expertProfileId}`}>
           <ArrowRight className="mr-1.5 h-4 w-4" />
           Continue with {expertName}
         </Link>

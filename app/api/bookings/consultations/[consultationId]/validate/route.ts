@@ -179,7 +179,7 @@ export async function POST(
         excludeIds,
         {
           consulteeUserId,
-          consultantProfileId: consultationPlan.consultantProfileId,
+          expertProfileId: consultationPlan.expertProfileId,
           // The same lead time the allocator applies: 2 h while unpaid.
           leadTimeMs: leadMsFor("allocate", {
             settled:

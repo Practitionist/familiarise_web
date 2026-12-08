@@ -86,7 +86,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
     model.findMany.mockImplementation(served.findMany);
     model.count.mockImplementation(served.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: kind,
       sort: "priority",
       page: 1,

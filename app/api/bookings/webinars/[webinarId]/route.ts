@@ -114,8 +114,7 @@ export async function PUT(
           ? {}
           : {
               webinarPlan: {
-                consultantProfileId:
-                  session.user.consultantProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? "__none__",
               },
             }),
       },
@@ -179,8 +178,7 @@ export async function DELETE(
         ? {}
         : {
             webinarPlan: {
-              consultantProfileId:
-                session.user.consultantProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? "__none__",
             },
           }),
     };

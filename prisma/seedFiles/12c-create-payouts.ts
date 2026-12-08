@@ -34,14 +34,14 @@ export const SEED_PAYOUT_STATUS_WEIGHTS = [
  * payouts withhold no TDS, so cash equals the gross payable.
  */
 export function buildSeedPayoutPostings(input: {
-  consultantProfileId: string;
+  expertProfileId: string;
   amountPaise: number;
 }): Posting[] {
   return [
     {
       account: {
         kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: input.consultantProfileId,
+        expertProfileId: input.expertProfileId,
       },
       direction: "DEBIT",
       amountPaise: input.amountPaise,
@@ -86,16 +86,16 @@ function getCurrency(_provider: PaymentGateway): Currency {
 function groupEarningsByConsultant(
   earnings: Array<{
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantSharePaise: number;
   }>,
 ): Map<string, typeof earnings> {
   const grouped = new Map<string, typeof earnings>();
 
   for (const earning of earnings) {
-    const existing = grouped.get(earning.consultantProfileId) || [];
+    const existing = grouped.get(earning.expertProfileId) || [];
     existing.push(earning);
-    grouped.set(earning.consultantProfileId, existing);
+    grouped.set(earning.expertProfileId, existing);
   }
 
   return grouped;
@@ -112,7 +112,7 @@ export async function createPayouts(): Promise<void> {
     },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       consultantSharePaise: true,
     },
   });
@@ -193,7 +193,7 @@ export async function createPayouts(): Promise<void> {
       await prisma.$transaction(async (tx) => {
         const row = await tx.expertPayout.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             provider,
             providerPayoutId: null,
             amount: totalAmount,
@@ -224,7 +224,7 @@ export async function createPayouts(): Promise<void> {
             kind: "PAYOUT",
             payoutId: row.id,
             postings: buildSeedPayoutPostings({
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               amountPaise: totalAmount,
             }),
           });

@@ -157,7 +157,7 @@ function seedClass(appointment: StoredAppointment | null) {
       classPlan: {
         id: "plan-1",
         title: "Systems design, eight weeks",
-        consultantProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: CONSULTANT_PROFILE_ID,
         topics: [{ name: "architecture" }],
         classContents: [],
       },
@@ -177,7 +177,7 @@ beforeEach(() => {
       user: {
         id: "user-consultant",
         role: "USER",
-        consultantProfileId: CONSULTANT_PROFILE_ID,
+        expertProfileId: CONSULTANT_PROFILE_ID,
       },
     },
   });
@@ -236,7 +236,7 @@ beforeEach(() => {
   db.class.findMany.mockImplementation(
     async (args: {
       include?: ClassIncludeSpec;
-      where?: { classPlan?: { consultantProfileId?: string } };
+      where?: { classPlan?: { expertProfileId?: string } };
     }) => {
       // No include means the participant-count query, which uses `select`.
       if (!args.include) {
@@ -252,9 +252,7 @@ beforeEach(() => {
         }));
       }
       // Only the owned-plans query matches; the collaborated one returns none.
-      if (
-        args.where?.classPlan?.consultantProfileId !== CONSULTANT_PROFILE_ID
-      ) {
+      if (args.where?.classPlan?.expertProfileId !== CONSULTANT_PROFILE_ID) {
         return [];
       }
       const spec = args.include.appointment;
@@ -443,7 +441,7 @@ describe("planner GET projects expertProfile", () => {
     jest.clearAllMocks();
     mockedAuth.mockResolvedValue({
       session: {
-        user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
+        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
       },
     });
     db.expertProfile.findUnique.mockResolvedValue({ userId: "u-1" });
@@ -525,7 +523,7 @@ describe("planner GET projects expertProfile", () => {
         webinarPlanId: "wp-personal",
         webinarPlan: {
           id: "wp-personal",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           organizationId: null,
           organization: null,
           collaborators: [],
@@ -538,11 +536,11 @@ describe("planner GET projects expertProfile", () => {
         webinarPlanId: "wp-org",
         webinarPlan: {
           id: "wp-org",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           organizationId: "org-1",
           organization: {
             memberships: [
-              { consultantProfileId: "cp-1", status: standing, role: "EXPERT" },
+              { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
             ],
           },
           collaborators: [],

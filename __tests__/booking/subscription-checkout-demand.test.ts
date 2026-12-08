@@ -40,7 +40,7 @@ const plan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: {
     id: "cons-profile",
     userId: "cons-user",

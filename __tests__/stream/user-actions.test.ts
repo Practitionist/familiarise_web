@@ -330,7 +330,7 @@ describe("User Actions", () => {
           email: "alice@test.com",
           image: null,
           role: "CONSULTANT",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           learnerProfileId: null,
         },
         {
@@ -339,13 +339,13 @@ describe("User Actions", () => {
           email: "bob@test.com",
           image: null,
           role: "LEARNER",
-          consultantProfileId: null,
+          expertProfileId: null,
           learnerProfileId: "ce-1",
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "cp-current",
+        expertProfileId: "cp-current",
         learnerProfileId: null,
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
@@ -391,7 +391,7 @@ describe("User Actions", () => {
           email: "zara@test.com",
           image: null,
           role: "LEARNER",
-          consultantProfileId: null,
+          expertProfileId: null,
           learnerProfileId: "ce-1",
         },
         {
@@ -400,13 +400,13 @@ describe("User Actions", () => {
           email: "adam@test.com",
           image: null,
           role: "CONSULTANT",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           learnerProfileId: null,
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
-        consultantProfileId: "cp-current",
+        expertProfileId: "cp-current",
         learnerProfileId: "ce-current",
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);

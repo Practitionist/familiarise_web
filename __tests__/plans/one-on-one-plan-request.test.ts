@@ -63,24 +63,24 @@ describe("readOneOnOnePlanList", () => {
   });
 
   it("filters for the owner's planner when the viewer owns the consultantId: drafts and archived rows stay in", async () => {
-    mockGetSession.mockResolvedValue({ user: { consultantProfileId: "cp-1" } });
+    mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-1" } });
     const out = await read("consultantId=cp-1");
     expect(out.where).toEqual({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
     });
   });
 
   it("gives a viewer who does not own the consultantId the discovery filter of that consultant", async () => {
-    mockGetSession.mockResolvedValue({ user: { consultantProfileId: "cp-2" } });
+    mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-2" } });
     const out = await read("consultantId=cp-1");
-    expect(out.where).toEqual({ consultantProfileId: "cp-1", ...DISCOVERABLE });
+    expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 
   it("degrades to the public list when the session read fails", async () => {
     mockGetSession.mockRejectedValue(new Error("session store down"));
     const out = await read("consultantId=cp-1");
-    expect(out.where).toEqual({ consultantProfileId: "cp-1", ...DISCOVERABLE });
+    expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 });
 
@@ -142,7 +142,7 @@ describe("openOneOnOnePlanCreate", () => {
     mockFindProfile.mockResolvedValue(null);
 
     const out = await refusal(
-      await openOneOnOnePlanCreate(request({ consultantProfileId: "cp-9" })),
+      await openOneOnOnePlanCreate(request({ expertProfileId: "cp-9" })),
     );
 
     expect(out.status).toBe(403);
@@ -156,12 +156,12 @@ describe("openOneOnOnePlanCreate", () => {
     mockFindProfile.mockResolvedValue({ id: "cp-1" });
 
     const out = await openOneOnOnePlanCreate(
-      request({ consultantProfileId: "cp-1", title: "Plan" }),
+      request({ expertProfileId: "cp-1", title: "Plan" }),
     );
 
     expect(out).toEqual({
       ok: true,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       planData: { title: "Plan" },
     });
   });

@@ -298,7 +298,7 @@ describe("saveOnboardingDraftAction", () => {
         id: USER_ID,
         role: "CONSULTANT",
         onboardingCompleted: true,
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
       },
     });
     await expect(
@@ -313,7 +313,7 @@ describe("saveOnboardingDraftAction", () => {
         id: USER_ID,
         role: "LEARNER",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       },
     });
     await expect(

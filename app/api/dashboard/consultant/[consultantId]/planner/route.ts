@@ -266,7 +266,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consultantProfileId !== consultantId
+      session.user.expertProfileId !== consultantId
     ) {
       return forbiddenResponse("You can only access your own planner");
     }
@@ -347,7 +347,7 @@ export async function GET(
           webinarPlan: {
             ...planHost,
             collaborators: {
-              some: { consultantProfileId: consultantId, status: "ACCEPTED" },
+              some: { expertProfileId: consultantId, status: "ACCEPTED" },
             },
           },
         },
@@ -358,7 +358,7 @@ export async function GET(
           classPlan: {
             ...planHost,
             collaborators: {
-              some: { consultantProfileId: consultantId, status: "ACCEPTED" },
+              some: { expertProfileId: consultantId, status: "ACCEPTED" },
             },
           },
         },
@@ -366,7 +366,7 @@ export async function GET(
       }),
       // Collaborator role lookups (#784 — one merged model for both plan types)
       prisma.collaborator.findMany({
-        where: { consultantProfileId: consultantId, status: "ACCEPTED" },
+        where: { expertProfileId: consultantId, status: "ACCEPTED" },
         select: { webinarPlanId: true, classPlanId: true, role: true },
       }),
     ]);

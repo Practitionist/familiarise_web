@@ -476,7 +476,7 @@ export async function PUT(
           availability.availabilityWindowsWeekly ?? []
         ).map((slot) => {
           const row = {
-            consultantProfileId: id,
+            expertProfileId: id,
             startDay: slot.dayOfWeekforStartTimeInUTC,
             endDay: slot.dayOfWeekforEndTimeInUTC,
             startTimeUtc: dateToMinuteUtc(new Date(slot.startsAt)),
@@ -502,12 +502,12 @@ export async function PUT(
         // An unchanged window that has already ended is dropped, not refused
         // as PAST; a new past window still is.
         const existingCustom = await prisma.availabilityWindowCustom.findMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
           select: { startsAt: true, endsAt: true },
         });
         const customSlotData = dropUnchangedPastWindows(
           (availability.availabilityWindowsCustom ?? []).map((slot) => ({
-            consultantProfileId: id,
+            expertProfileId: id,
             startsAt: new Date(slot.startsAt),
             endsAt: new Date(slot.endsAt),
           })),
@@ -585,10 +585,10 @@ export async function PUT(
 
               // Replace BOTH tables — the dormant arm must not keep stale rows.
               await tx.availabilityWindowWeekly.deleteMany({
-                where: { consultantProfileId: id },
+                where: { expertProfileId: id },
               });
               await tx.availabilityWindowCustom.deleteMany({
-                where: { consultantProfileId: id },
+                where: { expertProfileId: id },
               });
               if (scheduleType === ScheduleType.WEEKLY) {
                 await tx.availabilityWindowWeekly.createMany({
@@ -787,10 +787,10 @@ export async function DELETE(
       // consultant must not keep a share on every future settlement.
       const collaborationsRemoved = await prisma.$transaction(async (tx) => {
         await tx.availabilityWindowWeekly.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
         await tx.availabilityWindowCustom.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
         await tx.expertProfile.update({
           where: { id },
@@ -821,25 +821,25 @@ export async function DELETE(
         endedByUserId: session.user.id,
       });
       await tx.availabilityWindowWeekly.deleteMany({
-        where: { consultantProfileId: id },
+        where: { expertProfileId: id },
       });
       await tx.availabilityWindowCustom.deleteMany({
-        where: { consultantProfileId: id },
+        where: { expertProfileId: id },
       });
       await tx.consultationPlan.deleteMany({
-        where: { consultantProfileId: id },
+        where: { expertProfileId: id },
       });
       await tx.mentorshipPlan.deleteMany({
-        where: { consultantProfileId: id },
+        where: { expertProfileId: id },
       });
-      await tx.webinarPlan.deleteMany({ where: { consultantProfileId: id } });
-      await tx.classPlan.deleteMany({ where: { consultantProfileId: id } });
+      await tx.webinarPlan.deleteMany({ where: { expertProfileId: id } });
+      await tx.classPlan.deleteMany({ where: { expertProfileId: id } });
       await tx.expertReview.deleteMany({
-        where: { consultantProfileId: id },
+        where: { expertProfileId: id },
       });
       if (typeof tx.payoutAccount?.deleteMany === "function") {
         await tx.payoutAccount.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
       }
       await tx.expertProfile.delete({ where: { id } });

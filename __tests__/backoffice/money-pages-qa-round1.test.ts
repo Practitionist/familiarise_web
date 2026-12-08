@@ -34,7 +34,7 @@ jest.mock("next/navigation", () => ({
 const mockEarnings = Array.from({ length: 160 }, (_, i) => ({
   id: `earn-${String(i).padStart(3, "0")}`,
   paymentId: "pay-1",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   consultantSharePaise: 10_000,
   status: "PENDING",
   holdUntil: null,

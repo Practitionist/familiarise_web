@@ -243,7 +243,7 @@ function primePhase1() {
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       expertProfile: { userId: CONSULTANT_USER },
     },
   });
@@ -431,7 +431,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
   };
 
   beforeEach(() => {

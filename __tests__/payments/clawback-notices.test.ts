@@ -108,7 +108,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
 const consultantClawback = {
   refundId: "refund",
   consultantPayoutId: "payout",
-  consultantProfileId: "profile",
+  expertProfileId: "profile",
   amountPaise: 15_000,
   reason: "refund",
 };
@@ -190,7 +190,7 @@ it("recovery and release ring the payee as bells only, once per new journal", as
   const side = (direction: string, kind: string, paise: number) => ({
     direction,
     amountPaise: paise,
-    account: { kind, consultantProfileId: "profile", organizationId: null },
+    account: { kind, expertProfileId: "profile", organizationId: null },
   });
   const tx = makeTx({
     ledgerTransaction: {
@@ -207,7 +207,7 @@ it("recovery and release ring the payee as bells only, once per new journal", as
     },
   });
   mockBalance.mockResolvedValue(20_000);
-  const payee = { rail: "CONSULTANT", consultantProfileId: "profile" } as const;
+  const payee = { rail: "CONSULTANT", expertProfileId: "profile" } as const;
 
   await recoverClawbackOnPayout(tx, {
     payee,
@@ -237,7 +237,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       amountPaise: paise,
       account: {
         kind: "CONSULTANT_RECEIVABLE",
-        consultantProfileId: "profile",
+        expertProfileId: "profile",
         organizationId: null,
       },
     },
@@ -246,7 +246,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
       amountPaise: paise,
       account: {
         kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: "profile",
+        expertProfileId: "profile",
         organizationId: null,
       },
     },
@@ -282,7 +282,7 @@ it("a bank-returned payout voiding two debts rings one VOIDED bell and never a r
 
   await voidClawbacksRaisedOnPayout(tx, {
     payoutId: "payout",
-    consultantProfileId: "profile",
+    expertProfileId: "profile",
   });
 
   expect(bells).toEqual([

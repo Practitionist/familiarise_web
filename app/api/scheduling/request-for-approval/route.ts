@@ -272,7 +272,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt,
       endsAt,
       availabilityWindowWeeklyId,
@@ -332,7 +332,7 @@ export async function POST(req: NextRequest) {
     const consultationPlan = await prisma.consultationPlan.findFirst({
       where: {
         id: consultationPlanId,
-        consultantProfileId: consultantProfileId,
+        expertProfileId: consultantProfileId,
       },
       include: {
         expertProfile: {
@@ -359,7 +359,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      assertNotSelfBooking(session.user.consultantProfileId, consultationPlan);
+      assertNotSelfBooking(session.user.expertProfileId, consultationPlan);
     } catch (error) {
       return apiError({ tag: "[request-for-approval]", error });
     }
@@ -428,7 +428,10 @@ export async function POST(req: NextRequest) {
 
     if (availabilityWindowWeeklyId) {
       const weeklyWindow = await prisma.availabilityWindowWeekly.findFirst({
-        where: { id: availabilityWindowWeeklyId, consultantProfileId },
+        where: {
+          id: availabilityWindowWeeklyId,
+          expertProfileId: consultantProfileId,
+        },
         select: { id: true },
       });
       if (!weeklyWindow) {
@@ -444,7 +447,10 @@ export async function POST(req: NextRequest) {
 
     if (availabilityWindowCustomId) {
       const customWindow = await prisma.availabilityWindowCustom.findFirst({
-        where: { id: availabilityWindowCustomId, consultantProfileId },
+        where: {
+          id: availabilityWindowCustomId,
+          expertProfileId: consultantProfileId,
+        },
         select: { id: true },
       });
       if (!customWindow) {
@@ -530,12 +536,12 @@ export async function POST(req: NextRequest) {
         // Use default 60s TTL (15s was too short for slow database operations)
         // An expert booking another expert also holds their own calendar's atoms.
         const slotEntries = [
-          { consultantProfileId, startsAt, endsAt },
-          ...(session.user.consultantProfileId &&
-          session.user.consultantProfileId !== consultantProfileId
+          { expertProfileId: consultantProfileId, startsAt, endsAt },
+          ...(session.user.expertProfileId &&
+          session.user.expertProfileId !== consultantProfileId
             ? [
                 {
-                  consultantProfileId: session.user.consultantProfileId,
+                  expertProfileId: session.user.expertProfileId,
                   startsAt,
                   endsAt,
                 },
@@ -568,7 +574,7 @@ export async function POST(req: NextRequest) {
           // #440 — the overlap-guard column must be set at CREATE time even on
           // tentative rows: approval/webhook confirm flips isTentative via
           // updateMany, so whatever is on the row rides into confirmed state.
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           isTentative: true, // pending approval
         });
         const slotChunkStarts = intervalStartsOf(occurrenceToCreate);
@@ -614,7 +620,7 @@ export async function POST(req: NextRequest) {
               (held) =>
                 new RequestRefusal(409, {
                   error:
-                    held.consultantProfileId === consultantProfileId
+                    held.expertProfileId === consultantProfileId
                       ? "Slot no longer available"
                       : "You already have a session booked during this time.",
                   code: "SLOT_TAKEN",

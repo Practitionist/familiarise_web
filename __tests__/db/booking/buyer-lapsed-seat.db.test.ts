@@ -173,7 +173,7 @@ describe("seat liveness in the production validator", () => {
       ).checkSlotAvailability(
         slots,
         expert.userId,
-        expert.consultantProfileId,
+        expert.expertProfileId,
         consultee.userId,
       );
       expect(result.isValid).toBe(!blocks);
@@ -224,7 +224,7 @@ const availableOnlyAt = (
 });
 
 const search = (
-  expert: { userId: string; consultantProfileId: string },
+  expert: { userId: string; expertProfileId: string },
   window: { startsAt: Date; endsAt: Date },
   consulteeUserId: string,
 ) =>
@@ -238,7 +238,7 @@ const search = (
     [],
     [],
     consulteeUserId,
-    expert.consultantProfileId,
+    expert.expertProfileId,
   ).then(
     (starts) => starts.map((s) => s.getTime()),
     (error: unknown) =>

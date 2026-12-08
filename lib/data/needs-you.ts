@@ -98,7 +98,10 @@ export function consultationRequestWhere(
 ): Prisma.ConsultationWhereInput {
   return {
     status,
-    consultationPlan: { consultantProfileId, ...scopeToPlanHostWhere(scope) },
+    consultationPlan: {
+      expertProfileId: consultantProfileId,
+      ...scopeToPlanHostWhere(scope),
+    },
   };
 }
 
@@ -127,7 +130,7 @@ export function trialRequestWhere(
 ): Prisma.TrialWhereInput {
   return {
     mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     // No `deletedAt`: every terminal trial outcome is a TrialStatus value, so
     // the status filter below is already the liveness test. See the Trial model.
     status: { in: statuses },
@@ -173,7 +176,7 @@ const AWAITING_CLIENT_ANSWER = {
  * read it, so they cannot disagree. `db` lets a caller count inside its lock.
  */
 export async function countRequestsToAnswer(
-  args: { consultantProfileId: string; orgScope?: Scope },
+  args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
 ): Promise<number> {
   const { consultation, subscription } = await countRequestsToAnswerByTab(
@@ -185,10 +188,10 @@ export async function countRequestsToAnswer(
 
 /** The same number split by the Requests tab its rows are listed on. */
 export async function countRequestsToAnswerByTab(
-  args: { consultantProfileId: string; orgScope?: Scope },
+  args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
 ): Promise<{ consultation: number; subscription: number }> {
-  const cp = args.consultantProfileId;
+  const cp = args.expertProfileId;
   const scope = args.orgScope ?? { kind: "personal" };
   const [consultations, subscriptions] = await runBounded([
     () =>
@@ -226,7 +229,7 @@ export function openConsultationRequestWhere(
   return {
     status: "PENDING",
     bookingSource: "REQUEST_SUBMITTED",
-    consultationPlan: { consultantProfileId },
+    consultationPlan: { expertProfileId: consultantProfileId },
     requestedAt: { gte: holdingSince("CONSULTATION", now) },
     NOT: { appointment: BEING_MOVED },
   };
@@ -255,7 +258,7 @@ export async function countOpenRequestsForCap(
           status: "PENDING",
           bookingSource: "REQUEST_SUBMITTED",
           deletedAt: null,
-          mentorshipPlan: { consultantProfileId },
+          mentorshipPlan: { expertProfileId: consultantProfileId },
           requestedAt: { gte: holdingSince("MENTORSHIP", now) },
           NOT: { appointment: BEING_MOVED },
         },
@@ -285,7 +288,10 @@ export function subscriptionRequestWhere(
 ): Prisma.MentorshipWhereInput {
   return {
     status,
-    mentorshipPlan: { consultantProfileId, ...scopeToPlanHostWhere(scope) },
+    mentorshipPlan: {
+      expertProfileId: consultantProfileId,
+      ...scopeToPlanHostWhere(scope),
+    },
   };
 }
 
@@ -318,7 +324,7 @@ export async function readPayoutSetupNeeded(
   consultantProfileId: string,
 ): Promise<boolean> {
   const earningsCount = await prisma.expertEarnings.count({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
   });
   if (earningsCount === 0) return false;
   const requirements = await readPayoutRequirements(consultantProfileId, {
@@ -368,7 +374,7 @@ export async function getNeedsYouSummary(
     where: {
       userId,
       status: "ACTIVE",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       organization: {
         canHost: true,
         status: { in: ORG_SCOPE_READABLE_STATUSES },
@@ -380,7 +386,9 @@ export async function getNeedsYouSummary(
     },
     relationLoadStrategy: "join",
   });
-  const personalRequests = await countRequestsToAnswer({ consultantProfileId });
+  const personalRequests = await countRequestsToAnswer({
+    expertProfileId: consultantProfileId,
+  });
 
   const orgScopes = deliveringMemberships.map((m) => ({
     organizationId: m.organizationId as string,
@@ -394,7 +402,7 @@ export async function getNeedsYouSummary(
     orgCounts.push({
       ...scope,
       pendingRequests: await countRequestsToAnswer({
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         orgScope: { kind: "org", orgId: scope.organizationId },
       }),
     });

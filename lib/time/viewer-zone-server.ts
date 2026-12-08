@@ -31,7 +31,7 @@ export async function getPersonalViewerZone(
   const owned =
     kind === "consultee"
       ? session?.user?.learnerProfileId
-      : session?.user?.consultantProfileId;
+      : session?.user?.expertProfileId;
   return personalViewerZone(
     describeViewerZone({
       userTimezone: session?.user?.timezone ?? null,

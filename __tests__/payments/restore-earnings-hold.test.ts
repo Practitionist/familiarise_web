@@ -39,7 +39,7 @@ function fakeDb(holdUntil: Date | null) {
           id: "ce-1",
           createdAt: capturedAt,
           holdUntil,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         },
       ]),
       // An established expert: no new-expert days on top.

@@ -23,13 +23,13 @@ export async function fetchBackupInterest(): Promise<BackupInterestEntry[]> {
  * free and which availability row it comes from.
  */
 export function backupBookHref(entry: {
-  consultantProfileId: string;
+  expertProfileId: string;
   planKind?: string | null;
   planId?: string | null;
   windowStart: string;
   windowEnd: string;
 }): string {
-  const page = `/explore/experts/${entry.consultantProfileId}`;
+  const page = `/explore/experts/${entry.expertProfileId}`;
   if (!entry.planId || entry.planKind !== "CONSULTATION") return page;
   const query = new URLSearchParams({
     action: "book",

@@ -52,8 +52,8 @@ export function resolveCatalogExpertName(
   if (row.expertProfile?.user?.email) {
     return row.expertProfile.user.email;
   }
-  if (row.consultantProfileId && expertNamesById?.[row.consultantProfileId]) {
-    return expertNamesById[row.consultantProfileId];
+  if (row.expertProfileId && expertNamesById?.[row.expertProfileId]) {
+    return expertNamesById[row.expertProfileId];
   }
   return "—";
 }

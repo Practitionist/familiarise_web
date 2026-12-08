@@ -130,7 +130,7 @@ beforeEach(() => {
   // ₹1,000 paid to the old account on Monday; the expert has since made another account the default.
   mockAccounts = ["pa_sent", "pa_other"].map((id) => ({
     id,
-    consultantProfileId: "cprof_1",
+    expertProfileId: "cprof_1",
     isVerified: true,
     isDefault: id === "pa_other",
     payoutsAllowedAfter: null,
@@ -138,7 +138,7 @@ beforeEach(() => {
   }));
   mockPayout = {
     id: "po_1",
-    consultantProfileId: "cprof_1",
+    expertProfileId: "cprof_1",
     providerPayoutId: "pout_1",
     payoutAccountId: "pa_sent",
     status: "COMPLETED",

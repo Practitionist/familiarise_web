@@ -12,7 +12,7 @@ import type { Scope } from "@/lib/api/scope/parse";
 
 type EventListFilters = {
   learnerProfileId: string | null;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   startDateStr: string | null;
   endDateStr: string | null;
   /** The Appointments tab's side list: live runs that still have no sessions. */
@@ -24,7 +24,7 @@ type Refusal = { ok: false; response: NextResponse };
 type CallerProfiles = {
   role: string | null | undefined;
   learnerProfileId?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
 };
 
 /**
@@ -36,18 +36,18 @@ function ownProfileFilter(
   user: CallerProfiles,
   asked: {
     learnerProfileId: string | null;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
   },
   noun: string,
 ):
   | {
       ok: true;
       learnerProfileId: string | null;
-      consultantProfileId: string | null;
+      expertProfileId: string | null;
     }
   | Refusal {
   if (isPrivileged(user.role)) return { ok: true, ...asked };
-  const { learnerProfileId, consultantProfileId } = asked;
+  const { learnerProfileId, expertProfileId: consultantProfileId } = asked;
   if (learnerProfileId && user.learnerProfileId !== learnerProfileId) {
     return {
       ok: false,
@@ -56,7 +56,7 @@ function ownProfileFilter(
       ),
     };
   }
-  if (consultantProfileId && user.consultantProfileId !== consultantProfileId) {
+  if (consultantProfileId && user.expertProfileId !== consultantProfileId) {
     return {
       ok: false,
       response: forbiddenResponse(`You can only view your own ${noun}`),
@@ -64,7 +64,7 @@ function ownProfileFilter(
   }
   if (learnerProfileId || consultantProfileId) return { ok: true, ...asked };
   // User has no profile (e.g. incomplete onboarding) — must not reach the unfiltered query.
-  if (!user.learnerProfileId && !user.consultantProfileId) {
+  if (!user.learnerProfileId && !user.expertProfileId) {
     return {
       ok: false,
       response: forbiddenResponse(
@@ -73,11 +73,15 @@ function ownProfileFilter(
     };
   }
   return user.learnerProfileId
-    ? { ok: true, learnerProfileId: user.learnerProfileId, consultantProfileId }
+    ? {
+        ok: true,
+        learnerProfileId: user.learnerProfileId,
+        expertProfileId: consultantProfileId,
+      }
     : {
         ok: true,
         learnerProfileId,
-        consultantProfileId: user.consultantProfileId ?? null,
+        expertProfileId: user.expertProfileId ?? null,
       };
 }
 
@@ -125,7 +129,7 @@ export async function readEventListQuery(input: {
     user,
     {
       learnerProfileId: searchParams.get("learnerProfileId"),
-      consultantProfileId: searchParams.get("consultantProfileId"),
+      expertProfileId: searchParams.get("expertProfileId"),
     },
     noun,
   );
@@ -160,7 +164,7 @@ export async function readEventListQuery(input: {
   return {
     ok: true,
     learnerProfileId: profiles.learnerProfileId,
-    consultantProfileId: profiles.consultantProfileId,
+    expertProfileId: profiles.expertProfileId,
     startDateStr,
     endDateStr,
     unscheduled,

@@ -377,7 +377,7 @@ Acquires a distributed lock for preventing double-booking of time slots during c
 
 ```typescript
 async function lockSlotBooking(
-  consultantProfileId: string,
+  expertProfileId: string,
   startsAt: string,
   ttl: number = 60000,
 ): Promise<ApprovalLock>;
@@ -385,11 +385,11 @@ async function lockSlotBooking(
 
 #### Parameters
 
-| Parameter             | Type     | Required | Default | Description                                                        |
-| --------------------- | -------- | -------- | ------- | ------------------------------------------------------------------ |
-| `consultantProfileId` | `string` | Yes      | -       | The consultant's profile ID                                        |
-| `startsAt`            | `string` | Yes      | -       | Slot start time in ISO format (e.g., `"2025-01-15T10:00:00.000Z"`) |
-| `ttl`                 | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default)                  |
+| Parameter         | Type     | Required | Default | Description                                                        |
+| ----------------- | -------- | -------- | ------- | ------------------------------------------------------------------ |
+| `expertProfileId` | `string` | Yes      | -       | The consultant's profile ID                                        |
+| `startsAt`        | `string` | Yes      | -       | Slot start time in ISO format (e.g., `"2025-01-15T10:00:00.000Z"`) |
+| `ttl`             | `number` | No       | `60000` | Time-to-live in milliseconds (60 seconds default)                  |
 
 #### Throws
 
@@ -401,16 +401,16 @@ async function lockSlotBooking(
 import { lockSlotBooking, unlockSlotBooking } from "@/utils/appointmentlock";
 
 async function createConsultationBooking(
-  consultantProfileId: string,
+  expertProfileId: string,
   slotTime: string,
 ) {
   let lock;
   try {
-    lock = await lockSlotBooking(consultantProfileId, slotTime);
+    lock = await lockSlotBooking(expertProfileId, slotTime);
 
     // Protected: verify slot and create booking
-    await verifySlotAvailability(consultantProfileId, slotTime);
-    await createBooking(consultantProfileId, slotTime);
+    await verifySlotAvailability(expertProfileId, slotTime);
+    await createBooking(expertProfileId, slotTime);
 
     return { success: true };
   } catch (error) {

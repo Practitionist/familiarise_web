@@ -46,7 +46,7 @@ function resetStore() {
     completionStatus: "SCHEDULED",
     outcome: null,
     deletedAt: null,
-    consultantProfileId: "cp-host",
+    expertProfileId: "cp-host",
     appointment: {
       participants: [{ userId: "learner" }],
       webinar: null,
@@ -75,7 +75,7 @@ jest.mock("../../lib/meetings/route-guard", () => ({
       streamCallId: "occurrence-slot-1",
       appointment: {
         appointmentType: "CONSULTATION",
-        consultation: { consultationPlan: { consultantProfileId: "cp-host" } },
+        consultation: { consultationPlan: { expertProfileId: "cp-host" } },
       },
     },
   }),
@@ -199,7 +199,7 @@ beforeEach(() => {
 
 const extraMinutes = () => [
   {
-    consultantProfileId: "cp-host",
+    expertProfileId: "cp-host",
     startsAt: BOOKED_END,
     endsAt: new Date(BOOKED_END.getTime() + 15 * MIN),
   },
@@ -377,7 +377,7 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
             refusal: (h: object) => Error,
           ) => {
             throw refusal({
-              consultantProfileId: "cp-host",
+              expertProfileId: "cp-host",
               learnerUserId: null,
               startsAt: BOOKED_END,
               endsAt: BOOKED_END,

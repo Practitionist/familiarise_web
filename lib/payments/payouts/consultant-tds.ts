@@ -18,7 +18,7 @@ import { computeResidentPayoutTds } from "./shared-lifecycle";
 const LIVE_PAYOUT_STATUSES = [PayoutStatus.PROCESSING, PayoutStatus.COMPLETED];
 
 export type ConsultantTdsInput = {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Excluded from every read so a retry recomputes the same figures; null for a preview. */
   payoutId: string | null;
   netSharePaise: number;
@@ -175,7 +175,7 @@ async function resolveDueTds(
         message: `TDS_194O_GROSS_SHADOW_DIFF: payout ${input.payoutId} grossTaxablePaise=${resolved.taxablePaise} differs from netSharePaise=${input.netSharePaise}`,
         context: {
           payoutId: input.payoutId,
-          consultantProfileId: input.consultantProfileId,
+          consultantProfileId: input.expertProfileId,
           grossTaxablePaise: resolved.taxablePaise,
           netSharePaise: input.netSharePaise,
           reason: resolved.reason,
@@ -232,7 +232,7 @@ async function priorFyGrossPaise(
   return earningsGrossPaise(
     db,
     {
-      consultantProfileId: input.consultantProfileId,
+      expertProfileId: input.expertProfileId,
       ...(input.payoutId ? { payoutId: { not: input.payoutId } } : {}),
       OR: [
         {
@@ -263,7 +263,7 @@ async function loadTdsHistory(
   input: ConsultantTdsInput,
 ): Promise<{ carryInPaise: number; assignedPaise: () => Promise<number> }> {
   const otherLive = {
-    consultantProfileId: input.consultantProfileId,
+    expertProfileId: input.expertProfileId,
     status: { in: LIVE_PAYOUT_STATUSES },
     ...(input.payoutId ? { id: { not: input.payoutId } } : {}),
   } satisfies Prisma.ExpertPayoutWhereInput;

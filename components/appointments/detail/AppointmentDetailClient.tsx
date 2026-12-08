@@ -402,7 +402,7 @@ export function AppointmentDetailClient({
   const classActions = useClassSessionActions({
     appointmentId,
     classId: detail?.appointment.classId ?? null,
-    consultantProfileId: mapped?.vm.consultantProfileId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
     // A seat's unit depends on when it was bought; the copy says "one
@@ -484,7 +484,7 @@ export function AppointmentDetailClient({
     vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
-      vm.consultantProfileId === consultantId);
+      vm.expertProfileId === consultantId);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -862,11 +862,11 @@ export function AppointmentDetailClient({
     classControls &&
     vm.kind === "CLASS" &&
     detail.appointment.class &&
-    vm.consultantProfileId ? (
+    vm.expertProfileId ? (
       <ClassSeriesRetimeButton
         appointmentId={appointmentId}
         classId={detail.appointment.class.id}
-        consultantProfileId={vm.consultantProfileId}
+        expertProfileId={vm.expertProfileId}
         schedulingTimezone={detail.appointment.class.schedulingTimezone}
         sessionsPerWeek={
           detail.appointment.class.classPlan?.sessionsPerWeek ?? 1

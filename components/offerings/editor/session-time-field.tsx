@@ -25,21 +25,21 @@ import type { FieldSpec } from "./manifest";
  * webinar or class being edited, whose own sessions read free; absent outside the editor.
  */
 const SessionHostContext = createContext<{
-  consultantProfileId: string;
+  expertProfileId: string;
   event?: AvailabilityEvent;
 } | null>(null);
 
 export function SessionHostProvider({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   event,
   children,
 }: Readonly<{
-  consultantProfileId: string;
+  expertProfileId: string;
   event?: AvailabilityEvent;
   children: ReactNode;
 }>) {
   const value = useMemo(
-    () => ({ consultantProfileId, event }),
+    () => ({ expertProfileId: consultantProfileId, event }),
     [consultantProfileId, event],
   );
   return (
@@ -88,7 +88,7 @@ export function SessionTimeField<T extends FieldValues = FieldValues>({
           <FormControl>
             {host ? (
               <SingleTimePicker
-                consultantId={host.consultantProfileId}
+                consultantId={host.expertProfileId}
                 zone={zone}
                 theme="light"
                 audience="host"

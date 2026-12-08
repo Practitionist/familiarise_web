@@ -46,7 +46,7 @@ const KINDS = ["webinar", "class", "consultation", "subscription"] as const;
 describe("recording capability covers every appointment kind", () => {
   it.each(KINDS)("%s: the owning consultant is the owner", (kind) => {
     const appointment = withPlan(kind, {
-      consultantProfileId: OWNER,
+      expertProfileId: OWNER,
       recordingEnabled: true,
     });
     expect(isAppointmentOwner(appointment, OWNER)).toBe(true);
@@ -56,12 +56,12 @@ describe("recording capability covers every appointment kind", () => {
   it.each(KINDS)("%s: recordingEnabled is read from the plan", (kind) => {
     expect(
       isRecordingEnabledForAppointment(
-        withPlan(kind, { consultantProfileId: OWNER, recordingEnabled: true }),
+        withPlan(kind, { expertProfileId: OWNER, recordingEnabled: true }),
       ),
     ).toBe(true);
     expect(
       isRecordingEnabledForAppointment(
-        withPlan(kind, { consultantProfileId: OWNER, recordingEnabled: false }),
+        withPlan(kind, { expertProfileId: OWNER, recordingEnabled: false }),
       ),
     ).toBe(false);
   });
@@ -71,7 +71,7 @@ describe("recording capability covers every appointment kind", () => {
     // must never read as consent to record.
     expect(
       isRecordingEnabledForAppointment(
-        withPlan("consultation", { consultantProfileId: OWNER }),
+        withPlan("consultation", { expertProfileId: OWNER }),
       ),
     ).toBe(false);
   });
@@ -80,7 +80,7 @@ describe("recording capability covers every appointment kind", () => {
     // Guards the null-vs-null trap: an appointment whose plan has no consultant
     // must not match a caller who also has none.
     const appointment = withPlan("consultation", {
-      consultantProfileId: null,
+      expertProfileId: null,
       recordingEnabled: true,
     });
     expect(isAppointmentOwner(appointment, null)).toBe(false);
@@ -91,11 +91,11 @@ describe("recording capability covers every appointment kind", () => {
     // recording-info, start and stop all read this one predicate, so the room
     // shows the button to exactly the people the mutations admit.
     const appointment = withPlan("webinar", {
-      consultantProfileId: "owner",
+      expertProfileId: "owner",
       recordingEnabled: true,
       collaborators: [
-        { consultantProfileId: "cohost", role: "CO_HOST" },
-        { consultantProfileId: "crew", role: "MODERATOR" },
+        { expertProfileId: "cohost", role: "CO_HOST" },
+        { expertProfileId: "crew", role: "MODERATOR" },
       ],
     });
     expect(isAppointmentOwner(appointment, "cohost")).toBe(true);
@@ -116,11 +116,11 @@ describe("recording capability covers every appointment kind", () => {
     // and the recording flag at another. Assert they agree on every kind.
     for (const kind of KINDS) {
       const appointment = withPlan(kind, {
-        consultantProfileId: OWNER,
+        expertProfileId: OWNER,
         recordingEnabled: true,
       });
       const plan = resolveAppointmentPlan(appointment);
-      expect(plan?.consultantProfileId).toBe(OWNER);
+      expect(plan?.expertProfileId).toBe(OWNER);
       expect(isAppointmentOwner(appointment, OWNER)).toBe(true);
       expect(isRecordingEnabledForAppointment(appointment)).toBe(true);
     }

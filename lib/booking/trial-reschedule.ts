@@ -147,7 +147,7 @@ export async function confirmTrialProposal(args: {
           },
           trial: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: { select: { userId: true } },
               learnerProfile: { select: { userId: true } },
               mentorshipPlan: { select: { trialDurationMinutes: true } },
@@ -204,7 +204,7 @@ export async function confirmTrialProposal(args: {
     });
     const release = await lockTrialPick({
       consulteeUserId,
-      consultantProfileId: trial.consultantProfileId,
+      expertProfileId: trial.expertProfileId,
       buyerConsultantProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
       endsAt: window.endsAt,
@@ -215,7 +215,7 @@ export async function confirmTrialProposal(args: {
           tx,
           {
             consulteeUserId,
-            consultantProfileId: trial.consultantProfileId,
+            expertProfileId: trial.expertProfileId,
             buyerConsultantProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
             endsAt: window.endsAt,
@@ -252,7 +252,7 @@ export async function confirmTrialProposal(args: {
           whereAnd: { expiresAt: { gt: decidedAt } },
         });
         const refusal = await trialWindowRefusal(tx, {
-          consultantProfileId: trial.consultantProfileId,
+          expertProfileId: trial.expertProfileId,
           consultantUserId: trial.expertProfile.userId,
           consulteeUserId,
           startsAt: window.startsAt,

@@ -58,7 +58,7 @@ model User {
 
   // Relations
   expertProfile     ExpertProfile?
-  consultantProfileId   String?              @unique
+  expertProfileId       String?              @unique @map("consultantProfileId")
   learnerProfile        LearnerProfile?
   learnerProfileId      String?              @unique @map("consulteeProfileId")
   staffProfile          StaffProfile?
@@ -195,7 +195,7 @@ model User {
   supportAttachments             SupportCaseAttachment[]
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([learnerProfileId])
   @@index([adminProfileId])
   @@index([role])
@@ -773,7 +773,7 @@ model AppointmentFeedback {
 
   // #1550 — the consultant on the rated call (or the plan's, for a whole-
   // appointment rating), so the org rollup groups without a join.
-  consultantProfileId  String?
+  expertProfileId      String? @map("consultantProfileId")
   // #1580 — the PRESENTER collaborator on the rated call's plan, if any.
   coPresenterProfileId String?
 
@@ -822,7 +822,7 @@ model AppointmentFeedback {
   // (organizationId, createdAt) is no longer a usable prefix for it.
   @@index([organizationId, raterRole, createdAt])
   // #1550 — the org rollup groups attendee ratings by consultant.
-  @@index([organizationId, raterRole, consultantProfileId])
+  @@index([organizationId, raterRole, expertProfileId])
 }
 
 enum AppointmentFeedbackRole {
@@ -1474,8 +1474,8 @@ model Membership {
   learnerProfileId   String?           @map("consulteeProfileId")
   learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
-  consultantProfileId String?
-  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  expertProfileId String?        @map("consultantProfileId")
+  expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // Provider-side knobs
   payoutRecipient    PayoutRecipient @default(SELF)
@@ -1499,7 +1499,7 @@ model Membership {
   @@index([organizationId, role, status])
   @@index([userId, status])
   @@index([learnerProfileId])
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([departmentLabel])
   @@index([rateCardOverrideId])
 }
@@ -2072,16 +2072,16 @@ model BookingUtilization {
 /// the checkout is rejected under the distributed lock (see the ADR-18
 /// allowlist block in lib/payments/checkout/revalidate.ts).
 model ProgramExpertAllowlist {
-  id                  String            @id @default(uuid())
-  programId           String
-  program             Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
-  consultantProfileId String
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
+  id              String        @id @default(uuid())
+  programId       String
+  program         Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
-  @@unique([programId, consultantProfileId])
-  @@index([consultantProfileId])
+  @@unique([programId, expertProfileId])
+  @@index([expertProfileId])
   @@map("ProgramConsultantAllowlist")
 }
 
@@ -2243,10 +2243,10 @@ model OrganizationEarnings {
   paymentId String
   payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
-  consultantProfileId String?
-  expertProfile   ExpertProfile? @relation("ExpertOrganizationEarnings", fields: [consultantProfileId], references: [id], onDelete: Restrict)
-  role                EarningRole        @default(OWNER)
-  cycleOrdinal        Int?
+  expertProfileId String?        @map("consultantProfileId")
+  expertProfile   ExpertProfile? @relation("ExpertOrganizationEarnings", fields: [expertProfileId], references: [id], onDelete: Restrict)
+  role            EarningRole    @default(OWNER)
+  cycleOrdinal    Int?
 
   grossAmountPaise     BigInt
   platformFeePaise     BigInt
@@ -2285,7 +2285,7 @@ model OrganizationEarnings {
   // DISTINCT sidecar unique organization_earnings_split_key in prisma/sql;
   // no @@unique on that set here so Postgres doesn't carry a duplicate NULLS DISTINCT index.
   @@index([paymentId, organizationId])
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   // #781 §D — createdAt-ordered finance reads (payout batching, statements)
   @@index([organizationId, status, createdAt])
   @@index([orgPayoutId])
@@ -3043,18 +3043,18 @@ model LedgerAccount {
   // Deterministic id: "<kind>|<orgId|_>|<membershipId|_>|<currency>" so
   // resolveAccountId() upserts dedupe per scope without the Postgres
   // nullable-unique gotcha (a unique index doesn't dedupe NULLs).
-  id                  String            @id
+  id              String            @id
   // Scope: platform-wide accounts leave both owners null; org / consultant
   // sub-ledgers set the relevant owner. One account per (owner, kind, currency).
-  organizationId      String?
-  consultantProfileId String?
-  kind                LedgerAccountKind
-  currency            Currency          @default(INR)
-  entries             LedgerEntry[]
+  organizationId  String?
+  expertProfileId String?           @map("consultantProfileId")
+  kind            LedgerAccountKind
+  currency        Currency          @default(INR)
+  entries         LedgerEntry[]
 
   createdAt DateTime @default(now())
 
-  @@unique([organizationId, consultantProfileId, kind, currency])
+  @@unique([organizationId, expertProfileId, kind, currency])
   @@index([kind])
 }
 
@@ -3509,8 +3509,8 @@ model ExpertReview {
   rating            Int     @default(0) @db.SmallInt
   reviewDescription String? @db.Text
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   learnerProfileId   String            @map("consulteeProfileId")
@@ -3592,10 +3592,10 @@ model ExpertReview {
   //
   // #1549 — the unique is the sidecar `consultant_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
-  @@index([consultantProfileId, learnerProfileId])
+  @@index([expertProfileId, learnerProfileId])
   // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
   // decay weights cannot be expressed as a Prisma aggregate.
-  @@index([consultantProfileId, deletedAt, ratingUnitId])
+  @@index([expertProfileId, deletedAt, ratingUnitId])
   @@index([appointmentId])
   // #696 — explore "trending" sort orders ConsultantProfile by
   // reviews._count; without this the per-profile aggregate seq-scans the
@@ -3939,13 +3939,13 @@ model Achievement {
   imageUrl        String?
   achievementType AchievementType @default(OTHER)
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
 }
 
 //////////////////////////////////////////////////// AVAILABILITY WINDOWS ////////////////////////////////////////////////////
@@ -3983,13 +3983,13 @@ model AvailabilityWindowWeekly {
   localStartDay     DayOfWeek?
   localEndDay       DayOfWeek?
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
 }
 
 model AvailabilityWindowCustom {
@@ -3997,15 +3997,15 @@ model AvailabilityWindowCustom {
   startsAt DateTime @db.Timestamptz
   endsAt   DateTime @db.Timestamptz
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   // CA-1 — availability-window range scans by consultant (#676).
-  @@index([consultantProfileId, startsAt, endsAt])
+  @@index([expertProfileId, startsAt, endsAt])
 }
 
 //////////////////////////////////////////////////// PRICING PLANS ////////////////////////////////////////////////////
@@ -4043,8 +4043,8 @@ model ConsultationPlan {
   slug             String?   @unique
   topics           Topic[]   @relation("TopicToConsultationPlan")
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   // Enterprise: optional org ownership for catalog plans curated at the org level
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -4073,7 +4073,7 @@ model ConsultationPlan {
 
   @@index([organizationId])
   @@index([visibility, organizationId])
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
 }
 
 model Consultation {
@@ -4190,8 +4190,8 @@ model MentorshipPlan {
   trialDurationMinutes Int     @default(30) // 30 or 60 minutes
   trialPricePaise      BigInt  @default(0) @map("trialPriceInPaise") // 0 = free trial
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -4217,7 +4217,7 @@ model MentorshipPlan {
 
   @@index([organizationId])
   @@index([visibility, organizationId])
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@map("SubscriptionPlan")
 }
 
@@ -4395,8 +4395,8 @@ model Trial {
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
   learnerProfileId   String            @map("consulteeProfileId")
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id])
+  expertProfileId String        @map("consultantProfileId")
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id])
   mentorshipPlanId String         @map("subscriptionPlanId")
@@ -4451,15 +4451,15 @@ model Trial {
 
   // A pair keeps every trial; at most one blocks a new request, enforced by
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
-  @@index([learnerProfileId, consultantProfileId])
-  @@index([consultantProfileId])
+  @@index([learnerProfileId, expertProfileId])
+  @@index([expertProfileId])
   @@index([mentorshipPlanId])
   @@index([organizationId])
   // Expiry job scans for overdue unpaid trials.
   @@index([status, paymentDueAt])
   // Requests inbox filters by consultant + status + orders by requestedAt.
   // The 3-col covers the 2-col prefix, so only one is kept.
-  @@index([consultantProfileId, status, requestedAt])
+  @@index([expertProfileId, status, requestedAt])
 }
 
 enum TrialStatus {
@@ -4510,8 +4510,8 @@ model WebinarPlan {
   // Nullable by design: org-curated catalog plans may have no single owning
   // consultant (the org is the owner), unlike ConsultationPlan/SubscriptionPlan
   // which always name exactly one expert.
-  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
-  consultantProfileId String?
+  expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
+  expertProfileId String?        @map("consultantProfileId")
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -4537,7 +4537,7 @@ model WebinarPlan {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([organizationId])
   @@index([visibility, organizationId])
 }
@@ -4651,8 +4651,8 @@ model ClassPlan {
 
   // Nullable by design: org-curated catalog plans may have no single owning
   // consultant. See the mirror comment on WebinarPlan.
-  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id])
-  consultantProfileId String?
+  expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
+  expertProfileId String?        @map("consultantProfileId")
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -4678,7 +4678,7 @@ model ClassPlan {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([organizationId])
   @@index([visibility, organizationId])
 }
@@ -4865,8 +4865,8 @@ enum NewsletterMailingListMemberSource {
 model WindowBackupInterest {
   id String @id @default(cuid())
 
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
-  consultantProfileId String
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId String
@@ -4881,8 +4881,8 @@ model WindowBackupInterest {
   notifiedAt DateTime?            @db.Timestamptz
   bookedAt   DateTime?            @db.Timestamptz
 
-  @@unique([consultantProfileId, userId, windowStart])
-  @@index([consultantProfileId, windowStart, status])
+  @@unique([expertProfileId, userId, windowStart])
+  @@index([expertProfileId, windowStart, status])
   @@index([userId, status])
 }
 
@@ -5639,7 +5639,7 @@ model AppointmentOccurrence {
   /// AND deletedAt IS NULL AND completionStatus NOT IN ('CANCELLED', 'RESCHEDULED'))
   /// and CHECK constraint (occurrence_confirmed_requires_consultant_chk) live in
   /// prisma/sql/check-constraints.sql; a violation surfaces as Postgres 23P01 → 409.
-  consultantProfileId String?
+  expertProfileId String? @map("consultantProfileId")
 
   meeting     Meeting?
   // #1554 — attendance is keyed to the call itself, so the "were you there"
@@ -5686,7 +5686,7 @@ model AppointmentOccurrence {
   // OPT-3: Additional indexes for time range queries in validateSlotAvailability
   @@index([appointmentId])
   // #440 — serves the overlap recheck + the future exclusion constraint.
-  @@index([consultantProfileId, startsAt, endsAt])
+  @@index([expertProfileId, startsAt, endsAt])
   @@index([isTentative, appointmentId])
   @@index([startsAt, endsAt])
   @@index([isTentative, startsAt, endsAt])
@@ -5999,30 +5999,30 @@ enum DigitalProductPurchaseStatus {
 
 // A standalone file sale with lifetime access; never an appointment or plan.
 model DigitalProduct {
-  id                  String                 @id @default(cuid())
+  id                 String                 @id @default(cuid())
   // Exactly one owner: a consultant or an organisation (digital_product_single_owner).
-  expertProfile   ExpertProfile?     @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultantProfileId String?
-  organization        Organization?          @relation("DigitalProductByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId      String?
-  visibility          OrgPlanVisibility      @default(PUBLIC)
-  title               String
-  subtitle            String?
-  slug                String                 @unique
-  description         String                 @db.Text
-  category            DigitalProductCategory
-  pricePaise          BigInt
-  status              DigitalProductStatus   @default(DRAFT)
-  coverImagePath      String?
-  previewAssetId      String?
+  expertProfile      ExpertProfile?         @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId    String?                @map("consultantProfileId")
+  organization       Organization?          @relation("DigitalProductByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
+  organizationId     String?
+  visibility         OrgPlanVisibility      @default(PUBLIC)
+  title              String
+  subtitle           String?
+  slug               String                 @unique
+  description        String                 @db.Text
+  category           DigitalProductCategory
+  pricePaise         BigInt
+  status             DigitalProductStatus   @default(DRAFT)
+  coverImagePath     String?
+  previewAssetId     String?
   // Whether a buyer may download a video file as well as stream it.
-  allowVideoDownload  Boolean                @default(false)
-  takenDownAt         DateTime?              @db.Timestamptz
-  takedownReason      String?
-  publishedAt         DateTime?              @db.Timestamptz
-  archivedAt          DateTime?              @db.Timestamptz
-  createdAt           DateTime               @default(now()) @db.Timestamptz
-  updatedAt           DateTime               @updatedAt @db.Timestamptz
+  allowVideoDownload Boolean                @default(false)
+  takenDownAt        DateTime?              @db.Timestamptz
+  takedownReason     String?
+  publishedAt        DateTime?              @db.Timestamptz
+  archivedAt         DateTime?              @db.Timestamptz
+  createdAt          DateTime               @default(now()) @db.Timestamptz
+  updatedAt          DateTime               @updatedAt @db.Timestamptz
 
   assets       DigitalProductAsset[]
   sections     DigitalProductSection[]
@@ -6031,7 +6031,7 @@ model DigitalProduct {
   reports      DigitalProductReport[]
   reviews      DigitalProductReview[]
 
-  @@index([consultantProfileId, status])
+  @@index([expertProfileId, status])
   @@index([organizationId])
   @@index([status, publishedAt])
 }
@@ -6878,10 +6878,10 @@ enum PayoutAccountType {
 }
 
 model ExpertEarnings {
-  id                  String  @id @default(cuid())
-  consultantProfileId String
-  paymentId           String
-  payoutId            String?
+  id              String  @id @default(cuid())
+  expertProfileId String  @map("consultantProfileId")
+  paymentId       String
+  payoutId        String?
 
   // Revenue breakdown (paise)
   grossAmount          BigInt // Total sale price (paise)
@@ -6923,14 +6923,14 @@ model ExpertEarnings {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  expertProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
 
   // One row per (payment, consultant, role, occurrence, cycle): the NULLS NOT
   // DISTINCT sidecar unique consultant_earnings_occurrence_key in prisma/sql;
   // no @@unique/@@index on that set here (#1268, #1766).
-  @@index([consultantProfileId, status])
+  @@index([expertProfileId, status])
   @@index([status, holdUntil])
   @@index([payoutId])
   @@index([paymentId])
@@ -6944,8 +6944,8 @@ model ExpertEarnings {
 /// in prisma/sql/check-constraints.sql.
 model EarningsHold {
   id                     String                @id @default(uuid())
-  consultantEarningsId   String?
-  expertEarnings     ExpertEarnings?   @relation(fields: [consultantEarningsId], references: [id], onDelete: Restrict)
+  expertEarningsId       String?               @map("consultantEarningsId")
+  expertEarnings         ExpertEarnings?       @relation(fields: [expertEarningsId], references: [id], onDelete: Restrict)
   organizationEarningsId String?
   organizationEarnings   OrganizationEarnings? @relation(fields: [organizationEarningsId], references: [id], onDelete: Restrict)
   reason                 EarningsHoldReason
@@ -6956,7 +6956,7 @@ model EarningsHold {
   releasedById           String?
   note                   String?               @db.Text
 
-  @@index([consultantEarningsId, releasedAt])
+  @@index([expertEarningsId, releasedAt])
   @@index([organizationEarningsId, releasedAt])
   @@index([reason, sourceRef])
 }
@@ -6974,15 +6974,15 @@ enum EarningsHoldReason {
 /// portion of a 3-way split. Renamed from `Payout` in the v0 lockdown
 /// (#768 Lockdown #8) to make the split explicit.
 model ExpertPayout {
-  id                  String         @id @default(cuid())
-  consultantProfileId String
-  provider            PaymentGateway
-  providerPayoutId    String?        @unique
-  amount              BigInt
-  currency            Currency       @default(INR)
-  status              PayoutStatus   @default(PENDING)
-  method              PayoutMethod
-  batchId             String?
+  id               String         @id @default(cuid())
+  expertProfileId  String         @map("consultantProfileId")
+  provider         PaymentGateway
+  providerPayoutId String?        @unique
+  amount           BigInt
+  currency         Currency       @default(INR)
+  status           PayoutStatus   @default(PENDING)
+  method           PayoutMethod
+  batchId          String?
   kind                String? // #1771 row 6 — 'INSTANT'; null = the Monday batch
 
   // TDS (Tax Deducted at Source) — Section 194J
@@ -7054,12 +7054,12 @@ model ExpertPayout {
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String?
 
-  expertProfile ExpertProfile    @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
   earnings          ExpertEarnings[]
   tdsRecords        TDSRecord[]
 
-  @@index([consultantProfileId, status])
+  @@index([expertProfileId, status])
   @@index([batchId])
   @@index([status])
   @@index([createdAt])
@@ -7067,10 +7067,10 @@ model ExpertPayout {
 }
 
 model PayoutAccount {
-  id                  String            @id @default(cuid())
-  consultantProfileId String
-  provider            PaymentGateway
-  accountType         PayoutAccountType @default(BANK_ACCOUNT)
+  id              String            @id @default(cuid())
+  expertProfileId String            @map("consultantProfileId")
+  provider        PaymentGateway
+  accountType     PayoutAccountType @default(BANK_ACCOUNT)
 
   // Bank details (store only masked, full via gateway)
   accountHolderName  String?
@@ -7097,51 +7097,51 @@ model PayoutAccount {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  expertProfile ExpertProfile  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payouts           ExpertPayout[]
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([isDefault])
 }
 
 ////////////////////////////////////////// TAX & COMPLIANCE //////////////////////////////////////////
 
 model ExpertTaxInfo {
-  id                  String         @id @default(cuid())
-  consultantProfileId String         @unique
-  panEncrypted        Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
-  panLast4            String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
-  panVerified         Boolean        @default(false)
-  gstin               String? // GSTIN for registered consultants
-  gstinVerified       Boolean        @default(false)
-  country             String         @default("IN") // ISO 3166-1 alpha-2
-  isIndianResident    Boolean        @default(true)
-  lutNumber           String? // Letter of Undertaking for export zero-rating
-  lutValidUntil       DateTime?
+  id               String         @id @default(cuid())
+  expertProfileId  String         @unique @map("consultantProfileId")
+  panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
+  panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
+  panVerified      Boolean        @default(false)
+  gstin            String? // GSTIN for registered consultants
+  gstinVerified    Boolean        @default(false)
+  country          String         @default("IN") // ISO 3166-1 alpha-2
+  isIndianResident Boolean        @default(true)
+  lutNumber        String? // Letter of Undertaking for export zero-rating
+  lutValidUntil    DateTime?
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
   /// threshold, everyone else is withheld from the first rupee. Nullable and
   /// read as ineligible when absent — under-withholding is our s.201 liability,
   /// over-withholding the consultant reclaims at assessment.
-  taxEntityType       TaxEntityType?
+  taxEntityType    TaxEntityType?
 
-  expertProfile ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@map("ConsultantTaxInfo")
 }
 
 model TDSRecord {
-  id                  String  @id @default(cuid())
+  id              String  @id @default(cuid())
   // #1354 — the deductee is a consultant XOR a host organisation. Both are
   // nullable so one table carries both rails; `tds_record_deductee_xor` in
   // prisma/sql/check-constraints.sql is what makes "exactly one" structural.
-  consultantProfileId String?
-  organizationId      String?
-  financialYear       String // "2026-27" format (Apr-Mar)
-  quarter             Int // 1=Apr-Jun, 2=Jul-Sep, 3=Oct-Dec, 4=Jan-Mar
+  expertProfileId String? @map("consultantProfileId")
+  organizationId  String?
+  financialYear   String // "2026-27" format (Apr-Mar)
+  quarter         Int // 1=Apr-Jun, 2=Jul-Sep, 3=Oct-Dec, 4=Jan-Mar
 
   // Amounts in paise
   cumulativeAmountCredited BigInt // FY cumulative of amounts credited/paid to consultant (sum of completed payouts)
@@ -7172,7 +7172,7 @@ model TDSRecord {
   certificateNumber String?
   ackNumber         String?
 
-  expertProfile ExpertProfile?  @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  expertProfile ExpertProfile?      @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   organization      Organization?       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   payout            ExpertPayout?   @relation(fields: [payoutId], references: [id])
   orgPayout         OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
@@ -7201,9 +7201,9 @@ model TDSRecord {
   /// Nothing here says a row belongs to exactly one rail — that is
   /// `tds_record_deductee_xor` + `tds_record_payout_rail_matches` in
   /// prisma/sql/check-constraints.sql, because Prisma cannot express a CHECK.
-  @@unique([consultantProfileId, financialYear, quarter, payoutId, isReversal])
+  @@unique([expertProfileId, financialYear, quarter, payoutId, isReversal])
   @@unique([organizationId, financialYear, quarter, orgPayoutId, isReversal])
-  @@index([consultantProfileId, financialYear])
+  @@index([expertProfileId, financialYear])
   @@index([organizationId, financialYear])
   @@index([financialYear, quarter])
   @@index([reportedInForm26Q])
@@ -7339,18 +7339,18 @@ enum CreditNoteDocType {
 // when previously-withheld TDS is reversed on refund. Schema now; FVU export (§F)
 // deferred.
 model TdsAdjustment {
-  id                  String             @id @default(cuid())
+  id              String         @id @default(cuid())
   // #1354 — deductee is a consultant XOR a host organisation, mirroring
   // TDSRecord. `tds_adjustment_deductee_xor` enforces the "exactly one".
-  consultantProfileId String?
-  expertProfile   ExpertProfile? @relation(fields: [consultantProfileId], references: [id], onDelete: Restrict)
-  organizationId      String?
-  organization        Organization?      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  expertProfileId String?        @map("consultantProfileId")
+  expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id], onDelete: Restrict)
+  organizationId  String?
+  organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   // What this adjusts.
-  tdsRecordId         String?
-  payoutId            String?
-  orgPayoutId         String?
-  refundId            String? // triggering refund
+  tdsRecordId     String?
+  payoutId        String?
+  orgPayoutId     String?
+  refundId        String? // triggering refund
 
   financialYear String // "2026-27"
   quarter       Int // 1-4
@@ -7362,7 +7362,7 @@ model TdsAdjustment {
 
   createdAt DateTime @default(now())
 
-  @@index([consultantProfileId, financialYear])
+  @@index([expertProfileId, financialYear])
   @@index([organizationId, financialYear])
   @@index([payoutId])
   @@index([orgPayoutId])
@@ -7665,17 +7665,17 @@ model ReferralProgramConfig {
 
 // Buyer ownership per expert: the first paid purchase fixes the source for every later one.
 model ExpertCustomerRelationship {
-  id                  String                   @id @default(cuid())
-  consultantProfileId String
-  expertProfile   ExpertProfile        @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
-  buyerUserId         String
-  buyer               User                     @relation(fields: [buyerUserId], references: [id], onDelete: Cascade)
-  source              PaymentAttributionSource
-  firstPaymentId      String
-  firstPayment        Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Cascade)
-  createdAt           DateTime                 @default(now()) @db.Timestamptz
+  id              String                   @id @default(cuid())
+  expertProfileId String                   @map("consultantProfileId")
+  expertProfile   ExpertProfile            @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
+  buyerUserId     String
+  buyer           User                     @relation(fields: [buyerUserId], references: [id], onDelete: Cascade)
+  source          PaymentAttributionSource
+  firstPaymentId  String
+  firstPayment    Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Cascade)
+  createdAt       DateTime                 @default(now()) @db.Timestamptz
 
-  @@unique([consultantProfileId, buyerUserId])
+  @@unique([expertProfileId, buyerUserId])
   @@index([buyerUserId])
   @@index([firstPaymentId])
 }
@@ -7697,19 +7697,19 @@ model PlatformFeeSchedule {
 
 // A 0 % platform fee on the next N sessions, consumed by CAS in the capture transaction.
 model ExpertFeeWaiver {
-  id                  String                    @id @default(cuid())
-  consultantProfileId String
-  expertProfile   ExpertProfile         @relation(fields: [consultantProfileId], references: [id], onDelete: Cascade)
-  reason              ConsultantFeeWaiverReason
-  sessionsRemaining   Int
-  expiresAt           DateTime                  @db.Timestamptz
+  id                String                    @id @default(cuid())
+  expertProfileId   String                    @map("consultantProfileId")
+  expertProfile     ExpertProfile             @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
+  reason            ConsultantFeeWaiverReason
+  sessionsRemaining Int
+  expiresAt         DateTime                  @db.Timestamptz
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
-  referralId          String?
-  referral            Referral?                 @relation(fields: [referralId], references: [id], onDelete: Cascade)
-  createdAt           DateTime                  @default(now()) @db.Timestamptz
+  referralId        String?
+  referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  createdAt         DateTime                  @default(now()) @db.Timestamptz
 
-  @@unique([referralId, consultantProfileId])
-  @@index([consultantProfileId, expiresAt])
+  @@unique([referralId, expertProfileId])
+  @@index([expertProfileId, expiresAt])
   @@map("ConsultantFeeWaiver")
 }
 
@@ -7768,33 +7768,33 @@ enum CreditSource {
 // Exactly one of webinarPlanId/classPlanId is set; XOR is app-enforced
 // (Postgres CHECKs aren't Prisma-expressible).
 model Collaborator {
-  id                  String             @id @default(cuid())
-  consultantProfileId String
-  collaboratorType    CollaboratorType
-  webinarPlanId       String?
-  classPlanId         String?
-  role                CollaboratorRole
+  id               String             @id @default(cuid())
+  expertProfileId  String             @map("consultantProfileId")
+  collaboratorType CollaboratorType
+  webinarPlanId    String?
+  classPlanId      String?
+  role             CollaboratorRole
   // What the role grants: PRESENTER (CO_HOST / CO_INSTRUCTOR) sees the roster
   // and holds host controls; CREW does not. Derived from `role` on write.
-  tier                CollaboratorTier
+  tier             CollaboratorTier
   // Basis points (3000 = 30%) for integer money math.
-  revenueShareBps     Int
-  status              CollaboratorStatus @default(PENDING)
+  revenueShareBps  Int
+  status           CollaboratorStatus @default(PENDING)
   // SetNull: the inviting profile's departure must not delete the row.
-  invitedById         String?
+  invitedById      String?
   // One row is one period on the plan's team: on it from `acceptedAt` until
   // `endedAt`. Both are stamped by the collaborator_transition_guard trigger.
-  acceptedAt          DateTime?          @db.Timestamptz
-  endedAt             DateTime?          @db.Timestamptz
+  acceptedAt       DateTime?          @db.Timestamptz
+  endedAt          DateTime?          @db.Timestamptz
   // Who ended the row; null when the platform did (expiry, lost standing).
-  endedByUserId       String?
+  endedByUserId    String?
   // When the invitee accepted or declined; kept for the mobile backend's reader.
-  respondedAt         DateTime?
+  respondedAt      DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  expertProfile ExpertProfile  @relation("Collaborator", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfile ExpertProfile  @relation("Collaborator", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan       WebinarPlan?       @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan         ClassPlan?         @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   invitedBy         ExpertProfile? @relation("CollaboratorInvitedBy", fields: [invitedById], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -7803,8 +7803,8 @@ model Collaborator {
   // An expert may hold many ended rows on a plan and one live one: the partial
   // uniques collaborator_one_active_{webinar,class} in prisma/sql.
   // One live PRESENTER per plan: collaborator_one_presenter_{webinar,class}.
-  @@index([consultantProfileId, webinarPlanId])
-  @@index([consultantProfileId, classPlanId])
+  @@index([expertProfileId, webinarPlanId])
+  @@index([expertProfileId, classPlanId])
   @@index([webinarPlanId])
   @@index([classPlanId])
   @@index([status])
@@ -8093,8 +8093,8 @@ model ExpertProfileVerification {
   id     String                    @id @default(uuid())
   status ProfileVerificationStatus @default(PENDING)
 
-  consultantProfileId String
-  expertProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  expertProfileId String        @map("consultantProfileId")
+  expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Verification details
   submittedAt DateTime @default(now())
@@ -8118,7 +8118,7 @@ model ExpertProfileVerification {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([consultantProfileId])
+  @@index([expertProfileId])
   @@index([status])
   @@index([reviewedById])
   @@index([submittedAt])

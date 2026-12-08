@@ -62,7 +62,7 @@ export const atClock = (at: Date | number) =>
 export const asLearner = (userId: string) => ({
   id: userId,
   role: "LEARNER",
-  consultantProfileId: null,
+  expertProfileId: null,
   learnerProfileId: null,
   name: "Learner",
 });
@@ -70,7 +70,7 @@ export const asLearner = (userId: string) => ({
 export const asHost = (host: SeededHost) => ({
   id: host.userId,
   role: "CONSULTANT",
-  consultantProfileId: host.consultantProfileId,
+  expertProfileId: host.expertProfileId,
   learnerProfileId: null,
   name: "Host",
 });

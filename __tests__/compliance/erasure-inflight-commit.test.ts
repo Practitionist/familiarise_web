@@ -160,7 +160,7 @@ describe("a commit whose claim copy runs after the staged purge", () => {
     eraseBeforeCopy();
 
     const result = await commitIntroVideo(
-      { consultantProfileId: PROFILE, userId: USER },
+      { expertProfileId: PROFILE, userId: USER },
       INTRO,
     );
 

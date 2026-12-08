@@ -68,7 +68,7 @@ const REMEDY_SELECT = {
       ordinal: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       appointment: {
         select: {
           organizationId: true,
@@ -80,7 +80,7 @@ const REMEDY_SELECT = {
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   expertProfile: { select: { user: PERSON } },
                 },
               },
@@ -91,7 +91,7 @@ const REMEDY_SELECT = {
               id: true,
               status: true,
               paymentId: true,
-              consultantProfileId: true,
+              expertProfileId: true,
               learnerProfile: { select: { user: PERSON } },
               expertProfile: { select: { user: PERSON } },
               mentorshipPlan: { select: { title: true } },
@@ -112,7 +112,7 @@ interface VoidedBooking {
   kind: "consultation" | "trial";
   id: string;
   status: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   expert: { id: string; name: string | null };
   learnerName: string | null;
   title: string;
@@ -126,7 +126,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       kind: "trial",
       id: trial.id,
       status: trial.status,
-      consultantProfileId: trial.consultantProfileId,
+      expertProfileId: trial.expertProfileId,
       expert: trial.expertProfile.user,
       learnerName: trial.learnerProfile.user.name,
       title: trial.mentorshipPlan.title,
@@ -139,7 +139,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       kind: "consultation",
       id: consultation.id,
       status: consultation.status,
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       expert: plan.expertProfile.user,
       learnerName: consultation.requestedBy.user.name,
       title: plan.title,
@@ -204,7 +204,7 @@ interface RebookContext {
   remedy: RemedyRow;
   booking: VoidedBooking;
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   startsAt: Date;
   endsAt: Date;
 }
@@ -212,7 +212,7 @@ interface RebookContext {
 /** The consultation validator, as the validate route and allocator run it: availability, both calendars, length. */
 async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
   const profile = await tx.expertProfile.findUnique({
-    where: { id: ctx.consultantProfileId },
+    where: { id: ctx.expertProfileId },
     select: {
       deletedAt: true,
       scheduleType: true,
@@ -246,7 +246,7 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     undefined,
     {
       consulteeUserId: ctx.userId,
-      consultantProfileId: ctx.consultantProfileId,
+      expertProfileId: ctx.expertProfileId,
     },
   );
   if (result.isValid) return;
@@ -383,7 +383,7 @@ async function commitRebook(
       ordinal: voided.ordinal,
       startsAt: ctx.startsAt,
       endsAt: ctx.endsAt,
-      consultantProfileId: ctx.consultantProfileId,
+      expertProfileId: ctx.expertProfileId,
       movedAt: null,
     });
   } catch (error) {
@@ -484,8 +484,7 @@ export async function rebookIncidentRemedy(args: {
     remedy,
     booking,
     userId: args.userId,
-    consultantProfileId:
-      voided.consultantProfileId ?? booking.consultantProfileId,
+    expertProfileId: voided.expertProfileId ?? booking.expertProfileId,
     startsAt: args.startsAt,
     endsAt: new Date(
       args.startsAt.getTime() +
@@ -497,7 +496,7 @@ export async function rebookIncidentRemedy(args: {
     where: { userId: args.userId },
     select: { id: true },
   });
-  const slotProfileIds = [ctx.consultantProfileId, buyerProfile?.id].filter(
+  const slotProfileIds = [ctx.expertProfileId, buyerProfile?.id].filter(
     (id, i, all): id is string => !!id && all.indexOf(id) === i,
   );
   // Global lock order: appointment, then consultee, then one all-or-nothing slot batch.
@@ -513,7 +512,7 @@ export async function rebookIncidentRemedy(args: {
       );
       try {
         const slotEntries = slotProfileIds.map((consultantProfileId) => ({
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           startsAt: ctx.startsAt,
           endsAt: ctx.endsAt,
         }));

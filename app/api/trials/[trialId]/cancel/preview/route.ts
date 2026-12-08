@@ -44,8 +44,7 @@ export async function GET(
                   learnerProfileId: session.user.learnerProfileId ?? "__none__",
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? "__none__",
                 },
               ],
             }),

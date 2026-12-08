@@ -68,7 +68,7 @@ const post = (body: Record<string, unknown>) =>
     route,
   );
 const validBody = {
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   reason: "Founding cohort, first 30 approved",
 };
 const config = {
@@ -137,7 +137,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect(counted).toBeLessThan(created);
     const { data } = mockTx.expertFeeWaiver.create.mock.calls[0][0];
     expect(data).toMatchObject({
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       reason: "FOUNDING_EXPERT",
       sessionsRemaining: 3,
       referralId: null,
@@ -194,7 +194,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
 describe("founding waiver consumption", () => {
   type Row = {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     reason: string;
     sessionsRemaining: number;
     expiresAt: Date;
@@ -204,15 +204,15 @@ describe("founding waiver consumption", () => {
 
   type Where = {
     id?: string;
-    consultantProfileId?: string;
+    expertProfileId?: string;
     sessionsRemaining?: { gt: number };
     expiresAt?: { gt: Date };
   };
   /** Only the predicates the query names, so a dropped filter lets the wrong row through. */
   const matches = (r: Row, w: Where) =>
     (w.id === undefined || r.id === w.id) &&
-    (w.consultantProfileId === undefined ||
-      r.consultantProfileId === w.consultantProfileId) &&
+    (w.expertProfileId === undefined ||
+      r.expertProfileId === w.expertProfileId) &&
     (w.sessionsRemaining === undefined ||
       r.sessionsRemaining > w.sessionsRemaining.gt) &&
     (w.expiresAt === undefined || r.expiresAt > w.expiresAt.gt);
@@ -265,7 +265,7 @@ describe("founding waiver consumption", () => {
       expiresInDays: number,
     ): Row => ({
       id,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       reason: id === "w_founding" ? "FOUNDING_EXPERT" : "REFERRED_EXPERT",
       sessionsRemaining,
       expiresAt: day(expiresInDays),
@@ -296,7 +296,7 @@ describe("founding waiver consumption", () => {
     const rows: Row[] = [
       {
         id: "w_founding",
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
         reason: "FOUNDING_EXPERT",
         sessionsRemaining: 3,
         expiresAt: day(30),
@@ -311,7 +311,7 @@ describe("founding waiver consumption", () => {
     const rows: Row[] = [
       {
         id: "w_founding",
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
         reason: "FOUNDING_EXPERT",
         sessionsRemaining: 3,
         expiresAt: day(30),

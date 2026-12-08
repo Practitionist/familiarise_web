@@ -28,7 +28,7 @@ export async function DELETE() {
 
     const removed = await removeImage({
       target: "CONSULTANT_COVER",
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       userId,
     });
     if (!removed.ok) return imageUploadError(removed.code, "CONSULTANT_COVER");

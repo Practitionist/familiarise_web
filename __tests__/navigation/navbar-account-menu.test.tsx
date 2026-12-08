@@ -63,7 +63,7 @@ const USER = {
   id: "u1",
   name: "Asha Rao",
   role: "CONSULTANT",
-  consultantProfileId: "c1",
+  expertProfileId: "c1",
   learnerProfileId: "l1",
 };
 

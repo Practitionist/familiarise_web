@@ -51,7 +51,7 @@ import {
 } from "../../lib/stream/recording-consent";
 
 const plan = (recordingEnabled: boolean) => ({
-  consultantProfileId: "c1",
+  expertProfileId: "c1",
   recordingEnabled,
 });
 

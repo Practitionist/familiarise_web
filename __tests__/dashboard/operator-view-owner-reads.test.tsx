@@ -13,7 +13,7 @@ const mockSessionUser: Record<string, unknown> = {
   role: "STAFF",
   timezone: "Pacific/Tarawa",
   learnerProfileId: null,
-  consultantProfileId: null,
+  expertProfileId: null,
   organizationMemberships: [],
 };
 jest.mock("next/navigation", () => ({
@@ -76,7 +76,7 @@ describe("learner Home in operator view", () => {
       [
         {
           appointmentId: "a_own",
-          consultantProfileId: "cp_x",
+          expertProfileId: "cp_x",
           consultantName: "Grace Anderson",
           existingReview: null,
         },

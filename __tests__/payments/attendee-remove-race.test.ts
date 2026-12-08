@@ -90,7 +90,7 @@ import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 const ORGANISER = {
   id: "user-organiser",
   role: "CONSULTANT",
-  consultantProfileId: "consultant-1",
+  expertProfileId: "consultant-1",
 };
 const ATTENDEE_ID = "user-attendee";
 

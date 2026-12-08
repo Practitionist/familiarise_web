@@ -40,7 +40,7 @@ export default async function PayoutDetailPage({
 
   const payout = await readConsultantPayoutDetail({
     payoutId,
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
   });
   if (!payout) notFound();
 

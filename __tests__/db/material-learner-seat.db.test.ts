@@ -34,7 +34,7 @@ describe("the learner seat rule", () => {
     // The plan moved to a new owner; the previous owner's host row stays.
     await prisma.webinarPlan.update({
       where: { id: webinar.planId },
-      data: { consultantProfileId: owner.consultantProfileId },
+      data: { expertProfileId: owner.expertProfileId },
     });
     const formerCohost = await seedHost();
     await prisma.appointmentParticipant.create({
@@ -48,7 +48,7 @@ describe("the learner seat rule", () => {
     const cohost = await seedHost();
     const invite = await prisma.collaborator.create({
       data: {
-        consultantProfileId: cohost.consultantProfileId,
+        expertProfileId: cohost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: webinar.planId,
         role: "CO_HOST",

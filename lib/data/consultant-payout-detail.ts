@@ -61,11 +61,11 @@ const FINAL_STEP: Partial<Record<PayoutStatus, string>> = {
 
 export async function readConsultantPayoutDetail(args: {
   payoutId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
-  const { payoutId, consultantProfileId } = args;
+  const { payoutId, expertProfileId: consultantProfileId } = args;
   const payout = await prisma.expertPayout.findFirst({
-    where: { id: payoutId, consultantProfileId },
+    where: { id: payoutId, expertProfileId: consultantProfileId },
     select: {
       id: true,
       status: true,
@@ -83,7 +83,7 @@ export async function readConsultantPayoutDetail(args: {
       processedAt: true,
       updatedAt: true,
       earnings: {
-        where: { consultantProfileId },
+        where: { expertProfileId: consultantProfileId },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,

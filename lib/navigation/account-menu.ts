@@ -44,7 +44,7 @@ export function accountFacetLinks(
     };
   }
   const links: AccountMenuLink[] = [];
-  if (user.consultantProfileId) {
+  if (user.expertProfileId) {
     links.push({
       key: "expert",
       label: FACET_LABEL.expert,

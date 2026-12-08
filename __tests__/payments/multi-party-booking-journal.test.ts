@@ -62,7 +62,7 @@ type CapturedLedgerCreate = {
 };
 
 type CapturedEarningsCreate = {
-  consultantProfileId: string;
+  expertProfileId: string;
   platformFeePaise: number;
   consultantSharePaise: number;
   role?: string;
@@ -177,11 +177,11 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.membership.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) => {
-      const cfg = map[args.where.consultantProfileId];
+    async (args: { where: { expertProfileId: string } }) => {
+      const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;
       return {
-        id: `mem-${args.where.consultantProfileId}`,
+        id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
         payoutRecipient: cfg.payoutRecipient ?? "SELF",
         organization: { id: cfg.orgId },
@@ -245,14 +245,14 @@ describe("#773 multi-party booking journal", () => {
     // - Hosted collab (30_000 on 10/5/85 card): fee 3_000, org 1_500, consultant 25_500
     // - Independent collab (20_000 on 20% B2C card): fee 4_000, consultant 16_000
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 20_000,
         role: "CO_HOST",
       },
@@ -318,14 +318,14 @@ describe("#773 multi-party booking journal", () => {
     // The cached rows mirror the journal (EARNINGS_LEDGER_DRIFT contract):
     // each collaborator's ConsultantEarnings carries its single-fee slice + net share.
     const hostedRow = capturedEarnings.find(
-      (e) => e.consultantProfileId === COLLAB_HOST_PROFILE,
+      (e) => e.expertProfileId === COLLAB_HOST_PROFILE,
     );
     expect(hostedRow).toMatchObject({
       consultantSharePaise: 25_500,
       platformFeePaise: 3_000,
     });
     const indepRow = capturedEarnings.find(
-      (e) => e.consultantProfileId === COLLAB_INDEP_PROFILE,
+      (e) => e.expertProfileId === COLLAB_INDEP_PROFILE,
     );
     expect(indepRow).toMatchObject({
       consultantSharePaise: 16_000,
@@ -353,9 +353,9 @@ describe("#773 multi-party booking journal", () => {
     // - Owner (74_999): fee floor(74_999 * 20%) = 14_999, net = 60_000
     // - Independent collab (25_000): fee floor(25_000 * 20%) = 5_000, net = 20_000
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 74_999, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 74_999, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 25_000,
         role: "CO_HOST",
       },
@@ -401,9 +401,9 @@ describe("#773 multi-party booking journal", () => {
       [COLLAB_HOST_PROFILE]: { orgId: ORG_ANOTHER },
     });
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
