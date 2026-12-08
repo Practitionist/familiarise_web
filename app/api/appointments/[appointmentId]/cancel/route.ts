@@ -866,7 +866,7 @@ export async function POST(
     const bookingRef = {
       appointmentId,
       consultationId: appointment.consultationId,
-      subscriptionId: appointment.subscriptionId,
+      mentorshipId: appointment.mentorshipId,
     };
 
     // Prepare cancellation data. `status` is NOT here: the transition helpers

@@ -10,7 +10,7 @@ import {
  */
 export async function bookingSettled(
   db: Pick<PrismaLike | Tx, "consultation" | "mentorship">,
-  parent: { consultationId?: string | null; subscriptionId?: string | null },
+  parent: { consultationId?: string | null; mentorshipId?: string | null },
 ): Promise<boolean> {
   if (parent.consultationId) {
     return (
@@ -19,10 +19,10 @@ export async function bookingSettled(
       })) > 0
     );
   }
-  if (parent.subscriptionId) {
+  if (parent.mentorshipId) {
     return (
       (await db.mentorship.count({
-        where: { id: parent.subscriptionId, ...SETTLED_SUBSCRIPTION },
+        where: { id: parent.mentorshipId, ...SETTLED_SUBSCRIPTION },
       })) > 0
     );
   }

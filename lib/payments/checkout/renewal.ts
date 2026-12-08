@@ -76,14 +76,14 @@ export async function resolvePriorPlanEnd(
       status: true,
       deletedAt: true,
       requestedById: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
     },
   });
   if (
     !priorSub ||
     priorSub?.deletedAt !== null ||
     priorSub.requestedById !== learnerProfileId ||
-    priorSub.subscriptionPlanId !== planId ||
+    priorSub.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSub.status)
   ) {
     return null;
@@ -103,7 +103,7 @@ export async function resolvePriorSubscriptionForRenewal(
     where: { id: renewsSubscriptionId },
     select: {
       id: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
       requestedById: true,
       status: true,
       ...PLAN_END_SELECT,
@@ -118,7 +118,7 @@ export async function resolvePriorSubscriptionForRenewal(
     !priorSubscription ||
     priorSubscription?.deletedAt !== null ||
     priorSubscription.requestedById !== learnerProfileId ||
-    priorSubscription.subscriptionPlanId !== planId ||
+    priorSubscription.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSubscription.status)
   ) {
     throw Object.assign(
@@ -160,7 +160,7 @@ export async function resolvePriorSubscriptionForRenewal(
           },
         ],
       },
-      data: { renewedFromSubscriptionId: null },
+      data: { renewedFromMentorshipId: null },
     });
     if (cleared.count !== 1) {
       throw Object.assign(

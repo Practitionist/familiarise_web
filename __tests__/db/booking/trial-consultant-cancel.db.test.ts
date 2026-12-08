@@ -54,7 +54,7 @@ async function scheduledPaidTrial() {
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,

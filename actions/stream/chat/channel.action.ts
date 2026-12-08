@@ -711,7 +711,7 @@ export async function createSubscriptionChannel(
   if (consultantId === consulteeId) {
     streamLogger.warn(
       "Skipping subscription channel — consultant and consultee are the same user",
-      { subscriptionId },
+      { mentorshipId: subscriptionId },
     );
     return null;
   }

@@ -113,7 +113,7 @@ function departingMaterialsWhere(
     organizationId: null,
     OR: [
       { consultationPlanId: { in: plans.consultation } },
-      { subscriptionPlanId: { in: plans.subscription } },
+      { mentorshipPlanId: { in: plans.subscription } },
       { webinarPlanId: { in: plans.webinar } },
       { classPlanId: { in: plans.class } },
     ],

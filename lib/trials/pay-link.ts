@@ -74,7 +74,7 @@ export interface TrialPayLinkSubject {
   status: TrialStatus;
   pendingPaymentUrl: string | null;
   paymentDueAt: Date | null;
-  subscriptionPlanId: string;
+  mentorshipPlanId: string;
   learnerProfile: { userId: string };
   appointment: {
     id: string;
@@ -159,7 +159,7 @@ export async function remintTrialPayLink(
             appointmentType: "TRIAL",
             trialId: trial.id,
             appointmentId,
-            planId: trial.subscriptionPlanId,
+            planId: trial.mentorshipPlanId,
             paymentGateway: PaymentGateway.RAZORPAY,
             startsAt: slot?.startsAt.toISOString(),
             endsAt: slot?.endsAt.toISOString(),

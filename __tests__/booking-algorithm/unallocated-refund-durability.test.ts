@@ -851,7 +851,7 @@ it("the admin door reads and drives an already-persisted marker without restampi
     expect.objectContaining({
       where: expect.objectContaining({
         appointment: expect.objectContaining({
-          subscriptionId: "sub-1",
+          mentorshipId: "sub-1",
           mentorship: { status: "EXPIRED" },
         }),
       }),

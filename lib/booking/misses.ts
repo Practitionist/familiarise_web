@@ -35,7 +35,7 @@ export const UNSETTLED_MISS = {
  */
 export const EARNINGS_HOLDING_MISS = {
   ...UNSETTLED_MISS,
-  appointment: { subscriptionId: null },
+  appointment: { mentorshipId: null },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** When the session was lost: the host's cancellation or the void. */

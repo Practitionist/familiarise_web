@@ -357,7 +357,7 @@ export function horizonBucket(nowMs: number): number {
  * component from an aggregate so a 304 never loads the occurrence list.
  */
 export function subscriptionQuotaFold(input: {
-  subscriptionId: string;
+  mentorshipId: string;
   subscriptionUpdatedAt: Date;
   occurrenceCount: number;
   occurrencesUpdatedAt: Date | null;
@@ -365,7 +365,7 @@ export function subscriptionQuotaFold(input: {
   releasingIds?: readonly string[];
 }): string {
   return [
-    input.subscriptionId,
+    input.mentorshipId,
     input.subscriptionUpdatedAt.toISOString(),
     String(input.occurrenceCount),
     String(input.occurrencesUpdatedAt?.getTime() ?? 0),

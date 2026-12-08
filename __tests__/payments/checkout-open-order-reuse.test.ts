@@ -779,13 +779,13 @@ describe("#1220-triage — reuse gates", () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [SLOT],
       },
     });
     const withoutPeriod = openSibling({
       id: "pay-noperiod",
-      appointment: { subscriptionId: "sub_2", occurrences: [] },
+      appointment: { mentorshipId: "sub_2", occurrences: [] },
     });
 
     // Request WITH a period must not resume a period-less hold.
