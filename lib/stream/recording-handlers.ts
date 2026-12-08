@@ -57,9 +57,9 @@ const RECORDING_READY_INCLUDE = {
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
                   consultantProfile: {
                     select: { user: { select: { name: true } } },
@@ -70,7 +70,7 @@ const RECORDING_READY_INCLUDE = {
           },
           trial: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
                   consultantProfile: {
                     select: { user: { select: { name: true } } },
@@ -378,13 +378,13 @@ type RecordingNotificationAppointment = Parameters<
       consultantProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
-  subscription?: {
-    subscriptionPlan?: {
+  mentorship?: {
+    mentorshipPlan?: {
       consultantProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   trial?: {
-    subscriptionPlan?: {
+    mentorshipPlan?: {
       consultantProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
@@ -411,19 +411,19 @@ function resolveRecordingNotificationMeta(
           ?.name ?? "Unknown Consultant",
     };
   }
-  if (appointment?.subscription) {
+  if (appointment?.mentorship) {
     return {
       appointmentType: "subscription",
       consultantName:
-        appointment.subscription.subscriptionPlan?.consultantProfile?.user
-          ?.name ?? "Unknown Consultant",
+        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.name ??
+        "Unknown Consultant",
     };
   }
   if (appointment?.trial) {
     return {
       appointmentType: "trial",
       consultantName:
-        appointment.trial.subscriptionPlan?.consultantProfile?.user?.name ??
+        appointment.trial.mentorshipPlan?.consultantProfile?.user?.name ??
         "Unknown Consultant",
     };
   }

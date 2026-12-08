@@ -104,10 +104,10 @@ function subscriptionAppointment() {
     organizationId: null,
     occurrences: SESSION_ROWS,
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Test Plan",
         consultantProfileId: "cp-001",
         consultantProfile: {

@@ -38,13 +38,13 @@ function makeDb(opts: {
         };
         type Clause = {
           consultation?: { consultationPlan?: Owned };
-          subscription?: { subscriptionPlan?: Owned };
+          mentorship?: { mentorshipPlan?: Owned };
           webinar?: { webinarPlan?: Owned & Collab };
           class?: { classPlan?: Owned & Collab };
         };
         const profileIdOf = (c: Clause): string | undefined =>
           c.consultation?.consultationPlan?.consultantProfileId ??
-          c.subscription?.subscriptionPlan?.consultantProfileId ??
+          c.mentorship?.mentorshipPlan?.consultantProfileId ??
           c.webinar?.webinarPlan?.consultantProfileId ??
           c.webinar?.webinarPlan?.collaborators?.some?.consultantProfileId ??
           c.class?.classPlan?.consultantProfileId ??

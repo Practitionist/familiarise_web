@@ -87,9 +87,9 @@ const consultantRows = [
     appointmentType: "SUBSCRIPTION",
     subscriptionId: "sub-1",
     occurrences: [],
-    subscription: {
+    mentorship: {
       status: "APPROVED",
-      subscriptionPlan: { ...plan, title: "Weekly coaching" },
+      mentorshipPlan: { ...plan, title: "Weekly coaching" },
       requestedBy: consultee,
     },
   },
@@ -154,7 +154,7 @@ describe("consultee list mapper", () => {
         {
           id: "s-1",
           status: "APPROVED",
-          subscriptionPlan: { ...plan, title: "Weekly coaching" },
+          mentorshipPlan: { ...plan, title: "Weekly coaching" },
           appointment: null,
         },
       ],
@@ -180,7 +180,7 @@ function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
     appointment: {
       organizationId: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,
@@ -259,11 +259,11 @@ describe("detail mapper and presentation input", () => {
       id: "appt-planless",
       appointmentType: "SUBSCRIPTION",
       occurrences: [],
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        subscriptionPlan: null,
+        mentorshipPlan: null,
         requestedBy: consultee,
       },
     });

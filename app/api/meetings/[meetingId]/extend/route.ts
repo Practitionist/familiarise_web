@@ -110,8 +110,8 @@ type ExtendAccessShape = {
     consultation?: {
       consultationPlan?: { consultantProfileId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { consultantProfileId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: { consultantProfileId?: string | null } | null;
@@ -130,7 +130,7 @@ function resolveHostProfileId(
   return (
     occurrenceConsultantProfileId ??
     appt?.consultation?.consultationPlan?.consultantProfileId ??
-    appt?.subscription?.subscriptionPlan?.consultantProfileId ??
+    appt?.mentorship?.mentorshipPlan?.consultantProfileId ??
     appt?.webinar?.webinarPlan?.consultantProfileId ??
     appt?.class?.classPlan?.consultantProfileId ??
     appt?.trial?.consultantProfileId ??
@@ -145,7 +145,7 @@ function resolveAppointmentType(
   if (appt?.webinar) return "WEBINAR";
   if (appt?.class) return "CLASS";
   if (appt?.consultation) return "CONSULTATION";
-  if (appt?.subscription) return "SUBSCRIPTION";
+  if (appt?.mentorship) return "SUBSCRIPTION";
   if (appt?.trial) return "TRIAL";
   return null;
 }

@@ -318,7 +318,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
         sessionsTotal: 12,
         schedulingPeriodStartsAt: minutesAgo(6 * 24 * 60),
         schedulingTimezone: "UTC",
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Intensive",
           totalSessions: 12,
           sessionsPerWeek: 4,

@@ -450,7 +450,7 @@ it("resumes an order already minted with the code without reading the code again
       discountCodeId: "dc-1",
       appointment: {
         occurrences: [],
-        subscription: {
+        mentorship: {
           schedulingPeriodStartsAt: openedAt,
           schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
           createdAt: openedAt,

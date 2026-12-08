@@ -250,7 +250,7 @@ function consultationAppointment() {
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -263,10 +263,10 @@ function subscriptionAppointment() {
     consultationId: null,
     subscriptionId: "sub-1",
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       requestedById: CONSULTEE_PROFILE,
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly plan",
         consultantProfileId: CONSULTANT_PROFILE,
         consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
@@ -341,11 +341,11 @@ function bookingRows(opts: {
             },
           ],
       occurrences: [...done, ...gone, ...unverified, ...live],
-      subscription: {
+      mentorship: {
         sessionsTotal:
           opts.sessionsTotal ??
           done.length + gone.length + unverified.length + live.length,
-        subscriptionPlan: { totalSessions: 0 },
+        mentorshipPlan: { totalSessions: 0 },
       },
     },
   ];

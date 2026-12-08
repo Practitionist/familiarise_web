@@ -48,7 +48,7 @@ function wrapperWith(statuses: string[]) {
   return {
     organizationId: null,
     payment: [{ id: "pay-1" }],
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
       sessionsTotal: 12,
@@ -56,7 +56,7 @@ function wrapperWith(statuses: string[]) {
       schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
       schedulingTimezone: "UTC",
       requestedBy: { userId: "consultee-user" },
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Intensive",
         totalSessions: 12,
         sessionsPerWeek: 4,

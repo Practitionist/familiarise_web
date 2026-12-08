@@ -85,7 +85,7 @@ export function SubscriptionDetails({
               learningOutcomes={plan.learningOutcomes}
               targetAudience={plan.targetAudience}
               whatsIncluded={plan.whatsIncluded}
-              curriculum={plan.subscriptionContents}
+              curriculum={plan.mentorshipContents}
               curriculumHeading="Your roadmap"
               prerequisites={plan.prerequisites}
               materialProvided={plan.materialProvided}

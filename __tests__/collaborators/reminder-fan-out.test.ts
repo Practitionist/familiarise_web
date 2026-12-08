@@ -13,7 +13,7 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
       organizationId: null,
       participants: [{ userId: "u-attendee" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       webinar: {
         id: "web-1",

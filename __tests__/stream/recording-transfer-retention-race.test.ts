@@ -58,7 +58,7 @@ const candidate = {
         consultationId: "c",
         webinarId: null,
         classId: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         occurrences: [],
       },

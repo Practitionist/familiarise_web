@@ -21,8 +21,8 @@ export interface AppointmentForOverlapMeta {
     consultationPlan?: { title?: string | null } | null;
     requestedBy?: { user?: { name?: string | null } | null } | null;
   } | null;
-  subscription?: {
-    subscriptionPlan?: { title?: string | null } | null;
+  mentorship?: {
+    mentorshipPlan?: { title?: string | null } | null;
     requestedBy?: { user?: { name?: string | null } | null } | null;
   } | null;
   webinar?: { webinarPlan?: { title?: string | null } | null } | null;
@@ -43,8 +43,8 @@ export function extractOverlapTitleAndParticipant(
       };
     case "SUBSCRIPTION":
       return {
-        title: appt.subscription?.subscriptionPlan?.title || "Subscription",
-        with: appt.subscription?.requestedBy?.user?.name || undefined,
+        title: appt.mentorship?.mentorshipPlan?.title || "Subscription",
+        with: appt.mentorship?.requestedBy?.user?.name || undefined,
       };
     case "WEBINAR":
       return { title: appt.webinar?.webinarPlan?.title || "Webinar" };

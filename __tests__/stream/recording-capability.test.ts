@@ -37,7 +37,7 @@ const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
     case "consultation":
       return { consultation: { consultationPlan: plan } };
     default:
-      return { subscription: { subscriptionPlan: plan } };
+      return { mentorship: { mentorshipPlan: plan } };
   }
 };
 

@@ -240,10 +240,10 @@ export async function GET(
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: { faqs: { orderBy: { order: "asc" } } },
         },
-        subscriptionPlans: {
+        mentorshipPlans: {
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: {
-            subscriptionContents: {
+            mentorshipContents: {
               orderBy: { order: "asc" },
             },
             faqs: { orderBy: { order: "asc" } },

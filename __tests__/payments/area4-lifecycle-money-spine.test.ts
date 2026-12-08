@@ -105,7 +105,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             isTentative: false,
           },
         ],
-        subscription: null,
+        mentorship: null,
         consultation: { requestedBy: { userId: "consultee-1" } },
         trial: null,
       });
@@ -158,7 +158,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             isTentative: false,
           },
         ],
-        subscription: null,
+        mentorship: null,
         consultation: { requestedBy: { userId: "consultee-1" } },
         trial: null,
       });

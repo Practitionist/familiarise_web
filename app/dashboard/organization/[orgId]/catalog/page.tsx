@@ -54,7 +54,7 @@ export default async function OrgCatalogPage({
           description: true,
           uploadedAt: true,
           consultationPlan: { select: { id: true, title: true } },
-          subscriptionPlan: { select: { id: true, title: true } },
+          mentorshipPlan: { select: { id: true, title: true } },
           webinarPlan: { select: { id: true, title: true } },
           classPlan: { select: { id: true, title: true } },
           ...materialScopeSelect,

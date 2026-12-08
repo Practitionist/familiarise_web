@@ -25,7 +25,7 @@ function txFor(over: {
       findUnique: jest.fn(async () => ({
         refundOwedKey: over.refundOwedKey ?? null,
         appointment: {
-          subscription: {
+          mentorship: {
             id: "sub-1",
             status: over.status ?? "APPROVED",
             sessionsTotal: 8,
@@ -34,7 +34,7 @@ function txFor(over: {
             schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
             schedulingTimezone: "UTC",
             planEndsAt: over.planEndsAt ?? new Date("2026-03-30T00:00:00.000Z"),
-            subscriptionPlan: {
+            mentorshipPlan: {
               totalSessions: 8,
               sessionsPerWeek: 2,
               durationInMonths: 1,

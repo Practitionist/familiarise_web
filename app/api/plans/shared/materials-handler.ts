@@ -217,7 +217,7 @@ async function resolveMaterialRowAccess(
       storagePath: true,
       originalName: true,
       consultationPlan: { select: PLAN_SELECT },
-      subscriptionPlan: { select: PLAN_SELECT },
+      mentorshipPlan: { select: PLAN_SELECT },
       webinarPlan: { select: PLAN_SELECT },
       classPlan: { select: PLAN_SELECT },
     },
@@ -226,7 +226,7 @@ async function resolveMaterialRowAccess(
 
   const candidates: Array<[PlanType, MaterialPlan | null]> = [
     ["consultation", material.consultationPlan],
-    ["subscription", material.subscriptionPlan],
+    ["subscription", material.mentorshipPlan],
     ["webinar", material.webinarPlan],
     ["class", material.classPlan],
   ];

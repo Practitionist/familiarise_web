@@ -197,7 +197,7 @@ describe("remindApprovalPaymentsDue", () => {
     db.mentorship.findMany.mockResolvedValue([
       {
         ...reminderCandidate("sub_mid", 2000),
-        subscriptionPlan: { consultantProfile: consultantUser },
+        mentorshipPlan: { consultantProfile: consultantUser },
       },
     ]);
     const result = await remindApprovalPaymentsDue({ limit: 2 });
@@ -269,7 +269,7 @@ describe("the 24 h expiry tells the consultee", () => {
       {
         id: "sub_1",
         requestedBy: { user: consultee },
-        subscriptionPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
         appointment: {
           id: "apt_s1",
           organizationId: null,
@@ -314,7 +314,7 @@ describe("the 24 h expiry tells the consultee", () => {
       {
         id: "sub_2",
         requestedBy: { user: consultee },
-        subscriptionPlan: { title: "Plan", consultantProfile: consultantUser },
+        mentorshipPlan: { title: "Plan", consultantProfile: consultantUser },
         appointment: {
           id: "apt_s2",
           organizationId: null,
@@ -361,7 +361,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
       organizationId: null,
       payment: [payment],
       consultation,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       occurrences: [{ startsAt: inSixHours, isTentative: true }],

@@ -57,8 +57,8 @@ const REOPEN_SELECT = {
           consultation: {
             select: { status: true, consultationPlan: PLAN_OWNER_SELECT },
           },
-          subscription: {
-            select: { status: true, subscriptionPlan: PLAN_OWNER_SELECT },
+          mentorship: {
+            select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
           },
           webinar: {
             select: {
@@ -76,7 +76,7 @@ const REOPEN_SELECT = {
             select: {
               status: true,
               consultantProfileId: true,
-              subscriptionPlan: PLAN_OWNER_SELECT,
+              mentorshipPlan: PLAN_OWNER_SELECT,
             },
           },
         },
@@ -92,8 +92,8 @@ async function isAuthorizedReopenHost(
     consultation?: {
       consultationPlan?: { consultantProfileId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { consultantProfileId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: {
@@ -109,7 +109,7 @@ async function isAuthorizedReopenHost(
     } | null;
     trial?: {
       consultantProfileId?: string | null;
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+      mentorshipPlan?: { consultantProfileId?: string | null } | null;
     } | null;
   },
 ): Promise<boolean> {
@@ -122,11 +122,11 @@ async function isAuthorizedReopenHost(
 
   const planOwnerId =
     appt.consultation?.consultationPlan?.consultantProfileId ??
-    appt.subscription?.subscriptionPlan?.consultantProfileId ??
+    appt.mentorship?.mentorshipPlan?.consultantProfileId ??
     appt.webinar?.webinarPlan?.consultantProfileId ??
     appt.class?.classPlan?.consultantProfileId ??
     appt.trial?.consultantProfileId ??
-    appt.trial?.subscriptionPlan?.consultantProfileId ??
+    appt.trial?.mentorshipPlan?.consultantProfileId ??
     null;
 
   if (
@@ -155,7 +155,7 @@ async function isAuthorizedReopenHost(
 function isAppointmentInactiveForReopen(appt: {
   deletedAt?: Date | null;
   consultation?: { status?: string | null } | null;
-  subscription?: { status?: string | null } | null;
+  mentorship?: { status?: string | null } | null;
   webinar?: { status?: string | null } | null;
   class?: { status?: string | null } | null;
   trial?: { status?: string | null } | null;
@@ -163,7 +163,7 @@ function isAppointmentInactiveForReopen(appt: {
   if (appt.deletedAt) return true;
   const bookingStatus =
     appt.consultation?.status ??
-    appt.subscription?.status ??
+    appt.mentorship?.status ??
     appt.webinar?.status ??
     appt.class?.status ??
     appt.trial?.status ??

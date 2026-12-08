@@ -211,7 +211,7 @@ export async function recomputeMenteesHelped(
       }),
       db.mentorship.findMany({
         where: {
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },

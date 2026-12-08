@@ -72,7 +72,7 @@ const RETURN_SELECT = {
   appointment: {
     select: {
       organizationId: true,
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -82,7 +82,7 @@ const RETURN_SELECT = {
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           requestedBy: { select: { user: { select: { name: true } } } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               durationInMonths: true,
@@ -123,7 +123,7 @@ export async function returnSessionToPlan(args: {
             where: { id: args.occurrenceId },
             select: RETURN_SELECT,
           });
-          const sub = occ?.appointment.subscription;
+          const sub = occ?.appointment.mentorship;
           if (!occ || occ.appointmentId !== args.appointmentId || !sub) {
             throw new SessionReturnNotFoundError();
           }
@@ -234,7 +234,7 @@ export async function returnSessionToPlan(args: {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
 
-          const expert = sub.subscriptionPlan.consultantProfile?.user;
+          const expert = sub.mentorshipPlan.consultantProfile?.user;
           const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";
@@ -251,7 +251,7 @@ export async function returnSessionToPlan(args: {
               recipients: [expert.id],
               payload: {
                 appointmentType: "subscription session",
-                planTitle: sub.subscriptionPlan.title,
+                planTitle: sub.mentorshipPlan.title,
                 consultantName: expert.name ?? "Consultant",
                 consulteeName,
                 cancelledBy: consulteeName,

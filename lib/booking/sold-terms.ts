@@ -122,9 +122,9 @@ export function agreedConsultationPricePaise(consultation: {
 /** The price a trial runs on, in paise: agreed at request, else the plan's. */
 export function agreedTrialPricePaise(trial: {
   agreedPricePaise: number | null;
-  subscriptionPlan: { trialPricePaise: number };
+  mentorshipPlan: { trialPricePaise: number };
 }): number {
-  return trial.agreedPricePaise ?? trial.subscriptionPlan.trialPricePaise;
+  return trial.agreedPricePaise ?? trial.mentorshipPlan.trialPricePaise;
 }
 
 /** Live buyers of a plan: the clients a plan edit leaves on their own terms. */

@@ -154,7 +154,7 @@ jest.mock("@/lib/prisma", () => ({
     user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
     mentorship: {
       findMany: (a: { where: Where }) => mockSubscriptionFindMany(a),
-      findUnique: async () => ({ ...ENGAGEMENT, subscriptionPlan: PLAN_ROW }),
+      findUnique: async () => ({ ...ENGAGEMENT, mentorshipPlan: PLAN_ROW }),
     },
     consultation: {
       findMany: (a: { where: Where }) => mockConsultationFindMany(a),

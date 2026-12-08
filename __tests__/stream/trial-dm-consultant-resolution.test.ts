@@ -34,7 +34,7 @@ interface Owner {
 /** The subset of the handler's appointment shape the chain reads. */
 interface AppointmentShape {
   consultation?: { consultationPlan?: { consultantProfile?: Owner } } | null;
-  subscription?: { subscriptionPlan?: { consultantProfile?: Owner } } | null;
+  mentorship?: { mentorshipPlan?: { consultantProfile?: Owner } } | null;
   webinar?: { webinarPlan?: { consultantProfile?: Owner } } | null;
   class?: { classPlan?: { consultantProfile?: Owner } } | null;
   trial?: { consultantProfile?: Owner } | null;
@@ -50,7 +50,7 @@ function resolveConsultantUserId(
 ): string | undefined {
   const consultantProfile =
     appointment?.consultation?.consultationPlan?.consultantProfile ||
-    appointment?.subscription?.subscriptionPlan?.consultantProfile ||
+    appointment?.mentorship?.mentorshipPlan?.consultantProfile ||
     appointment?.webinar?.webinarPlan?.consultantProfile ||
     appointment?.class?.classPlan?.consultantProfile ||
     appointment?.trial?.consultantProfile;
@@ -63,7 +63,7 @@ describe("consultant resolution for the payment-success DM", () => {
   it("resolves a trial from Trial, which owns the relation", () => {
     const appointment: AppointmentShape = {
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: { consultantProfile: owner("consultant-1") },
@@ -78,7 +78,7 @@ describe("consultant resolution for the payment-success DM", () => {
     // A trial that converted keeps its Trial row. The appointment being
     // paid for is the subscription, so the subscription's consultant wins.
     const appointment: AppointmentShape = {
-      subscription: { subscriptionPlan: { consultantProfile: owner("sub") } },
+      mentorship: { mentorshipPlan: { consultantProfile: owner("sub") } },
       trial: { consultantProfile: owner("trial") },
     };
 
@@ -86,15 +86,30 @@ describe("consultant resolution for the payment-success DM", () => {
   });
 
   it.each([
-    ["consultation", { consultation: { consultationPlan: { consultantProfile: owner("c") } } }, "c"],
-    ["subscription", { subscription: { subscriptionPlan: { consultantProfile: owner("s") } } }, "s"],
-    ["webinar", { webinar: { webinarPlan: { consultantProfile: owner("w") } } }, "w"],
+    [
+      "consultation",
+      { consultation: { consultationPlan: { consultantProfile: owner("c") } } },
+      "c",
+    ],
+    [
+      "subscription",
+      { mentorship: { mentorshipPlan: { consultantProfile: owner("s") } } },
+      "s",
+    ],
+    [
+      "webinar",
+      { webinar: { webinarPlan: { consultantProfile: owner("w") } } },
+      "w",
+    ],
     ["class", { class: { classPlan: { consultantProfile: owner("k") } } }, "k"],
-  ] as const)("leaves %s resolution unchanged", (_kind, appointment, expected) => {
-    expect(resolveConsultantUserId(appointment as AppointmentShape)).toBe(
-      expected,
-    );
-  });
+  ] as const)(
+    "leaves %s resolution unchanged",
+    (_kind, appointment, expected) => {
+      expect(resolveConsultantUserId(appointment as AppointmentShape)).toBe(
+        expected,
+      );
+    },
+  );
 
   it("is undefined when nothing owns the appointment", () => {
     // The guard is load-bearing: no consultant means no DM, not a DM to a
@@ -134,8 +149,6 @@ describe("the handler actually does this", () => {
     // `Trial` also has a required `subscriptionPlan`, and
     // `meeting.action.ts` reads the consultant through THAT. The two can
     // differ, and the person running the trial is the one on the trial row.
-    expect(source).not.toContain(
-      "trial?.subscriptionPlan?.consultantProfile",
-    );
+    expect(source).not.toContain("trial?.mentorshipPlan?.consultantProfile");
   });
 });

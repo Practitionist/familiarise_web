@@ -30,7 +30,7 @@ import {
  * Typed via `satisfies Prisma.ConsultantProfileInclude` so Prisma's
  * generated types validate the shape at compile time — the returned
  * rows are then automatically narrow-typed with all the nested relations
- * (user, domain, subDomains, tags, reviews, subscriptionPlans) without
+ * (user, domain, subDomains, tags, reviews, mentorshipPlans) without
  * requiring `as const` or runtime narrowing at the caller.
  */
 export const consultantListInclude = {
@@ -58,7 +58,7 @@ export const consultantListInclude = {
     take: 10,
   },
   // 1:1 consultation plans — cheapest-first headline for the drawer only.
-  // Mirrors subscriptionPlans (take 5, same discovery filter) so the listing
+  // Mirrors mentorshipPlans (take 5, same discovery filter) so the listing
   // treats both rails identically; the drawer renders one summary line.
   // #1527 Q4 — drafts, archived and ORG_ONLY plans are not on the card.
   consultationPlans: {
@@ -75,7 +75,7 @@ export const consultantListInclude = {
     orderBy: { pricePaise: "asc" },
     take: 5,
   },
-  subscriptionPlans: {
+  mentorshipPlans: {
     where: oneOnOnePlanDiscoverableWhere(),
     select: {
       id: true,
@@ -195,7 +195,7 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
       priceCurrency: p.priceCurrency,
       durationInHours: p.durationInHours,
     })),
-    subscriptionPlans: c.subscriptionPlans.map((p) => ({
+    mentorshipPlans: c.mentorshipPlans.map((p) => ({
       id: p.id,
       title: p.title,
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
@@ -516,7 +516,7 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
-// The "v2" key part of the three card caches below must change whenever the cached card shape
+// The "v3" key part of the three card caches below must change whenever the cached card shape
 // changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
 // see a change inside a shared select.
 export const getCuratedExperts = unstable_cache(
@@ -542,7 +542,7 @@ export const getCuratedExperts = unstable_cache(
     // non-serializable Decimals must not cross the Server→Client boundary).
     return rows.map(toConsultantCard);
   },
-  ["curated-experts", "v2"],
+  ["curated-experts", "v3"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -566,7 +566,7 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toConsultantCard);
   },
-  ["top-experts-in-domain", "v2"],
+  ["top-experts-in-domain", "v3"],
   { revalidate: 300, tags: ["experts"] },
 );
 
@@ -597,6 +597,6 @@ export const getDefaultConsultantsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-consultants-page", "v2"],
+  ["default-consultants-page", "v3"],
   { revalidate: 60, tags: ["experts"] },
 );

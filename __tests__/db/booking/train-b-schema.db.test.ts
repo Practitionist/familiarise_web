@@ -250,7 +250,7 @@ describe("frozen purchase terms", () => {
       ),
     );
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: result.subscription.id },
+      where: { id: result.mentorship.id },
     });
     expect(sub.sessionsPerWeek).toBe(3);
     expect(sub.sessionMinutes).toBe(90);

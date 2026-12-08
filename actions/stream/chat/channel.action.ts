@@ -506,7 +506,7 @@ async function loadEventChannelData(
       const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 include: { user: { select: { id: true } } },
@@ -530,7 +530,7 @@ async function loadEventChannelData(
       }
 
       const consultantId =
-        subscription.subscriptionPlan.consultantProfile?.user?.id;
+        subscription.mentorshipPlan.consultantProfile?.user?.id;
       const consulteeId = subscription.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) {
         throw new Error(`Participants not found for subscription: ${eventId}`);
@@ -539,9 +539,9 @@ async function loadEventChannelData(
       return {
         consultantId,
         members: [consulteeId],
-        name: subscription.subscriptionPlan.title,
+        name: subscription.mentorshipPlan.title,
         organizationId: bookingOrgId({
-          subscriptionPlan: subscription.subscriptionPlan,
+          mentorshipPlan: subscription.mentorshipPlan,
           appointment: subscription.appointment,
         }),
       };

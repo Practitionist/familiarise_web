@@ -118,7 +118,7 @@ const mockDb = {
       earnings: [],
       organizationEarnings: [],
       bookingUtilization: null,
-      appointment: { subscription: null, trial: null },
+      appointment: { mentorship: null, trial: null },
       refunds: mockRefunds.map((r) => ({ ...r })),
       disputes: mockDisputes.map((d) => ({ ...d })),
     })),

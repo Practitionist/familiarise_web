@@ -53,7 +53,7 @@ const row = (id: string) => ({
     ? null
     : { id: `a-${id}`, organizationId: null, occurrences: [] },
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Plan",
     consultantProfile: { id: "expert", user: { id: "expert", name: "Expert" } },
   },
@@ -852,7 +852,7 @@ it("the admin door reads and drives an already-persisted marker without restampi
       where: expect.objectContaining({
         appointment: expect.objectContaining({
           subscriptionId: "sub-1",
-          subscription: { status: "EXPIRED" },
+          mentorship: { status: "EXPIRED" },
         }),
       }),
     }),

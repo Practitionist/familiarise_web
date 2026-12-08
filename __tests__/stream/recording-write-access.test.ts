@@ -20,7 +20,7 @@ import { resolveRecordingWriteAccess } from "@/lib/stream/recording-write-access
 
 const none = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,

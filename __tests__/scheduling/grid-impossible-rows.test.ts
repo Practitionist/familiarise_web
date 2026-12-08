@@ -62,7 +62,7 @@ function booking(
   return {
     id,
     consultation: { status: "APPROVED", bookingSource: "DIRECT_CHECKOUT" },
-    subscription: null,
+    mentorship: null,
     payment: [],
     occurrences,
   };

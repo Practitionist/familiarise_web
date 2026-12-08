@@ -101,7 +101,7 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 // guard is decided AFTER the wrapper's rows are read (an empty wrapper here).
 // The fixture therefore carries enough for fetchEventData to run.
 const SUBSCRIPTION_ROW = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     consultantProfileId: "cp-1",
     consultantProfile: {
       user: { id: "consultant-user-1" },
@@ -313,7 +313,7 @@ const REQUESTED_ROW = {
 
 function wireRequestedSubscription() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
-    subscriptionPlan: {
+    mentorshipPlan: {
       consultantProfileId: "cp-1",
       consultantProfile: {
         user: { id: "consultant-user-1" },
@@ -427,7 +427,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
       ],
     };
     mockPrisma.mentorship.findUnique.mockResolvedValue({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "cp-1",
         consultantProfile: {
           user: { id: "consultant-user-1" },
@@ -470,7 +470,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
       },
       mentorship: {
         findUnique: jest.fn().mockResolvedValue({
-          subscriptionPlan: { totalSessions: 2 },
+          mentorshipPlan: { totalSessions: 2 },
         }),
       },
       appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
@@ -545,7 +545,7 @@ describe("expected refusals report as expected", () => {
   it("tags a manual allocation with an odd slot count expected:true, and a fault expected:false", async () => {
     mockPrisma.appointmentOccurrence.findFirst.mockResolvedValue(null);
     mockPrisma.mentorship.findUnique.mockResolvedValue({
-      subscriptionPlan: {
+      mentorshipPlan: {
         consultantProfileId: "cp-1",
         consultantProfile: {
           user: { id: "consultant-user-1" },

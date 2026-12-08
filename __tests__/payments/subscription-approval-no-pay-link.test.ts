@@ -90,11 +90,11 @@ it("the pay page never re-mints a lapsed subscription order", async () => {
     appointment: {
       consultation: null,
       trial: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         status: "APPROVED_PENDING_PAYMENT",
         pendingPaymentUrl: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: {
             verificationStatus: "VERIFIED",
             deletedAt: null,

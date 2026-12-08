@@ -52,11 +52,11 @@ export async function closeCreditReturnWithoutCredit(
       paymentIntent: true,
       paymentStatus: true,
       appointment: {
-        select: { subscription: { select: { id: true, status: true } } },
+        select: { mentorship: { select: { id: true, status: true } } },
       },
     },
   });
-  const plan = payment?.appointment?.subscription;
+  const plan = payment?.appointment?.mentorship;
   if (!payment || !plan) {
     throw new RefundValidationError(
       "This payment is not for a subscription.",

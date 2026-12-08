@@ -63,7 +63,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
 | `trialDurationMinutes`                                   | 30 or 60      | Trial session length                                                |
 | `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
-| `subscriptionContents[]`                                 | Array         | Session-by-session curriculum (title, description, order)           |
+| `mentorshipContents[]`                                   | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
 | `learningOutcomes[]`                                     | Array         | What the consultee will learn                                       |
 | `language`, `level`, `prerequisites`, `materialProvided` | Strings       | Metadata                                                            |

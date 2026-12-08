@@ -525,7 +525,7 @@ describe("Event Channel Actions", () => {
     it("should fetch subscription data", async () => {
       mockPrisma.mentorship.findUnique.mockResolvedValue({
         id: "sub-123",
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Test Subscription",
           consultantProfile: {
             user: { id: "consultant-1" },

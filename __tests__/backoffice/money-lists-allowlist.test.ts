@@ -54,7 +54,7 @@ const appointment = {
   id: "appt-1",
   appointmentType: "CLASS",
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: { classPlan: { title: "Spoken Hindi, beginners" } },
   trial: null,

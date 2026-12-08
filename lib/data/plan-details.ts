@@ -245,7 +245,7 @@ export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
       consultantProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
-      subscriptionContents: { orderBy: { order: "asc" } },
+      mentorshipContents: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,
     },
   });

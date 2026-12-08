@@ -33,7 +33,7 @@ export interface ManageTimingsAppointmentLike {
       title?: string | null;
     } | null;
   } | null;
-  subscription?: {
+  mentorship?: {
     id?: string | null;
     schedulingPeriodStartsAt?: string | Date | null;
     schedulingTimezone?: string | null;
@@ -43,7 +43,7 @@ export interface ManageTimingsAppointmentLike {
     sessionMinutes?: number | null;
     sessionsTotal?: number | null;
     sessionsRefunded?: number;
-    subscriptionPlan?: {
+    mentorshipPlan?: {
       sessionsPerWeek?: number | null;
       durationInMonths?: number | null;
       sessionDurationInHours?: number | null;
@@ -105,24 +105,24 @@ function getEventDetails(
       };
     }
     case "SUBSCRIPTION": {
-      const sub = appointment.subscription;
+      const sub = appointment.mentorship;
       // The sold terms: frozen at purchase, else the plan's.
       const sessionHours = sub?.sessionMinutes
         ? sub.sessionMinutes / 60
-        : sub?.subscriptionPlan?.sessionDurationInHours || 1;
+        : sub?.mentorshipPlan?.sessionDurationInHours || 1;
       const sold =
-        sub?.sessionsTotal ?? sub?.subscriptionPlan?.totalSessions ?? null;
+        sub?.sessionsTotal ?? sub?.mentorshipPlan?.totalSessions ?? null;
       return {
         eventType: "subscription",
         eventId: sub?.id || "",
         sessionsPerWeek:
-          sub?.sessionsPerWeek || sub?.subscriptionPlan?.sessionsPerWeek || 1,
-        durationInMonths: sub?.subscriptionPlan?.durationInMonths || 1,
+          sub?.sessionsPerWeek || sub?.mentorshipPlan?.sessionsPerWeek || 1,
+        durationInMonths: sub?.mentorshipPlan?.durationInMonths || 1,
         durationInHours: sessionHours,
         sessionDurationInHours: sessionHours,
         totalSessions:
           sold === null ? undefined : sold - (sub?.sessionsRefunded ?? 0),
-        title: sub?.subscriptionPlan?.title || "Subscription",
+        title: sub?.mentorshipPlan?.title || "Subscription",
       };
     }
     case "WEBINAR":
@@ -166,7 +166,7 @@ function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
   end?: Date;
 } {
   if (appointment.appointmentType === "SUBSCRIPTION") {
-    const sub = appointment.subscription;
+    const sub = appointment.mentorship;
     if (!sub?.schedulingPeriodStartsAt) return {};
     return {
       start: new Date(sub.schedulingPeriodStartsAt),
@@ -174,8 +174,8 @@ function getSchedulingPeriod(appointment: ManageTimingsAppointmentLike): {
         planEndsAt: sub.planEndsAt ?? null,
         schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
         schedulingTimezone: resolveSchedulingTimezone(sub.schedulingTimezone),
-        subscriptionPlan: {
-          durationInMonths: sub.subscriptionPlan?.durationInMonths ?? 1,
+        mentorshipPlan: {
+          durationInMonths: sub.mentorshipPlan?.durationInMonths ?? 1,
         },
       }),
     };

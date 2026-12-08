@@ -17,7 +17,7 @@ it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
     "utf8",
   );
   expect(src).toContain('TRIAL: "SUBSCRIPTION"');
-  expect(src).toContain("appointment.trial?.subscriptionPlan");
+  expect(src).toContain("appointment.trial?.mentorshipPlan");
   expect(src).toMatch(
     /const holdUntil = payment\.appointment\?\.trial\s*\? null/,
   );

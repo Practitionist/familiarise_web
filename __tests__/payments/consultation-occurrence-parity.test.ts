@@ -251,7 +251,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],

@@ -45,7 +45,7 @@ const APPOINTMENT = {
   id: "appt-1",
   appointmentType: "CONSULTATION",
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };

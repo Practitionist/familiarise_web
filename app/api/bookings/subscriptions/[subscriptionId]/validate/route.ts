@@ -42,7 +42,7 @@ interface ValidationResult extends SlotConflictResult {
 }
 
 const subscriptionInclude = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     include: {
       consultantProfile: {
         select: {
@@ -113,7 +113,7 @@ export async function POST(
         );
       }
 
-      const { subscriptionPlan } = subscription;
+      const { mentorshipPlan: subscriptionPlan } = subscription;
       const { consultantProfile } = subscriptionPlan;
 
       if (!consultantProfile) {

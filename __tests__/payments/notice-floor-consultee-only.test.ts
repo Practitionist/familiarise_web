@@ -98,11 +98,11 @@ function fakeDb(args: {
             disputes: [],
           },
         ],
-        subscription: args.sessionsTotal
+        mentorship: args.sessionsTotal
           ? {
               sessionsTotal: args.sessionsTotal,
               sessionsRefunded: 0,
-              subscriptionPlan: { totalSessions: args.sessionsTotal },
+              mentorshipPlan: { totalSessions: args.sessionsTotal },
             }
           : null,
         occurrences: args.occurrences,

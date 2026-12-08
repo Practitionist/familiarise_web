@@ -86,7 +86,7 @@ function plan(placedStarts: number[] = []) {
     sessionsPerWeek: 3,
     sessionMinutes: 60,
     sessionsRefunded: 0,
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 12,
       sessionsPerWeek: 3,
       durationInMonths: 1,
