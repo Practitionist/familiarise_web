@@ -11,6 +11,7 @@ import {
 } from "@/lib/appointments/lapsed-move-where";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import prisma from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import { runBounded } from "@/lib/db/bounded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, Prisma } from "@prisma/client";
@@ -221,7 +222,7 @@ export async function getStaffAppointments(
       ],
     } satisfies Prisma.UserWhereInput;
     baseWhere.OR = [
-      { id: { contains: search, mode: "insensitive" } },
+      ...(isId(search) ? [{ id: search }] : []),
       // Consultation search
       {
         consultation: {

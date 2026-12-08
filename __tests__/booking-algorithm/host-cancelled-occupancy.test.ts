@@ -51,7 +51,7 @@ function matches(where: Row, row: Row): boolean {
   });
 }
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const session = (completion: "SCHEDULED" | "CANCELLED") => ({
   id: "occ-1",
   startsAt: new Date("2026-09-07T10:00:00.000Z"),

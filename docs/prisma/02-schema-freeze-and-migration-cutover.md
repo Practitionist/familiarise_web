@@ -57,6 +57,17 @@ The clean-slate schema overhaul (#2077) proposes five groups of change. Under th
 
 The owner decides scope. Section 9 lists the columns, enums and models that this plan puts in front of the owner as freeze candidates, with the evidence found in code at the time of writing. Several items in the issue's dead-column list have live readers today (for example `TwoFactor.failedVerificationCount` and `lockedUntil`, `RateCard.minGrossPaise` and `maxGrossPaise`, and the whole `RescheduleProposedTime` model), so the issue's list must not be executed without re-checking.
 
+### 3.1 Code that is already id-format agnostic
+
+The uuid change in the first row is a reseed plus a `text` to `uuid` retype. Application code no longer assumes either format, so it runs before and after the retype:
+
+- **One id rule.** `isId` and `idSchema` in `schemas/common/id.ts` accept a uuid of any version or a Prisma cuid. The webhook metadata (`schemas/webhooks/metadata.ts`) and the event-id gate (`isEventIdFormat`) both use it.
+- **Whole-id search.** A back-office search term that is an id matches id columns exactly; any other term searches only the readable fields, because a `uuid` column has no `ILIKE`.
+- **400 before the read.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (`P2023`) where a `text` column returns no row.
+- **Uncast raw SQL.** Id parameters are not cast to `text`; Postgres types them from the column. New ids minted in SQL come from `gen_random_uuid()`.
+
+For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline".
+
 ## 4. The cutover sequence (planned)
 
 ```mermaid

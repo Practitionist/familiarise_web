@@ -3,6 +3,7 @@ import { z } from "zod";
 import { OrgInvoiceStatus, type Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
@@ -54,8 +55,7 @@ export async function GET(request: NextRequest) {
             { invoiceNumber: { contains: q, mode: "insensitive" } },
             { buyerName: { contains: q, mode: "insensitive" } },
             { buyerEmail: { contains: q, mode: "insensitive" } },
-            { paymentId: { contains: q, mode: "insensitive" } },
-            { userId: { contains: q, mode: "insensitive" } },
+            ...(isId(q) ? [{ paymentId: q }, { userId: q }] : []),
           ],
         });
       }
@@ -152,7 +152,7 @@ export async function GET(request: NextRequest) {
       andConditions.push({
         OR: [
           { invoiceNumber: { contains: q, mode: "insensitive" } },
-          { id: { contains: q, mode: "insensitive" } },
+          ...(isId(q) ? [{ id: q }] : []),
           { gstin: { contains: q, mode: "insensitive" } },
           { organization: { name: { contains: q, mode: "insensitive" } } },
           {

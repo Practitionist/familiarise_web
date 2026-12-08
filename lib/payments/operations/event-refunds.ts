@@ -907,7 +907,7 @@ export async function recordPartialCreditTx(
 async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
   const ids = [...new Set(paymentIds)];
   if (ids.length === 0) return;
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
 }
 
 /** What a released seat's share is read from, for one payment. */

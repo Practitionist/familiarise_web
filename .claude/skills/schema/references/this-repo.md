@@ -279,6 +279,18 @@ additive (expand) changes are acceptable at that point; anything destructive wai
 for the release that stopped using the object. Treat "merged to `dev`" and "live
 in production" as the same event for the database.
 
+## Ids are format-agnostic until the UUIDv7 cutover
+
+Today's rows carry cuids and uuids; after the cutover every id is a UUIDv7 in a `uuid` column. Code written now must work on both:
+
+- Check an id with `isId` or `idSchema` from `schemas/common/id.ts`. Never add `.cuid()`, `.uuid()` or another id regex.
+- A search box never runs `contains`, `startsWith` or `endsWith` on an id column. Add `...(isId(q) ? [{ id: q }] : [])` and keep partial matches on readable fields.
+- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2023` on a malformed value instead of matching no row.
+- Raw SQL never casts an id parameter (`${ids}::text[]`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `gen_random_uuid()`, never `gen_random_uuid()::text` or `SELECT ${randomUUID()}`.
+- Leave `prisma/sql` alone for this: its four `text` id parameters change with the baseline.
+
+The rules, the evidence and the cutover list: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
+
 ## The cutover to versioned migrations
 
 The current posture has an expiry date: it is coherent only while the data is

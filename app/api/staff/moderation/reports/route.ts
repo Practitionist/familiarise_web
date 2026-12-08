@@ -6,6 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { readReviewReportSignals } from "@/lib/moderation/review-context";
@@ -118,7 +119,7 @@ function buildModerationFilterWhere(
   }
   if (search) {
     filterWhere.OR = [
-      { id: { contains: search, mode: "insensitive" } },
+      ...(isId(search) ? [{ id: search }] : []),
       { reason: { contains: search, mode: "insensitive" } },
       { description: { contains: search, mode: "insensitive" } },
       { contentText: { contains: search, mode: "insensitive" } },
