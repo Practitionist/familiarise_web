@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { istCalendarDay } from "@/lib/compliance/ist-period";
+
 /**
  * Age gate: Familiarise is for adults. Anyone under 18 (the DPDP s.2(f) "child")
  * is refused at every path that stores a date of birth or completes onboarding,
@@ -31,11 +33,13 @@ export function ageInYears(
   const d = dob;
   if (Number.isNaN(d.getTime())) return null;
 
-  let age = asOf.getUTCFullYear() - d.getUTCFullYear();
-  const monthDelta = asOf.getUTCMonth() - d.getUTCMonth();
+  // Birthdays count in India: compare the stored day with today's IST date.
+  const today = istCalendarDay(asOf);
+  let age = today.getUTCFullYear() - d.getUTCFullYear();
+  const monthDelta = today.getUTCMonth() - d.getUTCMonth();
   if (
     monthDelta < 0 ||
-    (monthDelta === 0 && asOf.getUTCDate() < d.getUTCDate())
+    (monthDelta === 0 && today.getUTCDate() < d.getUTCDate())
   ) {
     age -= 1;
   }

@@ -124,23 +124,9 @@ jest.mock("../../lib/prisma", () => {
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn().mockResolvedValue({ ok: true }),
-}));
 jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
   outstandingClawbackPaise: async () => 0,
-}));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
 }));
 jest.mock("../../lib/payments/tax/tds-service", () => ({
   getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
@@ -150,10 +136,7 @@ jest.mock("../../lib/payments/tax/tds-service", () => ({
   recordTDSDeduction: jest.fn(),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutProcessed: jest.fn(),
-}));
-
+import "../fixtures/payout-service-edges";
 import {
   previewInstantPayout,
   processApprovedPayouts,

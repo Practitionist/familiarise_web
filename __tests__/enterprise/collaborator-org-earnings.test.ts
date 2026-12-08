@@ -92,27 +92,13 @@ let p2002Targets: Set<string> = new Set();
 // Mock prisma — must respond to $transaction with a tx object whose
 // methods proxy to the mock store.
 jest.mock("../../lib/prisma", () => {
+  const { earningsTxBase } = jest.requireActual("../fixtures/earnings-tx-base");
   const mockTx = {
-    // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
-    platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
-    expertCustomerRelationship: {
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    supportCase: { findMany: jest.fn(async () => []) },
+    ...earningsTxBase(),
     ledgerTransaction: {
       findUnique: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: "ltxn-1" }),
     },
-    ledgerAccount: {
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    paymentLeg: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue(null),
-    },
-    overageEvent: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
@@ -129,12 +115,6 @@ jest.mock("../../lib/prisma", () => {
     },
     expertProfile: {
       update: jest.fn().mockResolvedValue({}),
-    },
-    organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
-    },
-    organizationInvoice: {
-      count: jest.fn().mockResolvedValue(1),
     },
     organizationEarnings: {
       create: jest
@@ -161,27 +141,10 @@ jest.mock("../../lib/prisma", () => {
           return { id: "org-earn-" + capturedOrgEarnings.length, ...data };
         }),
     },
-    membership: {
-      findFirst: jest.fn(),
-    },
-    webinarPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
-    classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
-    },
   };
-  return {
-    __esModule: true,
-    default: {
-      $transaction: jest
-        .fn()
-        .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
-          return await fn(mockTx);
-        }),
-      __mockTx: mockTx,
-    },
-  };
+  return jest
+    .requireActual("../fixtures/earnings-tx-base")
+    .prismaOnEarningsTx(mockTx);
 });
 
 import prisma from "@/lib/prisma";

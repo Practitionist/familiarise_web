@@ -129,7 +129,7 @@ private connection to the disposable database.
 Raw SQL that names a calendar day must not depend on the column's type. The
 shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
 column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
-Go through the epoch instead, as `istDayOf` in `lib/backoffice/job-run-metrics.ts`
+Go through the epoch instead, as `istDayOf` in `lib/db/sql-instants.ts`
 does, so the reader survives the `timestamptz` cutover unchanged.
 
 Three pieces set and check it.
@@ -194,6 +194,51 @@ Three pieces set and check it.
 A new database or Supabase project gets the setting from `npm run db:push`,
 which runs `db:sidecars` and then the check. See the check pass before any
 traffic reaches it.
+
+## Calendar days and instants
+
+Every `DateTime` is an instant or a calendar day, and code must read it the same
+way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
+`timestamptz(3)` or `date`. The decision record is
+`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md`.
+
+- **Instants in raw SQL are compared as epoch seconds.** Use `epochOf(col)` and
+  `epochParam(now)` from `lib/db/sql-instants.ts`. Never write
+  `col AT TIME ZONE 'UTC'`, which yields an instant from a plain column but a
+  plain timestamp from a timestamptz, and never bind a `Date` to compare with a
+  timestamp, because the adapter sends it without its offset. `readPendingAges`
+  (`lib/cron/pending-ages.ts`) is the worked example: a webhook received two
+  hours ago reads 7200 seconds on either column type and on any session zone.
+- **A calendar day is UTC midnight of that day.** The nine calendar fields are
+  `User.dateOfBirth`, `WorkExperience.startDate`/`endDate`,
+  `Certification.issueDate`/`expiryDate`, `PurchaseOrder.poDate`/`validUntil`,
+  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`; they
+  become `@db.Date` at the cutover. API bodies parse them with
+  `CalendarDaySchema` (`schemas/calendar-day.ts`); "today in India" is
+  `istCalendarDay(now)` (`lib/compliance/ist-period.ts`); screens read them with
+  `utils/calendar-day.ts`, which formats in UTC; seeds write them with
+  `calendarDay` (`prisma/seedFiles/utils.ts`). Never read one with local
+  components (`getFullYear`, date-fns `format`), which shows the day before
+  west of UTC, and never compare one with `now`.
+- **A last day is inclusive through its IST day.** `unexpiredPurchaseOrder(now)`
+  keeps a PO whose `validUntil` is on or after `istCalendarDay(now)`, and
+  `isPastCalendarDay` does the same for a certification's expiry: valid until
+  31 December draws at 17:30 IST that day and lapses at 00:00 IST on 1 January.
+- **"Today" is the IST date** wherever a person or a form sees it: the 18+
+  gate (`ageInYears`), the default dates of the PO and contract dialogs
+  (`istDateKey()`). A plan's weeks are cut in its own `schedulingTimezone`
+  (`countWeeks`), which defaults to `Asia/Kolkata`.
+- **A contract term day is an instant at 00:00 IST** (`istDayStartOfKey`), not
+  UTC midnight, because checkout compares `effectiveFrom` with now: a term
+  started "today" at 01:30 IST must already be in force. Read it back as its
+  IST day (`timeZone: "Asia/Kolkata"`).
+- **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
+  `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
+  server.
+- **Prove both types in the database tier** by converting the column inside a
+  rolled-back transaction (`toTimestamptz` and `toDate` in
+  `__tests__/db/rollback-harness.ts`), then reading on a non-UTC session with
+  `SET LOCAL TIME ZONE` after the fixtures are written.
 
 ## Row ids
 
