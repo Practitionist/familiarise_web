@@ -68,12 +68,16 @@ local current = tonumber(redis.call("GET", KEYS[1]) or "0")
 if tonumber(ARGV[1]) > current then redis.call("SET", KEYS[1], ARGV[1]) end
 return 1`;
 
-// Refuses only a lower revision, so a late write never replaces a newer transition; an equal
-// one is the same transition's content and may restore a missing key.
+// Refuses only a lower revision (0), so a late write never replaces a newer transition; an equal
+// one may restore a missing key. Applied: 1 when no newer intent is recorded, 2 when one is.
 const MIRROR_PUBLISH_SCRIPT = `-- maintenance-mirror-publish
 local current = tonumber(redis.call("GET", KEYS[3]) or "0")
 if tonumber(ARGV[3]) < current then return 0 end
 redis.call("MSET", KEYS[1], ARGV[1], KEYS[2], ARGV[2], KEYS[3], ARGV[3])
+local intent = redis.call("GET", KEYS[4])
+if not intent then return 1 end
+local intended = tonumber(intent)
+if intended == nil or intended > tonumber(ARGV[3]) then return 2 end
 return 1`;
 
 const revisionOf = z.object({ revision: z.number().int().positive() });
@@ -121,6 +125,8 @@ export async function publishMaintenanceMirror(): Promise<{
   phase: MaintenancePhase;
   revision: number;
   applied: boolean;
+  /** Applied, and no newer transition had recorded its intent when the script ran. */
+  current: boolean;
 } | null> {
   if (!mayWriteProductionState(REDIS_KEYS.PHASE)) return null;
   const { state, revision } = await prisma.$transaction(async (tx) => {
@@ -130,14 +136,24 @@ export async function publishMaintenanceMirror(): Promise<{
       revision: await latestRevision(tx),
     };
   });
-  const applied = await mirrorCall("write", () =>
+  const outcome = await mirrorCall("write", () =>
     maintenanceRedis.eval(
       MIRROR_PUBLISH_SCRIPT,
-      [REDIS_KEYS.PHASE, REDIS_KEYS.CONFIG, REDIS_KEYS.REVISION],
+      [
+        REDIS_KEYS.PHASE,
+        REDIS_KEYS.CONFIG,
+        REDIS_KEYS.REVISION,
+        REDIS_KEYS.INTENT,
+      ],
       [state.phase, JSON.stringify(mirrorConfigOf(state)), String(revision)],
     ),
   );
-  return { phase: state.phase, revision, applied: applied === 1 };
+  return {
+    phase: state.phase,
+    revision,
+    applied: outcome === 1 || outcome === 2,
+    current: outcome === 1,
+  };
 }
 
 /**
@@ -254,6 +270,10 @@ export async function setMaintenanceState(
   if (published && !published.applied)
     throw new MaintenancePublishError(
       `Maintenance mirror holds a revision above ${published.revision}; retry the maintenance control`,
+    );
+  if (published && !published.current)
+    throw new MaintenancePublishError(
+      `Maintenance mirror is behind an intent above ${published.revision}; retry the maintenance control`,
     );
 }
 

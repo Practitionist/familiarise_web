@@ -168,17 +168,15 @@ async function readWindowPhase(jobName: string): Promise<{
     try {
       const published = await maintenance.publishMaintenanceMirror();
       if (published) phase = published.phase;
-      mirrorCurrent =
-        published !== null &&
-        published.applied &&
-        !mirrorBehindIntent(published.revision, intent);
-      // An intent no committed transition reached (its transaction failed after recording it)
-      // keeps money and booking writes closed until the next transition; tell a person.
-      if (published && mirrorBehindIntent(published.revision, intent))
+      // The script compares against the intent as it publishes, not the one sampled before.
+      mirrorCurrent = published?.current ?? false;
+      // A newer intent no publish has reached keeps money and booking writes closed until the
+      // next confirmed publish; tell a person.
+      if (published?.applied && !published.current)
         captureThrottled(
           "maintenance-cron:mirror-behind-intent",
           new Error(
-            "Maintenance mirror is behind an intent no committed transition reached; retry the maintenance control",
+            "Maintenance mirror is behind a recorded intent; retry the maintenance control",
           ),
           { subsystem: "maintenance", expected: false },
         );

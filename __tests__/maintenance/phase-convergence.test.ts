@@ -35,7 +35,7 @@ const mockAudit: { action: string; after: unknown }[] = [];
 // One-shot hooks: a transition that commits while a reader is between its two reads.
 const mockOnWindowRead = { value: null as null | (() => Promise<void>) };
 const mockMirrorReadGate = { value: null as Promise<void> | null };
-const mockOnPublish = { value: null as null | (() => void) };
+const mockOnPublish = { value: null as null | (() => void | Promise<void>) };
 
 type Row = {
   id: string;
@@ -194,11 +194,11 @@ jest.mock("../../lib/redis", () => ({
         throw new Error("unexpected script");
       const onPublish = mockOnPublish.value;
       mockOnPublish.value = null;
-      onPublish?.();
+      await onPublish?.();
       return mockMirrorWrite(() => {
         if (Number(args[2]) < Number(mockStore.get(keys[2]) ?? "0")) return 0;
-        keys.forEach((key, i) => mockStore.set(key, args[i]));
-        return 1;
+        keys.slice(0, 3).forEach((key, i) => mockStore.set(key, args[i]));
+        return Number(mockStore.get(keys[3]) ?? "0") > Number(args[2]) ? 2 : 1;
       });
     },
   },
@@ -610,4 +610,38 @@ it("ending a window Postgres already shows ended republishes OFF above the revis
 
   expect(mockStore.get(PHASE_KEY)).toBe("OFF");
   expect(await phasesAt(T0 + BOUND_MS, [edge], [])).toEqual(["OFF"]);
+});
+
+it("a repair that publishes after a newer transition recorded its intent does not let the money gate through", async () => {
+  const writer = loadNode();
+  let gate: typeof GateModule | undefined;
+  jest.isolateModules(() => {
+    gate = jest.requireActual<typeof GateModule>(
+      "../../lib/maintenance-money-gate",
+    );
+  });
+  if (!gate) throw new Error("money gate did not load");
+  // Revision 5 published OFF, but its phase key went missing, so the gate's read repairs it.
+  mockAudit.push({
+    action: "maintenance.transition",
+    after: { phase: "OFF", revision: 5 },
+  });
+  mockStore.delete(PHASE_KEY);
+  mockStore.set("maintenance:revision", "5");
+  mockStore.set("maintenance:intent", "5");
+  // Between the repair's snapshot (OFF, revision 5) and its script, OFFLINE records intent 6
+  // and commits, and its own publish fails.
+  mockOnPublish.value = async () => {
+    mockPublishError.value = new Error("upstash unreachable");
+    await writer.maintenance
+      .setMaintenanceState("OFFLINE", { actor, reason: "Database upgrade" })
+      .catch(() => undefined);
+    mockPublishError.value = null;
+  };
+
+  await expect(
+    gate.moneyEffectRefusal("support-removal-overturn"),
+  ).resolves.not.toBeNull();
+  expect(mockActive()?.phase).toBe("OFFLINE");
+  expect(mockStore.get("maintenance:intent")).toBe("6");
 });

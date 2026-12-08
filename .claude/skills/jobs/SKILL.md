@@ -95,8 +95,9 @@ never a clock), stores it in its audit row, and records it as `maintenance:inten
 commit; if the intent cannot be written the transition rolls back. Audit retention keeps the
 newest transition row. Write the mirror only through `publishMaintenanceMirror()`: the
 `-- maintenance-mirror-publish` script refuses a revision below the stored
-one (an equal one is the same transition and may restore a missing key), and the setter
-throws `MaintenancePublishError` (committed, not published) when it is refused or fails.
+one (an equal one is the same transition and may restore a missing key) and reports, from
+the intent it reads in the same step, whether the mirror is current; the setter
+throws `MaintenancePublishError` (committed, not published) when it is refused, not current or fails.
 Change Better Stack incidents only after a transition commits. The edge
 and the money gate treat a mirror behind its intent (`mirrorBehindIntent`) as unreadable, so
 money and booking writes stay closed until a publish confirms it. Keep Redis calls on

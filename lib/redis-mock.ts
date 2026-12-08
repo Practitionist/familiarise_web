@@ -216,8 +216,14 @@ export class MockRedis {
     if (script.includes("-- maintenance-mirror-publish")) {
       if (Number(args[2]) < Number(this.getValidValue(keys[2]) ?? "0"))
         return 0;
-      keys.forEach((key, i) => this.store.set(key, { value: String(args[i]) }));
-      return 1;
+      keys
+        .slice(0, 3)
+        .forEach((key, i) => this.store.set(key, { value: String(args[i]) }));
+      const intent = this.getValidValue(keys[3]);
+      if (intent === null || intent === undefined) return 1;
+      return Number.isNaN(Number(intent)) || Number(intent) > Number(args[2])
+        ? 2
+        : 1;
     }
     if (script.includes("-- slot-batch-renew")) {
       if (keys.some((k) => this.getValidValue(k) !== String(args[0]))) {

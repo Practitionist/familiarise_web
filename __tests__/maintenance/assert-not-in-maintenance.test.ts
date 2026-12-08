@@ -184,7 +184,12 @@ describe("assertNotInMaintenance", () => {
   it("reports a mirror its repair cannot catch up to the recorded intent", async () => {
     mockPostgresState.mockResolvedValue({ phase: "OFF", ...NO_CONFIG });
     mockMget.mockResolvedValue(["OFF", null, "4", "5"]);
-    mockPublishMirror.mockResolvedValue({ revision: 4, applied: false });
+    mockPublishMirror.mockResolvedValue({
+      phase: "OFF",
+      revision: 4,
+      applied: true,
+      current: false,
+    });
 
     await assertNotInMaintenance(PLAIN_JOB);
     expect(mockCapture).toHaveBeenCalledWith(
