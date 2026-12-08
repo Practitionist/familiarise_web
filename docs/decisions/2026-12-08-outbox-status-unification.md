@@ -1,6 +1,6 @@
 # ADR: One `OutboxStatus` for every outbox (rename D2): the six values, the old-to-new map per table, and the rebuild that carries it
 
-- **Status**: Accepted by the owner on 8 December 2026, all seven decisions in the section "Decisions". Nothing in this record is implemented yet, and the implementation is held until the dev rebuild (see "Landing sequence").
+- **Status**: Accepted by the owner on 8 December 2026, all seven decisions in the section "Decisions". Implemented in #3332 on the `feat/cutover-baseline` branch, which reaches `dev` with the dev rebuild (see "Landing sequence"); until then `dev` still uses `EmailDeliveryStatus`, `DeliveryStatus` and `RetryStatus`.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
 - **Related**: [outbox and drainer renames](2026-12-08-outbox-and-drainer-renames.md) (rename D1, which planned this change); [no message broker](2026-12-08-no-message-broker.md); [ADR 27](../enterprise/70-design-decisions/27-state-as-outbox-and-scheduled-ticker.md); [schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md); `lib/cron/AGENTS.md`; `prisma/AGENTS.md`; issues #3114 and #3265.
