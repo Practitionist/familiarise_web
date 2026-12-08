@@ -594,13 +594,14 @@ it("the money gate answers from the snapshot its mirror repair published, not an
   ).resolves.toMatchObject({ code: "MAINTENANCE", phase: "OFFLINE" });
 });
 
-it("ending a window Postgres already shows ended republishes OFF above the revision Redis holds", async () => {
+it("ending a window Postgres already shows ended republishes OFF above the revision and intent Redis holds", async () => {
   const edge = loadEdge();
   const writer = loadNode();
-  // A restore dropped the OFFLINE window and its audit rows; Redis still holds what they published.
+  // A restore dropped the OFFLINE window and its audit rows; Redis still holds what they published,
+  // and an intent from a transition whose commit then failed.
   mockStore.set(PHASE_KEY, "OFFLINE");
   mockStore.set("maintenance:revision", "9");
-  mockStore.set("maintenance:intent", "9");
+  mockStore.set("maintenance:intent", "10");
 
   await writer.maintenance.setMaintenanceState("OFF", {
     actor,

@@ -140,7 +140,7 @@ Each refresh of an edge isolate that is receiving traffic costs one Upstash comm
 - "a failed mirror write never reports the bypass secret".
 - "a transition after audit retention removed every revisioned row still publishes above the mirror's revision".
 - "a publish Redis refuses as older than its stored revision fails the transition, which stays committed".
-- "ending a window Postgres already shows ended republishes OFF above the revision Redis holds".
+- "ending a window Postgres already shows ended republishes OFF above the revision and intent Redis holds".
 - "the money gate answers from the snapshot its mirror repair published, not an older window read": a transition commits between the gate's window read and its mirror read.
 
 Each case failed before its fix.

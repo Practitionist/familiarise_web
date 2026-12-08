@@ -84,7 +84,8 @@ so unresolved vendor cleanup remains a separate obligation; see
 
 Maintenance phase convergence (`docs/decisions/2026-12-08-maintenance-phase-convergence.md`):
 every cache that enforces the phase uses `MAINTENANCE_CACHE_MS` (15 s, `lib/maintenance-keys.ts`),
-so every instance enforces a committed phase within one period. Never add a longer phase
+so every instance enforces a published phase within one period (Node gates, which read the
+window, a committed one). Never add a longer phase
 cache or a second constant. `readMaintenancePhase()` reads the Postgres window and the Redis
 mirror together; the window decides and a disagreeing mirror is rewritten through
 `publishMaintenanceMirror()`; the repair's own window snapshot is the answer. A transition
