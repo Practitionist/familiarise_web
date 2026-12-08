@@ -70,7 +70,7 @@ export function requestDoorDb(
       create: jest.fn(async () => created()),
       findUnique: jest.fn(async () => null),
     },
-    subscription: { count: (...a: unknown[]) => counts.subscription(...a) },
+    mentorship: { count: (...a: unknown[]) => counts.subscription(...a) },
     trial: { count: (...a: unknown[]) => counts.trial(...a) },
     // The share-locked standing read answers with the profile's own facts.
     $queryRaw: jest.fn(async () => [

@@ -105,7 +105,7 @@ export default async function MyProgramPage({
     orgId,
     membershipId: access.member.id,
     userId: access.member.userId,
-    consulteeProfileId: access.member.consulteeProfileId,
+    learnerProfileId: access.member.learnerProfileId,
   });
 
   // The org's own offerings. Separate from Programs: a Program is the

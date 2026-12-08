@@ -8,7 +8,7 @@ last-reviewed: 2026-06-05
 
 # Expert lifecycle
 
-EXPERT is the `MemberRole` value for anyone who delivers services on
+EXPERT is the `OrgRole` value for anyone who delivers services on
 behalf of an org (`canHost=true`). It replaces the pre-Arch-4 term
 "Consultant" in the org-side vocabulary. The underlying
 `ConsultantProfile` model is unchanged — the rename lives in the org

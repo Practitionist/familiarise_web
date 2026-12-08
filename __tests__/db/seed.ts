@@ -1,13 +1,13 @@
 /** Seeding and interleaving helpers for the database tier; every row is UUID-scoped to its test. */
 import { randomUUID } from "node:crypto";
-import { Prisma, type UserRole } from "@prisma/client";
+import { Prisma, type PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
   createOrReuseSupportCase,
   type CreateSupportCaseInput,
 } from "../../lib/support/case-service";
 
-export async function seedUser(role: UserRole = "CONSULTEE") {
+export async function seedUser(role: PlatformRole = "CONSULTEE") {
   const id = randomUUID();
   await prisma.user.create({
     data: {

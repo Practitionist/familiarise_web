@@ -686,13 +686,13 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         user: {
           id: "consultee-user-1",
           role: "CONSULTEE",
-          consulteeProfileId: "consultee-profile-1",
+          learnerProfileId: "consultee-profile-1",
         },
       },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      consulteeProfileId: "consultee-profile-1",
+      learnerProfileId: "consultee-profile-1",
       consultantProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
@@ -730,7 +730,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "consultee-user-1",
-        consulteeProfileId: "consultee-profile-1",
+        learnerProfileId: "consultee-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([

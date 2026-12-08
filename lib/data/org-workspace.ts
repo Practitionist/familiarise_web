@@ -17,7 +17,7 @@
 import { reportSentryError } from "@/lib/observability/report";
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgAuditCategory,
   OrgStatus,
   Prisma,
@@ -32,7 +32,7 @@ import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 
 export interface OperatorOrgRow {
   membershipId: string;
-  role: MemberRole;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;

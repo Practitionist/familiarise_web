@@ -113,7 +113,7 @@ export async function GET(req: NextRequest) {
       whereClause.consultantProfileId = consultantId;
     }
 
-    // NO consulteeProfileId filter. This route is PUBLIC (middleware.ts) and
+    // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
     // CDN-cached, so an unauthenticated caller could pass any profile id and
     // read back that person's reviews — including the ones they marked
     // anonymous. Stripping `learnerProfile` from the RESPONSE does nothing
@@ -185,8 +185,8 @@ export async function POST(req: NextRequest) {
     const validatedData = result.data;
 
     // Reviews are always authored as the session user's own consultee profile.
-    const sessionConsulteeProfileId = session.user.consulteeProfileId;
-    if (!sessionConsulteeProfileId) {
+    const sessionLearnerProfileId = session.user.learnerProfileId;
+    if (!sessionLearnerProfileId) {
       return NextResponse.json(
         { error: "You need a consultee profile to post a review" },
         { status: 403 },
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
     // being reviewed. One message for "not yours", "not held" and "not paid":
     // distinguishing them would leak whether an appointment exists.
     const reviewable = await resolveReviewableSession(
-      sessionConsulteeProfileId,
+      sessionLearnerProfileId,
       session.user.id,
       validatedData.appointmentId,
     );
@@ -224,7 +224,7 @@ export async function POST(req: NextRequest) {
           const candidates = await tx.expertReview.findMany({
             where: {
               consultantProfileId: reviewable.consultantProfileId,
-              consulteeProfileId: sessionConsulteeProfileId,
+              learnerProfileId: sessionLearnerProfileId,
               OR: [
                 {
                   track: reviewable.track,
@@ -316,7 +316,7 @@ export async function POST(req: NextRequest) {
                 rating: validatedData.rating,
                 reviewDescription: validatedData.reviewDescription,
                 consultantProfileId: reviewable.consultantProfileId,
-                consulteeProfileId: sessionConsulteeProfileId,
+                learnerProfileId: sessionLearnerProfileId,
                 appointmentId: reviewable.appointmentId,
                 isAnonymous: validatedData.isAnonymous ?? false,
                 ...resolveRatingCausePatch(

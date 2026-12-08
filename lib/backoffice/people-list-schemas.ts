@@ -12,7 +12,7 @@ import {
   OrgStatus,
   PlatformFeedbackStatus,
   ProfileVerificationStatus,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -204,7 +204,7 @@ export const userListPageSchema = z.object({
       name: z.string().nullable(),
       email: z.string().nullable(),
       image: z.string().nullable(),
-      role: z.nativeEnum(UserRole).nullable(),
+      role: z.nativeEnum(PlatformRole).nullable(),
       onboardingCompleted: z.boolean().nullable(),
       createdAt: z.string(),
     }),

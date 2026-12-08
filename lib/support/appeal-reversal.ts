@@ -2,7 +2,7 @@ import type {
   ModerationAction,
   ModerationActionType,
   Prisma,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { recomputeConsultantRating } from "@/lib/reviews";
@@ -153,7 +153,7 @@ async function restoreRating(
 export async function reverseAppealedModeration(
   tx: Tx,
   actionId: string,
-  actor: { userId: string; role: UserRole | null },
+  actor: { userId: string; role: PlatformRole | null },
   rationale: string,
 ): Promise<ReversalResult> {
   if (!hasBackofficePermission(actor.role, "users.moderate"))

@@ -285,7 +285,7 @@ model User {
   id        String    @id @default(cuid())
   email     String    @unique
   name      String
-  role      UserRole  @default(CUSTOMER)
+  role      PlatformRole  @default(CUSTOMER)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   orders    Order[]
@@ -371,7 +371,7 @@ model Address {
   user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-enum UserRole {
+enum PlatformRole {
   CUSTOMER
   ADMIN
   SELLER

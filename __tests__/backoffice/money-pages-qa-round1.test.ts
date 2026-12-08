@@ -82,7 +82,7 @@ jest.mock("../../lib/prisma", () => ({
         mockPage(mockEarnings, args),
       count: async () => mockEarnings.length,
     },
-    subscription: { findMany: async () => [] },
+    mentorship: { findMany: async () => [] },
     payment: {
       findMany: mockRead("payment", () => []),
       count: async () => 0,

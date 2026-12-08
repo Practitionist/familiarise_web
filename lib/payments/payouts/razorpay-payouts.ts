@@ -107,6 +107,8 @@ export interface CreatePayoutRequest {
   idempotencyKey: string; // Required from March 2025
   /** When the calling run must be done (ms epoch); the request is abandoned by then. */
   deadlineAt?: number;
+  /** The calling run's lease; once it aborts the request is not started. */
+  signal?: AbortSignal;
 }
 
 export interface RazorpayPayout {
@@ -452,6 +454,7 @@ export class RazorpayPayoutsService {
     body?: Record<string, unknown>,
     headers?: Record<string, string>,
     deadlineAt?: number,
+    lease?: AbortSignal,
   ): Promise<T> {
     // Live RazorpayX answers only allowlisted IPs; a live key never leaves without the static-egress proxy.
     const proxyUrl = process.env.RAZORPAYX_EGRESS_PROXY_URL;
@@ -467,9 +470,22 @@ export class RazorpayPayoutsService {
       `${this.config.keyId}:${this.config.keySecret}`,
     ).toString("base64");
 
-    let response: RazorpayXResponse;
+    // AbortSignal.timeout rejects with a TimeoutError DOMException, and a
+    // DNS/socket failure rejects with a TypeError. Neither says whether the
+    // request reached RazorpayX, so both are surfaced as one retryable code
+    // rather than being flattened into an anonymous Error.
+    const didNotComplete = (cause: unknown) =>
+      new PaymentError(
+        `RazorpayX request ${method} ${endpoint} did not complete: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+        "RAZORPAYX_REQUEST_FAILED",
+        "RAZORPAY",
+        cause,
+      );
+    const url = `${this.baseUrl}${endpoint}`;
+    let send: () => Promise<RazorpayXResponse>;
     try {
-      const url = `${this.baseUrl}${endpoint}`;
       const init = {
         method,
         headers: {
@@ -497,28 +513,20 @@ export class RazorpayPayoutsService {
               ),
         ),
       };
-      if (proxyUrl) {
-        const egress = await razorpayXEgress(proxyUrl);
-        response = await egress.fetch(url, {
-          ...init,
-          dispatcher: egress.dispatcher,
-        });
-      } else {
-        response = await fetch(url, init);
-      }
+      const egress = proxyUrl ? await razorpayXEgress(proxyUrl) : null;
+      send = egress
+        ? () => egress.fetch(url, { ...init, dispatcher: egress.dispatcher })
+        : () => fetch(url, init);
     } catch (cause) {
-      // AbortSignal.timeout rejects with a TimeoutError DOMException, and a
-      // DNS/socket failure rejects with a TypeError. Neither says whether the
-      // request reached RazorpayX, so both are surfaced as one retryable code
-      // rather than being flattened into an anonymous Error.
-      throw new PaymentError(
-        `RazorpayX request ${method} ${endpoint} did not complete: ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-        "RAZORPAYX_REQUEST_FAILED",
-        "RAZORPAY",
-        cause,
-      );
+      throw didNotComplete(cause);
+    }
+    // Checked after the last await before the request: a run that lost its lease starts nothing.
+    lease?.throwIfAborted();
+    let response: RazorpayXResponse;
+    try {
+      response = await send();
+    } catch (cause) {
+      throw didNotComplete(cause);
     }
 
     if (!response.ok) {
@@ -800,6 +808,7 @@ export class RazorpayPayoutsService {
         ),
       },
       request.deadlineAt,
+      request.signal,
     );
   }
 

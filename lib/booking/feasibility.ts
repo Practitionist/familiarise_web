@@ -466,7 +466,7 @@ export async function readFeasibilitySpans(
 /** The client a feasibility read needs: the hours, the held time and the sold plans. */
 type FeasibilityDb = Pick<
   Tx,
-  "expertProfile" | "appointmentOccurrence" | "subscription"
+  "expertProfile" | "appointmentOccurrence" | "mentorship"
 >;
 
 /** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */

@@ -128,7 +128,7 @@ function subscriptionMatch(
   query: string,
   userId: string,
   days: DayRange[],
-): Prisma.SubscriptionWhereInput[] {
+): Prisma.MentorshipWhereInput[] {
   return [
     { subscriptionPlan: { title: matches(query) } },
     {
@@ -409,7 +409,7 @@ export async function GET(request: NextRequest) {
       take: candidates,
     });
 
-    const subscriptionsPromise = prisma.subscription.findMany({
+    const subscriptionsPromise = prisma.mentorship.findMany({
       where: {
         AND: [
           ...(query ? [{ OR: subscriptionMatch(query, userId, days) }] : []),

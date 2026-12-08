@@ -437,7 +437,7 @@ export async function GET(
       fold: string;
     } | null = null;
     if (requestedSubscriptionId) {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,

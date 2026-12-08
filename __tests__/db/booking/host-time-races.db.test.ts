@@ -346,7 +346,7 @@ describe("request-for-approval × webinar publish", () => {
     expect(requested.status).toBe(409);
     expect(
       await prisma.consultation.count({
-        where: { requestedById: consultee.consulteeProfileId },
+        where: { requestedById: consultee.learnerProfileId },
       }),
     ).toBe(0);
     expect(await liveOverlapPairs(host)).toBe(0);

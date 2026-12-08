@@ -26,7 +26,7 @@ import { buildDeadHoldFilter } from "@/utils/scheduling-engine/occupancyPolicy";
 export function heldPlanWhere(
   consultantProfileId: string,
   now: Date,
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   return {
     deletedAt: null,
     status: { in: LIVE_SUBSCRIPTION_STATUSES },
@@ -41,7 +41,7 @@ export function heldPlanWhere(
  * unplaced entitlement. Placed sessions are busy time already, so not counted here.
  */
 export async function readUnplacedPlanSessions(
-  db: Pick<Tx, "subscription">,
+  db: Pick<Tx, "mentorship">,
   params: {
     consultantProfileId: string;
     /** Week boundaries, `weeks + 1` instants. */
@@ -54,7 +54,7 @@ export async function readUnplacedPlanSessions(
   const weeks = weekStarts.length - 1;
   const reserved: ReservedSessions[] = [];
   if (weeks <= 0) return reserved;
-  const rows = await db.subscription.findMany({
+  const rows = await db.mentorship.findMany({
     where: {
       ...heldPlanWhere(params.consultantProfileId, now),
       id: { notIn: [...params.excludeSubscriptionIds] },
@@ -137,11 +137,11 @@ export async function readUnplacedPlanSessions(
 
 /** Distinct buyers holding one of this expert's plans at `now`. */
 export async function activePlanClientIds(
-  db: Pick<Tx, "subscription">,
+  db: Pick<Tx, "mentorship">,
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<string[]> {
-  const rows = await db.subscription.findMany({
+  const rows = await db.mentorship.findMany({
     where: heldPlanWhere(consultantProfileId, now),
     distinct: ["requestedById"],
     select: { requestedById: true },
@@ -151,7 +151,7 @@ export async function activePlanClientIds(
 
 /** The storefront's "Fully booked" flag; the limit itself never leaves the server. */
 export async function planClientsFull(
-  db: Pick<Tx, "expertProfile" | "subscription">,
+  db: Pick<Tx, "expertProfile" | "mentorship">,
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
@@ -167,12 +167,12 @@ export async function planClientsFull(
 
 /** Whether this user already holds one of the expert's plans, so the limit never refuses them. */
 export async function holdsPlanWith(
-  db: Pick<Tx, "subscription">,
+  db: Pick<Tx, "mentorship">,
   consultantProfileId: string,
   userId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  const held = await db.subscription.count({
+  const held = await db.mentorship.count({
     where: {
       ...heldPlanWhere(consultantProfileId, now),
       requestedBy: { userId },
@@ -183,7 +183,7 @@ export async function holdsPlanWith(
 
 /** Whether the limit turns this viewer away: reached, and they hold none of the expert's plans. */
 export async function planBuyBlockedFor(
-  db: Pick<Tx, "expertProfile" | "subscription">,
+  db: Pick<Tx, "expertProfile" | "mentorship">,
   consultantProfileId: string,
   viewerUserId: string | null,
   now: Date = new Date(),
@@ -201,10 +201,10 @@ export async function planBuyBlockedFor(
  * new client, and lowering the limit never touches plans already sold.
  */
 export async function assertPlanClientRoom(
-  tx: Pick<Tx, "expertProfile" | "subscription">,
+  tx: Pick<Tx, "expertProfile" | "mentorship">,
   params: {
     consultantProfileId: string;
-    consulteeProfileId: string;
+    learnerProfileId: string;
     now?: Date;
   },
 ): Promise<void> {
@@ -219,7 +219,7 @@ export async function assertPlanClientRoom(
     params.consultantProfileId,
     params.now,
   );
-  if (clients.includes(params.consulteeProfileId)) return;
+  if (clients.includes(params.learnerProfileId)) return;
   if (clients.length >= limit) {
     throw new BookingRuleError("PLAN_CLIENTS_FULL", PLAN_CLIENTS_FULL_MESSAGE);
   }

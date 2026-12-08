@@ -25,6 +25,12 @@ This folder explains how the platform learns that something went wrong and how a
 | [01-ownership-sentry-betterstack.md](./01-ownership-sentry-betterstack.md)                   | explanation | You need to know which tool answers which question, where per-item history lives today, and every option that was considered. |
 | [02-research-per-item-history-and-vendors.md](./02-research-per-item-history-and-vendors.md) | reference   | You need the vendor comparison, the warehouse triggers or the log-table inventory behind those decisions.                     |
 
+## Go-live
+
+| Document                                                           | Type   | Read it when                                                                                                        |
+| ------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------- |
+| [03-go-live-alerting-runbook.md](./03-go-live-alerting-runbook.md) | how-to | You are resuming the paused job fleet and its monitors, setting `SENTRY_STATS_TOKEN` or unpausing the gauge alerts. |
+
 ## The Sentry set
 
 | Document                                                                                           | Type        | Read it when                                                                                              |

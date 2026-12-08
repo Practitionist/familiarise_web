@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     appointment: { findMany: jest.fn() },
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { count: jest.fn(), groupBy: jest.fn() },
     expertEarnings: {
       count: jest.fn(),
@@ -103,7 +103,7 @@ beforeEach(() => {
     appointmentOccurrence: { findMany: [], count: 3, groupBy: [] },
     appointment: { findMany: [] },
     consultation: { findMany: [], count: 1 },
-    subscription: { findMany: [], count: 0 },
+    mentorship: { findMany: [], count: 0 },
     trial: { count: 0, groupBy: [] },
     expertEarnings: { count: 0, groupBy: [], aggregate: {} },
     expertReview: { aggregate: {}, count: 2 },
@@ -165,7 +165,7 @@ describe("consultant Home loader", () => {
     expect(m.trial.groupBy).not.toHaveBeenCalled();
     expect(m.appointmentOccurrence.groupBy).not.toHaveBeenCalled();
     expect(m.consultation.findMany).not.toHaveBeenCalled();
-    expect(m.subscription.findMany).not.toHaveBeenCalled();
+    expect(m.mentorship.findMany).not.toHaveBeenCalled();
     expect(m.appointment.findMany).not.toHaveBeenCalled();
   });
 

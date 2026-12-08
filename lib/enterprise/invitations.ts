@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
@@ -32,19 +32,19 @@ export interface IssueInvitationInput {
   orgName: string;
   /** Already trimmed and lowercased. */
   email: string;
-  role: MemberRole;
+  role: OrgRole;
   expiresAt: Date;
   inviter: {
     userId: string;
     name: string;
     membershipId: string;
-    role: MemberRole;
+    role: OrgRole;
   };
   /** Absolute origin for the accept link, e.g. https://familiarisenow.com. */
   origin: string;
 }
 
-const GOVERNANCE_INVITE_ROLES: ReadonlySet<MemberRole> = new Set([
+const GOVERNANCE_INVITE_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
@@ -60,8 +60,8 @@ export class InvitationRoleEscalationError extends MembershipGuardError {
 }
 
 export function canCallerAssignRole(
-  callerRole: MemberRole,
-  targetRole: MemberRole,
+  callerRole: OrgRole,
+  targetRole: OrgRole,
 ): boolean {
   if (callerRole === "OWNER") return true;
   return !GOVERNANCE_INVITE_ROLES.has(targetRole);

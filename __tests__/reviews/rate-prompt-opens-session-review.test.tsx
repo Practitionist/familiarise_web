@@ -12,7 +12,7 @@ const mockSessionUser: Record<string, unknown> = {
   id: "u_daniel",
   role: "CONSULTEE",
   timezone: "Asia/Kolkata",
-  consulteeProfileId: "ce_daniel",
+  learnerProfileId: "ce_daniel",
   consultantProfileId: null,
   organizationMemberships: [],
 };

@@ -39,7 +39,7 @@ import {
   throwSupportError,
 } from "@/lib/support/error-copy";
 import { supportKeys } from "@/lib/support/support-keys";
-import { MemberRole } from "@prisma/client";
+import { OrgRole } from "@prisma/client";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { canRaiseAboutOrg } from "@/lib/support/about-org";
 import type { SupportCaseOwnership } from "@prisma/client";
@@ -119,7 +119,7 @@ export function CreateTicketDialog({
   });
   const aboutOrgs = (memberships.data ?? []).filter(canRaiseAboutOrg);
   const selectedOrg = aboutOrgs.find((m) => m.organizationId === about);
-  const parsedRole = z.nativeEnum(MemberRole).safeParse(selectedOrg?.role);
+  const parsedRole = z.nativeEnum(OrgRole).safeParse(selectedOrg?.role);
   const canOwnOperations =
     parsedRole.success &&
     hasOrgPermission(parsedRole.data, "supportCases.operations.manage");

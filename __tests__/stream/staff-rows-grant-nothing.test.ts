@@ -50,7 +50,7 @@ const mockDb = {
     update: jest.fn(),
   },
   consultation: { findMany: jest.fn(async () => []) },
-  subscription: { findMany: jest.fn(async () => []) },
+  mentorship: { findMany: jest.fn(async () => []) },
   trial: { findMany: jest.fn(async () => []) },
 };
 

@@ -39,8 +39,13 @@ const stampTranchesOnCancel = jest.fn(async (..._a: unknown[]) => 0);
 jest.mock("../../lib/booking/subscription-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   // The run trail: what the previous tick left for this one.
   readJobCheckpoint: async () => state.checkpoint,
 }));
@@ -184,7 +189,7 @@ jest.mock("../../lib/prisma", () => {
       count: async () => state.undecided,
       updateMany: (...a: unknown[]) => occurrenceUpdateMany(...a),
     },
-    subscription: {
+    mentorship: {
       // The stored-end arm asks for planEndsAt <= now, the derived arm for null;
       // the completed-plan voids arm (no COMPLETED plan here) finds nothing.
       findMany: async ({
@@ -273,6 +278,7 @@ beforeEach(() => {
   state.opened = [];
   state.budget = Infinity;
   state.checkpoint = null;
+  mockLease.controller = new AbortController();
 });
 afterEach(() => jest.useRealTimers());
 
@@ -393,6 +399,28 @@ it("re-reads the plan under the lock: an extension that landed first wins", asyn
   await settleCancelledSessions();
   expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
+});
+
+it("a lease lost while the plan-end commit runs starts no refund: the marker stays owed for the retry sweep", async () => {
+  state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
+  transitionSubscriptionRequest.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+  });
+
+  await settleCancelledSessions();
+
+  expect(stampRefundOwed).toHaveBeenCalledTimes(1);
+  expect(driveRefundOwed).not.toHaveBeenCalled();
+});
+
+it("a run whose lease is already lost starts no ended-plan void pass", async () => {
+  mockLease.controller.abort();
+
+  await settleCancelledSessions();
+
+  expect(occurrenceUpdateMany).not.toHaveBeenCalledWith(
+    expect.objectContaining({ data: { seatsSettledAt: NOW } }),
+  );
 });
 
 it("settles, without money, the voids of plans their own refund path paid", async () => {

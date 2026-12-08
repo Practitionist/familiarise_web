@@ -259,7 +259,7 @@ export async function assertNotBeingMoved(
 /** The status-PATCH CAS clause: never write a booking that is being moved. */
 export const NOT_BEING_MOVED = {
   NOT: { appointment: BEING_MOVED },
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 /**
  * Release any tentative appointment occurrences, participant seats, open

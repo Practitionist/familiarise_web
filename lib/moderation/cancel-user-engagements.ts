@@ -159,7 +159,7 @@ export async function cancelFutureEngagementsForUser(
 
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { consulteeProfileId: true, consultantProfileId: true },
+    select: { learnerProfileId: true, consultantProfileId: true },
   });
   if (!target) return summary;
 
@@ -169,10 +169,10 @@ export async function cancelFutureEngagementsForUser(
   };
 
   const work: WorkItem[] = [];
-  if (target.consulteeProfileId) {
+  if (target.learnerProfileId) {
     work.push(
       ...(await collectConsulteeWork(
-        target.consulteeProfileId,
+        target.learnerProfileId,
         targetUserId,
         futureSlot,
       )),
@@ -207,22 +207,22 @@ export async function cancelFutureEngagementsForUser(
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsulteeWork(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
   const [consultations, subscriptions, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
@@ -282,7 +282,7 @@ async function collectConsultantWork(
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         subscriptionPlan: { consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
@@ -420,7 +420,7 @@ async function loadExclusiveEngagement(
     };
   }
 
-  const row = await prisma.subscription.findUnique({
+  const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
       subscriptionPlan: planSelect,
@@ -559,7 +559,7 @@ async function casCancelExclusiveEngagement(
       } catch (err) {
         if (!(err instanceof IllegalTransitionError)) throw err;
         if (kind === "subscription" && refund) {
-          const plan = await tx.subscription.findUnique({
+          const plan = await tx.mentorship.findUnique({
             where: { id: engagementId },
             select: { status: true, sessionsRefunded: true },
           });

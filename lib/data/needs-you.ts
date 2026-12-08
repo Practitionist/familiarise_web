@@ -108,7 +108,7 @@ export function pendingSubscriptionWhere(
   consultantProfileId: string,
   scope: Scope,
   now: Date = new Date(),
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   return {
     AND: [
       subscriptionRequestWhere(consultantProfileId, scope, "PENDING"),
@@ -164,7 +164,7 @@ const AWAITING_CLIENT_ANSWER = {
       },
     },
   },
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 /**
  * The one "requests to answer" number: PENDING consultations and live
@@ -199,7 +199,7 @@ export async function countRequestsToAnswerByTab(
         },
       }),
     () =>
-      db.subscription.count({
+      db.mentorship.count({
         where: {
           ...pendingSubscriptionWhere(cp, scope),
           NOT: AWAITING_CLIENT_ANSWER,
@@ -250,7 +250,7 @@ export async function countOpenRequestsForCap(
         where: openConsultationRequestWhere(consultantProfileId, now),
       }),
     () =>
-      db.subscription.count({
+      db.mentorship.count({
         where: {
           status: "PENDING",
           bookingSource: "REQUEST_SUBMITTED",
@@ -270,8 +270,8 @@ export type RequestCounters = {
   consultation: {
     count: (args: { where: Prisma.ConsultationWhereInput }) => Promise<number>;
   };
-  subscription: {
-    count: (args: { where: Prisma.SubscriptionWhereInput }) => Promise<number>;
+  mentorship: {
+    count: (args: { where: Prisma.MentorshipWhereInput }) => Promise<number>;
   };
   trial: {
     count: (args: { where: Prisma.TrialWhereInput }) => Promise<number>;
@@ -282,7 +282,7 @@ export function subscriptionRequestWhere(
   consultantProfileId: string,
   scope: Scope,
   status: AppointmentStatus,
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   return {
     status,
     subscriptionPlan: { consultantProfileId, ...scopeToPlanHostWhere(scope) },
@@ -336,7 +336,7 @@ export async function readPayoutSetupNeeded(
 export function nextCycleSubscriptionWhere(
   consultantProfileId: string,
   scope: Scope,
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   return {
     ...subscriptionRequestWhere(consultantProfileId, scope, "APPROVED"),
     deletedAt: null,

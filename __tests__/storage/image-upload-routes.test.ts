@@ -39,7 +39,7 @@ jest.mock("@/lib/prisma", () => {
       classPlan: plan,
       webinarPlan: plan,
       consultationPlan: plan,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
       digitalProduct: plan,
     },
   };

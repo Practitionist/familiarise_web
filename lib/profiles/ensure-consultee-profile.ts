@@ -1,12 +1,12 @@
 /**
  * Lazy-create a `LearnerProfile` for the given user and link it via
- * `user.consulteeProfileId`. Idempotent: safe to call on every booking /
+ * `user.learnerProfileId`. Idempotent: safe to call on every booking /
  * invite-accept / onboarding step — if the profile already exists, this
  * returns the existing id without writing.
  *
  * Before this helper, the BetterAuth `user.create.after` hook force-
  * created a LearnerProfile for every signup (see lib/auth.ts). That
- * meant pure org-operators (UserRole.ORG_WORKSPACE) and consultants dragged
+ * meant pure org-operators (PlatformRole.ORG_WORKSPACE) and consultants dragged
  * around a dangling consumer profile they never used. We now create on
  * first consumer action instead.
  *
@@ -29,9 +29,9 @@ export async function ensureConsulteeProfile(
   const existing = await db.learnerProfile.findUnique({
     where: { userId },
     relationLoadStrategy: "join",
-    select: { id: true, user: { select: { consulteeProfileId: true } } },
+    select: { id: true, user: { select: { learnerProfileId: true } } },
   });
-  if (existing && existing.user.consulteeProfileId !== null) {
+  if (existing && existing.user.learnerProfileId !== null) {
     return existing.id;
   }
 
@@ -42,14 +42,14 @@ export async function ensureConsulteeProfile(
     select: { id: true },
   });
 
-  // Only write user.consulteeProfileId if it's currently null/stale. We
+  // Only write user.learnerProfileId if it's currently null/stale. We
   // cannot do a blind user.update because it would trigger a row-level
   // update on every call, inflating write traffic. A conditional update
-  // via `where: { id, consulteeProfileId: null }` avoids that for the
+  // via `where: { id, learnerProfileId: null }` avoids that for the
   // common case where the link was already set.
   await db.user.updateMany({
-    where: { id: userId, consulteeProfileId: null },
-    data: { consulteeProfileId: profile.id },
+    where: { id: userId, learnerProfileId: null },
+    data: { learnerProfileId: profile.id },
   });
 
   return profile.id;

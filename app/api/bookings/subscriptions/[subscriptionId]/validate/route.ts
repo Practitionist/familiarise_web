@@ -101,7 +101,7 @@ export async function POST(
       const body = validationRequestSchema.parse(read.body);
 
       // Fetch subscription with necessary relations
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: subscriptionId },
         include: subscriptionInclude,
       });

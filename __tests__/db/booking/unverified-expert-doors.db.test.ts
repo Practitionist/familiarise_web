@@ -175,7 +175,7 @@ const setStatus = (host: SeededHost, status: ConsultantVerificationStatus) =>
 
 async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
   await publishEveryHour(host);
-  return prisma.subscriptionPlan.create({
+  return prisma.mentorshipPlan.create({
     data: {
       title: "Trial plan",
       pricePaise: BigInt(400_000),
@@ -196,7 +196,7 @@ async function postTrial(host: SeededHost, planId: string) {
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };
@@ -206,7 +206,7 @@ async function postTrial(host: SeededHost, planId: string) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
         subscriptionPlanId: planId,
         slot: {
@@ -614,7 +614,7 @@ describe("an approval refused for an unverified expert", () => {
       id: host.userId,
       role: "CONSULTANT",
       consultantProfileId: host.consultantProfileId,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     };
     const sentry = jest.requireMock("@sentry/nextjs") as {
       captureException: jest.Mock;

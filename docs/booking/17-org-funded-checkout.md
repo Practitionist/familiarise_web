@@ -83,7 +83,7 @@ An organisation may publish its own refund ladder, and that ladder governs the b
 
 One case falls back to the platform ladder by construction. A webinar or class has a single shared `Appointment` row for the whole event, across every registrant and therefore across every funding organisation, so no one organisation's terms can be stamped on it. Its policy pointer stays null, the platform ladder applies, and organisation tiers do not reach event seats. Whole-event refunds already assumed the platform terms, so this is consistent rather than merely tolerated, but it is a real limitation: reaching event seats would require the participant row rather than the event row to carry the terms.
 
-The editor is `PUT /api/organizations/{orgId}/cancellation-policy`, restricted to an OWNER because the free-text `defaultCancellationPolicy` on the organisation is already OWNER-only and `MemberRole` has no ADMIN tier to widen to. Reading the policy needs `settings.manage`, matching the rest of the organisation settings surface.
+The editor is `PUT /api/organizations/{orgId}/cancellation-policy`, restricted to an OWNER because the free-text `defaultCancellationPolicy` on the organisation is already OWNER-only and `OrgRole` has no ADMIN tier to widen to. Reading the policy needs `settings.manage`, matching the rest of the organisation settings surface.
 
 ---
 

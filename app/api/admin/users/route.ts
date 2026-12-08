@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma, PlatformRole } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema } from "@/lib/backoffice/list-paging";
 
@@ -11,7 +11,7 @@ const PAGE_SIZE = 20;
 const querySchema = z.object({
   page: pageNumberSchema,
   // "all" or an unknown role reads as no role filter.
-  role: z.nativeEnum(UserRole).optional().catch(undefined),
+  role: z.nativeEnum(PlatformRole).optional().catch(undefined),
   search: z.string().trim().max(200).optional().catch(undefined),
   orgId: z.string().min(1).max(64).optional().catch(undefined),
 });

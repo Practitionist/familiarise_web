@@ -85,7 +85,7 @@ jest.mock("../../lib/prisma", () => {
         class: { classPlan: { title: "Python", recordingEnabled: true } },
         participants: ["learner", "absent"].map((userId) => ({
           userId,
-          user: { consulteeProfileId: `cp-${userId}` },
+          user: { learnerProfileId: `cp-${userId}` },
         })),
       }),
     },

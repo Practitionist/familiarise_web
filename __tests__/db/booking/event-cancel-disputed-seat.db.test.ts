@@ -755,7 +755,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: userId },
       data: {
         consultantProfileId: consultant?.id ?? null,
-        consulteeProfileId: consultee?.id ?? null,
+        learnerProfileId: consultee?.id ?? null,
       },
     });
     const admin = await seedHost();

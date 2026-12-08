@@ -54,7 +54,7 @@ const mockPrisma = {
   appointmentOccurrence: {
     findMany: jest.fn().mockResolvedValue([]),
   },
-  subscription: {
+  mentorship: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
   // Whether the consultee is an expert too.
@@ -1124,7 +1124,7 @@ describe("validate: subscription slot count modulo", () => {
 
   it("should accept subscription with complete sessions (4 slots for 1-hour sessions)", async () => {
     // 4 slots = 2 complete 1-hour sessions — passes modulo check
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),
@@ -1149,7 +1149,7 @@ describe("validate: subscription slot count modulo", () => {
 
   it("should skip modulo check for 30-min sessions (slotsPerSession=1)", async () => {
     // 30-min sessions = 1 slot per session; any count is valid for modulo
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),

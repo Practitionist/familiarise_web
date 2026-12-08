@@ -269,7 +269,7 @@ export async function liveBookingsForUser(
         status: { in: [...ACTIVE_BOOKING_STATUSES] },
       },
     }),
-    db.subscription.count({
+    db.mentorship.count({
       where: {
         requestedBy: { userId },
         status: { in: [...ACTIVE_BOOKING_STATUSES] },

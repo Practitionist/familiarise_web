@@ -40,7 +40,7 @@ const mockPrisma = {
   consultation: {
     findMany: jest.fn(),
   },
-  subscription: {
+  mentorship: {
     findMany: jest.fn(),
   },
   appointment: {
@@ -116,7 +116,7 @@ jest.mock("../../lib/stream-client", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 describe("Stream security, consent gates, and organization boundaries", () => {
@@ -143,7 +143,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
     mockPrisma.class.findFirst.mockResolvedValue(null);
     mockPrisma.class.findMany.mockResolvedValue([]);
     mockPrisma.consultation.findMany.mockResolvedValue([]);
-    mockPrisma.subscription.findMany.mockResolvedValue([]);
+    mockPrisma.mentorship.findMany.mockResolvedValue([]);
     mockPrisma.appointment.findMany.mockResolvedValue([]);
     mockPrisma.meeting.findMany.mockResolvedValue([]);
     mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
@@ -415,6 +415,30 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(res.channelsRemoved).toBe(1);
       expect(mockChannelRemoveMembers).toHaveBeenCalledWith(["u1"]);
       expect(mockRevokeUserToken).toHaveBeenCalledWith("u1", expect.any(Date));
+    });
+
+    it("starts no further Stream request once the signal aborts during the token revoke", async () => {
+      mockPrisma.webinar.findMany.mockResolvedValue([{ id: "web-org-1" }]);
+      mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([
+        { id: "occ-1", meeting: { streamCallId: "occurrence-1" } },
+      ]);
+      const controller = new AbortController();
+      mockRevokeUserToken.mockImplementationOnce(async () => {
+        controller.abort();
+      });
+
+      const { revokeMemberStreamAccess } =
+        await import("../../lib/stream/org-access-revocation");
+      const res = await revokeMemberStreamAccess({
+        orgId: "org123456789",
+        userId: "u1",
+        signal: controller.signal,
+      });
+
+      expect(res.complete).toBe(false);
+      expect(mockQueryChannels).not.toHaveBeenCalled();
+      expect(mockChannelRemoveMembers).not.toHaveBeenCalled();
+      expect(mockUpdateCallMembers).not.toHaveBeenCalled();
     });
 
     it("reports removal incomplete when the member sits in more open org calls than one pass covers", async () => {

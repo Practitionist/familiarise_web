@@ -52,7 +52,7 @@ const MUST_NOT_BE_PUBLIC = [
   "updatedAt",
   // An enumerable id for the reviewer. Nothing renders it, and its only use is
   // joining an anonymous review to a named one by the same person.
-  "consulteeProfileId",
+  "learnerProfileId",
 ] as const;
 
 describe("the public review projection", () => {
@@ -81,7 +81,7 @@ describe("sanitisePublicReview", () => {
   const base = {
     isAnonymous: false,
     rating: 5,
-    consulteeProfileId: "cp-1",
+    learnerProfileId: "cp-1",
     appointmentId: "appt-1",
     ratingUnitId: "class:c-1",
     excludedFromAggregateAt: null as Date | null,

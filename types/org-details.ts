@@ -1,6 +1,6 @@
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   MemberStatus,
   OrgStatus,
 } from "@prisma/client";
@@ -53,7 +53,7 @@ export interface OrgDetailsResponse {
    * the caller bypassed the access check — not representable here.
    */
   membership: {
-    role: MemberRole;
+    role: OrgRole;
     status: MemberStatus;
     /**
      * Set when this member also delivers sessions. Distinct from

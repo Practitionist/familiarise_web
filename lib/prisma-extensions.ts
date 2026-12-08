@@ -108,7 +108,7 @@ export const moneyResultExtensions = {
   consultationPlan: { pricePaise: f("pricePaise") },
   consultation: { agreedPricePaise: fn("agreedPricePaise") },
   trial: { agreedPricePaise: fn("agreedPricePaise") },
-  subscriptionPlan: {
+  mentorshipPlan: {
     pricePaise: f("pricePaise"),
     trialPricePaise: f("trialPricePaise"),
   },

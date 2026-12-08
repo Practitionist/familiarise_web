@@ -60,7 +60,7 @@ async function scopedPlanTitles(
   const subscription = idsOf("SUBSCRIPTION");
   if (subscription.length > 0) {
     add(
-      await prisma.subscriptionPlan.findMany({
+      await prisma.mentorshipPlan.findMany({
         where: where(subscription),
         select,
       }),

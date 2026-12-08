@@ -574,13 +574,13 @@ export async function handleCheckout(
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
         subscriptionSchedulingPeriod,
       );
       await assertSubscriptionDemandRoom(
         prisma,
         purchase,
-        priced.consulteeProfileId,
+        priced.learnerProfileId,
       );
     }
 

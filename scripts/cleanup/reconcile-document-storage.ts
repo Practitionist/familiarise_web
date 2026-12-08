@@ -497,7 +497,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
           prisma.classPlan.findMany(covered),
           prisma.webinarPlan.findMany(covered),
           prisma.consultationPlan.findMany(covered),
-          prisma.subscriptionPlan.findMany(covered),
+          prisma.mentorshipPlan.findMany(covered),
           prisma.digitalProduct.findMany({
             where: { coverImagePath: notNull },
             select: { coverImagePath: true },

@@ -36,8 +36,8 @@ const PUBLIC_WHOLESALE = new Set([
   "Tag",
   // The buy surface and the published calendar.
   "ConsultationPlan",
-  "SubscriptionPlan",
-  "SubscriptionContent",
+  "MentorshipPlan",
+  "MentorshipContent",
   "WebinarPlan",
   "ClassPlan",
   "AvailabilityWindowWeekly",

@@ -34,7 +34,7 @@ import bcrypt from "bcrypt";
 import {
   Currency,
   FundingSource,
-  MemberRole,
+  OrgRole,
   MemberStatus,
   OrgStatus,
   ProgramStatus,
@@ -48,7 +48,7 @@ import {
   ResidencyStatus,
   MsmeStatus,
   PoStatus,
-  UserRole,
+  PlatformRole,
   OrgDirectoryType,
   OrgSizeBucket,
 } from "@prisma/client";
@@ -324,10 +324,10 @@ async function seedWipro(
     data: {
       userId: owner.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Corporate-Ops",
-      consulteeProfileId: owner.learnerProfile?.id ?? null,
+      learnerProfileId: owner.learnerProfile?.id ?? null,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -343,10 +343,10 @@ async function seedWipro(
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: MemberRole.LEARNER,
+        role: OrgRole.LEARNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: idx === 0 ? "EMEA-Product" : "India-Engineering",
-        consulteeProfileId: user.learnerProfile?.id ?? null,
+        learnerProfileId: user.learnerProfile?.id ?? null,
       },
     });
     const engagements = idx === 0 ? 3 : 1;
@@ -486,7 +486,7 @@ async function seedLearnPro(
     data: {
       userId: owner.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Management",
       consultantProfileId: owner.consultantProfile?.id ?? null,
@@ -513,7 +513,7 @@ async function seedLearnPro(
       data: {
         userId: user.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
         consultantProfileId: user.consultantProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
@@ -525,7 +525,7 @@ async function seedLearnPro(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: org.id,
-      // OrgAuditCategory.MEMBER is unrelated to MemberRole.LEARNER — this
+      // OrgAuditCategory.MEMBER is unrelated to OrgRole.LEARNER — this
       // category bucket describes "membership lifecycle events" across all
       // roles, not just learners.
       category: "MEMBER",
@@ -681,7 +681,7 @@ async function seedIit(params: {
       data: {
         userId: params.owner.id,
         organizationId: org.id,
-        role: MemberRole.OWNER,
+        role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Academic-Leadership",
         consultantProfileId: params.owner.consultantProfile.id,
@@ -697,7 +697,7 @@ async function seedIit(params: {
       data: {
         userId: prof.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
         consultantProfileId: prof.consultantProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
@@ -713,7 +713,7 @@ async function seedIit(params: {
       data: {
         userId: ext.id,
         organizationId: org.id,
-        role: MemberRole.EXPERT,
+        role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
         consultantProfileId: ext.consultantProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
@@ -731,9 +731,9 @@ async function seedIit(params: {
       data: {
         userId: student.id,
         organizationId: org.id,
-        role: MemberRole.LEARNER,
+        role: OrgRole.LEARNER,
         status: MemberStatus.ACTIVE,
-        consulteeProfileId: student.learnerProfile?.id ?? null,
+        learnerProfileId: student.learnerProfile?.id ?? null,
         departmentLabel: "CSE-UG-2026",
       },
     });
@@ -786,7 +786,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     data: {
       userId: user.id,
       organizationId: org.id,
-      role: MemberRole.OWNER,
+      role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       consultantProfileId: user.consultantProfile.id,
       payoutRecipient: PayoutRecipient.SELF,
@@ -863,12 +863,12 @@ async function seedTourOwner(): Promise<void> {
   // 1. User row (idempotent via email upsert)
   const user = await prisma.user.upsert({
     where: { email: TOUR_OWNER_EMAIL },
-    update: { role: UserRole.ORG_WORKSPACE },
+    update: { role: PlatformRole.ORG_WORKSPACE },
     create: {
       email: TOUR_OWNER_EMAIL,
       name: "Tour Owner",
       emailVerified: true,
-      role: UserRole.ORG_WORKSPACE,
+      role: PlatformRole.ORG_WORKSPACE,
       onboardingCompleted: true,
       timezone: "Asia/Kolkata",
       country: "India",
@@ -922,7 +922,7 @@ async function seedTourOwner(): Promise<void> {
       data: {
         userId: user.id,
         organizationId: wipro.id,
-        role: MemberRole.OWNER,
+        role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Tour-Owner",
         payoutRecipient: PayoutRecipient.SELF,
@@ -942,7 +942,7 @@ async function seedTourOwner(): Promise<void> {
 async function reconcileSeededIsIndependent(): Promise<void> {
   const hosted = await prisma.membership.findMany({
     where: {
-      role: MemberRole.EXPERT,
+      role: OrgRole.EXPERT,
       status: MemberStatus.ACTIVE,
       organization: { canHost: true },
       consultantProfileId: { not: null },

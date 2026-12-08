@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 
@@ -35,7 +35,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const auth = await requireBackofficeSurface("disputes.read");
     if (auth.error) return auth.error;
 
-    const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const parsedRole = z
+      .nativeEnum(PlatformRole)
+      .safeParse(auth.session.user.role);
     const canManageDisputes =
       parsedRole.success &&
       hasBackofficePermission(parsedRole.data, "disputes.manage");

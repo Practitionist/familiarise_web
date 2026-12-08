@@ -12,7 +12,7 @@
  * what it refuses to publish:
  *
  *   1. 1:1 counts distinct CLIENTS. The unique on
- *      (consultantProfileId, consulteeProfileId, track) means a review IS a data
+ *      (consultantProfileId, learnerProfileId, track) means a review IS a data
  *      point, so there is nothing to collapse.
  *   2. GROUP counts qualifying EVENTS. Every attendee of one webinar folds into
  *      one point, and the event only counts once at least

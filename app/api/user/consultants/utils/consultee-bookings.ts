@@ -25,7 +25,7 @@ export interface ConsulteeActiveBookingsResult {
 type ConsulteeBookingsDb = Pick<
   Tx,
   | "consultation"
-  | "subscription"
+  | "mentorship"
   | "trial"
   | "rescheduleRequest"
   | "appointmentParticipant"
@@ -37,7 +37,7 @@ type ConsulteeBookingsDb = Pick<
  * reschedules, group seats ahead.
  */
 export async function checkConsulteeActiveBookings(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   db: ConsulteeBookingsDb = prisma,
 ): Promise<ConsulteeActiveBookingsResult> {
@@ -51,19 +51,19 @@ export async function checkConsulteeActiveBookings(
   ] = await Promise.all([
     db.consultation.count({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: CANCELLABLE_FROM },
       },
     }),
-    db.subscription.count({
+    db.mentorship.count({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: CANCELLABLE_FROM },
       },
     }),
     db.trial.count({
       where: {
-        consulteeProfileId,
+        learnerProfileId,
         status: { in: TRIAL_ALLOWED_FROM.CANCELLED },
       },
     }),

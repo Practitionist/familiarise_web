@@ -45,7 +45,7 @@ jest.mock("../../lib/prisma", () => {
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
@@ -64,7 +64,7 @@ describe("expiry sweep × live reschedule proposals", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
   });
 
@@ -140,7 +140,7 @@ describe("expiry sweep × live reschedule proposals", () => {
 
   describe("PENDING subscriptions", () => {
     it("excludes whole-subscription reschedules from both the read and the write", async () => {
-      (prisma.subscription.findMany as jest.Mock)
+      (prisma.mentorship.findMany as jest.Mock)
         .mockResolvedValueOnce([
           {
             id: "sub-1",
@@ -152,7 +152,7 @@ describe("expiry sweep × live reschedule proposals", () => {
           },
         ])
         .mockResolvedValueOnce([]);
-      (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
         count: 1,
       });
 
@@ -172,14 +172,14 @@ describe("expiry sweep × live reschedule proposals", () => {
         ],
       };
 
-      const cohortRead = (prisma.subscription.findMany as jest.Mock).mock.calls
+      const cohortRead = (prisma.mentorship.findMany as jest.Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args?.where?.status === AppointmentStatus.PENDING);
       expect(cohortRead).toBeDefined();
       expect(cohortRead.where.OR).toEqual(expectedGuard.OR);
 
       const terminalWrite = (
-        prisma.subscription.updateMany as jest.Mock
+        prisma.mentorship.updateMany as jest.Mock
       ).mock.calls
         .map(([args]) => args)
         .find((args) => args?.data?.status === AppointmentStatus.EXPIRED);
@@ -195,7 +195,7 @@ describe("expiry sweep × live reschedule proposals", () => {
     // non-tentative row; a COMPLETED row is exactly that, so a plan whose first
     // cycle was delivered and is waiting on its next cycle is left alone.
     // #1775 C-4 — the nudge now reads the paid PENDING cohort instead.
-    const approvedReads = (prisma.subscription.findMany as jest.Mock).mock.calls
+    const approvedReads = (prisma.mentorship.findMany as jest.Mock).mock.calls
       .map(([args]) => args)
       .filter(
         (args) =>
@@ -257,7 +257,7 @@ describe("expiry sweep × live reschedule proposals", () => {
   it("still expires and refunds a genuinely stale booking with no proposal", async () => {
     // The guard must not have turned the sweep into a no-op: with no live
     // proposal the cohort is still collected, expired and refunded.
-    (prisma.subscription.findMany as jest.Mock)
+    (prisma.mentorship.findMany as jest.Mock)
       .mockResolvedValueOnce([
         {
           id: "sub-stale",
@@ -270,7 +270,7 @@ describe("expiry sweep × live reschedule proposals", () => {
       ])
       .mockResolvedValueOnce([]) // Partial-marker presence probe
       .mockResolvedValueOnce([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([

@@ -12,7 +12,7 @@ export type GoFacet = "expert" | "client" | "auto" | "library";
 export interface GoViewer {
   role: string | null | undefined;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
   /** ACTIVE memberships (session). */
   organizationIds?: readonly string[];
@@ -68,8 +68,8 @@ function expertHref(viewer: GoViewer, path: readonly string[]): string | null {
 }
 
 function clientHref(viewer: GoViewer, path: readonly string[]): string | null {
-  return viewer.consulteeProfileId
-    ? join(`/dashboard/consultee/${viewer.consulteeProfileId}`, path)
+  return viewer.learnerProfileId
+    ? join(`/dashboard/consultee/${viewer.learnerProfileId}`, path)
     : null;
 }
 

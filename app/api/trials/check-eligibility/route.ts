@@ -18,7 +18,7 @@ import {
  * Check if a consultee is eligible to request a trial for a specific consultant
  *
  * Query params:
- * - consulteeProfileId: The consultee's profile ID
+ * - learnerProfileId: The consultee's profile ID
  * - consultantProfileId: The consultant's profile ID
  * - subscriptionPlanId: Optional - check if specific plan has trial enabled
  */
@@ -28,13 +28,13 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   const consultantProfileId = searchParams.get("consultantProfileId");
   const subscriptionPlanId = searchParams.get("subscriptionPlanId");
 
-  if (!consulteeProfileId || !consultantProfileId) {
+  if (!learnerProfileId || !consultantProfileId) {
     return NextResponse.json(
-      { error: "consulteeProfileId and consultantProfileId are required" },
+      { error: "learnerProfileId and consultantProfileId are required" },
       { status: 400 },
     );
   }
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   // IDOR protection: non-privileged users can only check their own eligibility
   if (!isPrivileged(session.user.role)) {
     if (
-      consulteeProfileId !== session.user.consulteeProfileId &&
+      learnerProfileId !== session.user.learnerProfileId &&
       consultantProfileId !== session.user.consultantProfileId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
   try {
     // Only the pair's live or delivered trial blocks; ended ones stay as history.
     const blockingTrial = await prisma.trial.findFirst({
-      where: blockingTrialWhere({ consulteeProfileId, consultantProfileId }),
+      where: blockingTrialWhere({ learnerProfileId, consultantProfileId }),
       orderBy: { requestedAt: "desc" },
       select: {
         id: true,
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     let planNotPublished = false;
 
     if (subscriptionPlanId) {
-      const plan = await prisma.subscriptionPlan.findFirst({
+      const plan = await prisma.mentorshipPlan.findFirst({
         where: { id: subscriptionPlanId, consultantProfileId },
         select: {
           trialEnabled: true,
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Get all plans with trial enabled for this consultant
-    const plansWithTrialEnabled = await prisma.subscriptionPlan.findMany({
+    const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
         consultantProfileId,
         trialEnabled: true,

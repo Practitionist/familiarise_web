@@ -20,7 +20,7 @@ jest.mock("../../../lib/redis", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/feature-flags", () => ({
   ...jest.requireActual("../../../lib/feature-flags"),

@@ -81,7 +81,7 @@ async function readRequestTallies(
     }
   }
   if (subscriptionPlanIds.length > 0) {
-    const rows = await prisma.subscription.groupBy({
+    const rows = await prisma.mentorship.groupBy({
       by: ["subscriptionPlanId", "status"],
       where: { subscriptionPlanId: { in: subscriptionPlanIds } },
       _count: { _all: true },
@@ -203,7 +203,7 @@ async function readDeletablePlanIds(ids: {
       where: { id: { in: ids.consultation }, ...UNTOUCHED_PLAN.consultation },
       ...pick,
     })),
-    ...(await prisma.subscriptionPlan.findMany({
+    ...(await prisma.mentorshipPlan.findMany({
       where: { id: { in: ids.subscription }, ...UNTOUCHED_PLAN.subscription },
       ...pick,
     })),
@@ -304,7 +304,7 @@ export async function readOfferingStats(
     where: ownedWhere,
     select: PLAN_HEAD,
   });
-  const subscriptionPlans = await prisma.subscriptionPlan.findMany({
+  const subscriptionPlans = await prisma.mentorshipPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
   });

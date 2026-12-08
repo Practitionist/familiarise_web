@@ -19,7 +19,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/auth-server", () => ({
   getSession: async () => ({
-    user: { id: "u_daniel", consulteeProfileId: "ce_daniel" },
+    user: { id: "u_daniel", learnerProfileId: "ce_daniel" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({

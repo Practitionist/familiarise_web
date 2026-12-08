@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: {
@@ -86,7 +86,7 @@ import { allocate } from "@/lib/booking/allocation";
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: {
     findMany: jest.Mock;
     findFirst: jest.Mock;
@@ -126,7 +126,7 @@ const SUBSCRIPTION_ROW = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.subscription.findUnique.mockResolvedValue(SUBSCRIPTION_ROW);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(SUBSCRIPTION_ROW);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
 });
@@ -312,7 +312,7 @@ const REQUESTED_ROW = {
 };
 
 function wireRequestedSubscription() {
-  mockPrisma.subscription.findUnique.mockResolvedValue({
+  mockPrisma.mentorship.findUnique.mockResolvedValue({
     subscriptionPlan: {
       consultantProfileId: "cp-1",
       consultantProfile: {
@@ -426,7 +426,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
         },
       ],
     };
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       subscriptionPlan: {
         consultantProfileId: "cp-1",
         consultantProfile: {
@@ -468,7 +468,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
         create: jest.fn(),
         deleteMany: jest.fn(),
       },
-      subscription: {
+      mentorship: {
         findUnique: jest.fn().mockResolvedValue({
           subscriptionPlan: { totalSessions: 2 },
         }),
@@ -544,7 +544,7 @@ describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
 describe("expected refusals report as expected", () => {
   it("tags a manual allocation with an odd slot count expected:true, and a fault expected:false", async () => {
     mockPrisma.appointmentOccurrence.findFirst.mockResolvedValue(null);
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       subscriptionPlan: {
         consultantProfileId: "cp-1",
         consultantProfile: {
@@ -581,7 +581,7 @@ describe("expected refusals report as expected", () => {
       expect.objectContaining({ expected: true }),
     );
 
-    mockPrisma.subscription.findUnique.mockRejectedValue(
+    mockPrisma.mentorship.findUnique.mockRejectedValue(
       new Error("connect ETIMEDOUT"),
     );
     const fault = await allocate({

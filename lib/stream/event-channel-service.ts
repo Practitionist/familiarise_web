@@ -702,7 +702,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
     }
 
     case "subscription": {
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
           subscriptionPlan: {

@@ -202,7 +202,7 @@ async function liveLink(host: SeededHost) {
 
 async function unpaidTrialHold(host: SeededHost) {
   await publishEveryHour(host);
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial plan",
       pricePaise: BigInt(400_000),
@@ -230,7 +230,7 @@ const statusOf = {
     ).status,
   subscription: async (id: string) =>
     (
-      await prisma.subscription.findUniqueOrThrow({
+      await prisma.mentorship.findUniqueOrThrow({
         where: { id },
         select: { status: true },
       })

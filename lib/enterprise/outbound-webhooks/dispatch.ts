@@ -19,8 +19,8 @@ import type { PrismaLike } from "@/lib/prisma";
  * Instead this function does the minimum work inside the caller's
  * transaction (if one is active) or outside it: query subscribing
  * endpoints, insert one `WebhookOutbox` row per match in
- * `PENDING` status. The worker (`worker.ts`) drains those rows on a
- * one-minute cron tick.
+ * `PENDING` status. The worker (`worker.ts`) drains those rows through the
+ * `drain-webhook-outbox` job, every 15 minutes on the five-minute ticker.
  *
  * Idempotency of the emit-points
  * ------------------------------

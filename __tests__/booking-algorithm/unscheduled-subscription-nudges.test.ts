@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
     },
@@ -37,7 +37,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
@@ -71,7 +71,7 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const db = prisma as unknown as {
-  subscription: { findMany: jest.Mock };
+  mentorship: { findMany: jest.Mock };
   notificationOutbox: { findMany: jest.Mock };
   emailOutbox: { findMany: jest.Mock };
 };
@@ -114,7 +114,7 @@ describe("nudge stage", () => {
 describe("nudgeUnscheduledSubscriptions", () => {
   it("sends the stage once — bell keyed through the outbox, then the email", async () => {
     // The nudge read is the one subscription cohort that pins deletedAt.
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>
         args.where.deletedAt === null ? [waitingSubscription(30)] : [],
     );
@@ -170,7 +170,7 @@ describe("render failures across the cohort", () => {
     const capture = jest.requireMock("@sentry/nextjs") as {
       captureException: jest.Mock;
     };
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>
         args.where.deletedAt === null
           ? [

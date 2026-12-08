@@ -1,6 +1,6 @@
 /**
  * Appointment detail for the detail page. Authz is the shared participation
- * gate (capability, not UserRole) + platform ADMIN/STAFF; no org-party
+ * gate (capability, not PlatformRole) + platform ADMIN/STAFF; no org-party
  * surface here — an org operator's grant never widens read access (ADR 20).
  */
 
@@ -226,7 +226,7 @@ export async function PATCH(
       });
       const bucket = Math.floor(Date.now() / 300_000);
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.subscription.updateMany({
+        const res = await tx.mentorship.updateMany({
           where: {
             id: subscription.id,
             status: "PENDING",

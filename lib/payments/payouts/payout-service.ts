@@ -1025,6 +1025,8 @@ export async function processApprovedPayouts(
     triggeredByUserId?: string;
     /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
     limit?: number;
+    /** The run's lease; once it aborts no further disbursement starts. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<PayoutResult[]> {
   const startedAt = Date.now();
@@ -1094,6 +1096,7 @@ export async function processApprovedPayouts(
     // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
     let startedPaise = 0;
     for (const payout of disbursable) {
+      if (opts.signal?.aborted) break;
       if (
         opts.budgetMs !== undefined &&
         Date.now() - startedAt >= opts.budgetMs
@@ -1110,7 +1113,7 @@ export async function processApprovedPayouts(
         break;
       }
       if (startedPaise + payout.amount > batchTotalPaise) continue;
-      const result = await processSinglePayout(payout, failures);
+      const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
       if (!result.skipped) startedPaise += payout.amount;
     }
@@ -1722,7 +1725,13 @@ async function processSinglePayout(
     [key: string]: unknown;
   },
   failures: RunFailureReporter,
+  signal?: AbortSignal,
 ): Promise<PayoutResult> {
+  // Nothing marks a row a run stops short of sending: the stuck-payout job finds it as it was.
+  const leaseLost = () =>
+    signal?.aborted
+      ? { payoutId: payout.id, success: false, skipped: true }
+      : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
   const markSubmitted = () => {
@@ -1734,6 +1743,8 @@ async function processSinglePayout(
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
+      const stopped = leaseLost();
+      if (stopped) return stopped;
       const held = await holdRetriedPayoutTheGatewayHolds(payout.id);
       if (held) return held;
     }
@@ -1942,12 +1953,16 @@ async function processSinglePayout(
     }
 
     const payoutForGateway = { ...payout, amount: payoutAmountAfterTDS };
+    const stopped = leaseLost();
+    if (stopped) return stopped;
 
     if (payout.provider === PaymentGateway.RAZORPAY) {
       providerPayoutId = await processRazorpayPayout(
         payoutForGateway,
         staged.account,
         markSubmitted,
+        undefined,
+        signal,
       );
     } else {
       throw new Error(`Unsupported provider: ${payout.provider}`);
@@ -1964,6 +1979,10 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
+    // The transport refused to start the request: nothing was sent, so nothing is marked.
+    if (signal?.aborted && error === signal.reason) {
+      return { payoutId: payout.id, success: false, skipped: true };
+    }
     return handleProcessSinglePayoutError(
       payout.id,
       error,
@@ -2452,7 +2471,7 @@ export async function parkConsultantPayoutForOperator(
 export async function retryStagedConsultantPayout(
   payoutId: string,
   failures: RunFailureReporter,
-  opts: { deadlineAt?: number } = {},
+  opts: { deadlineAt?: number; signal?: AbortSignal } = {},
 ): Promise<StagedPayoutRetry> {
   const decision = await withSerializableRetry(() =>
     prisma.$transaction(
@@ -2549,6 +2568,7 @@ export async function retryStagedConsultantPayout(
       account,
       () => {},
       opts.deadlineAt,
+      opts.signal,
     );
     await prisma.expertPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
@@ -2565,6 +2585,19 @@ export async function retryStagedConsultantPayout(
         failures,
       );
       return { kind: "sent", providerPayoutId };
+    }
+    // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
+    if (opts.signal?.aborted && error === opts.signal.reason) {
+      await prisma.expertPayout.updateMany({
+        where: {
+          id: payoutId,
+          ...PROCESSING_UNSENT,
+          ...NOT_PARKED,
+          retryCount: row.retryCount + 1,
+        },
+        data: { retryCount: row.retryCount },
+      });
+      return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);
     await prisma.expertPayout.updateMany({
@@ -2595,6 +2628,7 @@ async function processRazorpayPayout(
   },
   onSubmit: () => void,
   deadlineAt?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
@@ -2634,6 +2668,7 @@ async function processRazorpayPayout(
       source: "familiarise_platform",
     },
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
+    signal,
   });
 
   return result.id;

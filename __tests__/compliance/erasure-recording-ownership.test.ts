@@ -40,7 +40,7 @@ jest.mock("../../lib/prisma", () => ({
     // The erased user hosts and holds no live booking.
     expertProfile: { findFirst: async () => null },
     consultation: { count: async () => 0 },
-    subscription: { count: async () => 0 },
+    mentorship: { count: async () => 0 },
     trial: { count: async () => 0 },
     appointment: { count: async () => 0 },
     erasureRequest: {

@@ -23,7 +23,7 @@ const named = {
   // them on EVERY row unless a `select` leaves them out, and every public read
   // here uses a bare `include:` — so a fixture without them cannot catch a
   // strip that only nulls the nested relation.
-  consulteeProfileId: "consultee-profile-1",
+  learnerProfileId: "consultee-profile-1",
   appointmentId: "appointment-1",
   // The weighting bucket. On a class or webinar it names the EVENT, which
   // narrows an anonymous author to that run's roster; on a 1:1 it is the
@@ -71,11 +71,11 @@ describe("anonymous reviewers", () => {
     const noRelation = {
       isAnonymous: true,
       rating: 4,
-      consulteeProfileId: "consultee-profile-1",
+      learnerProfileId: "consultee-profile-1",
       appointmentId: "appointment-1",
     };
     const out = stripAnonymousReviewer(noRelation);
-    expect(out.consulteeProfileId).toBeNull();
+    expect(out.learnerProfileId).toBeNull();
     expect(out.appointmentId).toBeNull();
   });
 

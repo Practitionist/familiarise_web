@@ -45,7 +45,7 @@ model User {
   country              String?
   linkedinUrl          String?
   timezone             String?
-  role                 UserRole?
+  role                 PlatformRole?
   workExperiences      WorkExperience[]
   certifications       Certification[]
   education            Education[]

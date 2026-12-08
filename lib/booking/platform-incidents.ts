@@ -805,12 +805,12 @@ export async function freeTrialPair(
  * False when the plan is not live.
  */
 export async function extendPlanForIncident(
-  tx: Pick<Tx, "subscription">,
+  tx: Pick<Tx, "mentorship">,
   subscriptionId: string,
   now: Date,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < EXTENSION_CAS_ATTEMPTS; attempt++) {
-    const sub = await tx.subscription.findUnique({
+    const sub = await tx.mentorship.findUnique({
       where: { id: subscriptionId },
       select: {
         status: true,
@@ -829,7 +829,7 @@ export async function extendPlanForIncident(
     ) {
       return false;
     }
-    const { count } = await tx.subscription.updateMany({
+    const { count } = await tx.mentorship.updateMany({
       where: {
         id: subscriptionId,
         status: sub.status,

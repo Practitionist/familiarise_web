@@ -96,7 +96,7 @@ describe("fall-through 2 — the consultee events read", () => {
           findUnique: jest.fn(async () => ({ userId: USER })),
         },
         consultation: { findMany },
-        subscription: { findMany },
+        mentorship: { findMany },
         webinar: { findMany },
         class: { findMany },
         trial: { findMany },
@@ -135,7 +135,7 @@ describe("fall-through 3 — the trial list", () => {
         user: {
           id: USER,
           role: "CONSULTEE",
-          consulteeProfileId: "consultee-1",
+          learnerProfileId: "consultee-1",
         },
       })),
     }));
@@ -154,9 +154,7 @@ describe("fall-through 3 — the trial list", () => {
     // The learner's own trials are pinned to the org's tag.
     const where = trialFindMany.mock.calls[0][0].where;
     expect(JSON.stringify(where)).toContain(`"organizationId":"${ORG}"`);
-    expect(JSON.stringify(where)).toContain(
-      '"consulteeProfileId":"consultee-1"',
-    );
+    expect(JSON.stringify(where)).toContain('"learnerProfileId":"consultee-1"');
   });
 });
 
@@ -181,7 +179,7 @@ describe("fall-through 4 — the consultation request list", () => {
           user: {
             id: USER,
             role: "CONSULTEE",
-            consulteeProfileId: "consultee-1",
+            learnerProfileId: "consultee-1",
           },
         },
       })),
@@ -223,7 +221,7 @@ describe("fall-through 5 — the consultant appointments list", () => {
           user: {
             id: USER,
             role: "CONSULTEE",
-            consulteeProfileId: "consultee-1",
+            learnerProfileId: "consultee-1",
           },
         },
       })),
@@ -237,7 +235,7 @@ describe("fall-through 5 — the consultant appointments list", () => {
 
     const res = await GET(
       new Request(
-        `http://localhost/api/scheduling/appointments?consulteeProfileId=consultee-1&orgScope=${ORG}`,
+        `http://localhost/api/scheduling/appointments?learnerProfileId=consultee-1&orgScope=${ORG}`,
       ) as never,
     );
 

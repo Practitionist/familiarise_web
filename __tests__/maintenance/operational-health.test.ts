@@ -31,8 +31,12 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
     },
     $queryRaw: jest.fn(async () => []),
+    $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
+const mockTransaction = jest.fn<Promise<unknown>, unknown[]>(async () => {
+  throw new Error("pool timeout");
+});
 import prisma from "../../lib/prisma";
 const groupBy = jest.mocked(prisma.systemJobExecution.groupBy);
 const queryRaw = jest.mocked(prisma.$queryRaw);
@@ -121,6 +125,29 @@ describe("freshness requirements derived from the schedule", () => {
 });
 
 describe("operational absence checks", () => {
+  it("publishes completed, partial, idle and config-skip evidence apart; any of the first three is activity", () => {
+    const job = requirementFor("appointment-reminders");
+    const others = groupRows()
+      .filter((row) => row.jobName !== job.jobName)
+      .map((row) => ({ jobName: row.jobName, endedAt: row._max.endedAt }));
+    const report = assessOperationalCompletions({
+      completions: others,
+      partials: [{ jobName: job.jobName, endedAt: minutesAgo(3) }],
+      idleSkips: [{ jobName: job.jobName, endedAt: minutesAgo(8) }],
+      now,
+    });
+    expect(
+      report.jobs.find((row) => row.jobName === job.jobName),
+    ).toMatchObject({
+      overdue: false,
+      lastActivityAt: minutesAgo(3).toISOString(),
+      lastCompletedAt: null,
+      lastPartialAt: minutesAgo(3).toISOString(),
+      lastIdleAt: minutesAgo(8).toISOString(),
+      lastConfigSkipAt: null,
+    });
+  });
+
   it("reports a job stale once its last run is older than its budget, and fresh within it", () => {
     const job = requirementFor("appointment-reminders");
     const completions = groupRows().map((row) => ({
@@ -233,6 +260,46 @@ describe("operational absence checks", () => {
         (row: { jobName: string }) => row.jobName === skippedJob.jobName,
       ),
     ).toMatchObject({ overdue: false, lastCompletedAt: null });
+    expect(
+      body.jobs.find(
+        (row: { jobName: string }) => row.jobName === idleJob.jobName,
+      ),
+    ).toMatchObject({
+      lastCompletedAt: null,
+      lastIdleAt: minutesAgo(5).toISOString(),
+    });
+  });
+
+  it("publishes the queue gauges with their sample time, and unknown when the sample fails, without changing health", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    const unknown = await (await GET(request())).json();
+    expect(unknown.healthy).toBe(true);
+    expect(unknown.backlog).toEqual({ status: "unknown", sampledAt: null });
+
+    const ages = {
+      refundsOwed: 2 * 60 * 60,
+      payoutsStuck: 0,
+      dunningNotices: 0,
+      disputesDue: 0,
+      webhookEvents: 0,
+      emailRetries: 0,
+      notificationRetries: 0,
+    };
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) => (Array.isArray(sql) ? [] : [ages]),
+        payment: { findFirst: async () => null },
+      });
+    });
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect((await response.json()).backlog).toEqual({
+      status: "sampled",
+      sampledAt: now.toISOString(),
+      ages: { ...ages, parkedCaptures: 0 },
+      overLimit: ["refundsOwed"],
+    });
   });
 
   it("uses the server environment when the public environment is absent", async () => {

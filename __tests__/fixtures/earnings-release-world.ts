@@ -15,7 +15,11 @@ export function cronLockModule() {
   return {
     __esModule: true,
     withCronLock: jest.fn(
-      async (_key: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
+      async (
+        _key: string,
+        _opts: unknown,
+        fn: (lease: { signal: AbortSignal }) => Promise<unknown>,
+      ) => fn({ signal: new AbortController().signal }),
     ),
   };
 }

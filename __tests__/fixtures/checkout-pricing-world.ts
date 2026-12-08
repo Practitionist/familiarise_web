@@ -15,7 +15,7 @@ export const pricingTx = {
   /** The row lock the commit takes on the code; a case may move the clock inside it. */
   $executeRaw: jest.fn(),
   user: reads("findUnique"),
-  subscriptionPlan: reads("findUnique"),
+  mentorshipPlan: reads("findUnique"),
   discountCode: reads("findUnique", "update"),
   payment: reads("findMany", "count"),
   paymentLeg: reads("create"),
@@ -70,7 +70,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     id: "buyer",
     learnerProfile: { id: "ce-1", billingStateCode: null },
   });
-  pricingTx.subscriptionPlan.findUnique.mockResolvedValue({
+  pricingTx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
     status: "PUBLISHED",
     visibility: "PUBLIC",

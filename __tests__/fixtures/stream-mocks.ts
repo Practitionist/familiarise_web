@@ -25,7 +25,7 @@ export const createMockPrisma = () => ({
     findMany: jest.fn(),
     findFirst: jest.fn(),
   },
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     findMany: jest.fn(),
     findFirst: jest.fn(),

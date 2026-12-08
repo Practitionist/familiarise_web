@@ -55,7 +55,7 @@ const tx = {
   },
   rescheduleRequest: { findFirst: jest.fn(async () => null) },
   dispute: { findFirst: jest.fn(async () => null) },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn(async () => ({ count: state.spentCount })),
   },
   bookingStatusHistory: { create: jest.fn(async () => ({})) },
@@ -112,7 +112,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-cee", consulteeProfileId: "cee-1" } },
+    session: { user: { id: "u-cee", learnerProfileId: "cee-1" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -148,7 +148,7 @@ const run = () =>
     appointmentId: "appt-1",
     occurrenceId: "occ-1",
     actorUserId: "u-cee",
-    consulteeProfileId: "cee-1",
+    learnerProfileId: "cee-1",
   });
 
 beforeEach(() => {
@@ -170,8 +170,8 @@ describe("returning a subscription session to the plan", () => {
       completionStatus: { in: ["SCHEDULED"] },
     });
     expect(cas[0].data).toEqual({ completionStatus: "CANCELLED" });
-    expect(tx.subscription.updateMany).toHaveBeenCalledTimes(1);
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith({
+    expect(tx.mentorship.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith({
       where: {
         id: "sub-1",
         status: "APPROVED",
@@ -208,7 +208,7 @@ describe("returning a subscription session to the plan", () => {
         appointmentId: "appt-1",
         occurrenceId: "occ-1",
         actorUserId: "u-expert",
-        consulteeProfileId: null,
+        learnerProfileId: null,
       }),
     ).rejects.toMatchObject({ name: "SessionReturnForbiddenError" });
   });
@@ -267,7 +267,7 @@ describe("the return route", () => {
     expect(second.status).toBe(200);
     expect(second.headers.get("Idempotent-Replay")).toBe("true");
     expect(await second.json()).toEqual(await first.json());
-    expect(tx.subscription.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.mentorship.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 

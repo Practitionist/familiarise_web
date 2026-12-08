@@ -19,7 +19,7 @@ import type {
   FundingSource,
   Organization,
   Membership,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   hasBackofficePermission,
@@ -136,14 +136,14 @@ export function isPrivileged(role: string | undefined | null): boolean {
 }
 
 async function requireRoleGate(
-  predicate: (role: UserRole | undefined) => boolean,
+  predicate: (role: PlatformRole | undefined) => boolean,
   message: string,
   { expectUser = false }: ApiAuthOptions = {},
   code?: string,
 ): Promise<ApiAuthResult> {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
-  if (!predicate(auth.session.user.role as UserRole | undefined)) {
+  if (!predicate(auth.session.user.role as PlatformRole | undefined)) {
     return { error: forbiddenResponse(message, code) };
   }
   const changed = expectUser && (await identityChanged(auth.session.user.id));
@@ -178,7 +178,7 @@ export function checkOwnership(
 
   const profileKeyMap = {
     consultant: "consultantProfileId",
-    consultee: "consulteeProfileId",
+    consultee: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;
@@ -221,7 +221,7 @@ async function hasOrgEventAccess(
 async function authorizeOneToOneEvent(
   userId: string,
   consultantProfileId: string | undefined,
-  consulteeProfileId: string | undefined,
+  learnerProfileId: string | undefined,
   eventType: "consultation" | "subscription",
   eventId: string,
 ): Promise<boolean> {
@@ -236,7 +236,7 @@ async function authorizeOneToOneEvent(
             },
           },
         })
-      : await prisma.subscription.findUnique({
+      : await prisma.mentorship.findUnique({
           where: { id: eventId },
           select: {
             requestedById: true,
@@ -252,7 +252,7 @@ async function authorizeOneToOneEvent(
   return (
     (Boolean(consultantProfileId) &&
       consultantProfileId === plan.consultantProfileId) ||
-    (Boolean(consulteeProfileId) && consulteeProfileId === row.requestedById) ||
+    (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
@@ -336,7 +336,7 @@ export async function authorizeEventAccess(
       ? await authorizeOneToOneEvent(
           session.user.id,
           session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.learnerProfileId,
           eventType,
           eventId,
         )
@@ -557,7 +557,7 @@ export async function requireOrgAccess(
       status: "ACTIVE",
       role: "OWNER",
       departmentLabel: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
@@ -603,7 +603,7 @@ async function findEventPlanOwner(
       return row?.consultationPlan ?? null;
     }
     case "subscription": {
-      const row = await prisma.subscription.findUnique({
+      const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: { subscriptionPlan: planSelect },
       });

@@ -49,8 +49,7 @@ jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -269,7 +268,7 @@ async function mintSubscription(held: boolean) {
     periodStart,
     { sessionsPerWeek: 1, totalSessions: 2 },
   );
-  await prisma.subscription.update({
+  await prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { status: "APPROVED" },
   });

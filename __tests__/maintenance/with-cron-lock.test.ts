@@ -4,12 +4,16 @@
 
 import {
   withCronLock,
+  CronLeaseLostError,
   CronLockHeldError,
   CronLockUnavailableError,
   LONG_JOB_TTL_MS,
   effectiveLeaseTtlMs,
   isPrismaConnectionOrPoolError,
 } from "../../lib/cron/with-cron-lock";
+import fs from "node:fs";
+import path from "node:path";
+import { FINANCIAL_JOB_NAMES } from "../../lib/cron/financial-jobs";
 import prisma from "../../lib/prisma";
 import redis from "../../lib/redis";
 import { currentRun, withRunContext } from "../../lib/cron/run-context";
@@ -19,6 +23,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     systemJobExecution: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -37,6 +42,7 @@ const delegate = (
   prisma as unknown as {
     systemJobExecution: {
       findFirst: jest.Mock;
+      findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
       updateMany: jest.Mock;
@@ -338,6 +344,84 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
   });
 });
 
+describe("lease loss", () => {
+  it("aborts the job's signal when renewal finds the lease taken over: a sweep at item 40 of 100 stops before item 41 and the run row says why", async () => {
+    jest.useFakeTimers();
+    try {
+      let takenOver = false;
+      delegate.updateMany.mockImplementation(
+        async (args: { where: { status: string } }) => ({
+          count: args.where.status === "RUNNING" && takenOver ? 0 : 1,
+        }),
+      );
+      delegate.findUnique.mockResolvedValue({
+        status: "FAILED",
+        result: {
+          outcome: "failed",
+          reason: "lease-expired",
+          environment: "production",
+          takenOverBy: "exec-2",
+        },
+      });
+      let releaseItem40: () => void = () => {};
+      const done: number[] = [];
+      let counters: { leaseLost: number } | undefined;
+      const running = withRunContext({ triggeredBy: "cron" }, async () => {
+        counters = currentRun()?.counters;
+        return withCronLock(
+          "reconcile-payment-status",
+          { failMode: "closed" },
+          async ({ signal }) => {
+            for (let item = 1; item <= 100; item++) {
+              if (signal.aborted) break;
+              if (item === 40) {
+                await new Promise<void>((resolve) => (releaseItem40 = resolve));
+              }
+              done.push(item);
+            }
+            return { success: true, processed: done.length };
+          },
+        );
+      });
+
+      await jest.advanceTimersByTimeAsync(0);
+      expect(done).toHaveLength(39);
+      takenOver = true;
+      await jest.advanceTimersByTimeAsync(30_000 + 1);
+      releaseItem40();
+
+      await expect(running).rejects.toBeInstanceOf(CronLeaseLostError);
+      expect(done).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+      expect(counters?.leaseLost).toBe(1);
+      expect(delegate.updateMany).toHaveBeenCalledWith({
+        where: { id: "exec-1", status: "FAILED" },
+        data: {
+          result: {
+            outcome: "failed",
+            reason: "lease-expired",
+            environment: "production",
+            takenOverBy: "exec-2",
+            aborted: "lease-lost",
+          },
+        },
+      });
+      expect(mockRedisSet).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("hands an unlocked fail-open run a signal that never aborts", async () => {
+    delegate.findFirst.mockRejectedValue(new Error("relation does not exist"));
+    const seen = await withCronLock(
+      "cleanup-auth-tokens",
+      { failMode: "open" },
+      async ({ signal }) => signal.aborted,
+    );
+    expect(seen).toBe(false);
+  });
+});
+
 describe("execution outcomes", () => {
   it.each([
     {
@@ -362,14 +446,48 @@ describe("execution outcomes", () => {
     },
   );
 
-  it("cannot finish or refresh freshness after another runner expired the lease", async () => {
-    delegate.updateMany.mockResolvedValue({ count: 0 });
-    await withCronLock("job", { failMode: "closed" }, async () => ({
-      success: true,
-    }));
-    expect(mockRedisSet).not.toHaveBeenCalled();
-    expect(delegate.update).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["returns", async () => ({ success: true })],
+    [
+      "throws",
+      async () => {
+        throw new Error("gateway timeout");
+      },
+    ],
+  ])(
+    "treats a finish that lands on no RUNNING row as a lost lease when the core %s",
+    async (_how, core) => {
+      delegate.updateMany.mockResolvedValue({ count: 0 });
+      delegate.findUnique.mockResolvedValue({
+        status: "FAILED",
+        result: { reason: "lease-expired", takenOverBy: "exec-2" },
+      });
+      let seen: AbortSignal | undefined;
+      let counters: { leaseLost: number } | undefined;
+      const run = withRunContext({ triggeredBy: "cron" }, () => {
+        counters = currentRun()?.counters;
+        return withCronLock("job", { failMode: "closed" }, ({ signal }) => {
+          seen = signal;
+          return core();
+        });
+      });
+      await expect(run).rejects.toBeInstanceOf(CronLeaseLostError);
+      expect(seen?.aborted).toBe(true);
+      expect(counters?.leaseLost).toBe(1);
+      expect(mockRedisSet).not.toHaveBeenCalled();
+      expect(delegate.update).not.toHaveBeenCalled();
+      expect(delegate.updateMany).toHaveBeenLastCalledWith({
+        where: { id: "exec-1", status: "FAILED" },
+        data: {
+          result: {
+            reason: "lease-expired",
+            takenOverBy: "exec-2",
+            aborted: "lease-lost",
+          },
+        },
+      });
+    },
+  );
 
   it("does not invoke a closed job when importing the lock delegate fails", async () => {
     jest.resetModules();
@@ -406,5 +524,65 @@ describe("isPrismaConnectionOrPoolError", () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+// Read as text: job modules connect to Prisma and Redis at import time.
+const ROOT = path.join(__dirname, "..", "..");
+const CORE_DIRS = ["lib", "jobs", "scripts"];
+
+/** Lock calls that do not read the lease, each with the reason. */
+const SINGLE_ITEM_LOCKS: Record<string, string> = {
+  "lib/maintenance-remediation.ts#maintenance-booking-remediation":
+    "one remediation item per run; its own CAS on completedAt fences it",
+};
+
+function sourceFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return /\.tsx?$/.test(entry.name) ? [full] : [];
+  });
+}
+
+interface LockCall {
+  site: string;
+  readsLease: boolean;
+}
+
+function lockCalls(): LockCall[] {
+  const re =
+    /withCronLock\(\s*["'`]([^"'`]+)["'`]\s*,\s*\{[^}]*\}\s*,\s*(async\s*)?(\(\{\s*signal\s*\}\)|\(lease\))?/g;
+  return CORE_DIRS.flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
+    .filter((file) => !file.endsWith("with-cron-lock.ts"))
+    .flatMap((file) => {
+      const rel = path.relative(ROOT, file);
+      const src = fs.readFileSync(file, "utf8");
+      return [...src.matchAll(re)].map((m) => ({
+        site: `${rel}#${m[1]}`,
+        readsLease: m[3] !== undefined,
+      }));
+    });
+}
+
+describe("money jobs read their lease", () => {
+  const calls = lockCalls().filter((call) =>
+    FINANCIAL_JOB_NAMES.has(call.site.split("#")[1]),
+  );
+
+  it("finds a lock for every money job", () => {
+    const locked = new Set(calls.map((call) => call.site.split("#")[1]));
+    expect(
+      [...FINANCIAL_JOB_NAMES].filter((name) => !locked.has(name)),
+    ).toEqual([]);
+  });
+
+  it("hands the lease to every money core but the listed single-item runs", () => {
+    const blind = calls
+      .filter((call) => !call.readsLease)
+      .map((call) => call.site);
+    expect([...new Set(blind)].sort()).toEqual(
+      Object.keys(SINGLE_ITEM_LOCKS).sort(),
+    );
   });
 });

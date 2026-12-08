@@ -27,7 +27,7 @@ model User {
   onlineStatus        Boolean  @default(false)
   timezone            String?
   onboardingCompleted Boolean? @default(false)
-  role                UserRole @default(CONSULTEE)
+  role                PlatformRole @default(CONSULTEE)
 
   // New fields for enhanced user profile
   dateOfBirth         DateTime?
@@ -60,7 +60,7 @@ model User {
   consultantProfile     ExpertProfile?
   consultantProfileId   String?              @unique
   learnerProfile        LearnerProfile?
-  consulteeProfileId    String?              @unique
+  learnerProfileId      String?              @unique @map("consulteeProfileId")
   staffProfile          StaffProfile?
   staffProfileId        String?              @unique
   adminProfile          AdminProfile?
@@ -74,7 +74,7 @@ model User {
   removedSeats                AppointmentParticipant[] @relation("AppointmentParticipantRemovedBy")
   bookingStatusActions        BookingStatusHistory[]   @relation("BookingStatusHistoryActor")
   consultationsCancelled      Consultation[]           @relation("ConsultationCancelledBy")
-  subscriptionsCancelled      Subscription[]           @relation("SubscriptionCancelledBy")
+  subscriptionsCancelled      Mentorship[]             @relation("SubscriptionCancelledBy")
   rescheduleRequestsResolved  RescheduleRequest[]      @relation("RescheduleResolver")
   rescheduleTimesProposed     RescheduleProposedTime[] @relation("ProposedTimeAuthor")
 
@@ -196,7 +196,7 @@ model User {
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
 
   @@index([consultantProfileId])
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
   @@index([adminProfileId])
   @@index([role])
   @@index([staffProfileId])
@@ -221,7 +221,7 @@ model OnboardingDraft {
   /// Role picked at step 0 (null until then). Mirrors User.role's enum but is
   /// informational only: User.role is written only when processOnboardingData
   /// completes onboarding.
-  role UserRole?
+  role PlatformRole?
 
   /// Zero-based index into the role's step registry.
   currentStep Int @default(0)
@@ -1292,7 +1292,7 @@ model Organization {
 
   // Plan catalog back-relations
   consultationPlans ConsultationPlan[]
-  subscriptionPlans SubscriptionPlan[]
+  subscriptionPlans MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
 
@@ -1414,7 +1414,7 @@ model Invitation {
   id             String           @id @default(cuid())
   organizationId String
   email          String
-  role           MemberRole
+  role           OrgRole
   status         InvitationStatus @default(PENDING)
   expiresAt      DateTime
   inviterId      String
@@ -1465,14 +1465,14 @@ model Membership {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   status MemberStatus @default(ACTIVE)
-  role   MemberRole
+  role   OrgRole
 
   // Simple org-internal scoping label (no materialized scopePath in v1).
   departmentLabel String?
 
   // Profile FKs (at most one set, depending on role + org capability).
-  consulteeProfileId String?
-  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  learnerProfileId   String?           @map("consulteeProfileId")
+  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
   consultantProfile   ExpertProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -1498,26 +1498,26 @@ model Membership {
   @@unique([userId, organizationId])
   @@index([organizationId, role, status])
   @@index([userId, status])
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
   @@index([consultantProfileId])
   @@index([departmentLabel])
   @@index([rateCardOverrideId])
 }
 
 /// Per-organization membership role. Every value here is intentionally
-/// disjoint from UserRole so a grep, log line, or audit entry never
+/// disjoint from PlatformRole so a grep, log line, or audit entry never
 /// has to disambiguate which namespace it belongs to.
 ///
 ///   MAINTAINER  — org admin (below owner). Was ADMIN; renamed to
-///                 avoid the collision with UserRole.ADMIN (platform
+///                 avoid the collision with PlatformRole.ADMIN (platform
 ///                 admin). GitHub/GitLab use the same term.
 ///   EXPERT      — delivers services on behalf of the org. Was
 ///                 CONSULTANT; renamed to avoid the collision with
-///                 UserRole.CONSULTANT (platform user type). Matches
+///                 PlatformRole.CONSULTANT (platform user type). Matches
 ///                 the industry term used by GLG / Catalant / Toptal.
 ///   LEARNER     — consumes services through the org. Explicit
 ///                 "receives sessions" semantics.
-enum MemberRole {
+enum OrgRole {
   OWNER
   MAINTAINER
   /// BILLING_ADMIN — Finance-team operator. Sits between MAINTAINER (80)
@@ -1531,6 +1531,8 @@ enum MemberRole {
   EXPERT
   LEARNER
   SUPPORT
+
+  @@map("MemberRole")
 }
 
 enum MemberStatus {
@@ -2876,7 +2878,7 @@ model OrganizationSSOSettings {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   enforceSSO             Boolean    @default(false)
-  defaultRoleForAutoJoin MemberRole @default(LEARNER)
+  defaultRoleForAutoJoin OrgRole @default(LEARNER)
 
   /// Optimistic-lock clock — same CAS contract as Organization.version.
   version Int @default(1)
@@ -3345,7 +3347,7 @@ model ExpertProfile {
   availabilityWindowsCustom AvailabilityWindowCustom[]
 
   consultationPlans ConsultationPlan[]
-  subscriptionPlans SubscriptionPlan[]
+  subscriptionPlans MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
   digitalProducts   DigitalProduct[]
@@ -3509,8 +3511,8 @@ model ExpertReview {
   consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
-  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consulteeProfileId String
+  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  learnerProfileId   String            @map("consulteeProfileId")
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
   // renders on their profile; this records which session prompted or last
@@ -3589,7 +3591,7 @@ model ExpertReview {
   //
   // #1549 — the unique is the sidecar `consultant_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
-  @@index([consultantProfileId, consulteeProfileId])
+  @@index([consultantProfileId, learnerProfileId])
   // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
   // decay weights cannot be expressed as a Prisma aggregate.
   @@index([consultantProfileId, deletedAt, ratingUnitId])
@@ -3599,7 +3601,7 @@ model ExpertReview {
   // whole review table. Also serves the FK join + rating>=4 social-proof reads.
   // (The @@unique above already prefixes consultantProfileId, so no separate
   // single-column index is needed for it.)
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
   @@map("ConsultantReview")
 }
 
@@ -3662,7 +3664,7 @@ model LearnerProfile {
   // Education and work experience are at User level (WorkExperience, Education models)
 
   consultationRequests Consultation[]
-  subscriptionRequests Subscription[]
+  subscriptionRequests Mentorship[]
   consultantReviews    ExpertReview[]
   trials               Trial[]
 
@@ -4139,7 +4141,7 @@ model Consultation {
   @@index([status, requestedAt])
 }
 
-model SubscriptionPlan {
+model MentorshipPlan {
   id               String   @id @default(cuid())
   title            String
   // See ConsultationPlan.subtitle.
@@ -4203,8 +4205,8 @@ model SubscriptionPlan {
   // #1527 Q4 — see ConsultationPlan.status.
   status OfferingPlanStatus @default(PUBLISHED)
 
-  subscriptions        Subscription[]
-  subscriptionContents SubscriptionContent[]
+  subscriptions        Mentorship[]
+  subscriptionContents MentorshipContent[]
   trials               Trial[]
   materials            PlanMaterial[]
   faqs                 PlanFaq[]
@@ -4215,6 +4217,7 @@ model SubscriptionPlan {
   @@index([organizationId])
   @@index([visibility, organizationId])
   @@index([consultantProfileId])
+  @@map("SubscriptionPlan")
 }
 
 // #1527 Q4 — the sale state of a 1:1 or subscription plan. Webinars and classes
@@ -4224,7 +4227,7 @@ enum OfferingPlanStatus {
   PUBLISHED
 }
 
-model Subscription {
+model Mentorship {
   id                       String    @id @default(cuid())
   schedulingPeriodStartsAt DateTime  @db.Timestamptz
   /// First-cycle end at purchase (exclusive); informational. Never read for
@@ -4260,7 +4263,7 @@ model Subscription {
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz
 
-  subscriptionPlan   SubscriptionPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionPlanId String
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
@@ -4293,9 +4296,9 @@ model Subscription {
   appointment               Appointment?
   convertedFromTrial        Trial?
   // #1743 — nullable-unique continuity link for same-plan re-purchase renewals.
-  renewedFromSubscriptionId String?       @unique
-  renewedFrom               Subscription? @relation("SubscriptionRenewal", fields: [renewedFromSubscriptionId], references: [id], onDelete: SetNull)
-  renewal                   Subscription? @relation("SubscriptionRenewal")
+  renewedFromSubscriptionId String?      @unique
+  renewedFrom               Mentorship?  @relation("SubscriptionRenewal", fields: [renewedFromSubscriptionId], references: [id], onDelete: SetNull)
+  renewal                   Mentorship?  @relation("SubscriptionRenewal")
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
@@ -4315,15 +4318,16 @@ model Subscription {
   @@index([status, requestedAt])
   // Plan-end settlement keyset filters on status and walks planEndsAt.
   @@index([status, planEndsAt])
+  @@map("Subscription")
 }
 
 /// One weekly slot of a 1:1 plan's Regular time (weekday + local start in
 /// `timezone`). An edit closes the live rows (validUntil) and inserts new ones.
 /// CHECK ranges and the one-live-slot partial unique live in prisma/sql.
 model RegularTime {
-  id                String       @id @default(cuid())
+  id                String     @id @default(cuid())
   subscriptionId    String
-  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscription      Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   /// ISO weekday 1..7 in `timezone`.
   weekday           Int
   /// Minutes after local midnight, 0..1439.
@@ -4331,11 +4335,11 @@ model RegularTime {
   /// The subscription's schedulingTimezone when the row was set.
   timezone          String
   /// First plan-week start this row applies to.
-  validFrom         DateTime     @db.Timestamptz
+  validFrom         DateTime   @db.Timestamptz
   /// Set when a newer Regular time supersedes this row.
-  validUntil        DateTime?    @db.Timestamptz
+  validUntil        DateTime?  @db.Timestamptz
   createdByUserId   String
-  createdAt         DateTime     @default(now()) @db.Timestamptz
+  createdAt         DateTime   @default(now()) @db.Timestamptz
 
   @@index([subscriptionId, validUntil])
 }
@@ -4353,7 +4357,7 @@ enum PlanEndChoiceStatus {
 model PlanEndChoice {
   id                 String              @id @default(cuid())
   subscriptionId     String              @unique
-  subscription       Subscription        @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  subscription       Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   status             PlanEndChoiceStatus @default(OFFERED)
   unusedAtOffer      Int
   /// Null = refund only.
@@ -4387,13 +4391,13 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id])
-  consulteeProfileId String
+  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
+  learnerProfileId   String            @map("consulteeProfileId")
 
   consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
 
-  subscriptionPlan   SubscriptionPlan @relation(fields: [subscriptionPlanId], references: [id])
+  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
   subscriptionPlanId String
 
   /// Trial price (paise) the buyer agreed to at request; plan edits never move
@@ -4413,8 +4417,8 @@ model Trial {
   paymentId String?  @unique
 
   // Outcome tracking
-  convertedToSubscription   Subscription? @relation(fields: [convertedToSubscriptionId], references: [id])
-  convertedToSubscriptionId String?       @unique
+  convertedToSubscription   Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
+  convertedToSubscriptionId String?     @unique
 
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
   // is a LEARNER of an active org, so analytics can answer "how many
@@ -4446,7 +4450,7 @@ model Trial {
 
   // A pair keeps every trial; at most one blocks a new request, enforced by
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
-  @@index([consulteeProfileId, consultantProfileId])
+  @@index([learnerProfileId, consultantProfileId])
   @@index([consultantProfileId])
   @@index([subscriptionPlanId])
   @@index([organizationId])
@@ -4758,7 +4762,7 @@ model ClassContent {
 
 // Session-by-session curriculum for subscriptions (similar to ClassContent)
 
-model SubscriptionContent {
+model MentorshipContent {
   id            String   @id @default(cuid())
   title         String
   description   String   @db.Text
@@ -4770,7 +4774,7 @@ model SubscriptionContent {
   sectionLabel  String?
   outcomes      String[] @default([])
 
-  subscriptionPlan   SubscriptionPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
+  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
   subscriptionPlanId String
 
   createdAt DateTime @default(now())
@@ -4778,6 +4782,7 @@ model SubscriptionContent {
 
   @@index([subscriptionPlanId])
   @@index([subscriptionPlanId, order])
+  @@map("SubscriptionContent")
 }
 
 enum ClassStatus {
@@ -4795,7 +4800,7 @@ model Topic {
   webinarPlans      WebinarPlan[]      @relation("TopicToWebinarPlan")
   classPlans        ClassPlan[]        @relation("TopicToClassPlan")
   consultationPlans ConsultationPlan[] @relation("TopicToConsultationPlan")
-  subscriptionPlans SubscriptionPlan[] @relation("TopicToSubscriptionPlan")
+  subscriptionPlans MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4949,8 +4954,8 @@ model Appointment {
 
   // #1554 — one Appointment per purchase: a subscription or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
-  subscription   Subscription? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionId String?       @unique
+  subscription   Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  subscriptionId String?     @unique
 
   webinar   Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarId String?  @unique
@@ -5537,7 +5542,7 @@ model PlanMaterial {
 
   // Relations
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -5590,7 +5595,7 @@ model PlanFaq {
   classPlanId        String?
 
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -7858,12 +7863,14 @@ enum PlanEmailSupport {
   DEDICATED
 }
 
-enum UserRole {
+enum PlatformRole {
   CONSULTANT
   CONSULTEE
   ADMIN
   STAFF
   ORG_WORKSPACE // Enterprise org operator — manages orgs, no booking/consulting
+
+  @@map("UserRole")
 }
 
 enum DayOfWeek {

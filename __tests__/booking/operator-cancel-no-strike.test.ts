@@ -67,7 +67,7 @@ it("an operator who is also the buyer cancels as the buyer: no strike, buyer tie
   const actor = await resolveCancelActor(appointment, {
     id: "u-buyer",
     role: "CONSULTEE",
-    consulteeProfileId: "cee-buyer",
+    learnerProfileId: "cee-buyer",
   });
   expect(actor.isConsultantInitiated).toBe(false);
   expect(actor.isExpertSideCancel).toBe(false);

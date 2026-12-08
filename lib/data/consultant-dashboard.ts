@@ -417,7 +417,7 @@ export async function getConsultantDashboard(
       user: {
         select: {
           timezone: true,
-          consulteeProfileId: true,
+          learnerProfileId: true,
           ...FIRST_RUN_USER_SELECT,
         },
       },
@@ -518,7 +518,7 @@ export async function getConsultantDashboard(
   const homeAppointmentIds = [
     ...new Set(soonestSlots.map((s) => s.appointmentId)),
   ].slice(0, HOME_APPOINTMENTS_TAKE);
-  const learnerId = profile?.user.consulteeProfileId ?? null;
+  const learnerId = profile?.user.learnerProfileId ?? null;
   const clientBookings = clientRows.map((row) => ({
     occurrenceId: row.id,
     appointmentId: row.appointmentId,
