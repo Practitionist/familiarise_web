@@ -151,3 +151,63 @@ it("two concurrent initiations with one key leave one order on the row", async (
     expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
   }
 }, 30_000);
+
+/** A placeholder whose claimant stamped no order, claimed `ageMs` ago. */
+async function seedClaimedPlaceholder(ageMs: number) {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  await prisma.walletTopUp.create({
+    data: {
+      billingAccountId,
+      clientIdempotencyKey,
+      amountPaise: 150_000,
+      orderMintClaimId: randomUUID(),
+      orderMintClaimedAt: new Date(Date.now() - ageMs),
+    },
+  });
+  return { orgId, billingAccountId, clientIdempotencyKey };
+}
+
+it("a retry does not take over a claim younger than two minutes", async () => {
+  const { orgId, billingAccountId, clientIdempotencyKey } =
+    await seedClaimedPlaceholder(10_000);
+
+  const replay = await post(orgId, {
+    amountPaise: 150_000,
+    clientIdempotencyKey,
+  });
+
+  expect(replay).toMatchObject({
+    status: 409,
+    body: { code: "TOPUP_IN_PROGRESS" },
+  });
+  expect(mockCreateOrder).not.toHaveBeenCalled();
+  const row = await prisma.walletTopUp.findFirstOrThrow({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(row.gatewayOrderId).toBeNull();
+}, 30_000);
+
+it("exactly one of two concurrent retries takes over a stale claim", async () => {
+  const { orgId, billingAccountId, clientIdempotencyKey } =
+    await seedClaimedPlaceholder(3 * 60_000);
+
+  const answers = await Promise.all([
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+  ]);
+
+  expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+  const served = answers.filter((a) => a.status < 300);
+  expect(served).toHaveLength(1);
+  expect(answers.find((a) => a.status >= 300)).toMatchObject({
+    status: 409,
+    body: { code: "TOPUP_IN_PROGRESS" },
+  });
+  const row = await prisma.walletTopUp.findFirstOrThrow({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(row.gatewayOrderId).toBe(served[0].body.razorpayOrderId);
+}, 30_000);

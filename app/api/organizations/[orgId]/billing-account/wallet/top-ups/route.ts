@@ -48,6 +48,9 @@ const TopUpBodySchema = z.object({
   clientIdempotencyKey: z.string().uuid().optional(),
 });
 
+/** A mint claim older than this with no gateway order belongs to a dead request. */
+const MINT_CLAIM_STALE_MS = 2 * 60 * 1000;
+
 const TOP_UP_REUSE_SELECT = {
   id: true,
   clientIdempotencyKey: true,
@@ -118,7 +121,7 @@ export async function GET(
     prisma.walletTopUp.findMany({
       where,
       // The mint claim is a server-side nonce, never a reader's business.
-      omit: { orderMintClaimId: true },
+      omit: { orderMintClaimId: true, orderMintClaimedAt: true },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * perPage,
       take: perPage,
@@ -306,17 +309,24 @@ export async function POST(
     }
   }
 
-  // A retry takes over the claim it last read, so a claimant that died before
-  // stamping its order never strands the key.
+  // A released claim is free; a held one may be taken over only once it is
+  // stale, so a live mint is never raced. The compare and swap on the claim id
+  // lets exactly one of several retries win.
   if (reusedPendingPlaceholder) {
+    const claimedAt = new Date();
     const claimed = await prisma.walletTopUp.updateMany({
       where: {
         id: reusedPlaceholderId,
         status: "PENDING",
         gatewayOrderId: null,
         orderMintClaimId: reusedClaimId,
+        ...(reusedClaimId !== null && {
+          orderMintClaimedAt: {
+            lt: new Date(claimedAt.getTime() - MINT_CLAIM_STALE_MS),
+          },
+        }),
       },
-      data: { orderMintClaimId: claimId },
+      data: { orderMintClaimId: claimId, orderMintClaimedAt: claimedAt },
     });
     if (claimed.count !== 1) {
       return NextResponse.json(
@@ -364,7 +374,7 @@ export async function POST(
     const release = reusedPendingPlaceholder
       ? prisma.walletTopUp.updateMany({
           where: held,
-          data: { orderMintClaimId: null },
+          data: { orderMintClaimId: null, orderMintClaimedAt: null },
         })
       : prisma.walletTopUp.deleteMany({ where: held });
     await release.catch((cleanupErr: unknown) =>

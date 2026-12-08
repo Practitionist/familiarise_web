@@ -354,6 +354,7 @@ export async function initiateTopUp(
       amountPaise: params.amountPaise,
       clientIdempotencyKey: params.clientIdempotencyKey,
       orderMintClaimId: params.orderMintClaimId,
+      orderMintClaimedAt: new Date(),
       status: "PENDING",
       notes: params.notes ?? "Top-up initiated; awaiting webhook",
     },

@@ -1835,8 +1835,10 @@ model WalletTopUp {
   gatewayOrderId       String?           @unique
   /// The gateway payment, set on capture.
   gatewayPaymentId     String?           @unique
-  /// The request that holds the right to mint the order; a retry compares and swaps it.
+  /// The request that holds the right to mint the order; a retry may take it over
+  /// only once it is older than two minutes with no order (compare and swap on the id).
   orderMintClaimId     String?
+  orderMintClaimedAt   DateTime?         @db.Timestamptz(3)
   amountPaise          BigInt
   // #781 §A — money rows carry their currency explicitly; INR-only until #783.
   currency             Currency          @default(INR)
