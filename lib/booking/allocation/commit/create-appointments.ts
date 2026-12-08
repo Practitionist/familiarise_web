@@ -275,7 +275,7 @@ export async function createAppointments(
     throw error;
   }
 
-  // Issue #710: per-allocation cap debit for MENTORSHIP.
+  // Per-allocation cap debit for MENTORSHIP.
   //
   // CONSULTATION/WEBINAR debit at checkout (1 engagement, slots known
   // synchronously). CLASS debits at enrolment (N engagements, all

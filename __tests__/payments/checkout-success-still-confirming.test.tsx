@@ -128,8 +128,8 @@ describe("checkout-success terminal states", () => {
     },
   );
 
-  // #1586 P1-J08 — the MENTORSHIP card headlined "Activated!" over a
-  // request the consultant had not approved.
+  // The MENTORSHIP card must not headline "Activated!" over a request the
+  // consultant had not approved.
   it("never says Activated for a REQUESTED subscription", async () => {
     global.fetch = jest.fn().mockResolvedValue(
       verifyAnswer(200, {
