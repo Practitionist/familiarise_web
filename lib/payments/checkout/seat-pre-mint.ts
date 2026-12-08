@@ -22,6 +22,7 @@ export type GatewayOrder = { id: string; client_secret: string | null };
 /** The placeholder intent a seat's PENDING row carries until its order exists. */
 export function newSeatPreMintIntent(): GatewayOrder {
   return {
+    // Random v4, not newId(): a unique placeholder for the gateway reference.
     id: `${PRE_MINT_INTENT_PREFIX}${randomUUID()}`,
     client_secret: null,
   };

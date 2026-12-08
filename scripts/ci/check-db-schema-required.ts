@@ -42,6 +42,7 @@ import path from "node:path";
 import { Client } from "pg";
 
 import { planStatements } from "../db/preflight-push";
+import { gitBin } from "./git-bin";
 
 const ROOT = path.join(__dirname, "..", "..");
 const SCHEMA = path.join(ROOT, "prisma", "schema.prisma");
@@ -214,31 +215,6 @@ export function describeObject(o: RequiredObject): string {
   if (o.kind === "column") return `${o.owner}.${o.name}`;
   if (o.kind === "enumValue") return `${o.owner}.${o.name} (enum value)`;
   return o.name;
-}
-
-/**
- * `git`, resolved to a fixed location.
- *
- * A bare command name is resolved through PATH, and PATH is not a list of
- * fixed, unwriteable directories — on a machine that can write to any PATH
- * entry, "git" may not be git. The Prisma binary below is already an absolute
- * path for the same reason.
- */
-const GIT_CANDIDATES = [
-  "/usr/bin/git",
-  "/opt/homebrew/bin/git",
-  "/usr/local/bin/git",
-  "/bin/git",
-];
-
-function gitBin(): string {
-  const found = GIT_CANDIDATES.find((p) => fs.existsSync(p));
-  if (!found) {
-    throw new Error(
-      `git was not found in any fixed location (${GIT_CANDIDATES.join(", ")})`,
-    );
-  }
-  return found;
 }
 
 /**

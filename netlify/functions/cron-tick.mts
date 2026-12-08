@@ -867,6 +867,7 @@ export default async function cronTick(
   while (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
   const scheduled = scheduledTargets(slot);
   // One id per invocation: only the attempt that claimed the slot writes its finish report.
+  // Random v4, not newId(): a claim token only this invocation can present.
   const attempt = randomUUID();
   const claim = await claimTickSlot(baseUrl, secret, tickId, slot, scheduled, {
     attempt,

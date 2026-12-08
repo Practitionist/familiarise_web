@@ -99,9 +99,11 @@ export function RefundDoorDialog({
   const inputs = `${door}|${id}|${full ? "full" : value}`;
   const [keyed, setKeyed] = useState(() => ({
     inputs,
+    // Random v4, not newId(): an idempotency key.
     key: globalThis.crypto.randomUUID(),
   }));
   if (keyed.inputs !== inputs) {
+    // Random v4, not newId(): an idempotency key.
     setKeyed({ inputs, key: globalThis.crypto.randomUUID() });
   }
   const idempotencyKey = keyed.key;

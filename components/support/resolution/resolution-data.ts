@@ -270,6 +270,7 @@ export function useCaseAction(caseId: string) {
       if (!expectedUpdatedAt)
         throw new Error("Refresh the case before continuing.");
       const key = JSON.stringify(payload);
+      // Random v4, not newId(): an idempotency key.
       const clientActionId = actionIds.current.get(key) ?? crypto.randomUUID();
       actionIds.current.set(key, clientActionId);
       const response = await fetchWithReauth(

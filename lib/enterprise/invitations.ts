@@ -142,6 +142,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
       })
     : await tx.invitation.create({
         data: {
+          // Random v4, not newId(): the invitation id is the accept link's bearer token.
           id: crypto.randomUUID(),
           organizationId: orgId,
           email,

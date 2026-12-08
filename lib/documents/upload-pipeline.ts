@@ -1,6 +1,5 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/nextjs";
 import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
@@ -27,6 +26,7 @@ import {
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
 import { getDocumentViewerUrl } from "./urls";
+import { newId } from "@/lib/ids/new-id";
 
 /**
  * Presign-then-commit for session documents. The browser PUTs bytes to
@@ -179,7 +179,7 @@ export function documentRowData(args: {
   rootDocumentId: string | null;
   versionNo: number;
 }) {
-  const id = randomUUID();
+  const id = newId();
   const byExpert = args.party.role === "expert";
   return {
     id,

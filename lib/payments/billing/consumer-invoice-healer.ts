@@ -63,6 +63,7 @@ export async function healConsumerInvoices(opts: {
     async ({ signal }) => {
       const now = opts.now ?? new Date();
       const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
+      // Random v4, not newId(): a random starting point in the id space, never stored.
       const ids = await readCohort(now, opts.limit, opts.pivot ?? randomUUID());
       const failures = createRunFailureReporter("payments");
       const result: HealConsumerInvoicesResult = {

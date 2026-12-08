@@ -5,6 +5,7 @@ import { performance as nodePerformance } from "node:perf_hooks";
 
 // A fresh id per module evaluation — the only instance identity the platform
 // exposes, since the function log carries no Init Duration line (#1124).
+// Random v4, not newId(): a log tag in a probe that imports Node built-ins only.
 const instanceId = randomUUID();
 
 const IDLE_ITERATIONS = 8;
