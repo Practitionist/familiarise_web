@@ -53,7 +53,7 @@ export async function readExpertDemand(
           where: {
             deletedAt: null,
             status: { in: ["PENDING", "APPROVED"] },
-            mentorshipPlan: { consultantProfileId: profile.id },
+            mentorshipPlan: { expertProfileId: profile.id },
             appointment: {
               payment: { some: { paymentStatus: "SUCCEEDED" } },
               occurrences: {
@@ -84,7 +84,7 @@ export async function readExpertDemand(
       () =>
         prisma.windowBackupInterest.findMany({
           where: {
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
             status: "WAITING",
             windowStart: { gt: now },
           },

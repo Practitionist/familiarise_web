@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
   const type = searchParams.get("type")?.toUpperCase();
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   const userId = searchParams.get("userId");
 
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   if (!isPrivileged(session.user.role)) {
     const hasOwnFilter =
       (consultantProfileId &&
-        consultantProfileId === session.user.consultantProfileId) ||
+        consultantProfileId === session.user.expertProfileId) ||
       (learnerProfileId &&
         learnerProfileId === session.user.learnerProfileId) ||
       (userId && userId === session.user.id);
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       hasOwnFilter ||
       (await canReadEventSlots({
         userId: session.user.id,
-        filter: { consultantProfileId, learnerProfileId },
+        filter: { expertProfileId: consultantProfileId, learnerProfileId },
         eventIds: {
           webinarId,
           classId,
@@ -172,7 +172,7 @@ export async function GET(request: NextRequest) {
 
     const { rows, nextCursor } = await readConsultantAppointmentsPage({
       type: type as AppointmentsType | undefined,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       learnerProfileId,
       userId,
       statuses: {

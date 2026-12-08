@@ -412,7 +412,7 @@ async function staleForRail(
       direction: true,
       amountPaise: true,
       createdAt: true,
-      account: { select: { consultantProfileId: true, organizationId: true } },
+      account: { select: { expertProfileId: true, organizationId: true } },
       transaction: { select: { idempotencyKey: true, payoutId: true } },
     },
   });
@@ -420,7 +420,7 @@ async function staleForRail(
   for (const e of entries) {
     const payeeId =
       rail === "CONSULTANT"
-        ? e.account.consultantProfileId
+        ? e.account.expertProfileId
         : e.account.organizationId;
     if (!payeeId) continue;
     const list = byPayee.get(payeeId) ?? [];

@@ -31,7 +31,7 @@ export interface AllocationRequest {
   title: string;
   status: AppointmentStatus;
   /** Owner of the plan — the page's ownership check. */
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The buyer, so the grid greys out times they are already booked at. */
   consulteeUserId?: string;
   consulteeName?: string;
@@ -98,7 +98,7 @@ export async function readAllocationRequest(
     if (
       request &&
       consultantProfileId &&
-      request.consultantProfileId !== consultantProfileId
+      request.expertProfileId !== consultantProfileId
     ) {
       return null;
     }
@@ -136,7 +136,7 @@ async function readAllocationRequestOrThrow(
         mentorshipPlan: {
           select: {
             title: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             sessionsPerWeek: true,
             sessionDurationInHours: true,
             durationInMonths: true,
@@ -166,7 +166,7 @@ async function readAllocationRequestOrThrow(
       settled: true,
       title: plan.title,
       status: subscription.status,
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       consulteeUserId: subscription.requestedBy?.userId,
       consulteeName: subscription.requestedBy?.user?.name,
       sessionDurationInHours: soldSessionMinutes(subscription) / 60,
@@ -201,7 +201,7 @@ async function readAllocationRequestOrThrow(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           durationInHours: true,
         },
       },
@@ -222,7 +222,7 @@ async function readAllocationRequestOrThrow(
     settled,
     title: plan.title,
     status: consultation.status,
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     consulteeUserId: consultation.requestedBy?.userId,
     consulteeName: consultation.requestedBy?.user?.name,
     durationInHours:

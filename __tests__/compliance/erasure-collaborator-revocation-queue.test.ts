@@ -118,7 +118,7 @@ const tx = {
     updateManyAndReturn: jest.fn(async () => [
       {
         id: "c-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         webinarPlanId: "wp-1",
         classPlanId: null,
         status: "REMOVED",

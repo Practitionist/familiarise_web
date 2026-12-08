@@ -348,7 +348,7 @@ export async function hostedBookingsForUser(
   if (!profile) return null;
   const acceptedCoHost = {
     collaborators: {
-      some: { consultantProfileId: profile.id, status: "ACCEPTED" as const },
+      some: { expertProfileId: profile.id, status: "ACCEPTED" as const },
     },
   };
   const [open, sessionsUnderWay] = await Promise.all([
@@ -365,7 +365,7 @@ export async function hostedBookingsForUser(
             startsAt: { lt: now },
             appointment: {
               deletedAt: null,
-              webinar: { webinarPlan: { consultantProfileId: profile.id } },
+              webinar: { webinarPlan: { expertProfileId: profile.id } },
             },
           },
           {

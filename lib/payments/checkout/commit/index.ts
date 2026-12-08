@@ -126,7 +126,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         let engagementsForCap: number | null = null;
         let classEngagementIds: string[] = [];
         let bookedPlan: {
-          consultantProfileId?: string | null;
+          expertProfileId?: string | null;
           organizationId?: string | null;
         } | null = null;
         let priorSeat: PriorSeatPayment | null = null;

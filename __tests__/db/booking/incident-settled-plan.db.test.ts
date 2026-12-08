@@ -185,7 +185,7 @@ describe("an incident after the plan was settled", () => {
         title: `Database tier class ${randomUUID().slice(0, 8)}`,
         pricePaise: BigInt(10_000),
         totalSessions: 10,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const cls = await prisma.class.create({
@@ -200,7 +200,7 @@ describe("an incident after the plan was settled", () => {
         ordinal: 1,
         ...window,
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
       },
     });

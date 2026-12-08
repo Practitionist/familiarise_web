@@ -40,7 +40,7 @@ interface ProgramBreakdownRow {
 }
 
 interface FeedbackConsultantRow {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string | null;
   average: number | null;
   responses: number | null;
@@ -573,7 +573,7 @@ export function AnalyticsPageClient({ orgId }: { orgId: string }) {
                   <ResponsiveTable<FeedbackConsultantRow>
                     columns={feedbackConsultantColumns}
                     rows={quality.byConsultant}
-                    getRowId={(r) => r.consultantProfileId}
+                    getRowId={(r) => r.expertProfileId}
                   />
                 )}
               </div>

@@ -13,7 +13,7 @@ export type PlanRef = { planType: PlanType; planId: string };
 /** One collaborator on a plan's team, as money and access code read them. */
 export type TeamMember = {
   collaboratorId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   role: CollaboratorRole;
   tier: CollaboratorTier;
@@ -22,7 +22,7 @@ export type TeamMember = {
 
 const TEAM_MEMBER_SELECT = {
   id: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   role: true,
   tier: true,
   revenueShareBps: true,
@@ -35,7 +35,7 @@ type TeamMemberRow = Prisma.CollaboratorGetPayload<{
 
 const toTeamMember = (row: TeamMemberRow): TeamMember => ({
   collaboratorId: row.id,
-  consultantProfileId: row.consultantProfileId,
+  expertProfileId: row.expertProfileId,
   userId: row.expertProfile.userId,
   role: row.role,
   tier: row.tier,

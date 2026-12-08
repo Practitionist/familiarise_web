@@ -119,7 +119,7 @@ const session = (id: string, day: number) => ({
   id,
   startsAt: at(day),
   endsAt: new Date(at(day).getTime() + 3_600_000),
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
 });
 
 function frozenTx(world: {

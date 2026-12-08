@@ -270,7 +270,7 @@ describe("consultee · COMPLETED subscription", () => {
     currentReviewable = [
       {
         appointmentId: "appt-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
@@ -404,7 +404,7 @@ function hostedWebinarDetail(): TAppointmentDetail {
           title: "Expert Workshop Webinar",
           pricePaise: 0,
           priceCurrency: "INR",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           expertProfile: {
             id: "cp-1",
             userId: "u-ethan",

@@ -38,7 +38,7 @@ export async function writeCheckoutPayment(
   carried: {
     createdAppointment: { id: string } | null | undefined;
     bookedPlan: {
-      consultantProfileId?: string | null;
+      expertProfileId?: string | null;
       organizationId?: string | null;
     } | null;
     skipPayment: boolean;
@@ -86,13 +86,13 @@ export async function writeCheckoutPayment(
   if (ENABLE_HOST_ORGS) {
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
     if (
-      bookedPlan?.consultantProfileId &&
+      bookedPlan?.expertProfileId &&
       typeof tx.membership?.findFirst === "function"
     ) {
       const ownerMembership = planOwnerOrgId
         ? await tx.membership.findFirst({
             where: {
-              consultantProfileId: bookedPlan.consultantProfileId,
+              expertProfileId: bookedPlan.expertProfileId,
               role: "EXPERT",
               status: "ACTIVE",
               organizationId: planOwnerOrgId,
@@ -105,7 +105,7 @@ export async function writeCheckoutPayment(
         ownerMembership ??
         (await tx.membership.findFirst({
           where: {
-            consultantProfileId: bookedPlan.consultantProfileId,
+            expertProfileId: bookedPlan.expertProfileId,
             role: "EXPERT",
             status: "ACTIVE",
             organization: { canHost: true, status: "ACTIVE" },

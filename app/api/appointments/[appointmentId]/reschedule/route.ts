@@ -381,7 +381,7 @@ async function requestReschedule(
                 select: {
                   id: true,
                   status: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   learnerProfileId: true,
                 },
               },
@@ -392,7 +392,7 @@ async function requestReschedule(
             throw new AppointmentNotFoundError("appointment", appointmentId);
           }
 
-          const consultantProfileId = session.user.consultantProfileId;
+          const consultantProfileId = session.user.expertProfileId;
           const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
@@ -400,7 +400,7 @@ async function requestReschedule(
 
           if (appointment.consultation) {
             const consultationConsultantId =
-              appointment.consultation.consultationPlan?.consultantProfileId;
+              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === consultationConsultantId) ||
@@ -412,7 +412,7 @@ async function requestReschedule(
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.mentorship) {
             const subscriptionConsultantId =
-              appointment.mentorship.mentorshipPlan?.consultantProfileId;
+              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === subscriptionConsultantId) ||
@@ -424,14 +424,14 @@ async function requestReschedule(
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.webinar) {
             const webinarConsultantId =
-              appointment.webinar.webinarPlan?.consultantProfileId;
+              appointment.webinar.webinarPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === webinarConsultantId) ||
               isHostOrgOperator;
           } else if (appointment.class) {
             const classConsultantId =
-              appointment.class.classPlan?.consultantProfileId;
+              appointment.class.classPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === classConsultantId) ||
@@ -441,7 +441,7 @@ async function requestReschedule(
             // answer the move or cancel the trial.
             const isConsultant =
               Boolean(consultantProfileId) &&
-              consultantProfileId === appointment.trial.consultantProfileId;
+              consultantProfileId === appointment.trial.expertProfileId;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;

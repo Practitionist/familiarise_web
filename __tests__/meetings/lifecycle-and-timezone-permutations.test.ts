@@ -122,7 +122,7 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
     occurrence: {
       id: "occ-perm-1",
       appointmentId: "appt-perm-1",
-      consultantProfileId: "cprof-host-1",
+      expertProfileId: "cprof-host-1",
       startsAt: new Date(now - 20 * MINUTE),
       endsAt: new Date(now + 40 * MINUTE),
       isTentative: false,
@@ -139,7 +139,7 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
           classPlan: {
             id: "cplan-1",
             title: "Distributed Systems Masterclass",
-            consultantProfileId: "cprof-host-1",
+            expertProfileId: "cprof-host-1",
           },
         },
         trial: null,
@@ -160,7 +160,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     mockOccurrenceUpdateMany.mockResolvedValue({ count: 1 });
     mockUserFindUnique.mockResolvedValue({
       role: "CONSULTANT",
-      consultantProfileId: "cprof-host-1",
+      expertProfileId: "cprof-host-1",
     });
     mockEnd.mockResolvedValue({});
   });
@@ -400,7 +400,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
         role: "LEARNER",
-        consultantProfileId: null,
+        expertProfileId: null,
       });
       mockParticipantFindFirst.mockResolvedValue({ id: "part-9" });
       mockMeetingFindUnique.mockResolvedValue(
@@ -428,7 +428,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           occurrence: {
             id: "occ-perm-1",
             appointmentId: "appt-perm-1",
-            consultantProfileId: "cprof-host-1",
+            expertProfileId: "cprof-host-1",
             startsAt: new Date(Date.now() - 120 * MINUTE),
             endsAt: new Date(Date.now() - 45 * MINUTE),
             isTentative: false,

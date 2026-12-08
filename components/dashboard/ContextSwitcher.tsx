@@ -237,10 +237,10 @@ export function ContextSwitcher({
         ? canAddConsultantIdentity({
             role: user.role,
             onboardingCompleted: user.onboardingCompleted,
-            consultantProfileId: user.consultantProfileId,
+            expertProfileId: user.expertProfileId,
           })
         : false,
-      consultantProfileId: user?.consultantProfileId,
+      expertProfileId: user?.expertProfileId,
       learnerProfileId: user?.learnerProfileId,
       orgWorkspaceProfileId: user?.orgWorkspaceProfileId,
       staffProfileId: user?.staffProfileId,

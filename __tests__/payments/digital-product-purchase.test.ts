@@ -162,7 +162,7 @@ function purchase(
     attributionSource,
     product: {
       id: "dp-1",
-      consultantProfileId: "cp-1" as string | null,
+      expertProfileId: "cp-1" as string | null,
       organizationId: null as string | null,
       visibility: "PUBLIC",
       status: "PUBLISHED",
@@ -181,7 +181,7 @@ beforeEach(() => {
   mockTx.digitalProductPurchase.findFirst.mockResolvedValue(null);
   mockTx.digitalProduct.findFirst.mockResolvedValue({
     id: "dp-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     organizationId: null,
   });
   mockTx.organization.updateMany.mockResolvedValue({ count: 1 });
@@ -316,7 +316,7 @@ it("settles under the product row lock and refunds when the last file was remove
 
 it("refunds a capture on a product with no owner and never grants it", async () => {
   const ownerless = purchase("PENDING");
-  ownerless.product = { ...ownerless.product, consultantProfileId: null };
+  ownerless.product = { ...ownerless.product, expertProfileId: null };
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(ownerless);
   await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
   expect(mockTx.digitalProductPurchase.updateMany).not.toHaveBeenCalled();
@@ -336,12 +336,12 @@ function orgPurchase() {
   const row = purchase("PENDING");
   row.product = {
     ...row.product,
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_a",
   };
   mockTx.digitalProduct.findFirst.mockResolvedValue({
     id: "dp-1",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_a",
   });
   return row;
@@ -570,7 +570,7 @@ describe("the fee source on a settled sale", () => {
   const relationship = (source: string, firstPaymentId: string) => ({
     data: [
       {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         buyerUserId: "u-1",
         source,
         firstPaymentId,

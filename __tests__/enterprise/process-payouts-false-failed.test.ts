@@ -103,7 +103,7 @@ const ce = (
 
 const APPROVED = {
   id: "po_1",
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   amount: 500000, // ₹5,000 — below the ₹50K FY threshold ⇒ zero TDS, gateway gets the full amount
   currency: "INR",
   provider: "RAZORPAY",

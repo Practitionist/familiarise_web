@@ -1157,7 +1157,7 @@ async function settleMenteesHelped(
       failures.add(
         "auto-complete-appointments.mentees-helped",
         error,
-        { consultantProfileId: profile.id },
+        { expertProfileId: profile.id },
         { level: "warning" },
       );
     }

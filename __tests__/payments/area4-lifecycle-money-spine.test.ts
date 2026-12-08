@@ -212,7 +212,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           // One payee waiting, then none once stamped.
           findMany: jest
             .fn()
-            .mockResolvedValueOnce([{ consultantProfileId: "cp" }])
+            .mockResolvedValueOnce([{ expertProfileId: "cp" }])
             .mockResolvedValueOnce([]),
           findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
           aggregate: jest.fn().mockResolvedValue({
@@ -275,7 +275,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
             .mockResolvedValueOnce({ count: 0 }),
           findMany: jest
             .fn()
-            .mockResolvedValueOnce([{ consultantProfileId: "cp" }])
+            .mockResolvedValueOnce([{ expertProfileId: "cp" }])
             .mockResolvedValueOnce([]),
           findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
           aggregate: jest.fn().mockResolvedValue({

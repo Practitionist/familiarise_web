@@ -68,7 +68,7 @@ jest.mock("../../lib/prisma", () => {
             return rows.length
               ? [
                   {
-                    consultantProfileId: CONSULTANT,
+                    expertProfileId: CONSULTANT,
                     _sum: {
                       consultantSharePaise: rows.reduce(
                         (s, r) => s + r.consultantSharePaise,
@@ -140,9 +140,9 @@ it("three READY tranches of one payment batch as one payout, net of the refunded
 
   expect(mockPayoutCreate).toHaveBeenCalledTimes(1);
   const { data } = mockPayoutCreate.mock.calls[0][0] as {
-    data: { amount: number; consultantProfileId: string };
+    data: { amount: number; expertProfileId: string };
   };
-  expect(data.consultantProfileId).toBe(CONSULTANT);
+  expect(data.expertProfileId).toBe(CONSULTANT);
   expect(data.amount).toBe(30_000 + 30_000 + 20_000);
 
   expect(mockEarningsUpdateMany).toHaveBeenCalledWith(

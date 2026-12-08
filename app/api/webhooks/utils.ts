@@ -2098,7 +2098,7 @@ export async function settleLostDispute(
       id: true,
       consultantSharePaise: true,
       refundedShareAmount: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       payoutId: true,
       status: true,
       // Only a COMPLETED payout has cash to claw back; gross `amount` and
@@ -2119,7 +2119,7 @@ export async function settleLostDispute(
   // sharing a batch payout share one `clawback:<dispute>:<payout>` key.
   const consultantClawbacks = new Map<
     string,
-    { consultantProfileId: string; amountPaise: number }
+    { expertProfileId: string; amountPaise: number }
   >();
   const consultantClawbackKeys: string[] = [];
   for (const earning of lostConsultantEarnings) {
@@ -2136,7 +2136,7 @@ export async function settleLostDispute(
     if (earning.payoutId && consultantReversalApplied) {
       await recordTdsReversal(tx, {
         payoutId: earning.payoutId,
-        consultantProfileId: earning.consultantProfileId,
+        expertProfileId: earning.expertProfileId,
         earningsId: earning.id,
         refundAmountPaise: lostPaise,
         paymentAmountPaise: dispute.payment.amountPaise,
@@ -2174,7 +2174,7 @@ export async function settleLostDispute(
           prior.amountPaise += netClawbackPaise;
         } else {
           consultantClawbacks.set(earning.payoutId, {
-            consultantProfileId: earning.consultantProfileId,
+            expertProfileId: earning.expertProfileId,
             amountPaise: netClawbackPaise,
           });
         }
@@ -2192,7 +2192,7 @@ export async function settleLostDispute(
       source: {
         kind: "CONSULTANT_CLAWBACK",
         consultantPayoutId,
-        consultantProfileId: claw.consultantProfileId,
+        expertProfileId: claw.expertProfileId,
       },
       amountPaise: claw.amountPaise,
       reason: `chargeback lost (dispute ${disputeId})`,
@@ -2917,7 +2917,7 @@ export async function applyB2cChargebackReversal(
       account: {
         kind: e.account.kind,
         organizationId: e.account.organizationId,
-        consultantProfileId: e.account.consultantProfileId,
+        expertProfileId: e.account.expertProfileId,
       },
       direction:
         e.direction === "DEBIT" ? ("CREDIT" as const) : ("DEBIT" as const),

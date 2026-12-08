@@ -45,7 +45,7 @@ const read = () =>
   getMyArrangementData({
     orgId: "org-1",
     payoutRecipient: "SELF",
-    consultantProfileId: null,
+    expertProfileId: null,
     rateCardOverrideId: "override-1",
   });
 
@@ -178,7 +178,7 @@ it("lists only live sessions as upcoming: a cancelled or replaced session is lef
   await getMyArrangementData({
     orgId: "org-1",
     payoutRecipient: "SELF",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     rateCardOverrideId: null,
   });
   const args = m.appointment.findMany.mock.calls[0]?.[0];

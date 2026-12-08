@@ -283,13 +283,11 @@ export async function revalidateInsideLock(
     if (programId) {
       const panel = await tx.programExpertAllowlist.findMany({
         where: { programId },
-        select: { consultantProfileId: true },
+        select: { expertProfileId: true },
       });
       if (
         panel.length > 0 &&
-        !panel.some(
-          (row) => row.consultantProfileId === plan.consultantProfileId,
-        )
+        !panel.some((row) => row.expertProfileId === plan.expertProfileId)
       ) {
         throw Object.assign(
           new Error(
@@ -304,10 +302,10 @@ export async function revalidateInsideLock(
     // plans (no org ownership) while an ACTIVE membership declares
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.
-    if (plan.consultantProfileId && !plan.organizationId) {
+    if (plan.expertProfileId && !plan.organizationId) {
       const exclusive = await tx.membership.findFirst({
         where: {
-          consultantProfileId: plan.consultantProfileId,
+          expertProfileId: plan.expertProfileId,
           exclusiveEngagement: true,
           status: "ACTIVE",
         },

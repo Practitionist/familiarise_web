@@ -155,7 +155,7 @@ const OVERTURN_SELECT = {
       organizationId: true,
       consultation: {
         select: {
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
       mentorship: { select: { status: true } },
@@ -548,12 +548,12 @@ async function decideConsultationNoShow(
     }
 > {
   const consultantProfileId =
-    occ.appointment.consultation?.consultationPlan.consultantProfileId;
+    occ.appointment.consultation?.consultationPlan.expertProfileId;
   if (!consultantProfileId) {
     throw sessionVoidRefusal({ reason: "BOOKING_MISSING" }, now);
   }
   const strike: SessionStrike = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     organizationId: occ.appointment.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: occ.appointmentId,

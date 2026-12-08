@@ -36,7 +36,7 @@ export interface OrganizationNavInput {
   canSponsor: boolean;
   canHost: boolean;
   /** Set when this member also delivers sessions (gates Requests). */
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   /**
    * #1527 decision 6 — a SUSPENDED membership keeps Overview, its booked
    * sessions and their Library files; every other page refuses it server-side.
@@ -52,11 +52,11 @@ type ItemSpec = NavItem & { show?: boolean };
  * member the nav offers those pages to passes it.
  */
 export function deliversForOrg(
-  input: Pick<OrganizationNavInput, "role" | "consultantProfileId">,
+  input: Pick<OrganizationNavInput, "role" | "expertProfileId">,
 ): boolean {
   return (
     hasOrgPermission(input.role, "myArrangement.read") ||
-    input.consultantProfileId !== null
+    input.expertProfileId !== null
   );
 }
 
@@ -126,7 +126,7 @@ export function buildOrganizationNav(
       name: "Booking requests",
       icon: ClipboardCheck,
       path: "requests",
-      show: input.consultantProfileId !== null && canHost,
+      show: input.expertProfileId !== null && canHost,
     },
     {
       name: "Collaborations",

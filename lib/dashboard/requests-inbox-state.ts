@@ -442,7 +442,7 @@ export const INBOX_DEFAULT_SORT: InboxSort = "priority";
 export const INBOX_DEFAULT_LIMIT = 20;
 
 export interface InboxQueryArgs {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** "personal" or an organisation id, as the URL carries it. */
   scope: string;
   type: InboxType;
@@ -485,7 +485,7 @@ export function decodeInboxCursor(
 export function inboxQueryKey(args: InboxQueryArgs) {
   return [
     "requests-inbox",
-    args.consultantProfileId,
+    args.expertProfileId,
     args.scope,
     args.type,
     args.chip,
@@ -499,7 +499,7 @@ export function inboxQueryKey(args: InboxQueryArgs) {
 /** The HTTP twin's query string for the same arguments. */
 export function inboxQueryString(args: InboxQueryArgs): string {
   const params = new URLSearchParams({
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     orgScope: args.scope,
     type: args.type,
     sort: args.sort,

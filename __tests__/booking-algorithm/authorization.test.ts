@@ -120,7 +120,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
       id: "user-1",
       name: "Test User",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,
@@ -133,7 +133,7 @@ function consultantSession() {
   return makeSession({
     id: "consultant-user",
     role: "CONSULTANT",
-    consultantProfileId: "cp-001",
+    expertProfileId: "cp-001",
     learnerProfileId: null,
   });
 }
@@ -142,7 +142,7 @@ function consulteeSession() {
   return makeSession({
     id: "consultee-user",
     role: "LEARNER",
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: "ce-001",
   });
 }
@@ -151,7 +151,7 @@ function strangerSession() {
   return makeSession({
     id: "stranger-user",
     role: "LEARNER",
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: "ce-stranger",
   });
 }
@@ -161,7 +161,7 @@ function adminSession() {
     id: "admin-user",
     role: "ADMIN",
     twoFactorEnabled: true,
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: null,
     adminProfileId: "admin-001",
   });
@@ -172,7 +172,7 @@ function staffSession() {
     id: "staff-user",
     role: "STAFF",
     twoFactorEnabled: true,
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: null,
     staffProfileId: "staff-001",
   });
@@ -234,7 +234,7 @@ function makeConsultationAppointment() {
       status: "APPROVED",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
@@ -263,7 +263,7 @@ function makeSubscriptionAppointment() {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
@@ -291,7 +291,7 @@ function makeWebinarAppointment() {
       id: "web-1",
       status: "SCHEDULED",
       webinarPlan: {
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
       },
     },
     class: null,
@@ -310,7 +310,7 @@ function makeClassAppointment() {
       id: "cls-1",
       status: "SCHEDULED",
       classPlan: {
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
       },
     },
   };
@@ -433,7 +433,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultant who owns the plan", async () => {
       (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        consultationPlan: { consultantProfileId: "cp-001" },
+        consultationPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -448,7 +448,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultee who requested the consultation", async () => {
       (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        consultationPlan: { consultantProfileId: "cp-001" },
+        consultationPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -463,7 +463,7 @@ describe("authorizeEventAccess", () => {
     it("should reject stranger with 403", async () => {
       (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        consultationPlan: { consultantProfileId: "cp-001" },
+        consultationPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -498,7 +498,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultant who owns the plan", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        mentorshipPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -513,7 +513,7 @@ describe("authorizeEventAccess", () => {
     it("should allow consultee who requested the subscription", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        mentorshipPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -528,7 +528,7 @@ describe("authorizeEventAccess", () => {
     it("should reject stranger with 403", async () => {
       (prisma.mentorship.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        mentorshipPlan: { consultantProfileId: "cp-001" },
+        mentorshipPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -547,7 +547,7 @@ describe("authorizeEventAccess", () => {
   describe("webinar", () => {
     it("should allow consultant who owns the webinar plan", async () => {
       (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
-        webinarPlan: { consultantProfileId: "cp-001" },
+        webinarPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -563,7 +563,7 @@ describe("authorizeEventAccess", () => {
       (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
         webinarPlan: {
           id: "wp-1",
-          consultantProfileId: "cp-001",
+          expertProfileId: "cp-001",
           organizationId: "org-1",
         },
       });
@@ -589,7 +589,7 @@ describe("authorizeEventAccess", () => {
       expect(membershipCount).toHaveBeenCalledWith({
         where: {
           organizationId: "org-1",
-          consultantProfileId: "cp-001",
+          expertProfileId: "cp-001",
           status: "ACTIVE",
           role: "EXPERT",
         },
@@ -609,7 +609,7 @@ describe("authorizeEventAccess", () => {
 
     it("should reject consultee (webinar has no requestedById)", async () => {
       (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
-        webinarPlan: { consultantProfileId: "cp-001" },
+        webinarPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -625,7 +625,7 @@ describe("authorizeEventAccess", () => {
 
     it("should reject stranger with 403", async () => {
       (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
-        webinarPlan: { consultantProfileId: "cp-001" },
+        webinarPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -643,7 +643,7 @@ describe("authorizeEventAccess", () => {
   describe("class", () => {
     it("should allow consultant who owns the class plan", async () => {
       (prisma.class.findUnique as jest.Mock).mockResolvedValue({
-        classPlan: { consultantProfileId: "cp-001" },
+        classPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -657,7 +657,7 @@ describe("authorizeEventAccess", () => {
 
     it("should reject consultee (class has no requestedById)", async () => {
       (prisma.class.findUnique as jest.Mock).mockResolvedValue({
-        classPlan: { consultantProfileId: "cp-001" },
+        classPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -672,7 +672,7 @@ describe("authorizeEventAccess", () => {
 
     it("should reject stranger with 403", async () => {
       (prisma.class.findUnique as jest.Mock).mockResolvedValue({
-        classPlan: { consultantProfileId: "cp-001" },
+        classPlan: { expertProfileId: "cp-001" },
       });
 
       const result = await authorizeEventAccess(
@@ -691,7 +691,7 @@ describe("authorizeEventAccess", () => {
     it("should only query consultation table for consultation type", async () => {
       (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
         requestedById: "ce-001",
-        consultationPlan: { consultantProfileId: "cp-001" },
+        consultationPlan: { expertProfileId: "cp-001" },
       });
 
       await authorizeEventAccess(
@@ -709,7 +709,7 @@ describe("authorizeEventAccess", () => {
 
     it("should only query webinar table for webinar type", async () => {
       (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
-        webinarPlan: { consultantProfileId: "cp-001" },
+        webinarPlan: { expertProfileId: "cp-001" },
       });
 
       await authorizeEventAccess(
@@ -927,7 +927,7 @@ describe("Reschedule Route — Authorization", () => {
         id: "consultant-user",
         role: "ADMIN",
         twoFactorEnabled: true,
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
       }),
     );
     const mockTx = makeMockTx(makeConsultationAppointment());

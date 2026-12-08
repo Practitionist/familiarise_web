@@ -149,7 +149,7 @@ const BATCHABLE_EARNINGS = {
 
 export interface PayoutSummary {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantName: string;
   consultantEmail: string | null;
   amount: number;
@@ -179,7 +179,7 @@ export interface BatchResult {
 }
 
 export interface ConsultantPayoutEligibility {
-  consultantProfileId: string;
+  expertProfileId: string;
   isEligible: boolean;
   readyAmount: number;
   minimumAmount: number;
@@ -207,7 +207,7 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
 
   return payouts.map((p) => ({
     id: p.id,
-    consultantProfileId: p.consultantProfileId,
+    expertProfileId: p.expertProfileId,
     consultantName: p.expertProfile.user.name || "Unknown",
     consultantEmail: p.expertProfile.user.email,
     amount: p.amount,
@@ -243,7 +243,7 @@ export async function checkPayoutEligibility(
   consultantProfileId: string,
 ): Promise<ConsultantPayoutEligibility> {
   const readyEarningsAgg = await prisma.expertEarnings.aggregate({
-    where: { consultantProfileId, ...BATCHABLE_EARNINGS },
+    where: { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
     _sum: { consultantSharePaise: true, refundedShareAmount: true },
   });
 
@@ -252,7 +252,7 @@ export async function checkPayoutEligibility(
     sumPaise(readyEarningsAgg._sum.refundedShareAmount);
 
   const defaultAccount = await prisma.payoutAccount.findFirst({
-    where: { consultantProfileId, isDefault: true },
+    where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       id: true,
       provider: true,
@@ -262,13 +262,13 @@ export async function checkPayoutEligibility(
     },
   });
   const taxInfo = await prisma.expertTaxInfo.findUnique({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: { isIndianResident: true },
   });
   const verifiedAccount = defaultAccount?.isVerified ? defaultAccount : null;
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
 
   const reason = payoutEligibilityReason({
@@ -282,7 +282,7 @@ export async function checkPayoutEligibility(
   });
 
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     isEligible: reason === null,
     readyAmount,
     minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
@@ -380,11 +380,11 @@ async function runPayoutBatch(
     const batchId = `batch_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
     const eligibleConsultants = await prisma.expertEarnings.groupBy({
-      by: ["consultantProfileId"],
+      by: ["expertProfileId"],
       where: {
         ...BATCHABLE_EARNINGS,
         ...(consultantProfileIds?.length
-          ? { consultantProfileId: { in: consultantProfileIds } }
+          ? { expertProfileId: { in: consultantProfileIds } }
           : {}),
         ...(opts.windowStart
           ? {
@@ -396,7 +396,7 @@ async function runPayoutBatch(
             }
           : {}),
       },
-      orderBy: { consultantProfileId: "asc" },
+      orderBy: { expertProfileId: "asc" },
       _sum: { consultantSharePaise: true },
       having: {
         consultantSharePaise: {
@@ -408,15 +408,17 @@ async function runPayoutBatch(
     // Only a minted payout spends the slice budget; a skipped consultant is a cheap read.
     let minted = 0;
     let visited = 0;
-    const failures: Array<{ consultantProfileId: string; error: string }> = [];
-    for (const { consultantProfileId } of eligibleConsultants) {
+    const failures: Array<{ expertProfileId: string; error: string }> = [];
+    for (const {
+      expertProfileId: consultantProfileId,
+    } of eligibleConsultants) {
       if (opts.limit !== undefined && minted >= opts.limit) break;
       // A skipped consultant costs a read too, so the run's time bounds the loop as well as the mint count.
       if (opts.pastDeadline?.()) break;
       visited += 1;
       try {
         const payout = await mintConsultantPayout({
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           batchId,
           idempotencyKey: `payout_${consultantProfileId}_${batchId}`,
           createdBy: opts.createdBy ?? "SYSTEM_CRON",
@@ -429,7 +431,10 @@ async function runPayoutBatch(
         console.error(
           `[Payouts] Mint failed for consultant ${consultantProfileId} in ${batchId}: ${message}`,
         );
-        failures.push({ consultantProfileId, error: message.slice(0, 300) });
+        failures.push({
+          expertProfileId: consultantProfileId,
+          error: message.slice(0, 300),
+        });
       }
     }
 
@@ -453,7 +458,7 @@ async function runPayoutBatch(
 }
 
 interface ConsultantPayoutDraft {
-  consultantProfileId: string;
+  expertProfileId: string;
   batchId: string;
   idempotencyKey: string;
   kind?: "INSTANT";
@@ -498,11 +503,11 @@ function resolveMintedPayoutCreator(
 async function mintConsultantPayout(
   draft: ConsultantPayoutDraft,
 ): Promise<{ id: string; amount: number; status: PayoutStatus } | null> {
-  const { consultantProfileId, batchId } = draft;
+  const { expertProfileId: consultantProfileId, batchId } = draft;
 
   const account = await prisma.payoutAccount.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       isDefault: true,
       isVerified: true,
     },
@@ -554,7 +559,7 @@ async function mintConsultantPayout(
         // skipped, not netted, until the receivable comes down.
         const owed = await outstandingClawbackPaise(tx, {
           rail: "CONSULTANT",
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         });
         if (owed > PAYOUT_CONSTANTS.CLAWBACK_RECOVERY_PAUSE_PAISE) {
           console.warn(
@@ -564,7 +569,10 @@ async function mintConsultantPayout(
         }
 
         const readyEarnings = await tx.expertEarnings.findMany({
-          where: { consultantProfileId, ...BATCHABLE_EARNINGS },
+          where: {
+            expertProfileId: consultantProfileId,
+            ...BATCHABLE_EARNINGS,
+          },
           select: {
             id: true,
             consultantSharePaise: true,
@@ -586,7 +594,7 @@ async function mintConsultantPayout(
 
         const payout = await tx.expertPayout.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             provider: account.provider,
             amount,
             currency: "INR",
@@ -609,7 +617,7 @@ async function mintConsultantPayout(
         });
 
         await recoverClawbackOnPayout(tx, {
-          payee: { rail: "CONSULTANT", consultantProfileId },
+          payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
           payoutId: payout.id,
           recoverablePaise: recoverablePaise(
             amount,
@@ -734,7 +742,7 @@ async function stageConsultantPayoutNotice(
   tx: Tx,
   params: {
     userId?: string | null;
-    consultantProfileId?: string | null;
+    expertProfileId?: string | null;
     payoutId: string;
     status: "COMPLETED" | "FAILED" | "REVERSED";
     amountPaise: number;
@@ -750,11 +758,11 @@ async function stageConsultantPayoutNotice(
   let resolvedUserId = params.userId ?? undefined;
   if (
     !resolvedUserId &&
-    params.consultantProfileId &&
+    params.expertProfileId &&
     typeof tx.expertProfile?.findUnique === "function"
   ) {
     const profile = await tx.expertProfile.findUnique({
-      where: { id: params.consultantProfileId },
+      where: { id: params.expertProfileId },
       select: { userId: true },
     });
     resolvedUserId = profile?.userId;
@@ -1219,7 +1227,7 @@ export async function createInstantPayout(
   let minted: Awaited<ReturnType<typeof mintConsultantPayout>>;
   try {
     minted = await mintConsultantPayout({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       batchId: `instant_${Date.now()}_${randomUUID().slice(0, 8)}`,
       idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
       kind: "INSTANT",
@@ -1325,7 +1333,7 @@ export async function previewInstantPayout(
       select: { id: true },
     }),
     prisma.expertTaxInfo.findUnique({
-      where: { consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
       select: { panEncrypted: true, panVerified: true, taxEntityType: true },
     }),
   ]);
@@ -1333,7 +1341,7 @@ export async function previewInstantPayout(
   const recoveryPaise = Math.min(
     await outstandingClawbackPaise(prisma, {
       rail: "CONSULTANT",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
     }),
     recoverablePaise(readyPaise, PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT, false),
   );
@@ -1341,12 +1349,12 @@ export async function previewInstantPayout(
   const plan =
     readyPaise > 0
       ? await planConsultantPayoutTds(prisma, {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           payoutId: null,
           netSharePaise: readyPaise,
           grossThisPayoutPaise: await earningsGrossPaise(
             prisma,
-            { consultantProfileId, ...BATCHABLE_EARNINGS },
+            { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
             readyPaise,
           ),
           capacityPaise: readyPaise - recoveryPaise,
@@ -1663,12 +1671,12 @@ async function handleProcessSinglePayoutError(
         amount: true,
         currency: true,
         method: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     });
     if (row) {
       stagedNotice = await stageConsultantPayoutNotice(tx, {
-        consultantProfileId: row.consultantProfileId,
+        expertProfileId: row.expertProfileId,
         payoutId,
         status: "FAILED",
         amountPaise: Number(row.amount),
@@ -1705,7 +1713,7 @@ type ConsultantStageOutcome =
 async function processSinglePayout(
   payout: {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     provider: PaymentGateway;
     amount: number;
     currency: string;
@@ -1758,17 +1766,17 @@ async function processSinglePayout(
     }
 
     const consultantTaxInfo = await prisma.expertTaxInfo.findUnique({
-      where: { consultantProfileId: payout.consultantProfileId },
+      where: { expertProfileId: payout.expertProfileId },
     });
     if (consultantTaxInfo && !consultantTaxInfo.isIndianResident) {
       throw new Error(
         "Payouts to non-resident consultants are not supported yet (Section 195 TDS not implemented). " +
-          `Consultant: ${payout.consultantProfileId}. Please process this payout manually.`,
+          `Consultant: ${payout.expertProfileId}. Please process this payout manually.`,
       );
     }
 
     const cumulativeBeforePayout = await getCurrentFYCumulativePayments(
-      payout.consultantProfileId,
+      payout.expertProfileId,
       financialYear,
     );
     const recoveredPaise = await clawbackRecoveredPaise(prisma, payout.id);
@@ -1778,7 +1786,7 @@ async function processSinglePayout(
       );
     }
     const tdsInput: ConsultantTdsInput = {
-      consultantProfileId: payout.consultantProfileId,
+      expertProfileId: payout.expertProfileId,
       payoutId: payout.id,
       netSharePaise: payout.amount,
       grossThisPayoutPaise: await earningsGrossPaise(
@@ -1916,7 +1924,7 @@ async function processSinglePayout(
         JSON.stringify({
           event: "tds_deduction",
           payoutId: payout.id,
-          consultantProfileId: payout.consultantProfileId,
+          consultantProfileId: payout.expertProfileId,
           grossAmount: tdsInput.grossThisPayoutPaise,
           taxableAmount: plan.taxablePaise,
           cumulativeBeforePayout,
@@ -2101,13 +2109,13 @@ async function failUnsentConsultantPayoutTx(
       amount: true,
       currency: true,
       method: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (!row) return { notice: null };
   return {
     notice: await stageConsultantPayoutNotice(tx, {
-      consultantProfileId: row.consultantProfileId,
+      expertProfileId: row.expertProfileId,
       payoutId,
       status: "FAILED",
       amountPaise: Number(row.amount),
@@ -2335,7 +2343,7 @@ async function parkConsultantPayoutTx(
   tx: Tx,
   row: {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     amount: number;
     currency: string;
     retryCount: number;
@@ -2375,14 +2383,14 @@ async function parkConsultantPayoutTx(
     message: `PAYOUT_NEEDS_RECONCILIATION: consultant payout ${row.id} may have been sent and waits for an operator to resolve it (${cause})`,
     context: {
       payoutId: row.id,
-      consultantProfileId: row.consultantProfileId,
+      consultantProfileId: row.expertProfileId,
       cause,
       detail,
       retryCount: row.retryCount,
     },
   });
   const profile = await tx.expertProfile.findUnique({
-    where: { id: row.consultantProfileId },
+    where: { id: row.expertProfileId },
     select: { userId: true },
   });
   const triggered = profile
@@ -2427,7 +2435,7 @@ export async function parkConsultantPayoutForOperator(
             id: true,
             status: true,
             providerPayoutId: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             amount: true,
             currency: true,
             retryCount: true,
@@ -2772,7 +2780,7 @@ async function completeZeroCashConsultantPayout(
         });
         await completeConsultantPayoutInTx(tx, row);
         stagedNotice = await stageConsultantPayoutNotice(tx, {
-          consultantProfileId: row.consultantProfileId,
+          expertProfileId: row.expertProfileId,
           payoutId,
           status: "COMPLETED",
           amountPaise: row.amount,
@@ -2791,7 +2799,7 @@ async function completeConsultantPayoutInTx(
   tx: Tx,
   matched: {
     id: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     amount: number;
     tdsDeducted: number;
     tdsRateAppliedBps: number | null;
@@ -2806,7 +2814,7 @@ async function completeConsultantPayoutInTx(
   const creditPaise = matched.tdsCreditPaise ?? 0;
   const previousCompletedPayouts = await tx.expertPayout.aggregate({
     where: {
-      consultantProfileId: matched.consultantProfileId,
+      expertProfileId: matched.expertProfileId,
       status: PayoutStatus.COMPLETED,
       // A prior payout counts toward the year its own TDS was deducted in.
       ...payoutsDeductedWithin(start, end),
@@ -2861,7 +2869,7 @@ async function completeConsultantPayoutInTx(
       await postConsultantPayoutClawback(tx, {
         refundId: `shortfall:${matched.id}`,
         consultantPayoutId: matched.id,
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         amountPaise: shortfallPaise,
         reason: "in-flight refund shortfall at payout completion",
       });
@@ -2872,7 +2880,7 @@ async function completeConsultantPayoutInTx(
         message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amount}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
         context: {
           payoutId: matched.id,
-          consultantProfileId: matched.consultantProfileId,
+          consultantProfileId: matched.expertProfileId,
           disbursedPaise: matched.amount,
           owedPaise,
           shortfallPaise,
@@ -2893,7 +2901,7 @@ async function completeConsultantPayoutInTx(
       postings: buildPayoutCompletionPostings({
         payableAccount: {
           kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: matched.consultantProfileId,
+          expertProfileId: matched.expertProfileId,
         },
         grossPayablePaise: matched.amount - recoveredPaise,
         netCashPaise: cashPaise,
@@ -2909,7 +2917,7 @@ async function completeConsultantPayoutInTx(
     });
     const credit = await tx.tDSRecord.create({
       data: {
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         financialYear,
         quarter,
         cumulativeAmountCredited: cumulativeCreditedPayments,
@@ -2922,7 +2930,7 @@ async function completeConsultantPayoutInTx(
     });
     await tx.tdsAdjustment.create({
       data: {
-        consultantProfileId: matched.consultantProfileId,
+        expertProfileId: matched.expertProfileId,
         tdsRecordId: credit.id,
         payoutId: matched.id,
         financialYear,
@@ -2940,7 +2948,7 @@ async function completeConsultantPayoutInTx(
     });
 
     await recordTDSDeduction({
-      consultantProfileId: matched.consultantProfileId,
+      expertProfileId: matched.expertProfileId,
       financialYear,
       quarter,
       tdsDeducted: matched.tdsDeducted,
@@ -3054,7 +3062,7 @@ async function completeLocallyFailedPayoutInTx(
   });
 
   return stageConsultantPayoutNotice(tx, {
-    consultantProfileId: row.consultantProfileId,
+    expertProfileId: row.expertProfileId,
     payoutId,
     status: "COMPLETED",
     amountPaise: row.amount,
@@ -3198,7 +3206,7 @@ export async function handlePayoutWebhook(
         if (payoutStatus === PayoutStatus.COMPLETED) {
           await completeConsultantPayoutInTx(tx, matched);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: matched.consultantProfileId,
+            expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
             status: "COMPLETED",
             amountPaise: Number(matched.amount),
@@ -3222,7 +3230,7 @@ export async function handlePayoutWebhook(
         ) {
           await failOrCancelConsultantPayoutInTx(tx, matched.id);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: matched.consultantProfileId,
+            expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
             status: "FAILED",
             amountPaise: Number(matched.amount),
@@ -3252,7 +3260,7 @@ export async function markConsultantPayoutReversed(
       async (tx) => {
         const selectShape = {
           id: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           amount: true,
           tdsDeducted: true,
           tdsCreditPaise: true,
@@ -3329,7 +3337,7 @@ export async function markConsultantPayoutReversed(
               postings: buildPayoutReversalPostings({
                 payableAccount: {
                   kind: "CONSULTANT_PAYABLE",
-                  consultantProfileId: payout.consultantProfileId,
+                  expertProfileId: payout.expertProfileId,
                 },
                 grossPayablePaise: payout.amount - recoveredPaise,
                 netCashPaise: cashPaise,
@@ -3341,7 +3349,7 @@ export async function markConsultantPayoutReversed(
           if ((payout.tdsDeducted ?? 0) > 0 && tx.tDSRecord) {
             await recordTdsReversal(tx, {
               payoutId: payout.id,
-              consultantProfileId: payout.consultantProfileId,
+              expertProfileId: payout.expertProfileId,
               refundAmountPaise: payout.amount,
               paymentAmountPaise: payout.amount,
             });
@@ -3349,7 +3357,7 @@ export async function markConsultantPayoutReversed(
           // A returned credit payout re-owes the credited TDS; the next payout recomputes it.
           if ((payout.tdsCreditPaise ?? 0) > 0) {
             await recordTDSDeduction({
-              consultantProfileId: payout.consultantProfileId,
+              expertProfileId: payout.expertProfileId,
               financialYear: getIndianFinancialYear(),
               tdsDeducted: payout.tdsCreditPaise,
               tdsRateBps: payout.tdsRateAppliedBps ?? 0,
@@ -3363,7 +3371,7 @@ export async function markConsultantPayoutReversed(
           await releaseClawbackRecovery(tx, payout.id);
           const voided = await voidClawbacksRaisedOnPayout(tx, {
             payoutId: payout.id,
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
           });
           if (voided.alreadyRecoveredPaise > 0) {
             await recordSystemEventSafe({
@@ -3373,7 +3381,7 @@ export async function markConsultantPayoutReversed(
               message: `PAYOUT_REVERSED_CLAWBACK_ALREADY_RECOVERED: payout ${payout.id} was reversed after ${voided.alreadyRecoveredPaise}p of the clawbacks raised on it had been recovered from later payouts; that sum is owed back to the consultant`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.consultantProfileId,
+                consultantProfileId: payout.expertProfileId,
                 ...voided,
               },
             });
@@ -3394,13 +3402,13 @@ export async function markConsultantPayoutReversed(
               message: `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT: payout ${payout.id} was returned by the bank and names no payout account, so none was frozen`,
               context: {
                 payoutId: payout.id,
-                consultantProfileId: payout.consultantProfileId,
+                consultantProfileId: payout.expertProfileId,
               },
             });
           }
 
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
             payoutId: payout.id,
             status: "REVERSED",
             amountPaise: Number(payout.amount),
@@ -3436,7 +3444,7 @@ export async function markConsultantPayoutReversed(
         if (claimPreSettlement.count > 0) {
           await failOrCancelConsultantPayoutInTx(tx, payout.id);
           stagedNotice = await stageConsultantPayoutNotice(tx, {
-            consultantProfileId: payout.consultantProfileId,
+            expertProfileId: payout.expertProfileId,
             payoutId: payout.id,
             status: "REVERSED",
             amountPaise: Number(payout.amount),
@@ -3532,7 +3540,7 @@ export async function getConsultantPayouts(
 ) {
   const { take = 50 } = options;
   return prisma.expertPayout.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: CONSULTANT_PAYOUT_SELECT,
     orderBy: { createdAt: "desc" },
     take,

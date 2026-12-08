@@ -103,7 +103,7 @@ function consultationWithRow(row: ReturnType<typeof customRow>) {
   return {
     id: "consult-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInHours: 1,
       expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },

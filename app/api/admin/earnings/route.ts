@@ -39,11 +39,11 @@ export async function GET(req: NextRequest) {
     const { limit, offset } = readOffsetParams(searchParams);
 
     // #1771 K-3 — the Earnings tab filters by consultant and payment too.
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     const paymentId = searchParams.get("paymentId");
     const where = {
       ...(status ? { status } : {}),
-      ...(consultantProfileId ? { consultantProfileId } : {}),
+      ...(consultantProfileId ? { expertProfileId: consultantProfileId } : {}),
       ...(paymentId ? { paymentId } : {}),
     };
 
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
     const earnings = rows.map((r) => ({
       id: r.id,
       paymentId: r.paymentId,
-      consultantProfileId: r.consultantProfileId,
+      expertProfileId: r.expertProfileId,
       consultantSharePaise: r.consultantSharePaise,
       status: r.status,
       holdUntil: r.holdUntil,

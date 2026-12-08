@@ -159,7 +159,7 @@ export function EarningsTab({
   const filters: Record<string, string> = {
     ...(status === "all" ? {} : { status }),
     ...(consultantProfileId.trim()
-      ? { consultantProfileId: consultantProfileId.trim() }
+      ? { expertProfileId: consultantProfileId.trim() }
       : {}),
     ...(paymentId.trim() ? { paymentId: paymentId.trim() } : {}),
   };

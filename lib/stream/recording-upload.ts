@@ -94,7 +94,7 @@ const PLAYABLE: RecordingStatus[] = [
 ];
 
 const planSelect = {
-  consultantProfileId: true,
+  expertProfileId: true,
   recordingEnabled: true,
   title: true,
   organizationId: true,
@@ -108,7 +108,7 @@ const groupPlanSelect = {
       status: "ACCEPTED" as const,
       expertProfile: { deletedAt: null },
     },
-    select: { consultantProfileId: true, role: true },
+    select: { expertProfileId: true, role: true },
   },
 } satisfies Prisma.WebinarPlanSelect;
 
@@ -126,7 +126,7 @@ const uploadGateSelect = {
   hostCancelledAt: true,
   completionStatus: true,
   outcome: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   meeting: {
     select: {
       id: true,
@@ -226,7 +226,7 @@ export type UploadRefusal = Extract<
 >;
 
 interface UploadGateInput {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   attested: boolean;
   now: Date;
   /** When a recording of this session would be deleted; null for not yet scheduled. */
@@ -259,7 +259,7 @@ export function uploadGateRefusal(
 ): UploadRefusal | null {
   const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
     { occurrence: row },
-    input.consultantProfileId,
+    input.expertProfileId,
   );
   if (!isOwner) return "FORBIDDEN";
   if (!recordingEnabled) return "RECORDING_NOT_ENABLED";
@@ -377,7 +377,7 @@ export async function openRecordingUpload(
   const [row] = await loadUploadGates(prisma, { id: body.occurrenceId });
   if (!row) return { kind: "not-found" };
   const gateInput: UploadGateInput = {
-    consultantProfileId: await callerProfileId(userId),
+    expertProfileId: await callerProfileId(userId),
     attested: body.attested,
     now,
     retentionDeadline: await retentionOf(prisma, row, now),
@@ -598,7 +598,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -694,7 +694,7 @@ export async function loadUploadSlots(
       occurrenceId: row.id,
       regime: consentRegimeFor(row.appointment),
       refusal: uploadGateRefusal(row, {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         attested: true,
         now,
         retentionDeadline,

@@ -100,7 +100,7 @@ type PlanSearchMatch =
  * Prisma.WebinarPlanWhereInput and Prisma.ClassPlanWhereInput.
  */
 export interface PlanWhereClause {
-  consultantProfileId?: string;
+  expertProfileId?: string;
   language?: string;
   level?: string;
   pricePaise?: { gte?: number; lte?: number };
@@ -159,7 +159,7 @@ export function buildPlanWhereClause(
   };
 
   if (filters.consultantId) {
-    where.consultantProfileId = filters.consultantId;
+    where.expertProfileId = filters.consultantId;
   }
   if (filters.language) {
     where.language = filters.language;
@@ -238,7 +238,7 @@ export async function isOwnerListView(
     reportSentryError(error, { subsystem: "plans", expected: true });
     return null;
   });
-  return session?.user?.consultantProfileId === filters.consultantId;
+  return session?.user?.expertProfileId === filters.consultantId;
 }
 
 /** A list filtered to one expert may be that expert's own view, so it is never shared. */

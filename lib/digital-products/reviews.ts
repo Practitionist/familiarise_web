@@ -14,7 +14,7 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 
 /** What a public surface purge needs to know about a product. */
 export const PRODUCT_SURFACE_SELECT = {
-  consultantProfileId: true,
+  expertProfileId: true,
   slug: true,
   organization: { select: { slug: true } },
 } as const satisfies Prisma.DigitalProductSelect;

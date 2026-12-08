@@ -210,7 +210,7 @@ describe("the Home lapsed-link list", () => {
       type: "consultation" as const,
       title: "Plan",
       consultantName: "Asha",
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
       expertPublic: true,
       history: [edge(reason)],
     });

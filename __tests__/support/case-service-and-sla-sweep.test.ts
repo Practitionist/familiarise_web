@@ -100,8 +100,8 @@ const presenterBooking = () => ({
   mentorship: null,
   webinar: {
     webinarPlan: {
-      consultantProfileId: null,
-      collaborators: [{ consultantProfileId: "presenter-profile" }],
+      expertProfileId: null,
+      collaborators: [{ expertProfileId: "presenter-profile" }],
     },
   },
   class: null,

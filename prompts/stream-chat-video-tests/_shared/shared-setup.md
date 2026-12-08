@@ -41,7 +41,7 @@
 ### Primary Test Personas (Seed Cohort — Restore Any Shifted Windows After Destructive Tests)
 | Role | Name | Email | `users.id` | Profile ID (`ConsultantProfile` / `ConsulteeProfile`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary Consultant (Host)** | Aarav Anderson | `aarav.anderson@gmail.com` | `cmu15jwjr0000c7yobiusdtlt` | `consultantProfileId = 314eecae-2d84-453b-8f24-825519a3ebb1` |
+| **Primary Consultant (Host)** | Aarav Anderson | `aarav.anderson@gmail.com` | `cmu15jwjr0000c7yobiusdtlt` | `expertProfileId = 314eecae-2d84-453b-8f24-825519a3ebb1` |
 | **Primary Consultee (Attendee)** | Abhinav | `abhinav10229@gmail.com` | `euyQyTP7LYjIqguPZWtWOyE5mYl86ud4` | `consulteeProfileId = 12cb2c39-e7ca-4ec0-b72b-1a19257c9c44` |
 | **Enterprise Sponsor Owner (`wipro`)** | Tour Owner | `tour-owner@familiarise.dev` | *(lookup via `users`)* | `organizations.slug = 'wipro'` (`canSponsor=true, canHost=false`) |
 | **Enterprise Host Org (`learnpro-academy`)** | LearnPro Admin | *(lookup via `members`)* | *(lookup via `users`)* | `organizations.slug = 'learnpro-academy'` (`canSponsor=false, canHost=true`) |
@@ -93,7 +93,7 @@
    - Users lacking active `ConsentArtifact` (`STREAM_DATA_PROCESSING`) are fail-closed on Stream sync (`consent_required` / PII stripped).
 7. **INV-SCHED-01 — Single-Active-Session Consultant Concurrency (`prisma/sql/check-constraints.sql`):**
    - Every confirmed (`isTentative = false`, non-tombstoned) `AppointmentOccurrence` across `CONSULTATION`, `SUBSCRIPTION`, `WEBINAR`, `CLASS`, and `TRIAL` requires `consultantProfileId IS NOT NULL` (`occurrence_confirmed_requires_consultant_chk`) and cannot overlap (`tstzrange("startsAt", "endsAt", '[)') WITH &&`) any other confirmed occurrence for the same `consultantProfileId` (`occurrence_no_confirmed_overlap`).
-   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `consultantProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
+   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `expertProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
 
 ---
 

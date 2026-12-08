@@ -29,7 +29,7 @@ const UNSCHEDULED_WEBINAR_PREFIX = "unscheduled-webinar-";
 
 const collaboratorsInclude = {
   where: { status: "ACCEPTED" as const },
-  select: { consultantProfileId: true },
+  select: { expertProfileId: true },
 } as const;
 
 export interface ManageTimingsTarget {
@@ -87,7 +87,7 @@ export async function readManageTimingsTarget(
           classPlan: classRow.classPlan,
         },
       },
-      planOwnerIds: ownerIds(classRow.classPlan.consultantProfileId),
+      planOwnerIds: ownerIds(classRow.classPlan.expertProfileId),
     });
   }
 
@@ -106,7 +106,7 @@ export async function readManageTimingsTarget(
         appointmentType: "WEBINAR",
         webinar: { id: webinarRow.id, webinarPlan: webinarRow.webinarPlan },
       },
-      planOwnerIds: ownerIds(webinarRow.webinarPlan.consultantProfileId),
+      planOwnerIds: ownerIds(webinarRow.webinarPlan.expertProfileId),
     });
   }
 

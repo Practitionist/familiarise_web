@@ -93,11 +93,19 @@ export function openSaleOrdersWhere(
     paymentStatus: PaymentStatus.PENDING,
     appointment: {
       OR: [
-        { consultation: { consultationPlan: { consultantProfileId } } },
-        { mentorship: { mentorshipPlan: { consultantProfileId } } },
-        { trial: { consultantProfileId } },
-        { webinar: { webinarPlan: { consultantProfileId } } },
-        { class: { classPlan: { consultantProfileId } } },
+        {
+          consultation: {
+            consultationPlan: { expertProfileId: consultantProfileId },
+          },
+        },
+        {
+          mentorship: {
+            mentorshipPlan: { expertProfileId: consultantProfileId },
+          },
+        },
+        { trial: { expertProfileId: consultantProfileId } },
+        { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+        { class: { classPlan: { expertProfileId: consultantProfileId } } },
       ],
     },
   };
@@ -250,11 +258,17 @@ async function oneOnOneSales(
   where: Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput,
 ) {
   const consultations = await ctx.tx.consultation.findMany({
-    where: { ...where, consultationPlan: { consultantProfileId } },
+    where: {
+      ...where,
+      consultationPlan: { expertProfileId: consultantProfileId },
+    },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
   const subscriptions = await ctx.tx.mentorship.findMany({
-    where: { ...where, mentorshipPlan: { consultantProfileId } },
+    where: {
+      ...where,
+      mentorshipPlan: { expertProfileId: consultantProfileId },
+    },
     select: { ...PARTIES, mentorshipPlan: PLAN },
   });
   return [
@@ -374,7 +388,7 @@ async function releaseTrialHolds(
 ): Promise<void> {
   const trials = await ctx.tx.trial.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: TrialStatus.AWAITING_PAYMENT,
       paymentId: null,
     },
@@ -454,8 +468,10 @@ async function releaseUnpaidSeats(
       appointment: {
         deletedAt: null,
         OR: [
-          { webinar: { webinarPlan: { consultantProfileId } } },
-          { class: { classPlan: { consultantProfileId } } },
+          {
+            webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
+          },
+          { class: { classPlan: { expertProfileId: consultantProfileId } } },
         ],
       },
     },
@@ -518,7 +534,7 @@ async function releaseUnpaidSeats(
 export async function endUnpaidSalesInTx(
   tx: Tx,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     actorUserId: string;
     cleared: ReadonlyMap<string, string>;
     asked: ReadonlySet<string>;
@@ -537,10 +553,7 @@ export async function endUnpaidSalesInTx(
     holdNotices: [],
   };
   // Locked first, so a verification approval waits and a re-verified expert's sales stay.
-  const standing = await readExpertStandingForShare(
-    tx,
-    args.consultantProfileId,
-  );
+  const standing = await readExpertStandingForShare(tx, args.expertProfileId);
   if (standing && isPublicExpertProfile(standing)) {
     out.skipped = true;
     return out;
@@ -552,9 +565,9 @@ export async function endUnpaidSalesInTx(
     asked: args.asked,
     out,
   };
-  await closeApprovedLinks(ctx, args.consultantProfileId);
-  await declineOpenRequests(ctx, args.consultantProfileId);
-  await releaseTrialHolds(ctx, args.consultantProfileId);
-  await releaseUnpaidSeats(ctx, args.consultantProfileId);
+  await closeApprovedLinks(ctx, args.expertProfileId);
+  await declineOpenRequests(ctx, args.expertProfileId);
+  await releaseTrialHolds(ctx, args.expertProfileId);
+  await releaseUnpaidSeats(ctx, args.expertProfileId);
   return out;
 }

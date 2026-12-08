@@ -86,7 +86,7 @@ describe("learner seat counts and live-room revocation", () => {
           {
             id: "wp-1",
             title: "Architecture Deep Dive",
-            consultantProfileId: "cp-host",
+            expertProfileId: "cp-host",
             organizationId: null,
             archivedAt: null,
             collaborators: [],

@@ -106,7 +106,7 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
 const operator = (role: string, consultantProfileId: string | null = null) => ({
   id: "u-ops",
   role,
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   learnerProfileId: null,
 });
 

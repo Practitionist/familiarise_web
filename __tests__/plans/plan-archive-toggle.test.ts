@@ -291,7 +291,7 @@ describe.each([
     jest.clearAllMocks();
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,
@@ -314,7 +314,7 @@ describe.each([
 
   it("is visible to its owner", async () => {
     mockedGetSession.mockResolvedValue({
-      user: { id: OWNER_USER_ID, consultantProfileId: "cp-owner" },
+      user: { id: OWNER_USER_ID, expertProfileId: "cp-owner" },
     });
     expect((await read()).status).toBe(200);
   });
@@ -323,7 +323,7 @@ describe.each([
     mockedGetSession.mockResolvedValue(null);
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,

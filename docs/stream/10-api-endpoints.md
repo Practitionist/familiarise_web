@@ -616,7 +616,7 @@ Provides comprehensive debugging information about a user's Stream Chat connecti
     name: string | null,
     email: string,
     role: string,
-    consultantProfileId: string | null,
+    expertProfileId: string | null,
     learnerProfileId: string | null
   },
   channels: Array<{
@@ -704,7 +704,7 @@ console.log(result);
     "name": "John Doe",
     "email": "john@example.com",
     "role": "CONSULTANT",
-    "consultantProfileId": "consultant-456",
+    "expertProfileId": "consultant-456",
     "learnerProfileId": null
   },
   "channels": [

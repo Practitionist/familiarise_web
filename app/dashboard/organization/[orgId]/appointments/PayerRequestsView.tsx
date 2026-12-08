@@ -56,7 +56,7 @@ export function PayerRequestsView({
                     expertName={row.expertName}
                     learnerName={row.learnerName}
                     learnerUserId={row.learnerUserId}
-                    consultantProfileId={row.consultantProfileId}
+                    expertProfileId={row.expertProfileId}
                     sessionMinutes={row.sessionMinutes}
                   />
                 )

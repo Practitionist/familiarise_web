@@ -34,7 +34,7 @@ import { digitalProductsBucket } from "@/lib/digital-products/storage";
 export interface OwnedProduct {
   id: string;
   /** Exactly one of these is set: the consultant or the organisation that owns it. */
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   organization: { slug: string } | null;
   slug: string;
@@ -78,7 +78,7 @@ export async function parseBody<S extends z.ZodTypeAny>(
 
 const OWNED_PRODUCT_SELECT = {
   id: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   organization: { select: { slug: true } },
   slug: true,
@@ -111,14 +111,14 @@ export async function managesOrgProducts(
 
 /** Whether the signed-in user manages the product, for its read-only owner views (owner GET, download, play). */
 export async function viewerManagesProduct(
-  viewer: { consultantProfileId?: string | null },
+  viewer: { expertProfileId?: string | null },
   product: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
   },
 ): Promise<boolean> {
-  if (product.consultantProfileId) {
-    return viewer.consultantProfileId === product.consultantProfileId;
+  if (product.expertProfileId) {
+    return viewer.expertProfileId === product.expertProfileId;
   }
   return product.organizationId
     ? managesOrgProducts(product.organizationId, "read")
@@ -142,10 +142,10 @@ export async function requireProductManager(
   const auth = await requireApiAuth();
   if (auth.error) return { ok: false, error: auth.error };
   const userId = auth.session.user.id;
-  const consultantProfileId = auth.session.user.consultantProfileId;
+  const consultantProfileId = auth.session.user.expertProfileId;
   const own = consultantProfileId
     ? await prisma.digitalProduct.findFirst({
-        where: { id: productId, consultantProfileId },
+        where: { id: productId, expertProfileId: consultantProfileId },
         select: OWNED_PRODUCT_SELECT,
       })
     : null;
@@ -153,7 +153,7 @@ export async function requireProductManager(
   const orgProduct = await prisma.digitalProduct.findFirst({
     where: {
       id: productId,
-      consultantProfileId: null,
+      expertProfileId: null,
       organizationId: { not: null },
     },
     select: OWNED_PRODUCT_SELECT,

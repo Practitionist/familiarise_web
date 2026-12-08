@@ -154,7 +154,7 @@ export default async function DigitalProductPage({
     const manages =
       product.creator.kind === "organization" && organizationId
         ? await isOrgCatalogManager(prisma, user.id, organizationId)
-        : user.consultantProfileId === product.creator.consultantProfileId;
+        : user.expertProfileId === product.creator.expertProfileId;
     if (manages) {
       // Its own seller also opens it off sale (archived, or its organisation not selling).
       const onSale = (await getPublicDigitalProductBySlug(slug)) !== null;
@@ -236,9 +236,9 @@ export default async function DigitalProductPage({
   const seller = product.creator;
   const sellerName = sellerLabel(seller);
   const breadcrumb =
-    seller.kind === "expert" && seller.consultantProfileId
+    seller.kind === "expert" && seller.expertProfileId
       ? publicBreadcrumbItems(
-          { id: seller.consultantProfileId, name: seller.name },
+          { id: seller.expertProfileId, name: seller.name },
           product.title,
         )
       : [

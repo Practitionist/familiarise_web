@@ -133,7 +133,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
       organizationId: null,
       consultation: {
         consultationPlan: {
-          consultantProfileId: "cp-hannah",
+          expertProfileId: "cp-hannah",
           expertProfile: { userId: "hannah" },
         },
       },

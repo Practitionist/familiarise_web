@@ -74,14 +74,14 @@ const session: {
   user: {
     id: string;
     role: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   },
 };
@@ -119,7 +119,7 @@ const db = prisma as unknown as Record<
 const consultationRow = {
   id: C_ID,
   status: "APPROVED_PENDING_PAYMENT",
-  consultationPlan: { consultantProfileId: "cp-1" },
+  consultationPlan: { expertProfileId: "cp-1" },
   requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
   appointment: {
     id: "a-1",
@@ -134,7 +134,7 @@ beforeEach(() => {
   session.user = {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });

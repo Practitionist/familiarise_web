@@ -68,7 +68,7 @@ export default async function SubscriptionDetailsPage({
 
   // Read per request (the page is dynamic), so the flag is never stale.
   const fullyBooked = await getPlanBuyBlockedFor(
-    plan.consultantProfileId,
+    plan.expertProfileId,
     session?.user?.id ?? null,
   );
 

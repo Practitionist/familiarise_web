@@ -1066,7 +1066,7 @@ async function reverseFreeCreditSettlement(
       earnings: {
         select: {
           id: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           consultantSharePaise: true,
           refundedShareAmount: true,
           status: true,
@@ -1158,7 +1158,7 @@ async function reverseFreeCreditSettlement(
       // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: reversal.reversedPaise,
         paymentAmountPaise: earnings.consultantSharePaise,
@@ -1293,7 +1293,7 @@ async function reverseFreeCreditSettlement(
       debits.push({
         account: {
           kind: "CONSULTANT_PAYABLE",
-          consultantProfileId: earnings.consultantProfileId,
+          expertProfileId: earnings.expertProfileId,
         },
         direction: "DEBIT",
         amountPaise: delta,

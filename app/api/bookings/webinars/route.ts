@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     let learnerProfileId = searchParams.get("learnerProfileId");
-    let consultantProfileId = searchParams.get("consultantProfileId");
+    let consultantProfileId = searchParams.get("expertProfileId");
 
     // IDOR protection: non-privileged users can only request their own profile's data
     if (!isPrivileged(session.user.role)) {
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       }
       if (
         consultantProfileId &&
-        session.user.consultantProfileId !== consultantProfileId
+        session.user.expertProfileId !== consultantProfileId
       ) {
         return forbiddenResponse("You can only view your own webinars");
       }
@@ -51,8 +51,8 @@ export async function GET(request: NextRequest) {
       if (!learnerProfileId && !consultantProfileId) {
         if (session.user.learnerProfileId) {
           learnerProfileId = session.user.learnerProfileId;
-        } else if (session.user.consultantProfileId) {
-          consultantProfileId = session.user.consultantProfileId;
+        } else if (session.user.expertProfileId) {
+          consultantProfileId = session.user.expertProfileId;
         } else {
           // User has no profile (e.g. incomplete onboarding) — must not reach unfiltered query
           return forbiddenResponse(
@@ -201,7 +201,7 @@ export async function GET(request: NextRequest) {
     } else if (consultantProfileId) {
       const whereClause: Prisma.WebinarWhereInput = {
         webinarPlan: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...(webinarPlanOrgWhere ?? {}),
         },
         ...(unscheduled && {

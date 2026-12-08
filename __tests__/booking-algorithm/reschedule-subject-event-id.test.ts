@@ -13,12 +13,12 @@ const futureEnd = new Date(futureStart.getTime() + 60 * 60 * 1000);
 function consultationDetail(
   overrides: Partial<{
     consultationId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
   }> = {},
 ): TAppointmentDetail {
   const consultationId =
     overrides.consultationId ?? "329c0b89-0648-4f8e-82e4-25811cdea440";
-  const consultantProfileId = overrides.consultantProfileId ?? "cp-uuid-1";
+  const consultantProfileId = overrides.expertProfileId ?? "cp-uuid-1";
   return {
     appointment: {
       id: "appt-uuid-1",
@@ -125,7 +125,7 @@ describe("buildRescheduleSubject event context", () => {
   });
 
   it("returns null when there is no consultant to draw a grid for", () => {
-    const detail = consultationDetail({ consultantProfileId: "" });
+    const detail = consultationDetail({ expertProfileId: "" });
     // Empty consultant id → falsy → null
     (
       detail.appointment.consultation!.consultationPlan!.expertProfile as {

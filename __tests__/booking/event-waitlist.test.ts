@@ -95,7 +95,7 @@ function plan(over: Record<string, unknown> = {}) {
   return {
     id: "plan-1",
     title: "Deep work",
-    consultantProfileId: "cp-host",
+    expertProfileId: "cp-host",
     organizationId: null,
     visibility: "PUBLIC",
     archivedAt: null,

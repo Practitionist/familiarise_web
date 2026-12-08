@@ -30,7 +30,7 @@ async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
     data: {
       title: "Trial pick plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -52,7 +52,7 @@ async function pick(
   return prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
@@ -91,7 +91,7 @@ describe("trial buyer pick", () => {
 
     const confirmed = await prisma.appointmentOccurrence.count({
       where: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         startsAt,
         isTentative: false,
         deletedAt: null,
@@ -101,7 +101,7 @@ describe("trial buyer pick", () => {
     // The loser's trial rolled back with its session.
     expect(
       await prisma.trial.count({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
       }),
     ).toBe(1);
   });

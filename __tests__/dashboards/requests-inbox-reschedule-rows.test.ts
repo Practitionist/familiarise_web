@@ -50,7 +50,7 @@ async function rowFor(...args: Parameters<typeof movingConsultation>) {
   m.consultation.findMany.mockImplementation(c.findMany);
   m.consultation.count.mockImplementation(c.count);
   const { rows } = await readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     sort: "priority",
     page: 1,
@@ -136,7 +136,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     m.mentorship.findMany.mockImplementation(s.findMany);
     m.mentorship.count.mockImplementation(s.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "priority",
       page: 1,
@@ -188,7 +188,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
     m.consultation.findMany.mockImplementation(c.findMany);
     m.consultation.count.mockImplementation(c.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,
@@ -215,7 +215,7 @@ describe("the inbox's tab counts", () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,

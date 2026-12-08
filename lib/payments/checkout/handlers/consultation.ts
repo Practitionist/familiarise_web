@@ -89,7 +89,7 @@ export async function handleConsultationCheckout(
     startsAt: new Date(data.startsAt!),
     endsAt: new Date(data.endsAt!),
     // #440 — denormalized for the DB-level overlap guard.
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     isTentative: !skipPayment,
   });
 

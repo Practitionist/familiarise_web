@@ -282,7 +282,7 @@ export function buildManageTimingsSubject(
           }
         : undefined,
     subject: {
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       eventType: eventDetails.eventType,
       eventId: eventDetails.eventId,
       durationInMonths: eventDetails.durationInMonths,

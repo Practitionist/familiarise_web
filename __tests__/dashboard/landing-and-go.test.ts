@@ -33,7 +33,7 @@ describe("resolveDashboardLanding", () => {
       resolveDashboardLanding({
         role: "LEARNER",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultee/ce-1/home");
     expect(resolveDashboardLanding({ role: null })).toBe("/form/onboarding");
@@ -56,7 +56,7 @@ describe("resolveGoHref", () => {
   });
   const dual = {
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: "ce-1",
     organizationIds: ["o1"],
   };
@@ -125,20 +125,20 @@ describe("go/library", () => {
     expect(
       resolveGoHref("library", [], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/consultee/ce-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
       resolveGoHref("auto", ["library"], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/library");
     expect(
@@ -171,7 +171,7 @@ describe("support requests targets", () => {
     expect(
       resolveGoHref("auto", ["support"], {
         role: "CONSULTANT",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe("/dashboard/consultant/cp-1/support");
     expect(

@@ -91,7 +91,7 @@ async function establish(host: SeededHost) {
   );
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: earlier.payment!.id,
       grossAmount: BigInt(2_500_000),
       platformFeePaise: BigInt(500_000),
@@ -129,7 +129,7 @@ async function paidBooking() {
   });
   const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId,
       grossAmount: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
@@ -156,7 +156,7 @@ async function paidBooking() {
       id: buyer.userId,
       role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       name: "Buyer",
     };
   };
@@ -165,7 +165,7 @@ async function paidBooking() {
       id: host.userId,
       role: "CONSULTANT",
       learnerProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       name: "Expert",
     };
   };
@@ -333,7 +333,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
       startsAt: deliveredAt,
       endsAt: new Date(deliveredAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "COMPLETED",
     },
   });
@@ -341,7 +341,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
   const stamped = new Date(Date.now() + 5 * DAY_MS);
   const tranche = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: booking.payment!.id,
       grossAmount: BigInt(25_000),
       platformFeePaise: BigInt(5_000),
@@ -362,7 +362,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
 

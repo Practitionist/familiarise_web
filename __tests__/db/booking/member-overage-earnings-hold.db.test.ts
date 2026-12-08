@@ -167,7 +167,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
         appointmentId: parent.appointmentId!,
         startsAt,
         durationInHours: 1,
-        consultantProfileId: session.consultantProfileId!,
+        expertProfileId: session.expertProfileId!,
       }),
     );
 
@@ -305,7 +305,7 @@ const addSession = (
       ...at,
       endsAt: new Date(at.startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
     },
   });
 
@@ -323,7 +323,7 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
 
   // Both sessions are delivered while the overage is unpaid.
   for (const ordinal of [1, 2]) {
-    await addSession(appointmentId, host.consultantProfileId, {
+    await addSession(appointmentId, host.expertProfileId, {
       ordinal,
       startsAt: new Date(periodStart.getTime() + ordinal * 7 * DAY_MS),
       completionStatus: "COMPLETED",
@@ -348,7 +348,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
   async function deliverFirstCycle(held: boolean) {
     const { host, appointmentId, periodStart, parent, side } =
       await mintSubscription(held);
-    await addSession(appointmentId, host.consultantProfileId, {
+    await addSession(appointmentId, host.expertProfileId, {
       ordinal: 1,
       startsAt: new Date(periodStart.getTime() + 7 * DAY_MS),
       completionStatus: "COMPLETED",
@@ -382,7 +382,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
       overageHeld(parent.id),
     );
 
-    await scheduleSecondCycle(appointmentId, host.consultantProfileId);
+    await scheduleSecondCycle(appointmentId, host.expertProfileId);
     await handleOverageMemberSuccess(
       side!.paymentIntent,
       Number(side!.amountPaise),
@@ -399,7 +399,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
     const { host, appointmentId, parent, stamped } =
       await deliverFirstCycle(false);
 
-    await scheduleSecondCycle(appointmentId, host.consultantProfileId);
+    await scheduleSecondCycle(appointmentId, host.expertProfileId);
 
     expect((await earningsOf(parent.id))[0]).toMatchObject({
       ...released,
@@ -438,7 +438,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
       where: { id: orgEarning.id },
       select: { status: true, holdUntil: true },
     });
-  const first = await addSession(appointmentId, host.consultantProfileId, {
+  const first = await addSession(appointmentId, host.expertProfileId, {
     ordinal: 1,
     startsAt: new Date(periodStart.getTime() + 7 * DAY_MS),
     completionStatus: "COMPLETED",
@@ -499,7 +499,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   expect(await orgHold()).toEqual({ status: "PENDING", holdUntil: null });
 
   // The make-up is placed three days out; allocation re-anchors the appointment's holds and stamps neither row.
-  const makeUp = await addSession(appointmentId, host.consultantProfileId, {
+  const makeUp = await addSession(appointmentId, host.expertProfileId, {
     ordinal: 2,
     startsAt: new Date(Date.now() + 3 * DAY_MS),
     completionStatus: "SCHEDULED",

@@ -299,7 +299,7 @@ export default function ConsultationPricingToggle({
         },
         body: JSON.stringify(
           requestForApprovalBody({
-            consultantProfileId: consultantDetails.id,
+            expertProfileId: consultantDetails.id,
             consultationPlanId: activePlan.id,
             pick,
           }),

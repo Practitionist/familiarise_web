@@ -51,7 +51,7 @@ const ROLE_SWITCHES: Record<
 
 export interface PreferenceViewer {
   role?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   email?: string | null;
   /** True when the viewer holds at least one active organisation membership. */
   hasOrgMembership: boolean;
@@ -69,7 +69,7 @@ export function receivableSwitches(
 }
 
 function isExpert(viewer: PreferenceViewer): boolean {
-  return viewer.role === "CONSULTANT" || !!viewer.consultantProfileId;
+  return viewer.role === "CONSULTANT" || !!viewer.expertProfileId;
 }
 
 /** Quiet hours are read only by the consultant planning reminder (`lib/booking/week-nudge.ts`). */

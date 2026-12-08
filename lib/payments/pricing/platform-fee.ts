@@ -63,7 +63,7 @@ export function liveFeeWaiverWhere(
   now: Date,
 ): Prisma.ExpertFeeWaiverWhereInput {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     sessionsRemaining: { gt: 0 },
     expiresAt: { gt: now },
   };
@@ -139,8 +139,8 @@ async function resolveSource(
   if (payment.attributionSource) return payment.attributionSource;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
-      consultantProfileId_buyerUserId: {
-        consultantProfileId,
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
         buyerUserId: payment.userId,
       },
     },

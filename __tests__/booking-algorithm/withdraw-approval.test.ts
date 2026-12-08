@@ -80,14 +80,14 @@ const session: {
   user: {
     id: string;
     role: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   };
 } = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   },
 };
@@ -128,7 +128,7 @@ const post = <P extends Record<string, string>>(
 const consultationRow = (status: string) => ({
   id: C_ID,
   status,
-  consultationPlan: { consultantProfileId: "cp-1" },
+  consultationPlan: { expertProfileId: "cp-1" },
   requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
   appointment: {
     id: "a-1",
@@ -144,7 +144,7 @@ beforeEach(() => {
   session.user = {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   };
   db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
@@ -260,7 +260,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
     session.user = {
       id: "u-buyer",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
     db.consultation.findUnique.mockResolvedValue(

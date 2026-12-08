@@ -387,7 +387,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const [currentUser, users] = await Promise.all([
       prisma.user.findUnique({
         where: { id: validatedUserId },
-        select: { consultantProfileId: true, learnerProfileId: true },
+        select: { expertProfileId: true, learnerProfileId: true },
       }),
       prisma.user.findMany({
         where: {
@@ -413,7 +413,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           email: true,
           image: true,
           role: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           learnerProfileId: true,
         },
         take: SEARCH_CANDIDATE_LIMIT,
@@ -432,7 +432,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
 
     // Batch: find all related user IDs in a few queries instead of N+1
     const resultConsultantProfileIds = users
-      .map((u) => u.consultantProfileId)
+      .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
     const resultLearnerProfileIds = users
       .map((u) => u.learnerProfileId)
@@ -444,13 +444,13 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const relationshipQueries: Promise<void>[] = [];
 
     // Current user is consultant → find consultees among results
-    if (currentUser.consultantProfileId && resultLearnerProfileIds.length > 0) {
+    if (currentUser.expertProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+                expertProfileId: currentUser.expertProfileId,
               },
               requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
@@ -475,7 +475,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                consultantProfileId: currentUser.consultantProfileId,
+                expertProfileId: currentUser.expertProfileId,
               },
               requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
@@ -501,7 +501,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               consultationPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultConsultantProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -527,7 +527,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                consultantProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultConsultantProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),

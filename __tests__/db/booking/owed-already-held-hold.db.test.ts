@@ -48,7 +48,7 @@ async function seedHeldPayment(
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(PRICE),
       totalSessions: 4,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -78,7 +78,7 @@ async function seedHeldPayment(
   });
   const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
@@ -198,7 +198,7 @@ describe("a door whose refund another door's owed refund holds", () => {
       select: {
         reason: true,
         releasedAt: true,
-        consultantEarningsId: true,
+        expertEarningsId: true,
         organizationEarningsId: true,
       },
     });

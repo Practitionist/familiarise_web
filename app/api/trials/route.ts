@@ -78,7 +78,7 @@ import { SlotLockError } from "@/utils/errors/SlotLockError";
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   const subscriptionPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
     // whichever profiles the caller holds (built below as an OR).
     let applyOwnershipOr = false;
     if (!isPrivileged) {
-      if (!session.user.consultantProfileId && !session.user.learnerProfileId) {
+      if (!session.user.expertProfileId && !session.user.learnerProfileId) {
         return NextResponse.json(
           {
             error:
@@ -129,7 +129,7 @@ export async function GET(request: NextRequest) {
       // Explicit profile-id filters stay locked to the caller's own ids.
       if (
         consultantProfileId &&
-        consultantProfileId !== session.user.consultantProfileId
+        consultantProfileId !== session.user.expertProfileId
       ) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
@@ -176,7 +176,7 @@ export async function GET(request: NextRequest) {
     // every request; the learner side on the trial's own org tag.
     const scope = scopeResolution.scope;
     const delivered = (cp: string): Prisma.TrialWhereInput => ({
-      consultantProfileId: cp,
+      expertProfileId: cp,
       mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
     });
     const booked = (ce: string): Prisma.TrialWhereInput => ({
@@ -189,8 +189,8 @@ export async function GET(request: NextRequest) {
       // #org-appts — dual-identity union; AND-nested so it composes with the
       // search OR below without clobbering it.
       const ownershipArms: Prisma.TrialWhereInput[] = [];
-      if (session.user.consultantProfileId) {
-        ownershipArms.push(delivered(session.user.consultantProfileId));
+      if (session.user.expertProfileId) {
+        ownershipArms.push(delivered(session.user.expertProfileId));
       }
       if (session.user.learnerProfileId) {
         ownershipArms.push(booked(session.user.learnerProfileId));
@@ -311,7 +311,7 @@ export async function GET(request: NextRequest) {
         isStaffNonParty(
           session.user.role,
           trial.learnerProfileId === session.user.learnerProfileId ||
-            trial.consultantProfileId === session.user.consultantProfileId,
+            trial.expertProfileId === session.user.expertProfileId,
         )
           ? {
               ...trial,
@@ -390,7 +390,7 @@ export async function POST(request: NextRequest) {
     }
     const {
       learnerProfileId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       mentorshipPlanId: subscriptionPlanId,
       notes,
       organizationId,
@@ -428,7 +428,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (subscriptionPlan.consultantProfileId !== consultantProfileId) {
+    if (subscriptionPlan.expertProfileId !== consultantProfileId) {
       return NextResponse.json(
         { error: "Subscription plan does not belong to this consultant" },
         { status: 400 },
@@ -436,7 +436,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      assertNotSelfBooking(session.user.consultantProfileId, subscriptionPlan);
+      assertNotSelfBooking(session.user.expertProfileId, subscriptionPlan);
     } catch (error) {
       return apiError({ tag: "[trials.POST]", error });
     }
@@ -501,7 +501,10 @@ export async function POST(request: NextRequest) {
 
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
-      where: blockingTrialWhere({ learnerProfileId, consultantProfileId }),
+      where: blockingTrialWhere({
+        learnerProfileId,
+        expertProfileId: consultantProfileId,
+      }),
       orderBy: { requestedAt: "desc" },
       select: { id: true },
     });
@@ -602,7 +605,7 @@ export async function POST(request: NextRequest) {
     try {
       const release = await lockTrialPick({
         consulteeUserId,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         buyerConsultantProfileId: buyerConsultantProfile?.id,
         startsAt,
         endsAt,
@@ -628,7 +631,7 @@ export async function POST(request: NextRequest) {
             async (tx) => {
               await lockTrialPickInTx(tx, {
                 consulteeUserId,
-                consultantProfileId,
+                expertProfileId: consultantProfileId,
                 buyerConsultantProfileId: buyerConsultantProfile?.id,
                 startsAt,
                 endsAt,
@@ -688,7 +691,7 @@ export async function POST(request: NextRequest) {
               }
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
-                consultantProfileId,
+                expertProfileId: consultantProfileId,
                 mentorshipPlanId: subscriptionPlanId,
                 notes,
                 organizationId: resolvedOrgId,

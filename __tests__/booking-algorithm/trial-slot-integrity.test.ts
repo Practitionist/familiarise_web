@@ -119,9 +119,7 @@ describe("trial time writer source contract", () => {
   );
 
   it("stamps consultantProfileId on the trial session create", () => {
-    expect(writerSource).toContain(
-      "consultantProfileId: args.consultantProfileId",
-    );
+    expect(writerSource).toContain("expertProfileId: args.expertProfileId");
   });
 
   it("locks under the shared slot-booking namespace, not a trial-only one", () => {
@@ -283,7 +281,7 @@ describe("lockSlotInterval — one atomic batch over every atom", () => {
     const err = await settleWithTimers(
       tryLockSlotBatch([
         {
-          consultantProfileId: CID,
+          expertProfileId: CID,
           startsAt: START,
           endsAt: "2026-09-01T11:00:00.000Z",
         },

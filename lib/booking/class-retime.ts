@@ -60,7 +60,7 @@ type MovableSession = {
   id: string;
   startsAt: Date;
   endsAt: Date;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 };
 type SeriesWindow = { session: MovableSession; startsAt: Date; endsAt: Date };
 
@@ -247,7 +247,7 @@ export async function retimeClassSeries(args: {
         id: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     },
   );
@@ -280,8 +280,7 @@ export async function retimeClassSeries(args: {
     }
   }
 
-  const hostProfileId =
-    movable[0].consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = movable[0].expertProfileId ?? plan.expertProfileId;
   const cohostProfileIds = await acceptedCohostProfileIds("CLASS", plan.id);
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
@@ -333,7 +332,7 @@ export async function retimeClassSeries(args: {
                 );
                 if (hostProfileId) {
                   await verifyHostFreeForMove(tx, {
-                    consultantProfileId: hostProfileId,
+                    expertProfileId: hostProfileId,
                     consultantUserId: plan.expertProfile?.user.id ?? "",
                     startsAt,
                     endsAt,

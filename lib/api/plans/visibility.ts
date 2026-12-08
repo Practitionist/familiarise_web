@@ -101,7 +101,7 @@ export function oneOnOnePlanListWhere(
 ) {
   const isOwner = !!consultantId && consultantId === viewerConsultantProfileId;
   return {
-    ...(consultantId ? { consultantProfileId: consultantId } : {}),
+    ...(consultantId ? { expertProfileId: consultantId } : {}),
     // Only the owner sees plans while their profile is unverified or deleted.
     ...(isOwner
       ? marketplaceVisibilityWhere()
@@ -167,7 +167,7 @@ export async function isPlanViewable(
      * The plan's authoring consultant. Present only where the caller loaded it;
      * absent keeps the previous behaviour exactly.
      */
-    consultantProfileId?: string | null;
+    expertProfileId?: string | null;
     /** #1527 Q4 — present on 1:1 and subscription plans only. */
     status?: OfferingPlanStatus | null;
     /** The owner's public facts; null for an ownerless webinar or class plan. */
@@ -195,8 +195,8 @@ export async function isPlanViewable(
 
   const isOwner =
     !!viewerConsultantProfileId &&
-    !!plan.consultantProfileId &&
-    plan.consultantProfileId === viewerConsultantProfileId;
+    !!plan.expertProfileId &&
+    plan.expertProfileId === viewerConsultantProfileId;
   if (isOwner) return true;
 
   // An unverified or deleted expert's plan, like a draft, is visible to its author only.

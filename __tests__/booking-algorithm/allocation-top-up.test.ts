@@ -159,7 +159,7 @@ function makeSubscription(
     schedulingTimezone: "UTC",
     mentorshipPlan: {
       title: "Weekly coaching",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,

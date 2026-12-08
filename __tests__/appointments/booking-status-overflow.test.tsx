@@ -126,7 +126,7 @@ async function expertRow(seed: () => { rows?: Row[]; trials?: Row[] }) {
   const { rows = [], trials = [] } = seed();
   mockRows.appointment = rows;
   const page = await readConsultantAppointmentsPage({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
@@ -204,7 +204,7 @@ describe("the roster is offered only to someone who may open it", () => {
       const { appointment, ...webinar } = storedSeat("paid");
       const webinarPlan = {
         ...webinar.webinarPlan,
-        consultantProfileId: ownerId,
+        expertProfileId: ownerId,
         collaborators,
       };
       return {
@@ -212,7 +212,7 @@ describe("the roster is offered only to someone who may open it", () => {
       };
     });
   const onTeamAs = (role: string) => [
-    { id: "collab-1", consultantProfileId: "cp-1", role, status: "ACCEPTED" },
+    { id: "collab-1", expertProfileId: "cp-1", role, status: "ACCEPTED" },
   ];
 
   it.each([

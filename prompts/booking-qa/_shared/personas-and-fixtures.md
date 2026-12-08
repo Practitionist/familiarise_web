@@ -24,7 +24,7 @@ Passwords: non-operator seed users share the seed default password in `prisma/se
 
 Rules:
 
-- **Record ids first.** At the start of a run, run recipe R-01 in [sql-recipes.md](sql-recipes.md) to capture each persona's `userId`, `consultantProfileId`, `consulteeProfileId`, `timezone` and org memberships. Put them at the top of your report.
+- **Record ids first.** At the start of a run, run recipe R-01 in [sql-recipes.md](sql-recipes.md) to capture each persona's `userId`, `expertProfileId`, `consulteeProfileId`, `timezone` and org memberships. Put them at the top of your report.
 - **Time zones.** If a persona's `User.timezone` differs from the column above and a case depends on it, change it through **Settings → Profile/Preferences** in the UI (that's itself a test: the change must show everywhere at once). Restore it at the end. Only fall back to SQL with owner approval.
 - **Browser zone vs profile zone.** The app should render in the profile zone, not the browser's. Where the DevTools MCP can emulate a time zone, run the zone cases once with the browser in a different zone from the profile and report any surface that follows the browser instead.
 - **Don't change H1/H2 availability outside the fixture cases.** Other cases depend on it. If you must, restore it and say so.

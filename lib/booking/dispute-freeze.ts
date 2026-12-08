@@ -205,7 +205,7 @@ async function returnPlacedSessions(
       id: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (released.length > 0) {
@@ -231,9 +231,9 @@ async function returnPlacedSessions(
   const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
   const byHost = new Map<string, typeof released>();
   for (const row of released) {
-    if (!row.consultantProfileId) continue;
-    byHost.set(row.consultantProfileId, [
-      ...(byHost.get(row.consultantProfileId) ?? []),
+    if (!row.expertProfileId) continue;
+    byHost.set(row.expertProfileId, [
+      ...(byHost.get(row.expertProfileId) ?? []),
       row,
     ]);
   }

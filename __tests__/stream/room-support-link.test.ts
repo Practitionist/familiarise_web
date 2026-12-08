@@ -16,12 +16,12 @@ const params = Promise.resolve({ meetingId: "call-1" });
 it.each([
   [
     "host",
-    { consultantProfileId: "cp-1", learnerProfileId: null },
+    { expertProfileId: "cp-1", learnerProfileId: null },
     "/dashboard/consultant/cp-1/support/requests/b_appt-1",
   ],
   [
     "participant",
-    { consultantProfileId: null, learnerProfileId: "ce-1" },
+    { expertProfileId: null, learnerProfileId: "ce-1" },
     "/dashboard/consultee/ce-1/support/requests/b_appt-1",
   ],
 ])(

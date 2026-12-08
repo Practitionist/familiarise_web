@@ -42,7 +42,7 @@ type HeldSlot = {
   endsAt: Date;
   track: ReviewTrack;
   ratingUnitId: string | null;
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   learnerProfileId: string | null;
 };
@@ -69,7 +69,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           consultationPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -79,7 +79,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           mentorshipPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -89,7 +89,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           webinarPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -99,7 +99,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
         select: {
           classPlan: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -130,10 +130,10 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
   const held: HeldSlot[] = [];
   for (const a of appointments) {
     const consultantProfileId =
-      a.consultation?.consultationPlan?.consultantProfileId ??
-      a.mentorship?.mentorshipPlan?.consultantProfileId ??
-      a.webinar?.webinarPlan?.consultantProfileId ??
-      a.class?.classPlan?.consultantProfileId ??
+      a.consultation?.consultationPlan?.expertProfileId ??
+      a.mentorship?.mentorshipPlan?.expertProfileId ??
+      a.webinar?.webinarPlan?.expertProfileId ??
+      a.class?.classPlan?.expertProfileId ??
       null;
     if (!consultantProfileId) continue;
     // The roster holds the consultant too; `appointmentRaterRole` ranks them
@@ -161,7 +161,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           endsAt: slot.endsAt,
           track,
           ratingUnitId,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           userId: seat.userId,
           learnerProfileId: seat.user.learnerProfile?.id ?? null,
         });
@@ -176,8 +176,8 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
   for (const h of held) {
     if (!h.learnerProfileId) continue;
     const key = h.ratingUnitId
-      ? `${h.consultantProfileId}:${h.learnerProfileId}:${h.track}:${h.ratingUnitId}`
-      : `${h.consultantProfileId}:${h.learnerProfileId}:${h.track}`;
+      ? `${h.expertProfileId}:${h.learnerProfileId}:${h.track}:${h.ratingUnitId}`
+      : `${h.expertProfileId}:${h.learnerProfileId}:${h.track}`;
     const prev = latestByPair.get(key);
     if (!prev || h.endsAt > prev.endsAt) latestByPair.set(key, h);
   }
@@ -196,7 +196,7 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
       data: {
         rating,
         reviewDescription: faker.lorem.paragraph(),
-        consultantProfileId: h.consultantProfileId,
+        expertProfileId: h.expertProfileId,
         learnerProfileId: h.learnerProfileId!,
         appointmentId: h.appointmentId,
         track: h.track,
@@ -247,7 +247,7 @@ async function createAppointmentFeedback(held: HeldSlot[]): Promise<number> {
       appointmentOccurrenceId: h.slotId,
       appointmentId: h.appointmentId,
       organizationId: h.organizationId,
-      consultantProfileId: h.consultantProfileId,
+      expertProfileId: h.expertProfileId,
       userId: h.userId,
       rating,
       comment: faker.datatype.boolean({ probability: 0.6 })
@@ -274,16 +274,16 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
     c.expertProfile ? [c.expertProfile.id] : [],
   );
   const held = (await loadHeldSlots(now)).filter((h) =>
-    seedProfileIds.includes(h.consultantProfileId),
+    seedProfileIds.includes(h.expertProfileId),
   );
   await prisma.expertReview.deleteMany({
-    where: { consultantProfileId: { in: seedProfileIds } },
+    where: { expertProfileId: { in: seedProfileIds } },
   });
   // Also by appointment: a row with a NULL consultantProfileId still holds the (appointment, occurrence, user) unique.
   await prisma.appointmentFeedback.deleteMany({
     where: {
       OR: [
-        { consultantProfileId: { in: seedProfileIds } },
+        { expertProfileId: { in: seedProfileIds } },
         {
           appointmentId: { in: [...new Set(held.map((h) => h.appointmentId))] },
         },

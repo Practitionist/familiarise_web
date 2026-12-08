@@ -164,7 +164,7 @@ erDiagram
         boolean emailVerified
         boolean onboardingCompleted
         string timezone
-        string consultantProfileId
+        string expertProfileId
         string learnerProfileId
         string orgWorkspaceProfileId
     }
@@ -243,7 +243,7 @@ erDiagram
     User {
         string id
         PlatformRole role
-        string consultantProfileId
+        string expertProfileId
         string learnerProfileId
         string staffProfileId
         string adminProfileId
@@ -323,7 +323,7 @@ erDiagram
     }
     ExpertReview {
         string id
-        string consultantProfileId
+        string expertProfileId
         string learnerProfileId
         int rating
     }
@@ -383,7 +383,7 @@ erDiagram
     }
     Achievement {
         string id
-        string consultantProfileId
+        string expertProfileId
         AchievementType achievementType
         string title
         string url
@@ -418,7 +418,7 @@ erDiagram
     }
     ConsultationPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
@@ -432,7 +432,7 @@ erDiagram
     }
     MentorshipPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
@@ -451,7 +451,7 @@ erDiagram
     }
     WebinarPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
@@ -467,7 +467,7 @@ erDiagram
     }
     ClassPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
@@ -586,7 +586,7 @@ erDiagram
     }
     AvailabilityWindowWeekly {
         string id
-        string consultantProfileId
+        string expertProfileId
         DayOfWeek startDay
         int startTimeUtc
         DayOfWeek endDay
@@ -595,7 +595,7 @@ erDiagram
     }
     AvailabilityWindowCustom {
         string id
-        string consultantProfileId
+        string expertProfileId
         datetime startsAt
         datetime endsAt
     }
@@ -651,7 +651,7 @@ erDiagram
     }
     ConsultationPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         int pricePaise
     }
     Consultation {
@@ -668,7 +668,7 @@ erDiagram
     }
     MentorshipPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         int pricePaise
         boolean trialEnabled
         int trialPricePaise
@@ -688,7 +688,7 @@ erDiagram
     Trial {
         string id
         string learnerProfileId
-        string consultantProfileId
+        string expertProfileId
         string mentorshipPlanId
         string appointmentId
         string convertedToMentorshipId
@@ -730,7 +730,7 @@ Group sessions. Many consultees share one Appointment row (many-to-one booking).
 erDiagram
     WebinarPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         int pricePaise
         int maxParticipants
         boolean certificateProvided
@@ -745,7 +745,7 @@ erDiagram
     }
     ClassPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         int pricePaise
         int maxParticipants
         int totalSessions
@@ -934,7 +934,7 @@ erDiagram
     }
     ExpertProfileVerification {
         string id
-        string consultantProfileId
+        string expertProfileId
         ProfileVerificationStatus status
         datetime submittedAt
         datetime reviewedAt
@@ -974,15 +974,15 @@ erDiagram
     }
     WebinarPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
     }
     ClassPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
     }
     Collaborator {
         string id
-        string consultantProfileId
+        string expertProfileId
         CollaboratorType collaboratorType
         string webinarPlanId
         string classPlanId
@@ -1163,7 +1163,7 @@ erDiagram
     }
     ExpertEarnings {
         string id
-        string consultantProfileId
+        string expertProfileId
         string paymentId
         string payoutId
         int grossAmount
@@ -1178,7 +1178,7 @@ erDiagram
     }
     Payout {
         string id
-        string consultantProfileId
+        string expertProfileId
         PayoutStatus status
         PayoutMethod method
         int amount
@@ -1191,7 +1191,7 @@ erDiagram
     }
     PayoutAccount {
         string id
-        string consultantProfileId
+        string expertProfileId
         PayoutAccountType accountType
         boolean isVerified
         boolean isDefault
@@ -1200,7 +1200,7 @@ erDiagram
     }
     ExpertTaxInfo {
         string id
-        string consultantProfileId
+        string expertProfileId
         boolean panVerified
         string gstin
         boolean gstinVerified
@@ -1210,7 +1210,7 @@ erDiagram
     }
     TDSRecord {
         string id
-        string consultantProfileId
+        string expertProfileId
         string payoutId
         string financialYear
         int quarter
@@ -1221,7 +1221,7 @@ erDiagram
     }
     TdsAdjustment {
         string id
-        string consultantProfileId
+        string expertProfileId
         string tdsRecordId
         string payoutId
         string refundId
@@ -1276,7 +1276,7 @@ erDiagram
         string userId
         string organizationId
         string learnerProfileId
-        string consultantProfileId
+        string expertProfileId
         OrgRole role
         MemberStatus status
         PayoutRecipient payoutRecipient
@@ -1432,7 +1432,7 @@ erDiagram
     ProgramExpertAllowlist {
         string id
         string programId
-        string consultantProfileId
+        string expertProfileId
     }
     LicensedSeatConfig {
         string programId
@@ -1654,7 +1654,7 @@ erDiagram
     LedgerAccount {
         string id
         string organizationId
-        string consultantProfileId
+        string expertProfileId
         LedgerAccountKind kind
         Currency currency
     }

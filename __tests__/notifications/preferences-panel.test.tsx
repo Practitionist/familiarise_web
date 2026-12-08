@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 type SessionUser = {
   id: string;
   role?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   learnerProfileId?: string;
   organizationMemberships?: { organizationName: string }[];
 };
@@ -105,7 +105,7 @@ it.each([
   ],
   [
     "consultant",
-    { role: "CONSULTANT", consultantProfileId: "cp1" },
+    { role: "CONSULTANT", expertProfileId: "cp1" },
     ["Bookings & sessions", "Hold planning reminders"],
     ["Billing & payouts"],
   ],
@@ -146,7 +146,7 @@ it("has no marketing switch and points marketing to the consent section", async 
 });
 
 it("lists every notice that still arrives as short items for the viewer's role", async () => {
-  mockUser = { id: "u1", role: "CONSULTANT", consultantProfileId: "cp1" };
+  mockUser = { id: "u1", role: "CONSULTANT", expertProfileId: "cp1" };
   renderPanel();
   await screen.findByRole("switch", { name: "Optional notifications" });
   const block = screen.getByTestId("notification-always-sent");
@@ -167,7 +167,7 @@ it("lists every notice that still arrives as short items for the viewer's role",
 });
 
 it("says the bookings switch also covers notices about recording and product file uploads", async () => {
-  mockUser = { id: "u1", role: "CONSULTANT", consultantProfileId: "cp1" };
+  mockUser = { id: "u1", role: "CONSULTANT", expertProfileId: "cp1" };
   renderPanel();
   const bookings = await screen.findByRole("switch", {
     name: "Bookings & sessions",

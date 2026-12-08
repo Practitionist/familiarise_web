@@ -712,7 +712,7 @@ export function slotAtomStarts(startsAt: Date, endsAt: Date): Date[] {
 
 /** One profile's interval a write makes busy; a batch spans every profile the write touches. */
 export interface SlotBatchEntry {
-  consultantProfileId: string;
+  expertProfileId: string;
   startsAt: Date | string;
   endsAt: Date | string;
 }
@@ -733,7 +733,7 @@ function slotKey(consultantProfileId: string, atom: Date): string {
 /** The interval a slot key names, so a refused batch can say which times are taken. */
 export function parseSlotKey(
   key: string,
-): { consultantProfileId: string; startsAt: Date; endsAt: Date } | null {
+): { expertProfileId: string; startsAt: Date; endsAt: Date } | null {
   if (!key.startsWith(SLOT_KEY_PREFIX)) return null;
   const rest = key.slice(SLOT_KEY_PREFIX.length);
   const split = rest.indexOf(":");
@@ -741,7 +741,7 @@ export function parseSlotKey(
   const startsAt = new Date(rest.slice(split + 1));
   if (Number.isNaN(startsAt.getTime())) return null;
   return {
-    consultantProfileId: rest.slice(0, split),
+    expertProfileId: rest.slice(0, split),
     startsAt,
     endsAt: new Date(startsAt.getTime() + SLOT_ATOM_MS),
   };
@@ -817,8 +817,7 @@ export function slotBatchKeys(entries: readonly SlotBatchEntry[]): string[] {
         `slot batch: empty interval ${fmt(start, entry.startsAt)} → ${fmt(end, entry.endsAt)}`,
       );
     }
-    for (const atom of atoms)
-      keys.add(slotKey(entry.consultantProfileId, atom));
+    for (const atom of atoms) keys.add(slotKey(entry.expertProfileId, atom));
   }
   // Code-unit order: the lock order must not depend on the runtime's locale.
   return [...keys].sort(byCodeUnit);
@@ -958,7 +957,7 @@ export async function lockSlotBatch(
   });
   const held = parseSlotKey(heldKeys[0] ?? "");
   throw new SlotLockError(
-    held?.consultantProfileId ?? entries[0]?.consultantProfileId ?? "unknown",
+    held?.expertProfileId ?? entries[0]?.expertProfileId ?? "unknown",
     held?.startsAt.toISOString() ?? String(entries[0]?.startsAt),
     60,
   );
@@ -970,7 +969,10 @@ export async function lockSlotInterval(
   endsAt: Date | string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<SlotBatchGrant> {
-  return lockSlotBatch([{ consultantProfileId, startsAt, endsAt }], ttl);
+  return lockSlotBatch(
+    [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
+    ttl,
+  );
 }
 
 /** Compare-value DEL of every key in one call; never throws. */

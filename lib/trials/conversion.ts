@@ -22,7 +22,7 @@ export async function convertCompletedTrial(
     where: { id: subscriptionId },
     select: {
       requestedById: true,
-      mentorshipPlan: { select: { consultantProfileId: true } },
+      mentorshipPlan: { select: { expertProfileId: true } },
       appointment: {
         select: {
           payment: {
@@ -41,7 +41,7 @@ export async function convertCompletedTrial(
   const trial = await tx.trial.findFirst({
     where: {
       learnerProfileId: subscription.requestedById,
-      consultantProfileId: subscription.mentorshipPlan.consultantProfileId,
+      expertProfileId: subscription.mentorshipPlan.expertProfileId,
       status: TrialStatus.COMPLETED,
       convertedToMentorshipId: null,
       // A trial completed after the payment did not lead to it.

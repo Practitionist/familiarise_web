@@ -122,7 +122,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             userDetails.role === "CONSULTANT" &&
             userDetails.expertProfile?.id
           ) {
-            queryParam = `consultantProfileId=${userDetails.expertProfile.id}`;
+            queryParam = `expertProfileId=${userDetails.expertProfile.id}`;
           } else if (
             userDetails.role === "LEARNER" &&
             userDetails.learnerProfile?.id
@@ -139,7 +139,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             return;
           }
         } else if (modeType === "consultant") {
-          queryParam = `consultantProfileId=${identifier}`;
+          queryParam = `expertProfileId=${identifier}`;
         } else {
           queryParam = `learnerProfileId=${identifier}`;
         }

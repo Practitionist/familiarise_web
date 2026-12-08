@@ -11,10 +11,10 @@
  */
 
 const caller = {
-  current: { id: "u-ops", role: "CONSULTANT", consultantProfileId: null } as {
+  current: { id: "u-ops", role: "CONSULTANT", expertProfileId: null } as {
     id: string;
     role: string;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
   },
 };
 const open = {
@@ -42,7 +42,7 @@ const mockSuspended = jest.fn(async () => false);
 const mockHostActor = jest.fn(
   async (
     session: {
-      user: { id: string; role: string; consultantProfileId: string | null };
+      user: { id: string; role: string; expertProfileId: string | null };
     },
     _eventType: string,
     _eventId: string,
@@ -51,7 +51,7 @@ const mockHostActor = jest.fn(
     const privileged =
       session.user.role === "ADMIN" || session.user.role === "STAFF";
     if (privileged && !options.asParty) return "staff";
-    if (session.user.consultantProfileId === "cp-1") return "consultant";
+    if (session.user.expertProfileId === "cp-1") return "consultant";
     return hostOrgOperators.has(session.user.id) ? "host-org" : null;
   },
 );
@@ -108,7 +108,7 @@ beforeEach(() => {
   caller.current = {
     id: "u-ops",
     role: "CONSULTANT",
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   open.current = {
     ...open.current,
@@ -137,7 +137,7 @@ it("lets the buyer who opened it withdraw", async () => {
   caller.current = {
     id: "u-buyer",
     role: "LEARNER",
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   open.current = {
     ...open.current,
@@ -151,7 +151,7 @@ it("answers 404 to anyone but the initiator", async () => {
   caller.current = {
     id: "u-other",
     role: "LEARNER",
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   expect((await withdraw()).status).toBe(404);
   expect(mockWithdraw).not.toHaveBeenCalled();
@@ -160,14 +160,14 @@ it("answers 404 to anyone but the initiator", async () => {
 it.each(["STAFF", "ADMIN"])(
   "lets the expert whose account is %s withdraw their own proposal",
   async (role) => {
-    caller.current = { id: "u-ops", role, consultantProfileId: "cp-1" };
+    caller.current = { id: "u-ops", role, expertProfileId: "cp-1" };
     expect((await withdraw()).status).toBe(200);
     expect(mockWithdraw).toHaveBeenCalled();
   },
 );
 
 it("refuses a non-party STAFF initiator", async () => {
-  caller.current = { id: "u-ops", role: "STAFF", consultantProfileId: null };
+  caller.current = { id: "u-ops", role: "STAFF", expertProfileId: null };
   expect((await withdraw()).status).toBe(403);
   expect(mockWithdraw).not.toHaveBeenCalled();
 });
@@ -176,7 +176,7 @@ it("refuses a buyer suspended in the organisation funding the booking", async ()
   caller.current = {
     id: "u-buyer",
     role: "LEARNER",
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   open.current = {
     ...open.current,
@@ -191,11 +191,11 @@ it("refuses a buyer suspended in the organisation funding the booking", async ()
 });
 
 describe("a move an organisation actor opened", () => {
-  const BUYER = { id: "u-buyer", role: "LEARNER", consultantProfileId: null };
+  const BUYER = { id: "u-buyer", role: "LEARNER", expertProfileId: null };
   const EXPERT = {
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
   };
   const sponsorMove = () => {
     mockSponsorAdmins.add("u-sponsor");
@@ -277,7 +277,7 @@ describe("a party's own move", () => {
     caller.current = {
       id: "u-sponsor",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
     };
     expect((await withdraw()).status).toBe(404);
     expect(mockWithdraw).not.toHaveBeenCalled();

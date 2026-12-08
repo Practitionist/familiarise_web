@@ -140,7 +140,7 @@ describe("direct checkout holds", () => {
 
   it("lists the hold as Checkout in progress, waiting on them, with no action", async () => {
     const { rows, meta } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,
@@ -169,7 +169,7 @@ describe("direct checkout holds", () => {
   });
 
   it("the to-answer count never reads the hold source", async () => {
-    await countRequestsToAnswer({ consultantProfileId: CP });
+    await countRequestsToAnswer({ expertProfileId: CP });
     for (const [{ where }] of m.consultation.count.mock.calls) {
       expect(JSON.stringify(where)).not.toContain(
         '"bookingSource":"DIRECT_CHECKOUT"',
@@ -211,7 +211,7 @@ describe("approving a request's own times", () => {
       m.consultation.findMany.mockImplementation(one.findMany);
       m.consultation.count.mockImplementation(one.count);
       const { rows } = await readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "consultation",
         sort: "priority",
         page: 1,

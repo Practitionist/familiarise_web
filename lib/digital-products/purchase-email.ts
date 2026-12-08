@@ -59,7 +59,7 @@ async function buildReceipt(
     }),
     prisma.user.findUnique({
       where: { id: input.buyerId },
-      select: { learnerProfileId: true, consultantProfileId: true },
+      select: { learnerProfileId: true, expertProfileId: true },
     }),
   ]);
   if (!product) return null;

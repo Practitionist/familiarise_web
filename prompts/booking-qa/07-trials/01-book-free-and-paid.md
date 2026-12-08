@@ -31,7 +31,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 **Expect:**
 
 - `POST /api/trials` → 201. Toast "Trial booked" / "Your trial with <H1 name> is confirmed. It's in your appointments."
-- DB: `Trial` `SCHEDULED`, `notes` contains "qa-TR-01", one `Appointment` (`appointmentType = 'TRIAL'`), one occurrence 03:30Z–04:00Z non-tentative with `consultantProfileId` = H1, seats CONFIRMED; history `CREATED` then `PENDING → SCHEDULED` in one transaction (never a committed PENDING with a time).
+- DB: `Trial` `SCHEDULED`, `notes` contains "qa-TR-01", one `Appointment` (`appointmentType = 'TRIAL'`), one occurrence 03:30Z–04:00Z non-tentative with `expertProfileId` = H1, seats CONFIRMED; history `CREATED` then `PENDING → SCHEDULED` in one transaction (never a committed PENDING with a time).
 - No `Payment` (or a ₹0 row; record).
 
 **Cross-check:** B4 appointments (Tue D+8 9:00 am IST, labelled as a trial); H1 home and appointments; H1 Requests → Trials tab (record what a confirmed trial shows there, "Trial requests arrive in Requests, under Trials" per the editor copy); H1's grid Booked block 09:00–09:30; outbox `trial-session-scheduled` to both.

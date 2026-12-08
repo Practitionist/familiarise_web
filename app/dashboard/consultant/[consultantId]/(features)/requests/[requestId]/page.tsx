@@ -23,17 +23,17 @@ export default async function RequestRedirectPage({
 
   const consultation = await prisma.consultation.findUnique({
     where: { id: requestId },
-    select: { consultationPlan: { select: { consultantProfileId: true } } },
+    select: { consultationPlan: { select: { expertProfileId: true } } },
   });
   let type: "consultation" | "subscription" | null = null;
-  if (consultation?.consultationPlan.consultantProfileId === consultantId) {
+  if (consultation?.consultationPlan.expertProfileId === consultantId) {
     type = "consultation";
   } else {
     const subscription = await prisma.mentorship.findUnique({
       where: { id: requestId },
-      select: { mentorshipPlan: { select: { consultantProfileId: true } } },
+      select: { mentorshipPlan: { select: { expertProfileId: true } } },
     });
-    if (subscription?.mentorshipPlan.consultantProfileId === consultantId) {
+    if (subscription?.mentorshipPlan.expertProfileId === consultantId) {
       type = "subscription";
     }
   }

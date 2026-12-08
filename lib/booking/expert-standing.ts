@@ -72,10 +72,10 @@ function readPlanOwner(
   tx: PlanOwnerTx,
   appointmentType: string,
   planId: string,
-): Promise<{ consultantProfileId: string | null } | null> {
+): Promise<{ expertProfileId: string | null } | null> {
   const where = {
     where: { id: planId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   } as const;
   switch (appointmentType) {
     case "CONSULTATION":
@@ -105,10 +105,10 @@ export async function assertPlanExpertStandsInTx(
   planId: string,
 ): Promise<void> {
   const plan = await readPlanOwner(tx, appointmentType, planId);
-  if (!plan?.consultantProfileId) return;
+  if (!plan?.expertProfileId) return;
   await assertExpertStandsInTx(
     tx,
-    plan.consultantProfileId,
+    plan.expertProfileId,
     CHECKOUT_LABEL[appointmentType] ?? "This booking",
   );
 }

@@ -298,7 +298,7 @@ const libraryBookingSelect = {
       updatedAt: true,
       requestedById: true,
       consultationPlanId: true,
-      consultationPlan: { select: { title: true, consultantProfileId: true } },
+      consultationPlan: { select: { title: true, expertProfileId: true } },
     },
   },
   mentorship: {
@@ -314,7 +314,7 @@ const libraryBookingSelect = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           durationInMonths: true,
         },
       },
@@ -325,7 +325,7 @@ const libraryBookingSelect = {
       status: true,
       updatedAt: true,
       learnerProfileId: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       mentorshipPlan: { select: { title: true } },
     },
   },
@@ -351,9 +351,9 @@ async function partiesOf(
 ): Promise<Map<string, ProfileRow>> {
   const experts = rows
     .flatMap((r) => [
-      r.consultation?.consultationPlan.consultantProfileId ?? [],
-      r.mentorship?.mentorshipPlan.consultantProfileId ?? [],
-      r.trial?.consultantProfileId ?? [],
+      r.consultation?.consultationPlan.expertProfileId ?? [],
+      r.mentorship?.mentorshipPlan.expertProfileId ?? [],
+      r.trial?.expertProfileId ?? [],
     ])
     .flat();
   const learners = rows
@@ -411,7 +411,7 @@ function toBookingRow(
   };
   if (c) {
     const requestedBy = party(c.requestedById);
-    const expert = party(c.consultationPlan.consultantProfileId);
+    const expert = party(c.consultationPlan.expertProfileId);
     if (!requestedBy || !expert) return null;
     return {
       ...base,
@@ -431,7 +431,7 @@ function toBookingRow(
   }
   if (s) {
     const requestedBy = party(s.requestedById);
-    const expert = party(s.mentorshipPlan.consultantProfileId);
+    const expert = party(s.mentorshipPlan.expertProfileId);
     if (!requestedBy || !expert) return null;
     return {
       ...base,
@@ -455,7 +455,7 @@ function toBookingRow(
   }
   if (t) {
     const learnerProfile = party(t.learnerProfileId);
-    const expertProfile = party(t.consultantProfileId);
+    const expertProfile = party(t.expertProfileId);
     if (!learnerProfile || !expertProfile) return null;
     return {
       ...base,

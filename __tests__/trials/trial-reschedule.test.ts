@@ -125,7 +125,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
     appointment: {
       occurrences: [releasedSession(30)],
       trial: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: { userId: "u-expert" },
         learnerProfile: { userId: "u-learner" },
         mentorshipPlan: { trialDurationMinutes: 30 },
@@ -203,7 +203,7 @@ describe("confirmTrialProposal", () => {
     expect(lockTrialPick).toHaveBeenCalledWith(
       expect.objectContaining({
         consulteeUserId: "u-learner",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         startsAt: NEW_START,
       }),
     );

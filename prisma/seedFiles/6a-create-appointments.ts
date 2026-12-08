@@ -205,7 +205,7 @@ const sessionMs = (durationInHours: number): number =>
   buildOccurrence({
     startsAt: new Date(0),
     durationInHours,
-    consultantProfileId: "",
+    expertProfileId: "",
   }).endsAt.getTime();
 
 // --- Helper function to create Meeting data ---
@@ -244,7 +244,7 @@ const sessionRow = (args: {
   ordinal: number;
   startsAt: Date;
   durationInHours: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   isTentative: boolean;
   releasedAt: Date | null;
   now: Date;
@@ -411,7 +411,7 @@ const createConsultationAppointment = (
         ordinal: 1,
         startsAt: args.startsAt,
         durationInHours: plan.durationInHours,
-        consultantProfileId: plan.consultantProfileId,
+        expertProfileId: plan.expertProfileId,
         ...requestSessionState(args.status, args.now),
         now: args.now,
       }),
@@ -455,7 +455,7 @@ const createSubscriptionAppointment = (
           ordinal: index + 1,
           startsAt,
           durationInHours: plan.sessionDurationInHours,
-          consultantProfileId: plan.consultantProfileId,
+          expertProfileId: plan.expertProfileId,
           ...sessionState,
           now: args.now,
         }),
@@ -529,7 +529,7 @@ const subscriptionSessionStarts = (args: {
     }
     if (
       args.occupies &&
-      !args.calendar.claim(plan.consultantProfileId, startsAt, endsAt)
+      !args.calendar.claim(plan.expertProfileId, startsAt, endsAt)
     ) {
       continue;
     }
@@ -566,7 +566,7 @@ const createWebinarAppointment = (args: {
         ordinal: 1,
         startsAt: args.startsAt,
         durationInHours: plan.durationInHours,
-        consultantProfileId: args.hostId,
+        expertProfileId: args.hostId,
         isTentative: false,
         releasedAt: args.status === "CANCELLED" ? args.now : null,
         now: args.now,
@@ -610,7 +610,7 @@ const createClassAppointment = (args: {
           ordinal: index + 1,
           startsAt,
           durationInHours: plan.sessionDurationInHours,
-          consultantProfileId: args.hostId,
+          expertProfileId: args.hostId,
           isTentative: false,
           releasedAt: args.status === "CANCELLED" ? args.now : null,
           now: args.now,
@@ -714,7 +714,7 @@ async function createSessionGapCohort(args: {
   const rows: Prisma.AppointmentCreateInput[] = subscriptionPlans.map(
     (plan, index) => {
       const consultee = buyers[index];
-      const consultant = args.consultants[plan.consultantProfileId];
+      const consultant = args.consultants[plan.expertProfileId];
       const timezone = resolveSchedulingTimezone(consultant?.timezone);
       const period = firstCycleWindow(plan, start, timezone);
       return {
@@ -753,7 +753,7 @@ async function createSessionGapCohort(args: {
     participants: requestParticipants(
       consultee,
       AppointmentStatus.APPROVED,
-      args.consultants[consultationPlan.consultantProfileId]?.userId,
+      args.consultants[consultationPlan.expertProfileId]?.userId,
     ),
     // The host cancelled the one session: released, so it holds no time.
     occurrences: {
@@ -761,7 +761,7 @@ async function createSessionGapCohort(args: {
         ordinal: 1,
         startsAt: start,
         durationInHours: consultationPlan.durationInHours,
-        consultantProfileId: consultationPlan.consultantProfileId,
+        expertProfileId: consultationPlan.expertProfileId,
         isTentative: false,
         releasedAt: args.now,
         now: args.now,
@@ -840,7 +840,7 @@ async function createAppointmentBatch(
 
       // Extract the consultant ID from the slot to ensure data integrity
       // This ensures appointments use the correct consultant's plans
-      const slotConsultantId = slotData.slot.consultantProfileId;
+      const slotConsultantId = slotData.slot.expertProfileId;
       const consultant = consultants[slotConsultantId];
       const consultantUserId = consultant?.userId;
 
@@ -857,7 +857,7 @@ async function createAppointmentBatch(
       switch (appointmentType) {
         case AppointmentsType.CONSULTATION: {
           const plans = consultationPlans.filter(
-            (p) => p.consultantProfileId === slotConsultantId,
+            (p) => p.expertProfileId === slotConsultantId,
           );
           if (plans.length === 0) break;
           // #1639 item 3 — pick once and reuse, so the occurrence's stamp
@@ -866,7 +866,7 @@ async function createAppointmentBatch(
           const status = getAppointmentStatus(isPastAppointment);
           const startsAt = placeSession(
             calendar,
-            plan.consultantProfileId,
+            plan.expertProfileId,
             slotStart,
             sessionMs(plan.durationInHours),
             { occupies: !RELEASED_REQUEST_STATUSES.has(status), step },
@@ -886,7 +886,7 @@ async function createAppointmentBatch(
 
         case AppointmentsType.SUBSCRIPTION: {
           const plans = subscriptionPlans.filter(
-            (p) => p.consultantProfileId === slotConsultantId,
+            (p) => p.expertProfileId === slotConsultantId,
           );
           if (plans.length === 0) break;
           const plan = faker.helpers.arrayElement(plans);
@@ -904,7 +904,7 @@ async function createAppointmentBatch(
               schedulingTimezone,
             ),
             weeklyRows: weeklySlots.filter(
-              (s) => s.consultantProfileId === slotConsultantId,
+              (s) => s.expertProfileId === slotConsultantId,
             ),
             fallbackMinutesUtc: slotMinutesUtc,
             cap: Math.min(numSlots, plan.totalSessions),
@@ -927,7 +927,7 @@ async function createAppointmentBatch(
 
         case AppointmentsType.WEBINAR: {
           const plans = webinarPlans.filter(
-            (p) => p.consultantProfileId === slotConsultantId,
+            (p) => p.expertProfileId === slotConsultantId,
           );
           if (plans.length === 0) break;
           const plan = faker.helpers.arrayElement(plans);
@@ -955,7 +955,7 @@ async function createAppointmentBatch(
 
         case AppointmentsType.CLASS: {
           const plans = classPlans.filter(
-            (p) => p.consultantProfileId === slotConsultantId,
+            (p) => p.expertProfileId === slotConsultantId,
           );
           if (plans.length === 0) break;
           const plan = faker.helpers.arrayElement(plans);

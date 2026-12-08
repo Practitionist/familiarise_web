@@ -189,7 +189,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
     include: {
       consultationPlan: {
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           expertProfile: { select: { userId: true } },
         },
       },
@@ -206,7 +206,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
   const occurrence = buildOccurrenceForWindow({
     startsAt: new Date(data.startsAt),
     endsAt: new Date(data.endsAt),
-    consultantProfileId: consultation.consultationPlan.consultantProfileId,
+    expertProfileId: consultation.consultationPlan.expertProfileId,
     isTentative: false,
   });
 

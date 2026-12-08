@@ -34,7 +34,7 @@ const plan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: pausedProfile,
 };
 const event = { id: "event-1", status: "SCHEDULED", appointment: null };

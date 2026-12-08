@@ -173,7 +173,7 @@ parameters into a strong ETag:
 3. The maximum `AppointmentOccurrence.updatedAt` over the occurrence rows that
    overlap the requested window and belong to an appointment that reaches this
    consultant, together with the count of those rows. Reachability is the same
-   set the occupancy query paints from: the denormalized `consultantProfileId`
+   set the occupancy query paints from: the denormalized `expertProfileId`
    (#440), the consultant's own seat, the consultee's seat when the request
    names one, ownership through one of the consultant's plans, and an ACCEPTED
    co-host seat; every candidate must also own at least one occurrence that
@@ -277,7 +277,7 @@ will switch on its own as those tables grow.
 One index is worth revisiting later rather than now. Computing the maximum
 `updatedAt` for a consultant's slots currently reads all of that consultant's
 rows through the composite above — 73 rows, 0.06 ms, at today's scale. A
-`@@index([consultantProfileId, updatedAt])` would turn that into a one-row
+`@@index([expertProfileId, updatedAt])` would turn that into a one-row
 backward seek. It was not added because `AppointmentOccurrence` is written on every
 allocation, and paying a write-path cost for 0.06 ms of read is not a trade
 worth making until a consultant's slot count is measured in thousands.
@@ -287,7 +287,7 @@ worth making until a consultant's slot count is measured in thousands.
 The database this was measured against is seeded, not organic: 1,795
 `AppointmentOccurrence` rows, 1,091 appointments, 83 consultants, and no `PENDING`
 payment with a future `expiresAt` anywhere. Most seeded slot rows also leave
-the denormalized `consultantProfileId` null, which real allocations never do —
+the denormalized `expertProfileId` null, which real allocations never do —
 `createAppointments` (`lib/booking/allocation/commit/create-appointments.ts`) sets it on every slot it creates. The absolute
 milliseconds are therefore a floor, and the plan shapes are what should be
 trusted: the occupancy query's cost is structural (fifteen joins, whole-table

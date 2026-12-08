@@ -1229,7 +1229,7 @@ export async function POST(
                     select: { id: true },
                   });
                 await recordExpertStrike(tx, {
-                  consultantProfileId: hostProfileId,
+                  expertProfileId: hostProfileId,
                   cause: "EXPERT_CANCEL",
                   appointmentId,
                   occurrenceIds: cancelledSessions.map((o) => o.id),

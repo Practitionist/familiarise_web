@@ -391,7 +391,7 @@ beforeEach(() => {
     membership: { findFirst: jest.fn(async () => null) },
     webinarPlan: {
       findUnique: jest.fn(async () => ({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         organizationId: null,
       })),
     },
@@ -837,7 +837,7 @@ describe("a dual-role seat buyer's own calendar", () => {
     expect(locks.lockSlotBatch).toHaveBeenCalledWith(
       [
         expect.objectContaining({
-          consultantProfileId: "cp-buyer",
+          expertProfileId: "cp-buyer",
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
         }),
       ],
@@ -925,7 +925,7 @@ describe("synchronous rails settle earnings in Phase 1", () => {
     const resolved = {
       paymentForEarnings: { id: "pay-new" },
       earningsAppointmentType: "WEBINAR",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     };
     (resolvePaymentForEarnings as jest.Mock).mockResolvedValueOnce(resolved);
 

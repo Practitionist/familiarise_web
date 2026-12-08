@@ -68,7 +68,7 @@ function consulteeSession() {
       id: "consultee-user",
       name: "John Doe",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "ce-001",
     },
   };
@@ -109,7 +109,7 @@ function subscriptionAppointment() {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },

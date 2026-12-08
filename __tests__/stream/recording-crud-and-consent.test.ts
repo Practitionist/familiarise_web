@@ -59,10 +59,8 @@ jest.mock("../../lib/prisma", () => ({
 const mockNotifyRemoved = jest.fn(async (..._args: unknown[]) => undefined);
 // The write rule has its own suite; here the fixtures' plan owner is the only writer.
 jest.mock("../../lib/stream/recording-write-access", () => ({
-  resolveRecordingWriteAccess: async (user: {
-    consultantProfileId?: string;
-  }) =>
-    user.consultantProfileId === "consultant-profile-1"
+  resolveRecordingWriteAccess: async (user: { expertProfileId?: string }) =>
+    user.expertProfileId === "consultant-profile-1"
       ? { allowed: true, via: "host" }
       : { allowed: false },
 }));
@@ -112,7 +110,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -123,7 +121,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
               mentorship: null,
@@ -167,7 +165,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "other-user",
           role: "CONSULTANT",
-          consultantProfileId: "other-consultant-profile",
+          expertProfileId: "other-consultant-profile",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -178,7 +176,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
               mentorship: null,
@@ -211,7 +209,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -224,7 +222,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
               mentorship: null,
@@ -286,7 +284,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -298,7 +296,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
               mentorship: null,
@@ -328,7 +326,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         user: {
           id: "consultant-user-1",
           role: "CONSULTANT",
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
         },
       });
       mockGetRecordingById.mockResolvedValue({
@@ -340,7 +338,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
             appointment: {
               consultation: {
                 consultationPlan: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                 },
               },
               mentorship: null,

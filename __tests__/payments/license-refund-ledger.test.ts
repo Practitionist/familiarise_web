@@ -122,7 +122,7 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
     earnings: [
       {
         id: "earn-1",
-        consultantProfileId: CONSULTANT,
+        expertProfileId: CONSULTANT,
         consultantSharePaise: CONSULTANT_SHARE,
         refundedShareAmount: 0,
         status: "PENDING",
@@ -312,7 +312,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
       earnings: [
         {
           id: "earn-1",
-          consultantProfileId: CONSULTANT,
+          expertProfileId: CONSULTANT,
           consultantSharePaise: CONSULTANT_SHARE,
           refundedShareAmount: 0,
           status: "PAID",
@@ -365,7 +365,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "CONSULTANT_RECEIVABLE",
-            consultantProfileId: CONSULTANT,
+            expertProfileId: CONSULTANT,
           },
           direction: "DEBIT",
           amountPaise: 630_000,
@@ -373,7 +373,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "CONSULTANT_PAYABLE",
-            consultantProfileId: CONSULTANT,
+            expertProfileId: CONSULTANT,
           },
           direction: "CREDIT",
           amountPaise: 630_000,

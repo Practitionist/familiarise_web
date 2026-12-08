@@ -231,7 +231,7 @@ export function InviteDialog({
   const send = () => {
     if (!expert || !role || sharePercent === null) return;
     invite.mutate(
-      { consultantProfileId: expert.id, role, sharePercent },
+      { expertProfileId: expert.id, role, sharePercent },
       {
         onSuccess: () => {
           toast({

@@ -717,13 +717,10 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   };
 
   /** The host's unpaid earning on the payment, so a held top-up places its hold. */
-  const hostEarning = (
-    host: { consultantProfileId: string },
-    paymentId: string,
-  ) =>
+  const hostEarning = (host: { expertProfileId: string }, paymentId: string) =>
     prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId,
         grossAmount: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
@@ -754,7 +751,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     await prisma.user.update({
       where: { id: userId },
       data: {
-        consultantProfileId: consultant?.id ?? null,
+        expertProfileId: consultant?.id ?? null,
         learnerProfileId: consultee?.id ?? null,
       },
     });
@@ -1297,7 +1294,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     // The host's unpaid earning, so the top-up's hold keeps its row listed at any age.
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: seat.host.consultantProfileId,
+        expertProfileId: seat.host.expertProfileId,
         paymentId: seat.paymentId,
         grossAmount: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),

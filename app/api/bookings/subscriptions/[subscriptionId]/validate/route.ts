@@ -175,7 +175,7 @@ export async function POST(
         {
           consulteeUserId,
           excludeOccurrenceIds,
-          consultantProfileId: subscriptionPlan.consultantProfileId,
+          expertProfileId: subscriptionPlan.expertProfileId,
         },
       );
       const viewer = {

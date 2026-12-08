@@ -78,7 +78,7 @@ const planEarningsForPayment = jest.fn(
 const resolvePaymentForEarnings = jest.fn(async (..._a: unknown[]) => ({
   paymentForEarnings: { id: "pay1" },
   earningsAppointmentType: "SUBSCRIPTION",
-  consultantProfileId: "consultant-profile-1",
+  expertProfileId: "consultant-profile-1",
 }));
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
@@ -290,14 +290,14 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
       kind === "CONSULTATION"
         ? {
             id: "cons-1",
-            consultationPlan: { consultantProfileId: "consultant-profile-1" },
+            consultationPlan: { expertProfileId: "consultant-profile-1" },
           }
         : null,
     mentorship:
       kind === "SUBSCRIPTION"
         ? {
             id: "sub-1",
-            mentorshipPlan: { consultantProfileId: "consultant-profile-1" },
+            mentorshipPlan: { expertProfileId: "consultant-profile-1" },
           }
         : null,
     webinar: null,
@@ -573,7 +573,7 @@ describe("a capture on a booking that already exists", () => {
       resolvedPayment: {
         paymentForEarnings: { id: "pay1" },
         earningsAppointmentType: "CONSULTATION",
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
       },
     });
 

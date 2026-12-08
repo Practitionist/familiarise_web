@@ -164,7 +164,7 @@ model ConsultationPlan {
   learningOutcomes String[]
   topics           Topic[]
   materials        PlanMaterial[]
-  consultantProfileId String
+  expertProfileId String
 }
 
 // Recurring mentorship subscriptions
@@ -190,7 +190,7 @@ model SubscriptionPlan {
   freeTrialDurationMinutes Int
   subscriptionContents   SubscriptionContent[]
   materials              PlanMaterial[]
-  consultantProfileId    String
+  expertProfileId    String
 }
 
 // One-time live group sessions
@@ -213,7 +213,7 @@ model WebinarPlan {
   topics              Topic[]
   materials           PlanMaterial[]
   webinars            Webinar[]       // Scheduled instances
-  consultantProfileId String?
+  expertProfileId String?
 }
 
 // Multi-session cohort programs
@@ -242,7 +242,7 @@ model ClassPlan {
   classContents          ClassContent[]
   materials              PlanMaterial[]
   classes                Class[]        // Scheduled cohort instances
-  consultantProfileId    String?
+  expertProfileId    String?
 }
 ```
 
@@ -256,7 +256,7 @@ model AvailabilityWindowWeekly {
   startTimeUtc Int @db.SmallInt   // Minutes since midnight UTC (0–1439)
   endDay       DayOfWeek
   endTimeUtc   Int @db.SmallInt
-  consultantProfileId String
+  expertProfileId String
 }
 
 // One-off custom availability windows
@@ -264,7 +264,7 @@ model AvailabilityWindowCustom {
   id       String
   startsAt DateTime @db.Timestamptz
   endsAt   DateTime @db.Timestamptz
-  consultantProfileId String
+  expertProfileId String
 }
 ```
 
@@ -275,7 +275,7 @@ model ConsultantReview {
   id                  String
   rating              Int @db.SmallInt   // 1–5
   reviewDescription   String?  @db.Text
-  consultantProfileId String
+  expertProfileId String
   consulteeProfile    ConsulteeProfile   // Reviewer info
   createdAt           DateTime
 }

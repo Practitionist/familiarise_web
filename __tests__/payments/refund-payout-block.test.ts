@@ -113,7 +113,7 @@ function stubGlobalFetch(mock: jest.Mock): void {
 
 const APPROVED = {
   id: "po_1",
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   amount: 500000,
   currency: "INR",
   provider: "RAZORPAY",

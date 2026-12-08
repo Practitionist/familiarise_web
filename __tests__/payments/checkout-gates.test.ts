@@ -68,7 +68,7 @@ const publishedPlan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: profile,
 };
 const session = (id: string, hours: number) => ({

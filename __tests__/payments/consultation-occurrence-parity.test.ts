@@ -46,7 +46,7 @@ type SlotAtom = {
   startsAt: Date;
   endsAt: Date;
   isTentative: boolean;
-  consultantProfileId: string;
+  expertProfileId: string;
 };
 
 // --- webhook-side transaction stub ------------------------------------------
@@ -232,7 +232,7 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      consultantProfileId: CONSULTANT_PROFILE,
+      expertProfileId: CONSULTANT_PROFILE,
       expertProfile: { userId: CONSULTANT_USER },
     },
   });
@@ -281,7 +281,7 @@ async function runCheckoutCreator(): Promise<SlotAtom[]> {
       findUnique: jest.fn().mockResolvedValue({
         id: "plan-1",
         pricePaise: 10000,
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         expertProfile: {
           userId: CONSULTANT_USER,
           user: { id: CONSULTANT_USER },
@@ -343,7 +343,7 @@ function assertTwoHourAtomRun(atoms: SlotAtom[]) {
   expect(occurrence.ordinal).toBe(1);
   expect(occurrence.startsAt.getTime()).toBe(START.getTime());
   expect(occurrence.endsAt.getTime()).toBe(END.getTime());
-  expect(occurrence.consultantProfileId).toBe(CONSULTANT_PROFILE);
+  expect(occurrence.expertProfileId).toBe(CONSULTANT_PROFILE);
   // Who attends is never on the row; the roster is the AppointmentParticipant
   // rows both creators write (asserted below).
   expect("user" in occurrence).toBe(false);

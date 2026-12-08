@@ -75,7 +75,7 @@ export const plan = {
   pricePaise: 50_000,
   priceCurrency: "INR",
   durationInHours: 1,
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertProfile: expert,
 };
 export const request = (status: string) => ({
@@ -172,7 +172,7 @@ export function storedTrial(open: boolean) {
     completedAt: null,
     pendingPaymentUrl: null,
     paymentDueAt: open ? later(15 * 60_000) : later(-60_000),
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: "cee-1",
     mentorshipPlan: {
       id: "plan-1",

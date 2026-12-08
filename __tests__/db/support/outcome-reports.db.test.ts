@@ -47,7 +47,7 @@ async function seedLiveConsultation() {
   );
   const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: booking.payment!.id,
       grossAmount: BigInt(100_000),
       platformFeePaise: BigInt(20_000),

@@ -44,7 +44,7 @@ type Row = Record<string, unknown>;
 
 const STALE_PAYOUT: Row = {
   id: "po_stale_1",
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   provider: "RAZORPAY",
   providerPayoutId: "pout_live_1",
   amount: 100000,

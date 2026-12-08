@@ -42,16 +42,16 @@ function getConsultantProfileIdFromPayment(
 
   // Check each appointment type and get the consultant from the plan
   if (appointment.consultation?.consultationPlan) {
-    return appointment.consultation.consultationPlan.consultantProfileId;
+    return appointment.consultation.consultationPlan.expertProfileId;
   }
   if (appointment.mentorship?.mentorshipPlan) {
-    return appointment.mentorship.mentorshipPlan.consultantProfileId;
+    return appointment.mentorship.mentorshipPlan.expertProfileId;
   }
   if (appointment.webinar?.webinarPlan) {
-    return appointment.webinar.webinarPlan.consultantProfileId;
+    return appointment.webinar.webinarPlan.expertProfileId;
   }
   if (appointment.class?.classPlan) {
-    return appointment.class.classPlan.consultantProfileId;
+    return appointment.class.classPlan.expertProfileId;
   }
 
   return null;
@@ -162,7 +162,10 @@ export async function createConsultantEarnings(): Promise<void> {
         amountPaise: platformFeePaise,
       });
       push({
-        account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+        account: {
+          kind: "CONSULTANT_PAYABLE",
+          expertProfileId: consultantProfileId,
+        },
         direction: "CREDIT",
         amountPaise: consultantSharePaise,
       });
@@ -175,7 +178,7 @@ export async function createConsultantEarnings(): Promise<void> {
       await prisma.$transaction(async (tx) => {
         await tx.expertEarnings.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             paymentId: payment.id,
             grossAmount,
             platformFeePaise,

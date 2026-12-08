@@ -203,7 +203,7 @@ export async function recomputeMenteesHelped(
       db.consultation.findMany({
         where: {
           consultationPlan: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
           },
           appointment: { occurrences: { some: delivered } },
         },
@@ -211,7 +211,7 @@ export async function recomputeMenteesHelped(
       }),
       db.mentorship.findMany({
         where: {
-          mentorshipPlan: { consultantProfileId },
+          mentorshipPlan: { expertProfileId: consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },
@@ -222,7 +222,7 @@ export async function recomputeMenteesHelped(
       // occurrence is excluded by `delivered` on its own.
       db.trial.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           appointment: { occurrences: { some: delivered } },
         },
         select: { learnerProfile: { select: { userId: true } } },
@@ -234,7 +234,7 @@ export async function recomputeMenteesHelped(
       // the 1:1 arms above would not be counting that shape.
       db.appointment.findMany({
         where: {
-          webinar: { webinarPlan: { consultantProfileId } },
+          webinar: { webinarPlan: { expertProfileId: consultantProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },
@@ -242,7 +242,7 @@ export async function recomputeMenteesHelped(
       }),
       db.appointment.findMany({
         where: {
-          class: { classPlan: { consultantProfileId } },
+          class: { classPlan: { expertProfileId: consultantProfileId } },
           occurrences: { some: delivered },
           participants: { some: seat },
         },

@@ -41,7 +41,7 @@ export async function authorizeAssetUpload(
     assetId: assetId.data,
     productId: productId.data,
     owner: {
-      consultantProfileId: owned.product.consultantProfileId,
+      expertProfileId: owned.product.expertProfileId,
       organizationId: owned.product.organizationId,
     },
   });

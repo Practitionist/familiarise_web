@@ -159,7 +159,7 @@ export async function cancelFutureEngagementsForUser(
 
   const target = await prisma.user.findUnique({
     where: { id: targetUserId },
-    select: { learnerProfileId: true, consultantProfileId: true },
+    select: { learnerProfileId: true, expertProfileId: true },
   });
   if (!target) return summary;
 
@@ -178,9 +178,9 @@ export async function cancelFutureEngagementsForUser(
       )),
     );
   }
-  if (target.consultantProfileId) {
+  if (target.expertProfileId) {
     work.push(
-      ...(await collectConsultantWork(target.consultantProfileId, futureSlot)),
+      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
     );
   }
 
@@ -276,7 +276,7 @@ async function collectConsultantWork(
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        consultationPlan: { consultantProfileId },
+        consultationPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -284,14 +284,14 @@ async function collectConsultantWork(
     }),
     prisma.mentorship.findMany({
       where: {
-        mentorshipPlan: { consultantProfileId },
+        mentorshipPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
     }),
     prisma.webinar.findMany({
       where: {
-        webinarPlan: { consultantProfileId },
+        webinarPlan: { expertProfileId: consultantProfileId },
         status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -299,7 +299,7 @@ async function collectConsultantWork(
     }),
     prisma.class.findMany({
       where: {
-        classPlan: { consultantProfileId },
+        classPlan: { expertProfileId: consultantProfileId },
         status: { in: CLASS_EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },

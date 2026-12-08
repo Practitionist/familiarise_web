@@ -252,7 +252,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
         requestedBy,
         mentorshipPlan: {
           title: "Monthly plan",
-          consultantProfileId: CONSULTANT_PROFILE,
+          expertProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
           expertProfile,
         },
@@ -272,7 +272,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         organizationId: HOST_ORG,
         expertProfile,
       },
@@ -400,7 +400,7 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
       user: {
         id: OPERATOR_USER,
         name: "Ops",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     };
@@ -411,13 +411,13 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
+            expertProfileId: CONSULTANT_PROFILE,
             learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
+            expertProfileId: null,
             learnerProfileId: CONSULTEE_PROFILE,
           },
   };
@@ -836,7 +836,7 @@ async function staffQuoteThenCancel(c: Case) {
       name: "Ops",
       role: "ADMIN",
       twoFactorEnabled: true,
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
     },
   });

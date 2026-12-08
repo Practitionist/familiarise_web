@@ -123,7 +123,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       where: { id },
     });
 
-    if (!account || account.consultantProfileId !== expertProfile.id) {
+    if (!account || account.expertProfileId !== expertProfile.id) {
       return NextResponse.json(
         { error: "Payout account not found" },
         { status: 404 },
@@ -145,7 +145,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         // Unset other defaults
         await tx.payoutAccount.updateMany({
           where: {
-            consultantProfileId: expertProfile.id,
+            expertProfileId: expertProfile.id,
             isDefault: true,
           },
           data: { isDefault: false },
@@ -219,7 +219,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       where: { id },
     });
 
-    if (!account || account.consultantProfileId !== expertProfile.id) {
+    if (!account || account.expertProfileId !== expertProfile.id) {
       return NextResponse.json(
         { error: "Payout account not found" },
         { status: 404 },
@@ -229,7 +229,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     // Don't allow deletion if there are pending payouts using this account
     const pendingPayouts = await prisma.expertPayout.count({
       where: {
-        consultantProfileId: expertProfile.id,
+        expertProfileId: expertProfile.id,
         status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
       },
     });
@@ -257,7 +257,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       const anotherAccount = account.isDefault
         ? await tx.payoutAccount.findFirst({
             where: {
-              consultantProfileId: expertProfile.id,
+              expertProfileId: expertProfile.id,
               id: { not: id },
             },
             orderBy: { createdAt: "desc" },

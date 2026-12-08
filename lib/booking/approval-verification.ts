@@ -25,7 +25,7 @@ export async function assertUnpaidApprovalVerified(
       },
     },
   } satisfies Prisma.ConsultationSelect & Prisma.MentorshipSelect;
-  const expert = { select: { consultantProfileId: true } } as const;
+  const expert = { select: { expertProfileId: true } } as const;
   const row =
     kind === "consultation"
       ? await tx.consultation.findUnique({
@@ -40,7 +40,7 @@ export async function assertUnpaidApprovalVerified(
   if ((row.appointment?.payment?.length ?? 0) > 0) return;
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
-  const consultantProfileId = plan?.consultantProfileId;
+  const consultantProfileId = plan?.expertProfileId;
   if (!consultantProfileId) return;
   await assertExpertStandsInTx(
     tx,

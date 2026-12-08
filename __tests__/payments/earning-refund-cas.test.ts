@@ -60,7 +60,7 @@ type Row = {
   consultantSharePaise: number;
   refundedShareAmount: number;
   payoutId: string | null;
-  consultantProfileId: string;
+  expertProfileId: string;
   paymentId: string;
   cycleOrdinal?: number | null;
 };
@@ -71,7 +71,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   consultantSharePaise: 8_000,
   refundedShareAmount: 0,
   payoutId: null,
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   paymentId: "pay-1",
   ...over,
 });

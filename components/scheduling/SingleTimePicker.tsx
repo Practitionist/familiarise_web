@@ -768,7 +768,7 @@ export function SingleTimePicker({
                             {notifyPlan && (
                               <NotifyWhenFreeButton
                                 window={{
-                                  consultantProfileId: consultantId,
+                                  expertProfileId: consultantId,
                                   windowStart: takenSlot.startsAt,
                                   windowEnd: takenSlot.endsAt,
                                   planKind: notifyPlan.planKind,

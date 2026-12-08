@@ -157,7 +157,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1,
         totalSessions: 24,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
@@ -247,7 +247,7 @@ function trialTx() {
   Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
-      mentorshipPlan: { consultantProfileId: "cp-1" },
+      mentorshipPlan: { expertProfileId: "cp-1" },
     }),
   });
   return { tx, trial };

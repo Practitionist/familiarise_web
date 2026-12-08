@@ -55,7 +55,7 @@ const offGrid = session(
 const plan = {
   id: "plan-1",
   title: "Career call",
-  consultantProfileId: CONSULTANT,
+  expertProfileId: CONSULTANT,
   expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
 };
 const consultee = { user: { name: "Buyer", image: null } };

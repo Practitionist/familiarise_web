@@ -405,7 +405,7 @@ At checkout, the system looks for a completed trial from the same consultee for 
 
 ```
 WHERE learnerProfileId = current consultee
-  AND consultantProfileId = plan's consultant
+  AND expertProfileId = plan's consultant
   AND status = COMPLETED
   AND convertedToSubscriptionId IS NULL
 ```

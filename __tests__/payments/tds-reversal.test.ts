@@ -49,7 +49,7 @@ function makeTx(
 const ORIGINAL = {
   id: "tdsr_1",
   payoutId: "po_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   financialYear: "2025-26",
   quarter: 2,
   cumulativeAmountCredited: 100_000,
@@ -62,7 +62,7 @@ const ORIGINAL = {
 
 const PARAMS = {
   payoutId: "po_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   earningsId: "earn_1",
   refundAmountPaise: 10_000,
   paymentAmountPaise: 10_000,
@@ -157,7 +157,7 @@ describe("two reversals on one payout in one quarter", () => {
     const adjustments: Row[] = [];
     const key = (r: Row) =>
       [
-        r.consultantProfileId,
+        r.expertProfileId,
         r.financialYear,
         r.quarter,
         r.payoutId,

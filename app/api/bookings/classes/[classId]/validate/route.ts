@@ -136,7 +136,7 @@ export async function POST(
         [],
         {
           excludeOccurrenceIds,
-          consultantProfileId: classPlan.consultantProfileId ?? undefined,
+          expertProfileId: classPlan.expertProfileId ?? undefined,
         },
       );
       const viewer = {

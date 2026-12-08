@@ -660,7 +660,7 @@ export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
 }
 
 export interface UnplacedWeekNudgeEmailArgs {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   /** The consultant's local day: one reminder per consultant per day. */
   localDay: string;
@@ -691,7 +691,7 @@ export const sendUnplacedWeekNudgeEmail =
       emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
       category: "appointments",
       entityRef: unplacedWeekNudgeEntityRef(
-        args.consultantProfileId,
+        args.expertProfileId,
         args.localDay,
       ),
       subject: () =>

@@ -1006,7 +1006,7 @@ async function releaseStaleRescheduledSlots(
         appointmentId: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
       orderBy: { updatedAt: "asc" },
       take: limits.maxSlotReleases,
@@ -1043,9 +1043,9 @@ async function releaseStaleRescheduledSlots(
           const freedIds = new Set(freed.map((r) => r.id));
           const byHost = new Map<string, typeof rows>();
           for (const row of rows) {
-            if (!row.consultantProfileId || !freedIds.has(row.id)) continue;
-            byHost.set(row.consultantProfileId, [
-              ...(byHost.get(row.consultantProfileId) ?? []),
+            if (!row.expertProfileId || !freedIds.has(row.id)) continue;
+            byHost.set(row.expertProfileId, [
+              ...(byHost.get(row.expertProfileId) ?? []),
               row,
             ]);
           }

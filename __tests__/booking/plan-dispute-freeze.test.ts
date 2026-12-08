@@ -159,7 +159,7 @@ const placed = (id: string, daysAhead: number) => ({
   id,
   startsAt: new Date(NOW.getTime() + daysAhead * DAY_MS),
   endsAt: new Date(NOW.getTime() + daysAhead * DAY_MS + 3_600_000),
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
 });
 const livePlan = (planEndsAt: Date = ENDS) => ({
   id: "sub-1",

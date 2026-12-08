@@ -48,7 +48,7 @@ const occurrenceSelect = {
   isTentative: true,
   appointmentId: true,
   completionStatus: true,
-  consultantProfileId: true,
+  expertProfileId: true,
 } as const;
 
 const collaboratorsSelect = {
@@ -147,11 +147,11 @@ export async function readSlotForCaller(slotId: string) {
   if (!row?.appointment) return null;
 
   const { appointment, ...slot } = row;
-  const consultantProfileId = session.user.consultantProfileId;
+  const consultantProfileId = session.user.expertProfileId;
   const entitled =
     appointment.participants.length > 0 ||
     (!!consultantProfileId &&
-      (slot.consultantProfileId === consultantProfileId ||
+      (slot.expertProfileId === consultantProfileId ||
         resolvePlanOwnerIds(appointment).includes(consultantProfileId))) ||
     isPrivileged(session.user.role);
 
@@ -163,7 +163,7 @@ export async function readSlotForCaller(slotId: string) {
     return null;
   }
 
-  return { slot, appointment, userId, consultantProfileId };
+  return { slot, appointment, userId, expertProfileId: consultantProfileId };
 }
 
 type SessionCallMember = { user_id: string; role: string };
@@ -346,7 +346,7 @@ async function resolveSessionCallProfile(
       slot: anchor,
       appointment,
       userId: callerUserId,
-      consultantProfileId: callerConsultantProfileId,
+      expertProfileId: callerConsultantProfileId,
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
@@ -357,7 +357,7 @@ async function resolveSessionCallProfile(
     const userToName = new Map<string, string>();
     collectAppointmentProfiles(appointment, profileToUser, userToName);
     await ensureOccurrenceProfileMapped({
-      occurrenceProfileId: anchor.consultantProfileId,
+      occurrenceProfileId: anchor.expertProfileId,
       callerConsultantProfileId,
       callerUserId,
       profileToUser,
@@ -365,7 +365,7 @@ async function resolveSessionCallProfile(
     });
 
     const { hostUserIds, hostControlUserIds } = resolveHostIdentitySets(
-      anchor.consultantProfileId,
+      anchor.expertProfileId,
       appointment,
       profileToUser,
     );

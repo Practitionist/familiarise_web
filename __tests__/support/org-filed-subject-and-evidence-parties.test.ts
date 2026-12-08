@@ -119,8 +119,8 @@ describe("reading an organization-filed case", () => {
         mentorship: null,
         webinar: {
           webinarPlan: {
-            consultantProfileId: null,
-            collaborators: [{ consultantProfileId: "presenter-profile" }],
+            expertProfileId: null,
+            collaborators: [{ expertProfileId: "presenter-profile" }],
           },
         },
         class: null,
@@ -185,8 +185,8 @@ describe("evidence parties", () => {
         mentorship: null,
         webinar: {
           webinarPlan: {
-            consultantProfileId: "host-profile",
-            collaborators: [{ consultantProfileId: "presenter-profile" }],
+            expertProfileId: "host-profile",
+            collaborators: [{ expertProfileId: "presenter-profile" }],
           },
         },
         class: null,

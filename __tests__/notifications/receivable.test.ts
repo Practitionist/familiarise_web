@@ -65,7 +65,7 @@ describe("receivableSwitches", () => {
     expect(
       showsQuietHours({
         role: "LEARNER",
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         hasOrgMembership: false,
       }),
     ).toBe(true);

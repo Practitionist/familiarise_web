@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
       : null;
     const where = oneOnOnePlanListWhere(
       consultantId,
-      viewer?.user?.consultantProfileId,
+      viewer?.user?.expertProfileId,
     );
 
     const [consultationPlans, total] = await Promise.all([
@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
     const read = await readJsonBody(request);
     if (read.error) return read.error;
     const body = read.body;
-    const { consultantProfileId, ...planData } = body;
+    const { expertProfileId: consultantProfileId, ...planData } = body;
 
     if (!consultantProfileId) {
       return NextResponse.json(
