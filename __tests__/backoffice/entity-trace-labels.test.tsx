@@ -70,7 +70,7 @@ jest.mock("../../lib/prisma", () => ({
           role: "OWNER",
           payoutId: null,
           status: "PENDING",
-          consultantSharePaise: 120_000,
+          expertSharePaise: 120_000,
           platformFeePaise: 30_000,
           refundedShareAmount: 0,
           currency: "INR",

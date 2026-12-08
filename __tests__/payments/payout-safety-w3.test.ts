@@ -145,7 +145,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
   };
   const earning = (id: string, share: number) => ({
     id,
-    consultantSharePaise: share,
+    expertSharePaise: share,
     refundedShareAmount: 0,
   });
 

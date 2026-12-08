@@ -64,7 +64,7 @@ type CapturedLedgerCreate = {
 type CapturedEarningsCreate = {
   expertProfileId: string;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   role?: string;
 };
 
@@ -73,7 +73,7 @@ type CapturedOrgEarningsCreate = {
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 };
 
 let capturedLedgerTxns: CapturedLedgerCreate[] = [];
@@ -196,7 +196,7 @@ function setStandardRateCard() {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
   }));
 }
 
@@ -321,14 +321,14 @@ describe("#773 multi-party booking journal", () => {
       (e) => e.expertProfileId === COLLAB_HOST_PROFILE,
     );
     expect(hostedRow).toMatchObject({
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
       platformFeePaise: 3_000,
     });
     const indepRow = capturedEarnings.find(
       (e) => e.expertProfileId === COLLAB_INDEP_PROFILE,
     );
     expect(indepRow).toMatchObject({
-      consultantSharePaise: 16_000,
+      expertSharePaise: 16_000,
       platformFeePaise: 4_000,
     });
     const anotherOrgRow = capturedOrgEarnings.find(
@@ -338,7 +338,7 @@ describe("#773 multi-party booking journal", () => {
       grossAmountPaise: 30_000,
       platformFeePaise: 3_000,
       orgSharePaise: 1_500,
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
     });
   });
 

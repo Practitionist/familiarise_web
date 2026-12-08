@@ -265,7 +265,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         id: "ce_1",
         payoutId: "po_1",
         status: "BATCHED",
-        consultantSharePaise: 100000,
+        expertSharePaise: 100000,
         refundedShareAmount: 0,
       },
     ];
@@ -276,7 +276,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     completionEarnings.findMany = jest
       .fn()
       .mockResolvedValue([
-        { consultantSharePaise: 100000, refundedShareAmount: 25000 },
+        { expertSharePaise: 100000, refundedShareAmount: 25000 },
       ]);
     const systemEventCreate = jest.fn().mockResolvedValue({ id: "se_1898" });
     (prismaStub as Record<string, unknown>).systemEvent = {
@@ -288,7 +288,7 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
 
       expect(completionEarnings.findMany).toHaveBeenCalledWith({
         where: { payoutId: "po_1" },
-        select: { consultantSharePaise: true, refundedShareAmount: true },
+        select: { expertSharePaise: true, refundedShareAmount: true },
       });
       expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledWith({
         where: { id: "po_1" },

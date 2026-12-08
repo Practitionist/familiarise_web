@@ -47,7 +47,7 @@ function fakeDb(holdUntil: Date | null) {
         createdAt: new Date("2024-01-01T00:00:00.000Z"),
       })),
       aggregate: jest.fn(async () => ({
-        _sum: { consultantSharePaise: 100_000_000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 100_000_000, refundedShareAmount: 0 },
       })),
       updateMany: jest.fn(async (args: unknown) => {
         consultantUpdates.push(args);

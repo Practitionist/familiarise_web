@@ -766,7 +766,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
       ctx.db.expertEarnings.groupBy({
         by: ["paymentId"],
         where: { paymentId: { in: slice } },
-        _sum: { platformFeePaise: true, consultantSharePaise: true },
+        _sum: { platformFeePaise: true, expertSharePaise: true },
       }),
       ctx.db.organizationEarnings.groupBy({
         by: ["paymentId"],
@@ -792,7 +792,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         ce.paymentId,
         (cacheByPaymentId.get(ce.paymentId) ?? 0) +
           sumPaise(ce._sum.platformFeePaise) +
-          sumPaise(ce._sum.consultantSharePaise),
+          sumPaise(ce._sum.expertSharePaise),
       );
     }
     for (const oe of oeRows) {
@@ -1078,7 +1078,7 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
     },
     orderBy: { paymentId: "asc" },
     take: RECONCILE_PAGE_SIZE,
-    _sum: { platformFeePaise: true, consultantSharePaise: true },
+    _sum: { platformFeePaise: true, expertSharePaise: true },
   });
   if (ceAgg.length === RECONCILE_PAGE_SIZE)
     ctx.nextCursor = ceAgg.at(-1)?.paymentId;
@@ -1111,7 +1111,7 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
     if (!p) continue;
     const splitSum =
       sumPaise(row._sum.platformFeePaise) +
-      sumPaise(row._sum.consultantSharePaise) +
+      sumPaise(row._sum.expertSharePaise) +
       (oeByPayment.get(row.paymentId) ?? 0);
     if (splitSum !== p.originalAmountPaise) {
       ctx.findings.push({
@@ -1544,7 +1544,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
       },
       select: {
         id: true,
-        consultantSharePaise: true,
+        expertSharePaise: true,
         createdAt: true,
         payment: { select: { organizationId: true } },
       },
@@ -1578,7 +1578,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
     rows.push({
       earningId: ce.id,
       sponsorOrganizationId: ce.payment.organizationId,
-      amountPaise: sumPaise(ce.consultantSharePaise),
+      amountPaise: sumPaise(ce.expertSharePaise),
       createdAt: ce.createdAt,
     });
   }

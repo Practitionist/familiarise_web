@@ -70,11 +70,11 @@ type CapturedCreate = {
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   rateCardIdApplied: string | null;
   platformBpsApplied: number | null;
   orgBpsApplied: number | null;
-  consultantBpsApplied: number | null;
+  expertBpsApplied: number | null;
 };
 
 type CapturedConsultantCreate = {
@@ -82,7 +82,7 @@ type CapturedConsultantCreate = {
   role: string;
   grossAmount: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 };
 
 let capturedOrgEarnings: CapturedCreate[] = [];
@@ -213,7 +213,7 @@ function setStandardRateCard() {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
     ownerOrgId: params.orgId,
     ownerContractId: null,
   })) as unknown as typeof resolveEffectiveRateCard);
@@ -301,7 +301,7 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
       orgSharePaise: 2_500,
-      consultantSharePaise: 42_500,
+      expertSharePaise: 42_500,
     });
 
     // Collab org settles collaborator's pre-fee gross slice (30_000) once through its 10/5/85 rate card:
@@ -309,7 +309,7 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 30_000,
       platformFeePaise: 3_000,
       orgSharePaise: 1_500,
-      consultantSharePaise: 25_500,
+      expertSharePaise: 25_500,
       rateCardIdApplied: `rc-${ORG_ANOTHER}`,
     });
 
@@ -320,21 +320,21 @@ describe("per-collaborator HOST-org earnings", () => {
         role: "OWNER",
         grossAmount: 50_000,
         platformFeePaise: 5_000,
-        consultantSharePaise: 42_500,
+        expertSharePaise: 42_500,
       }),
       expect.objectContaining({
         expertProfileId: COLLAB_HOST_PROFILE,
         role: "COLLABORATOR",
         grossAmount: 30_000,
         platformFeePaise: 3_000,
-        consultantSharePaise: 25_500,
+        expertSharePaise: 25_500,
       }),
       expect.objectContaining({
         expertProfileId: COLLAB_INDEP_PROFILE,
         role: "COLLABORATOR",
         grossAmount: 20_000,
         platformFeePaise: 4_000,
-        consultantSharePaise: 16_000,
+        expertSharePaise: 16_000,
       }),
     ]);
 
@@ -376,7 +376,7 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 75_000,
       platformFeePaise: 7_500,
       orgSharePaise: 3_750,
-      consultantSharePaise: 63_750,
+      expertSharePaise: 63_750,
     });
     expect(capturedOrgEarnings[1]).toMatchObject({
       organizationId: ORG_LEARNPRO,
@@ -385,7 +385,7 @@ describe("per-collaborator HOST-org earnings", () => {
       grossAmountPaise: 25_000,
       platformFeePaise: 2_500,
       orgSharePaise: 1_250,
-      consultantSharePaise: 21_250,
+      expertSharePaise: 21_250,
     });
   });
 
@@ -417,7 +417,7 @@ describe("per-collaborator HOST-org earnings", () => {
     expect(capturedOrgEarnings[0].grossAmountPaise).toBe(30_000);
     expect(capturedOrgEarnings[0].platformFeePaise).toBe(3_000);
     expect(capturedOrgEarnings[0].orgSharePaise).toBe(1_500);
-    expect(capturedOrgEarnings[0].consultantSharePaise).toBe(25_500);
+    expect(capturedOrgEarnings[0].expertSharePaise).toBe(25_500);
   });
 
   it("skips zero-share collaborators (defensive — no 0-paise org rows)", async () => {

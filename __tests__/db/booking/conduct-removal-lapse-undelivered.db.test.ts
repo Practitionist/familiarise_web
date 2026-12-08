@@ -140,7 +140,7 @@ async function seatOn(
       paymentId: payment.id,
       grossAmount: BigInt(seat.paise),
       platformFeePaise: BigInt(seat.paise / 5),
-      consultantSharePaise: BigInt(seat.paise - seat.paise / 5),
+      expertSharePaise: BigInt(seat.paise - seat.paise / 5),
       status: "PENDING",
       holdUntil: null,
     },

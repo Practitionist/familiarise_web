@@ -185,7 +185,7 @@ const orgRow = (over: Partial<OrgRow> = {}): OrgRow => ({
 type ConsRow = {
   id: string;
   status: EarningStatus;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   refundedShareAmount: number;
 };
 
@@ -355,7 +355,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
     const cons: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       refundedShareAmount: 0,
     };
     const { db: cdb, updateMany: cUpdate } = consStore([cons]);
@@ -524,7 +524,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       refundedShareAmount: 0,
     };
     const { db, updateMany } = consStore([r]);
@@ -555,7 +555,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.REFUNDED,
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       refundedShareAmount: 3_000,
     };
     const { db, updateMany } = consStore([r]);
@@ -570,7 +570,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
+      expertSharePaise: 8_000,
       refundedShareAmount: 0,
     };
     const { db } = consStore([r], true);

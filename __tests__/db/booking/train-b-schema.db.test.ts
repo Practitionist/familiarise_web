@@ -322,7 +322,7 @@ async function seedPolicy(): Promise<string> {
       organizationId: null,
       version: 900 + Math.floor(Math.random() * 1_000_000),
       status: "ARCHIVED",
-      consultantInitiatedBps: 10_000,
+      expertInitiatedBps: 10_000,
       tiers: { create: [{ hoursBefore: 0, refundBps: 10_000 }] },
     },
   });

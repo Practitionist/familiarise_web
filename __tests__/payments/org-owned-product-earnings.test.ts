@@ -125,7 +125,7 @@ const NO_CARD = {
   rateCardId: null,
   platformBps: 0,
   orgBps: 0,
-  consultantBps: 0,
+  expertBps: 0,
 };
 
 function productSale(
@@ -196,7 +196,7 @@ describe("an organisation-owned product sale", () => {
       rateCardId: "rc-org-default",
       platformBps: 1000,
       orgBps: 9000,
-      consultantBps: 0,
+      expertBps: 0,
     });
     const before = Date.now();
     await createEarningsFromPayment(productSale({ organizationId: ORG }));
@@ -217,11 +217,11 @@ describe("an organisation-owned product sale", () => {
       grossAmountPaise: 50_000,
       platformFeePaise: 5_000,
       orgSharePaise: 45_000,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
       rateCardIdApplied: "rc-org-default",
       platformBpsApplied: 1000,
       orgBpsApplied: 9000,
-      consultantBpsApplied: 0,
+      expertBpsApplied: 0,
       status: "PENDING",
     });
     const holdUntil = (row.holdUntil as Date).getTime();
@@ -257,7 +257,7 @@ describe("an organisation-owned product sale", () => {
         grossAmountPaise: 50_000,
         platformFeePaise: 10_000,
         orgSharePaise: 40_000,
-        consultantSharePaise: 0,
+        expertSharePaise: 0,
         rateCardIdApplied: null,
         platformBpsApplied: 2000,
       }),
@@ -308,7 +308,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
         paymentId: PAYMENT_ID,
         grossAmount: 50_000,
         platformFeePaise: 10_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     const journal = created.ledger[0];
@@ -329,7 +329,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
       rateCardId: "rc-expert",
       platformBps: 1000,
       orgBps: 1000,
-      consultantBps: 8000,
+      expertBps: 8000,
     });
     await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
@@ -337,7 +337,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
       expect.objectContaining({
         expertProfileId: AUTHOR,
         platformFeePaise: 5_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     expect(created.org).toEqual([
@@ -347,7 +347,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
         role: "OWNER",
         platformFeePaise: 5_000,
         orgSharePaise: 5_000,
-        consultantSharePaise: 40_000,
+        expertSharePaise: 40_000,
       }),
     ]);
     const journal = created.ledger[0];
@@ -380,7 +380,7 @@ describe("a consultant-owned product sale on an approved fee schedule", () => {
       expect(created.consultant).toEqual([
         expect.objectContaining({
           platformFeePaise: feePaise,
-          consultantSharePaise: 50_000 - feePaise,
+          expertSharePaise: 50_000 - feePaise,
         }),
       ]);
     }

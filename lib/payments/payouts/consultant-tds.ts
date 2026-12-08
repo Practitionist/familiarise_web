@@ -59,7 +59,7 @@ export async function earningsGrossPaise(
     where,
     _sum: {
       grossAmount: true,
-      consultantSharePaise: true,
+      expertSharePaise: true,
       refundedShareAmount: true,
     },
   });
@@ -67,7 +67,7 @@ export async function earningsGrossPaise(
   if (raw <= 0) return fallbackPaise;
   return subtractProportionalGrossRefund(
     raw,
-    sumPaise(agg._sum.consultantSharePaise),
+    sumPaise(agg._sum.expertSharePaise),
     sumPaise(agg._sum.refundedShareAmount),
   );
 }
