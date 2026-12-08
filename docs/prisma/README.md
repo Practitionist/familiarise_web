@@ -63,6 +63,12 @@ so on a session in another zone each instant moves by that zone's offset. On an
 its sales cutoff and refund clock run 5.5 hours late, while a time the
 application writes is stored 5.5 hours early.
 
+Every instant column is `@db.Timestamptz(3)`, to the millisecond as a
+JavaScript `Date` is, and the nine calendar days are `@db.Date`;
+`__tests__/schema/datetime-columns.test.ts` refuses any other `DateTime`. The
+record, with the in-place conversion recipe, is
+[`docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md`](../decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md).
+
 The sidecar `prisma/sql/database-settings.sql` sets it once per database:
 `ALTER DATABASE <current database> SET timezone TO 'UTC'`, written as a `DO`
 block that names the current database, so the same file serves CI's `ci`, a

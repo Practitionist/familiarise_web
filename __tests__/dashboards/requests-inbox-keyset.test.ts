@@ -13,7 +13,6 @@ jest.mock("../../lib/prisma", () => ({
     consultation: { findMany: jest.fn(), count: jest.fn() },
     mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { findMany: jest.fn(), count: jest.fn() },
-    $queryRaw: jest.fn(),
   },
 }));
 
@@ -61,8 +60,9 @@ const cohort = (prefix: string, status: string) =>
   }));
 const ROWS = [...cohort("c", "PENDING"), ...cohort("r", "REJECTED")];
 
+type Bound<T> = { gt?: T; lt?: T };
 type Keyset = {
-  OR?: [{ requestedAt: { gte?: Date; lt?: Date } }, { id: { in: string[] } }];
+  OR?: [{ requestedAt: Bound<Date> }, { requestedAt: Date; id: Bound<string> }];
 };
 type Args = {
   where: { AND?: [{ status?: unknown }, Keyset] };
@@ -85,11 +85,11 @@ function findMany({ where, orderBy, take }: Args) {
       .filter((r) => {
         if (!after) return true;
         const t = r.requestedAt.getTime();
-        const [outer, band] = after;
-        const past = outer.requestedAt.gte
-          ? t >= outer.requestedAt.gte.getTime()
-          : t < outer.requestedAt.lt!.getTime();
-        return past || band.id.in.includes(r.id);
+        const [outer, tie] = after;
+        const { gt, lt } = outer.requestedAt;
+        const past = gt ? t > gt.getTime() : t < lt!.getTime();
+        const idPast = tie.id.gt ? r.id > tie.id.gt : r.id < tie.id.lt!;
+        return past || (t === tie.requestedAt.getTime() && idPast);
       })
       .sort(
         (a, b) =>
@@ -101,27 +101,8 @@ function findMany({ where, orderBy, take }: Args) {
   );
 }
 
-/** The cursor row's millisecond and the rows in it on the far side of the row. */
-function queryRaw(sql: { sql: string; values: unknown[] }) {
-  const cursor = ROWS.find((r) => r.id === sql.values[0]);
-  if (!cursor) return Promise.resolve([]);
-  const ms = cursor.requestedAt.getTime();
-  const desc = sql.sql.includes(") < (");
-  return Promise.resolve([
-    {
-      start: new Date(ms),
-      ids: ROWS.filter(
-        (r) =>
-          r.requestedAt.getTime() === ms &&
-          (desc ? r.id < cursor.id : r.id > cursor.id),
-      ).map((r) => r.id),
-    },
-  ]);
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
-  (m.$queryRaw as unknown as jest.Mock).mockImplementation(queryRaw);
   m.consultation.findMany.mockImplementation(findMany);
   m.consultation.count.mockImplementation(({ where }: Args) =>
     Promise.resolve(

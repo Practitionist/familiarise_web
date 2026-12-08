@@ -734,13 +734,13 @@ DROP TRIGGER IF EXISTS collaborator_transition_guard ON "Collaborator";
 DO $$
 BEGIN
   UPDATE "Collaborator"
-  SET "acceptedAt" = COALESCE("respondedAt", "createdAt") AT TIME ZONE 'UTC'
+  SET "acceptedAt" = COALESCE("respondedAt", "createdAt")
   WHERE "acceptedAt" IS NULL
     AND ("status" = 'ACCEPTED'
       OR ("status" IN ('REMOVED', 'WITHDRAWN') AND "respondedAt" IS NOT NULL));
 
   UPDATE "Collaborator"
-  SET "endedAt" = "updatedAt" AT TIME ZONE 'UTC'
+  SET "endedAt" = "updatedAt"
   WHERE "endedAt" IS NULL
     AND "status" IN ('DECLINED', 'REMOVED', 'WITHDRAWN', 'EXPIRED');
 
@@ -799,11 +799,11 @@ BEGIN
 
   IF OLD."status" = 'PENDING' AND NEW."status" = 'ACCEPTED' THEN
     NEW."acceptedAt" := stamp;
-    NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+    NEW."respondedAt" := stamp;
   ELSIF OLD."status" = 'PENDING' AND NEW."status" IN ('DECLINED', 'EXPIRED', 'REMOVED') THEN
     NEW."endedAt" := stamp;
     IF NEW."status" = 'DECLINED' THEN
-      NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+      NEW."respondedAt" := stamp;
     END IF;
   ELSIF OLD."status" = 'ACCEPTED' AND NEW."status" IN ('REMOVED', 'WITHDRAWN') THEN
     NEW."endedAt" := stamp;

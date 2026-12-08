@@ -1,7 +1,7 @@
 /**
- * Readers for calendar-day fields, which hold the day as UTC midnight (a plain
- * timestamp today, a DATE after the cutover). Read the UTC components, never the
- * viewer's local ones, and compare days with today's IST date.
+ * Readers for calendar-day (`DATE`) fields, which Prisma reads as UTC midnight
+ * of the day. Read the UTC components, never the viewer's local ones, and
+ * compare days with today's IST date.
  */
 import { istDateKey } from "@/lib/compliance/ist-period";
 
