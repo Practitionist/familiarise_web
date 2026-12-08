@@ -34,6 +34,7 @@ The cutover rebuilds and reseeds the database, so none of this needs a backfill:
 - **The usage-ledger CHECK is the product form, not `SIGN(price) IN (0, SIGN(engagements))`.** A credit-pool refund that lands after the sale's engagements are spent appends a row with zero engagements and a negative price (`reverseBookingUtilization`, the `paiseOnly` branch), and the spec's form would refuse that refund. The product form still refuses a price that moves against its engagement count.
 - **A never-issued invoice prints no PDF.** The PDF route refuses any invoice without `issuedAt` (a draft, or a draft later cancelled) with `INVOICE_NOT_ISSUED`, because it has no snapshot to print.
 - **The address fields are owner-only on the PATCH**, like `gstin` and the other tax fields: they are in no role's allow-list below `settings.ownerFields`.
+- **The tax heads come from the same read as the copied parties.** The licence-subscription job now derives GST inside its transaction from the snapshot's state and GSTIN, and the rollup and `createOrgInvoice` pass the snapshot's state. Issuing a draft whose place of supply no longer matches the buyer's state is refused with `INVOICE_BUYER_STATE_CHANGED` (409): the operator cancels the draft and raises a new one, rather than the issue silently recomputing amounts that were already reviewed.
 - **The invoice export route is unchanged.** It prints no party, so it reads none of the new columns.
 
 ## Not decided here
