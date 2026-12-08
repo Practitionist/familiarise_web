@@ -14,7 +14,7 @@ depends on the invariant: the `occurrence_no_confirmed_overlap` exclusion constr
 illegal status change, and the `Serializable` transaction with its retries (§8)
 is what holds webinar and class seat capacity, counting `AppointmentParticipant`
 rows tentative-inclusive. That last one is not interchangeable with the other
-two — an attendee slot carries a null `consultantProfileId` and so falls
+two — an attendee slot carries a null `expertProfileId` and so falls
 outside the constraint's predicate, and CAS knows nothing about a seat count.
 Neither half is optional. The payment webhook adds a fourth, narrower check on
 top of the exclusion constraint: the confirm-time recheck inside its own
@@ -244,7 +244,7 @@ applied after a schema push. The one that matters most here is
 ("consultantProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL
 AND "completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED'))`.
 That predicate has four consequences — tentative rows and rows with a null
-`consultantProfileId` (webinar and class attendee slots) are deliberately
+`expertProfileId` (webinar and class attendee slots) are deliberately
 outside its reach, a tombstoned row (a cancel or a hold release keeps the row
 as CANCELLED with `deletedAt` set) no longer blocks the time it used to hold
 (#1694), a CANCELLED or RESCHEDULED row never blocks even when `deletedAt` is

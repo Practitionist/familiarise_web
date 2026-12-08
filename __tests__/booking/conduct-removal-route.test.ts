@@ -5,7 +5,7 @@ const mockSession = {
   current: {
     id: "",
     role: "LEARNER",
-    consultantProfileId: null as string | null,
+    expertProfileId: null as string | null,
   },
 };
 const mockRemove = jest.fn();
@@ -28,22 +28,22 @@ jest.mock("@/lib/booking/conduct-removal", () => ({
 }));
 
 type CollaboratorRow = {
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   tier: string;
 };
 const mockPlan = {
-  consultantProfileId: "profile-host",
+  expertProfileId: "profile-host",
   organizationId: null as string | null,
   /** How many active expert memberships the host holds in the owning organisation. */
   activeExpertMemberships: 0,
   collaborators: [
     {
-      consultantProfileId: "profile-cohost",
+      expertProfileId: "profile-cohost",
       status: "ACCEPTED",
       tier: "PRESENTER",
     },
-    { consultantProfileId: "profile-crew", status: "ACCEPTED", tier: "CREW" },
+    { expertProfileId: "profile-crew", status: "ACCEPTED", tier: "CREW" },
   ] as CollaboratorRow[],
 };
 
@@ -73,16 +73,16 @@ jest.mock("@/lib/prisma", () => ({
           return {
             webinar: {
               webinarPlan: {
-                consultantProfileId: mockPlan.consultantProfileId,
+                expertProfileId: mockPlan.expertProfileId,
                 organizationId: mockPlan.organizationId,
                 collaborators: mockPlan.collaborators
                   .filter(
                     (c) =>
-                      c.consultantProfileId === want.consultantProfileId &&
+                      c.expertProfileId === want.expertProfileId &&
                       c.status === want.status &&
                       c.tier === want.tier,
                   )
-                  .map((c) => ({ id: c.consultantProfileId })),
+                  .map((c) => ({ id: c.expertProfileId })),
               },
             },
             class: null,
@@ -124,7 +124,7 @@ it.each([
   ["an accepted co-host", "CONSULTANT", "profile-cohost"],
   ["staff", "STAFF", null],
 ])("%s may remove", async (_who, role, profileId) => {
-  mockSession.current = { id: "caller", role, consultantProfileId: profileId };
+  mockSession.current = { id: "caller", role, expertProfileId: profileId };
   const response = await post();
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
@@ -148,7 +148,7 @@ it.each([
   ["a crew collaborator", "CONSULTANT", "profile-crew"],
   ["another attendee", "LEARNER", null],
 ])("%s may not remove", async (_who, role, profileId) => {
-  mockSession.current = { id: "caller", role, consultantProfileId: profileId };
+  mockSession.current = { id: "caller", role, expertProfileId: profileId };
   const response = await post();
   expect(response.status).toBe(403);
   expect(mockRemove).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ it("on an organisation's plan the host may remove only while an active expert of
   mockSession.current = {
     id: "caller",
     role: "CONSULTANT",
-    consultantProfileId: "profile-host",
+    expertProfileId: "profile-host",
   };
   mockPlan.organizationId = "org-1";
   try {
@@ -170,7 +170,7 @@ it("on an organisation's plan the host may remove only while an active expert of
     expect(membership.count).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
-        consultantProfileId: "profile-host",
+        expertProfileId: "profile-host",
         status: "ACTIVE",
         role: "EXPERT",
       },
@@ -191,7 +191,7 @@ it.each([["%20"], ["x".repeat(65)]])(
     mockSession.current = {
       id: "caller",
       role: "CONSULTANT",
-      consultantProfileId: "profile-host",
+      expertProfileId: "profile-host",
     };
     const prisma = jest.requireMock("@/lib/prisma").default as {
       appointment: { findFirst: jest.Mock };
@@ -214,7 +214,7 @@ it("answers a bad body with a plain sentence, never the schema's internals", asy
   mockSession.current = {
     id: "caller",
     role: "CONSULTANT",
-    consultantProfileId: "profile-host",
+    expertProfileId: "profile-host",
   };
   const response = await handleGroupConductRemoval(
     new Request("http://test/remove", {
@@ -234,7 +234,7 @@ it("reports an unexpected failure to Sentry once, through the reporter that flus
   mockSession.current = {
     id: "caller",
     role: "CONSULTANT",
-    consultantProfileId: "profile-host",
+    expertProfileId: "profile-host",
   };
   const fault = new Error("connection reset");
   mockRemove.mockRejectedValue(fault);

@@ -46,7 +46,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
 
-  const home = await getConsultantDashboard(dual.consultantProfileId);
+  const home = await getConsultantDashboard(dual.expertProfileId);
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
@@ -93,7 +93,7 @@ describe("related-party bookings", () => {
       data: {
         title: "Not related",
         pricePaise: BigInt(100_000),
-        consultantProfileId: stranger.consultantProfileId,
+        expertProfileId: stranger.expertProfileId,
       },
     });
 
@@ -191,7 +191,7 @@ describe("related-party bookings", () => {
     // A collaboration is born an invitation; the accept is its own write.
     const invitation = await prisma.collaborator.create({
       data: {
-        consultantProfileId: coHost.consultantProfileId,
+        expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: webinar.planId,
         role: "CO_HOST",

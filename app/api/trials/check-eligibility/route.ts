@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const consultantProfileId = searchParams.get("consultantProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
   const subscriptionPlanId = searchParams.get("mentorshipPlanId");
 
   if (!learnerProfileId || !consultantProfileId) {
@@ -43,19 +43,22 @@ export async function GET(request: NextRequest) {
   if (!isPrivileged(session.user.role)) {
     if (
       learnerProfileId !== session.user.learnerProfileId &&
-      consultantProfileId !== session.user.consultantProfileId
+      consultantProfileId !== session.user.expertProfileId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
   }
 
   // Only the expert sees their own hidden plans; everyone else gets what the public lists show.
-  const isOwner = consultantProfileId === session.user.consultantProfileId;
+  const isOwner = consultantProfileId === session.user.expertProfileId;
 
   try {
     // Only the pair's live or delivered trial blocks; ended ones stay as history.
     const blockingTrial = await prisma.trial.findFirst({
-      where: blockingTrialWhere({ learnerProfileId, consultantProfileId }),
+      where: blockingTrialWhere({
+        learnerProfileId,
+        expertProfileId: consultantProfileId,
+      }),
       orderBy: { requestedAt: "desc" },
       select: {
         id: true,
@@ -74,7 +77,7 @@ export async function GET(request: NextRequest) {
 
     if (subscriptionPlanId) {
       const plan = await prisma.mentorshipPlan.findFirst({
-        where: { id: subscriptionPlanId, consultantProfileId },
+        where: { id: subscriptionPlanId, expertProfileId: consultantProfileId },
         select: {
           trialEnabled: true,
           trialDurationMinutes: true,
@@ -105,7 +108,7 @@ export async function GET(request: NextRequest) {
     // Get all plans with trial enabled for this consultant
     const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         trialEnabled: true,
         ...oneOnOnePlanDiscoverableWhere(),
         ...(isOwner ? {} : { expertProfile: publicExpertProfileWhere }),

@@ -13,7 +13,7 @@ const mockSessionUser: Record<string, unknown> = {
   role: "LEARNER",
   timezone: "Asia/Kolkata",
   learnerProfileId: "ce_daniel",
-  consultantProfileId: null,
+  expertProfileId: null,
   organizationMemberships: [],
 };
 jest.mock("next/navigation", () => ({
@@ -31,7 +31,7 @@ import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home
 // The reviewable-sessions route's row for a held session with an expert whose profile is not public.
 const reviewable: ReviewableSession = {
   appointmentId: "appt_held",
-  consultantProfileId: "cp_pending_verification",
+  expertProfileId: "cp_pending_verification",
   consultantName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,

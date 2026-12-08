@@ -31,7 +31,7 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({
-    data: { user: { consultantProfileId: "cp1" } },
+    data: { user: { expertProfileId: "cp1" } },
     isPending: false,
   }),
 }));
@@ -125,7 +125,7 @@ describe("Retry while a removal is pending", () => {
     render(
       <ProfileMediaSection
         values={{
-          consultantProfileId: "cp1",
+          expertProfileId: "cp1",
           name: "Asha",
           avatar: null,
           displayImage: null,

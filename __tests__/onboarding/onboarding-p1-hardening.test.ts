@@ -71,12 +71,12 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
   const learner = {
     role: "LEARNER",
     onboardingCompleted: true,
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   const expert = {
     role: "CONSULTANT",
     onboardingCompleted: true,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   };
 
   it("normal mode requires a consultant profile", () => {

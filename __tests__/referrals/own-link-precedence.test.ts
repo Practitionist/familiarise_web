@@ -30,7 +30,7 @@ const ownLinkToken = () =>
 const attribute = async (viaToken: string | null) =>
   resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    consultantProfileId: CONSULTANT,
+    expertProfileId: CONSULTANT,
     consultantUserId: "expert",
     viaToken,
     orgFunded: false,

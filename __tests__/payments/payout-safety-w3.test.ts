@@ -113,8 +113,8 @@ beforeEach(() => {
 
 it("FIN-18: a consultant whose mint throws is reported once and the batch moves on", async () => {
   db.expertEarnings.groupBy.mockResolvedValue([
-    { consultantProfileId: "cp_a" },
-    { consultantProfileId: "cp_b" },
+    { expertProfileId: "cp_a" },
+    { expertProfileId: "cp_b" },
   ]);
   db.payoutAccount.findFirst
     .mockRejectedValueOnce(new Error("boom"))
@@ -133,7 +133,7 @@ it("FIN-18: a consultant whose mint throws is reported once and the batch moves 
 describe("FIN-17: payout.processed after the payout was failed locally", () => {
   const failed = {
     id: "po_1",
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     amount: 100_000,
     currency: "INR",
     method: "BANK_TRANSFER",
@@ -208,7 +208,7 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
   const account = (kind: string) => ({
     kind,
     organizationId: null,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   });
   const raised = {
     id: "tx_claw",
@@ -235,7 +235,7 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
     ]);
     return voidClawbacksRaisedOnPayout(db as never, {
       payoutId: "po_0",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
   };
 

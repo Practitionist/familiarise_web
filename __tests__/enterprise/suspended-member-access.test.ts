@@ -153,7 +153,7 @@ it("the suspended nav is Overview, Appointments and the Library", () => {
     role: "OWNER",
     canSponsor: true,
     canHost: true,
-    consultantProfileId: null,
+    expertProfileId: null,
     suspended: true,
   });
   expect(flattenNav(nav).map((i) => i.path)).toEqual([

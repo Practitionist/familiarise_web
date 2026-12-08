@@ -106,7 +106,7 @@ export async function coalesceConsultantWeeklyRows(
   consultantProfileId: string,
 ): Promise<{ before: number; after: number }> {
   const rows = await db.availabilityWindowWeekly.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: {
       id: true,
       startDay: true,
@@ -128,7 +128,7 @@ export async function coalesceConsultantWeeklyRows(
   // Delete-then-recreate, so every column a reader needs is carried across.
   const data: Prisma.AvailabilityWindowWeeklyCreateManyInput[] = merged.map(
     (r) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startDay: r.startDay,
       endDay: r.endDay,
       startTimeUtc: r.startTimeUtc,
@@ -142,7 +142,7 @@ export async function coalesceConsultantWeeklyRows(
     }),
   );
   await db.availabilityWindowWeekly.deleteMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
   });
   await db.availabilityWindowWeekly.createMany({ data });
   return { before: rows.length, after: merged.length };
@@ -173,7 +173,7 @@ export async function coalesceAndResolve<
   await coalesceConsultantWeeklyRows(db, consultantProfileId);
   const covering = await db.availabilityWindowWeekly.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       localStartDay: window.localStartDay,
       localEndDay: window.localEndDay,
       localStartMinutes: { lte: window.localStartMinutes },
@@ -254,7 +254,7 @@ export async function coalesceConsultantCustomRows(
   consultantProfileId: string,
 ): Promise<{ before: number; after: number }> {
   const rows = await db.availabilityWindowCustom.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: { id: true, startsAt: true, endsAt: true },
   });
   const merged = mergeAdjacentCustomRows(rows);
@@ -289,7 +289,7 @@ export async function coalesceAndResolveCustom<
   await coalesceConsultantCustomRows(db, consultantProfileId);
   const covering = await db.availabilityWindowCustom.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt: { lte: window.startsAt },
       endsAt: { gte: window.endsAt },
     },

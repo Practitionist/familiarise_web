@@ -44,7 +44,7 @@ import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
 async function applyWeeklySlotEdit(
   id: string,
   currentSlot: {
-    consultantProfileId: string;
+    expertProfileId: string;
     timezone: string | null;
     expertProfile: { user: { timezone: string | null } | null };
   },
@@ -99,7 +99,7 @@ async function applyWeeklySlotEdit(
         // consultant.
         const overlappingSlot = await tx.availabilityWindowWeekly.findFirst({
           where: buildWeeklyOverlapWhere(
-            currentSlot.consultantProfileId,
+            currentSlot.expertProfileId,
             next.startDay,
             next.endDay,
             next.startTimeUtc,
@@ -115,7 +115,7 @@ async function applyWeeklySlotEdit(
         ) {
           const existingRows = await tx.availabilityWindowWeekly.findMany({
             where: {
-              consultantProfileId: currentSlot.consultantProfileId,
+              expertProfileId: currentSlot.expertProfileId,
               id: { not: id },
             },
             select: {
@@ -151,12 +151,12 @@ async function applyWeeklySlotEdit(
 
         const covering = await coalesceAndResolve(
           tx,
-          updatedSlot.consultantProfileId,
+          updatedSlot.expertProfileId,
           localColumns,
         );
         const { uncoveredUpcoming } = await settleAvailabilityWrite(
           tx,
-          currentSlot.consultantProfileId,
+          currentSlot.expertProfileId,
         );
         return NextResponse.json(
           { data: covering, uncoveredUpcoming },
@@ -365,12 +365,12 @@ export async function PUT(
     }
 
     // Use authoritative consultantProfileId from existing slot (FIX 9)
-    const effectiveConsultantProfileId = currentSlot.consultantProfileId;
+    const effectiveConsultantProfileId = currentSlot.expertProfileId;
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== effectiveConsultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== effectiveConsultantProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -380,7 +380,7 @@ export async function PUT(
 
     return await applyWeeklySlotEdit(
       id,
-      { ...currentSlot, consultantProfileId: effectiveConsultantProfileId },
+      { ...currentSlot, expertProfileId: effectiveConsultantProfileId },
       {
         startDay: body.startDay,
         endDay: body.endDay,
@@ -446,8 +446,8 @@ export async function PATCH(
 
     // Reject consultant reassignment
     if (
-      body.consultantProfileId &&
-      body.consultantProfileId !== currentSlot.consultantProfileId
+      body.expertProfileId &&
+      body.expertProfileId !== currentSlot.expertProfileId
     ) {
       return NextResponse.json(
         { error: "Cannot reassign slot to a different consultant" },
@@ -571,7 +571,7 @@ export async function DELETE(
     // Shrink notice + completion recompute (allowed, reported — see contract doc).
     const { uncoveredUpcoming } = await settleAvailabilityWrite(
       prisma,
-      deletedSlot.consultantProfileId,
+      deletedSlot.expertProfileId,
     );
 
     return NextResponse.json(

@@ -173,7 +173,7 @@ async function run() {
       completionStatus: true,
       completedAt: true,
       deletedAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       ordinal: true,
     },
   });
@@ -362,7 +362,7 @@ async function run() {
           endsAt: slot.endsAt,
           isTentative: true,
           completionStatus: slot.completionStatus,
-          consultantProfileId: slot.consultantProfileId,
+          expertProfileId: slot.expertProfileId,
         },
         update: {
           isTentative: true,
@@ -446,7 +446,7 @@ async function run() {
           completionStatus: slot.completionStatus,
           completedAt: slot.completedAt,
           deletedAt: slot.deletedAt,
-          consultantProfileId: slot.consultantProfileId,
+          expertProfileId: slot.expertProfileId,
         },
         update: {
           isTentative: slot.isTentative,

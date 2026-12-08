@@ -228,7 +228,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       chip: "answer-today",
       sort: "deadline",
@@ -258,7 +258,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       chip: "awaiting-payment",
       sort: "deadline",
@@ -275,7 +275,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
   it("dates a next cycle by its window start", async () => {
     // The shared fixture: a next cycle due NOW (asked 20 days ago); a plan never awaits payment.
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "deadline",
       page: 1,
@@ -292,7 +292,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       trial("t-soon", "AWAITING_PAYMENT", hoursAgo(1), hoursAhead(3)),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "trial",
       sort: "deadline",
       page: 1,
@@ -315,7 +315,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     only("trial", rows);
     const read = (page: number) =>
       readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "trial",
         sort: "deadline",
         page,

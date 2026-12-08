@@ -228,7 +228,7 @@ erDiagram
         string dpbReference
     }
     TdsAdjustment {
-        string consultantProfileId FK
+        string expertProfileId FK
         string financialYear
         int quarter
         int amountPaise

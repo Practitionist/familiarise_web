@@ -709,7 +709,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       await prisma.user.update({
         where: { id: user.id },
         data: {
-          consultantProfileId: user.expertProfile?.id ?? null,
+          expertProfileId: user.expertProfile?.id ?? null,
           learnerProfileId: user.learnerProfile?.id ?? null,
           staffProfileId: user.staffProfile?.id ?? null,
           adminProfileId: user.adminProfile?.id ?? null,
@@ -717,7 +717,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       });
       // Keep the in-memory object consistent with the row — downstream seed
       // files receive this `user` and would otherwise read stale nulls.
-      user.consultantProfileId = user.expertProfile?.id ?? null;
+      user.expertProfileId = user.expertProfile?.id ?? null;
       user.learnerProfileId = user.learnerProfile?.id ?? null;
       user.staffProfileId = user.staffProfile?.id ?? null;
       user.adminProfileId = user.adminProfile?.id ?? null;

@@ -38,7 +38,7 @@ export class SubscriptionService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -144,7 +144,7 @@ export class SubscriptionService {
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

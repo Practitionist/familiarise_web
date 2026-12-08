@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     if (!query.ok) return query.response;
     const {
       learnerProfileId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startDateStr,
       endDateStr,
       unscheduled,
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
     } else if (consultantProfileId) {
       const whereClause: Prisma.WebinarWhereInput = {
         webinarPlan: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...(webinarPlanOrgWhere ?? {}),
         },
         ...(unscheduled && {

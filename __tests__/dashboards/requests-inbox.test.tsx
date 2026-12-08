@@ -34,7 +34,7 @@ const viewer = { zone: "Asia/Kolkata", own: true };
 async function fixtureRows(): Promise<InboxRowInput[]> {
   const read = (type: "consultation" | "subscription" | "trial") =>
     readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type,
       sort: "priority",
       page: 1,

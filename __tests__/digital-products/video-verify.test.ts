@@ -13,7 +13,7 @@
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_1", consultantProfileId: "cp_1" } },
+    session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -160,7 +160,7 @@ jest.mock("../../lib/prisma", () => {
       digitalProduct: {
         findFirst: async () => ({
           id: "dp_1",
-          consultantProfileId: "cp_1",
+          expertProfileId: "cp_1",
           slug: "course-1",
           status: "DRAFT",
           category: "VIDEO",

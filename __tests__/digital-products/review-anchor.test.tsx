@@ -40,7 +40,7 @@ it("opens a published or archived, never taken-down, listing to its expert or ca
     OR: [
       { expertProfile: { userId: "u_1" } },
       {
-        consultantProfileId: null,
+        expertProfileId: null,
         organization: {
           memberships: {
             some: {

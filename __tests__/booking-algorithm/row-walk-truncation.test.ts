@@ -66,7 +66,7 @@ function consultationWithRow(
   return {
     id: "consult-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInHours: 1,
       expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
@@ -137,7 +137,7 @@ describe("#1194 — the candidate-start ceiling is no longer silent", () => {
     expect(warnings[0][1]).toMatchObject({
       cap: 50,
       consultantUserId: "consultant-user-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       eventType: "consultation",
       eventId: "consult-1",
       rowStart: "2025-01-06T00:00:00.000Z",

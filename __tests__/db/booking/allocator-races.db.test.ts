@@ -102,12 +102,12 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 /** A whole published week, so checkout's coverage check passes for any future hour. */
 async function publishEveryHour(host: SeededHost) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       startsAt: new Date(Date.now() - HOUR_MS),
       endsAt: new Date(Date.now() + 30 * 24 * HOUR_MS),
     },
@@ -124,7 +124,7 @@ describe("allocator × checkout on one host time", () => {
       data: {
         title: "Instant consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -169,7 +169,7 @@ describe("allocator × checkout on one host time", () => {
     expect((checkout as Error).message).toMatch(
       /being booked|currently booking/i,
     );
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 30_000);
 });
 
@@ -205,7 +205,7 @@ describe("two allocators, one host, one time", () => {
       errorCode: "LOCK_CONTENTION",
       httpStatus: 409,
     });
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   });
 });
 
@@ -228,7 +228,7 @@ describe("dual-role U books expert E while U's own client books U", () => {
       data: {
         title: "E's consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: expertE.consultantProfileId,
+        expertProfileId: expertE.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -236,7 +236,7 @@ describe("dual-role U books expert E while U's own client books U", () => {
       data: {
         title: "U's consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: dualU.consultantProfileId,
+        expertProfileId: dualU.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -281,12 +281,12 @@ describe("dual-role U books expert E while U's own client books U", () => {
        AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
       WHERE a."deletedAt" IS NULL AND b."deletedAt" IS NULL
         AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'
-        AND (a."consultantProfileId" = ${dualU.consultantProfileId}
+        AND (a."consultantProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = a."appointmentId"
                           AND p."userId" = ${dualU.userId}
                           AND p.status IN ('HELD','CONFIRMED')))
-        AND (b."consultantProfileId" = ${dualU.consultantProfileId}
+        AND (b."consultantProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = b."appointmentId"
                           AND p."userId" = ${dualU.userId}
@@ -308,7 +308,7 @@ describe("auto allocation around a held time", () => {
     const held = await tryLockSlotBatch(
       [
         {
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           startsAt,
           endsAt: new Date(startsAt.getTime() + HOUR_MS),
         },
@@ -332,7 +332,7 @@ describe("auto allocation around a held time", () => {
       expect(placed.map((o) => o.startsAt.getTime())).toEqual([
         startsAt.getTime() + HOUR_MS,
       ]);
-      expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+      expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
     } finally {
       if (held.ok) await unlockSlotInterval(held.grant);
     }
@@ -390,7 +390,7 @@ describe("consultant-as-client × own allocator", () => {
       data: {
         title: "E's consultation",
         pricePaise: BigInt(100_000),
-        consultantProfileId: expertE.consultantProfileId,
+        expertProfileId: expertE.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -429,6 +429,6 @@ describe("consultant-as-client × own allocator", () => {
     expect((booking as Error).message).toMatch(
       /being booked|currently booking/i,
     );
-    expect(await overlappingOccupyingPairs(dualU.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(dualU.expertProfileId)).toBe(0);
   }, 30_000);
 });

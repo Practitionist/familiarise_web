@@ -20,7 +20,7 @@ import {
 const PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
+    expertProfileId: true,
     expertProfile: {
       select: { ...publicProfileFacts, user: { select: { name: true } } },
     },
@@ -91,7 +91,7 @@ export async function readLapsedPayLinks(
       title: c.consultationPlan.title,
       consultantName:
         c.consultationPlan.expertProfile.user.name ?? "your expert",
-      consultantProfileId: c.consultationPlan.consultantProfileId,
+      expertProfileId: c.consultationPlan.expertProfileId,
       expertPublic: isPublicExpertProfile(c.consultationPlan.expertProfile),
       history: historyById.get(c.id) ?? [],
     })),
@@ -100,7 +100,7 @@ export async function readLapsedPayLinks(
       type: "subscription" as const,
       title: s.mentorshipPlan.title,
       consultantName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
-      consultantProfileId: s.mentorshipPlan.consultantProfileId,
+      expertProfileId: s.mentorshipPlan.expertProfileId,
       expertPublic: isPublicExpertProfile(s.mentorshipPlan.expertProfile),
       history: historyById.get(s.id) ?? [],
     })),

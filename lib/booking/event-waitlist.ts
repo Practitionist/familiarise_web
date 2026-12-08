@@ -72,7 +72,7 @@ const HOST_COLLABORATOR: CollaboratorStatus[] = ["PENDING", "ACCEPTED"];
 const PLAN_SELECT = {
   id: true,
   title: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   visibility: true,
   archivedAt: true,
@@ -82,7 +82,7 @@ const PLAN_SELECT = {
   expertProfile: { select: { userId: true, ...publicProfileFacts } },
   collaborators: {
     where: { status: { in: HOST_COLLABORATOR } },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   },
 } satisfies Prisma.WebinarPlanSelect;
 
@@ -130,7 +130,7 @@ interface Roster {
 interface EventPlan {
   id: string;
   title: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   visibility: OrgPlanVisibility;
   archivedAt: Date | null;
@@ -142,7 +142,7 @@ interface EventPlan {
     verificationStatus: ConsultantVerificationStatus;
     deletedAt: Date | null;
   } | null;
-  collaborators: { consultantProfileId: string }[];
+  collaborators: { expertProfileId: string }[];
 }
 
 interface ClassEventPlan extends EventPlan {
@@ -384,9 +384,9 @@ function assertJoinable(
     );
   }
   assertNotSelfBooking(caller.viewerConsultantProfileId, {
-    consultantProfileId: view.plan.consultantProfileId,
+    expertProfileId: view.plan.expertProfileId,
     collaboratorProfileIds: view.plan.collaborators.map(
-      (c) => c.consultantProfileId,
+      (c) => c.expertProfileId,
     ),
   });
   if (!view.plan.waitlistEnabled) {

@@ -103,13 +103,13 @@ export async function assertSubscriptionDemandRoom(
 ): Promise<void> {
   const { plan, priorSubscription, terms } = purchase;
   await assertPlanClientRoom(db, {
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     learnerProfileId,
   });
 
   // A thin first week still sells: the buyer was shown the room-for-N notice.
   const firstWeek = await assessExpertFeasibility(db, {
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     zone: purchase.schedulingTimezone,
     sessionMinutes: terms.sessionMinutes,
     sessionsPerWeek: terms.sessionsPerWeek,

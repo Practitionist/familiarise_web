@@ -76,7 +76,7 @@ describe.each([
 ] as const)(
   "/api/collaborations/%s/[planId]",
   (planType, route, role, otherRole) => {
-    const invite = { consultantProfileId: "cp-expert", role, sharePercent: 20 };
+    const invite = { expertProfileId: "cp-expert", role, sharePercent: 20 };
 
     describe("GET", () => {
       it.each([

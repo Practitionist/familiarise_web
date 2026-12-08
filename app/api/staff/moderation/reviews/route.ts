@@ -15,7 +15,7 @@ import type { ModerationReviewsPageInput } from "@/lib/backoffice/moderation-sch
 import { reportSentryError } from "@/lib/observability/report";
 
 const querySchema = z.object({
-  consultantProfileId: z.string().min(1).optional(),
+  expertProfileId: z.string().min(1).optional(),
   minRating: z.coerce.number().int().min(1).max(5).optional(),
   maxRating: z.coerce.number().int().min(1).max(5).optional(),
 });
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const parsed = querySchema.safeParse({
-      consultantProfileId: searchParams.get("consultantProfileId") ?? undefined,
+      expertProfileId: searchParams.get("expertProfileId") ?? undefined,
       minRating: searchParams.get("minRating") ?? undefined,
       maxRating: searchParams.get("maxRating") ?? undefined,
     });
@@ -41,13 +41,17 @@ export async function GET(req: NextRequest) {
         { status: 400 },
       );
     }
-    const { consultantProfileId, minRating, maxRating } = parsed.data;
+    const {
+      expertProfileId: consultantProfileId,
+      minRating,
+      maxRating,
+    } = parsed.data;
     const { page, limit, skip: offset } = readPageParams(searchParams, 20);
 
     const where: Prisma.ExpertReviewWhereInput = { ...REPORTED_REVIEW_WHERE };
 
     if (consultantProfileId) {
-      where.consultantProfileId = consultantProfileId;
+      where.expertProfileId = consultantProfileId;
     }
     if (minRating !== undefined || maxRating !== undefined) {
       where.rating = {

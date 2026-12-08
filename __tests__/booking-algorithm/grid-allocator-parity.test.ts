@@ -81,7 +81,7 @@ describe("buildConsultantOccupancyWhere", () => {
         webinar: {
           webinarPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },
@@ -90,7 +90,7 @@ describe("buildConsultantOccupancyWhere", () => {
         class: {
           classPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },

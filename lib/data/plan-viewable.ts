@@ -59,7 +59,7 @@ export async function canViewPlanDetail(
     (args) => hasActiveMembership(args.userId, args.organizationId),
     // Owner preview: an author sees their own DRAFT / archived offering at the
     // real detail URL. Nobody else's access changes.
-    resolvedSession?.user?.consultantProfileId ?? null,
+    resolvedSession?.user?.expertProfileId ?? null,
   );
 }
 

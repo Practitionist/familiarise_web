@@ -95,7 +95,7 @@ async function moneyOf(room: Room) {
     where: { id: room.consultationId! },
     select: {
       status: true,
-      consultationPlan: { select: { consultantProfileId: true } },
+      consultationPlan: { select: { expertProfileId: true } },
     },
   });
   const refunds = (
@@ -109,7 +109,7 @@ async function moneyOf(room: Room) {
   }));
   const strikes = await prisma.systemEvent.count({
     where: {
-      correlationId: `expert-reliability:${consultation.consultationPlan.consultantProfileId}`,
+      correlationId: `expert-reliability:${consultation.consultationPlan.expertProfileId}`,
     },
   });
   const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
@@ -244,7 +244,7 @@ it("a sibling session parked as nobody joined vetoes the claim in its compare-an
       startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
       endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "NOBODY_JOINED",
       outcomeAt: proposed.outcomeAt,
@@ -283,7 +283,7 @@ it("a second proposed session the pass cannot judge strong leaves the whole book
       startsAt: new Date(room.startsAt.getTime() - 24 * HOUR),
       endsAt: new Date(room.endsAt.getTime() - 24 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
       outcomeAt: proposed.outcomeAt,
@@ -324,7 +324,7 @@ it("a claim whose other proposed session no longer matches its guard rolls back 
       startsAt: new Date(room.startsAt.getTime() - 2 * HOUR),
       endsAt: new Date(room.endsAt.getTime() - 2 * HOUR),
       isTentative: false,
-      consultantProfileId: proposed.consultantProfileId,
+      expertProfileId: proposed.expertProfileId,
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
       outcomeAt: proposed.outcomeAt,
@@ -418,11 +418,11 @@ it("ops Set outcome expert absent on an unpaid consultation voids the one sessio
   const strikes = async () => {
     const { consultationPlan } = await prisma.consultation.findUniqueOrThrow({
       where: { id: room.consultationId! },
-      select: { consultationPlan: { select: { consultantProfileId: true } } },
+      select: { consultationPlan: { select: { expertProfileId: true } } },
     });
     return prisma.systemEvent.count({
       where: {
-        correlationId: `expert-reliability:${consultationPlan.consultantProfileId}`,
+        correlationId: `expert-reliability:${consultationPlan.expertProfileId}`,
       },
     });
   };

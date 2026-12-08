@@ -61,7 +61,7 @@ export async function lockBuyerSeatAtoms(
   });
   if (sessions.length === 0) return null;
   return lockSlotBatch(
-    sessions.map((s) => ({ consultantProfileId: buyer.id, ...s })),
+    sessions.map((s) => ({ expertProfileId: buyer.id, ...s })),
     CHECKOUT_LOCK_TTL_MS[appointmentType],
     lockBudget,
   );
@@ -244,10 +244,10 @@ export async function acquireCheckoutLock(
     const window = { startsAt: data.startsAt, endsAt: data.endsAt };
     return await lockSlotBatch(
       [
-        { consultantProfileId, ...window },
+        { expertProfileId: consultantProfileId, ...window },
         ...(buyerConsultantProfileId &&
         buyerConsultantProfileId !== consultantProfileId
-          ? [{ consultantProfileId: buyerConsultantProfileId, ...window }]
+          ? [{ expertProfileId: buyerConsultantProfileId, ...window }]
           : []),
       ],
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
@@ -360,14 +360,14 @@ export async function verifyPlanExistsInsideLock(
   planId: string,
   eventId?: string | null,
 ): Promise<{
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   /** ACCEPTED collaborators' profile ids; only webinar and class plans have any. */
   collaboratorProfileIds: string[];
 }> {
   // The expert's verification and a 1:1's switches are re-read under the lock, before any gateway order exists.
   const select = {
-    consultantProfileId: true,
+    expertProfileId: true,
     organizationId: true,
     expertProfile: {
       select: {
@@ -379,12 +379,12 @@ export async function verifyPlanExistsInsideLock(
   } as const;
   const collaborators = {
     where: { status: { in: ["PENDING" as const, "ACCEPTED" as const] } },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   };
   let plan: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
-    collaborators?: { consultantProfileId: string }[];
+    collaborators?: { expertProfileId: string }[];
     expertProfile: {
       verificationStatus: ConsultantVerificationStatus;
       acceptingRequests: boolean;
@@ -452,10 +452,10 @@ export async function verifyPlanExistsInsideLock(
     }
   }
   return {
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     organizationId: plan.organizationId,
     collaboratorProfileIds: (plan.collaborators ?? []).map(
-      (c) => c.consultantProfileId,
+      (c) => c.expertProfileId,
     ),
   };
 }

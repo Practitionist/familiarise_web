@@ -59,7 +59,7 @@ beforeEach(() => {
     visibility: "PUBLIC",
     organizationId: null,
     archivedAt: null,
-    consultantProfileId: "profile-1",
+    expertProfileId: "profile-1",
     sessionsPerWeek: 3,
     sessionDurationInHours: 1,
     expertProfile: {
@@ -97,7 +97,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
       zone: "Asia/Kolkata",
       sessionMinutes: 60,
       perDayCap: 1,

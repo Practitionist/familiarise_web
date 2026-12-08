@@ -174,7 +174,7 @@ export function ShareProfilePrompt({
   const { data: session, isPending: sessionPending } = useSession();
   const ownerListed = useOfferingsListed(
     session?.user?.id,
-    session?.user?.consultantProfileId === consultantId,
+    session?.user?.expertProfileId === consultantId,
   );
   // The public page answers 404 until the owner is verified; null while that is unknown.
   const listed = sessionPending ? null : ownerListed;

@@ -33,8 +33,8 @@ export function EarningsSummaryPanel({
   // consultantId (see AnalyticsPanel): a privileged viewer's refetch would
   // fetch THEIR earnings under this consultant's key, so refetching is gated.
   const isOwnDashboard =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
 
   const { data, isLoading, isPlaceholderData, error, refetch } =
     useQuery<EarningsResponse>({

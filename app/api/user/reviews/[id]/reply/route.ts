@@ -46,7 +46,7 @@ async function authorizeReply(reviewId: string, userId: string, role?: string) {
       deletedAt: true,
       replyDeletedAt: true,
       replyRemovedBy: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: { select: { userId: true } },
     },
   });
@@ -167,7 +167,7 @@ export async function PUT(
 
     // The reply renders inside the review card on the profile and the landing
     // page, both cached — an unpurged reply is invisible for up to an hour.
-    purgeReviewSurfaces(auth.review.consultantProfileId);
+    purgeReviewSurfaces(auth.review.expertProfileId);
 
     return NextResponse.json(
       { data: { replyBody: parsed.data.body, repliedAt } },
@@ -232,7 +232,7 @@ export async function DELETE(
       return result;
     });
     if (removed.count > 0) {
-      purgeReviewSurfaces(auth.review.consultantProfileId);
+      purgeReviewSurfaces(auth.review.expertProfileId);
     }
 
     return NextResponse.json({ data: { removed: removed.count > 0 } });

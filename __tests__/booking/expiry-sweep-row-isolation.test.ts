@@ -215,7 +215,7 @@ it("the stale-slot release checks the deadline before each booking's transaction
             appointmentId,
             startsAt: at,
             endsAt: at,
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
           }))
         : [],
   );

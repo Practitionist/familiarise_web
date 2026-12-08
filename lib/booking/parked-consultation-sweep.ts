@@ -173,7 +173,7 @@ const PARKED_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
@@ -281,12 +281,9 @@ async function cancelOneParked(
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
           const markers = await stampParkedRefunds(tx, row.id, appointmentId);
           // The expert moved the session and never placed it again: their miss.
-          if (
-            consultantInitiated &&
-            row.consultationPlan?.consultantProfileId
-          ) {
+          if (consultantInitiated && row.consultationPlan?.expertProfileId) {
             await recordExpertStrike(tx, {
-              consultantProfileId: row.consultationPlan.consultantProfileId,
+              expertProfileId: row.consultationPlan.expertProfileId,
               cause: "EXPERT_CANCEL",
               appointmentId,
               occurrenceIds: released.map((o) => o.id),

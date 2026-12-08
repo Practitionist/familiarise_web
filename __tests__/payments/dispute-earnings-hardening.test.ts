@@ -48,7 +48,7 @@ const recordTdsReversal = jest.fn<
   [
     {
       payoutId: string;
-      consultantProfileId: string;
+      expertProfileId: string;
       earningsId: string;
       refundAmountPaise: number;
       paymentAmountPaise: number;
@@ -196,7 +196,7 @@ interface ConsultantEarningRow {
   holdUntil?: Date | null;
   consultantSharePaise: number;
   refundedShareAmount: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   payoutId: string | null;
   /** The payout as the batched-earnings read saw it. */
   payout?: { status: string } | null;
@@ -445,7 +445,7 @@ function ce(
     holdUntil: null,
     consultantSharePaise: 8_000,
     refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     payoutId: null,
     ...over,
   };
@@ -705,7 +705,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         status: "PAID",
         consultantSharePaise: 6_000,
         refundedShareAmount: 0,
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
         payoutId: "payout_1",
       },
       {
@@ -714,7 +714,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
         status: "PAID",
         consultantSharePaise: 2_000,
         refundedShareAmount: 0,
-        consultantProfileId: "cp_2",
+        expertProfileId: "cp_2",
         payoutId: null,
       },
     );
@@ -745,7 +745,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
       status: "PAID",
       consultantSharePaise: 6_000,
       refundedShareAmount: 0,
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       payoutId: "payout_1",
     });
     await seedOpenDispute(10_000);

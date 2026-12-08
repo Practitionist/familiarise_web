@@ -70,7 +70,7 @@ it.each(["STAFF", "ADMIN"])(
   "refuses %s with no part in the event, lifting nothing",
   async (role) => {
     mockAuth.mockReturnValue({
-      session: { user: { id: "staff-1", role, consultantProfileId: null } },
+      session: { user: { id: "staff-1", role, expertProfileId: null } },
     });
     const res = await allowBack();
     expect(res.status).toBe(403);

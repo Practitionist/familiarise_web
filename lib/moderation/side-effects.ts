@@ -474,13 +474,13 @@ async function holdBannedConsultantEarnings(
 ): Promise<number | undefined> {
   const target = await tx.user.findUnique({
     where: { id: targetUserId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
-  if (!target?.consultantProfileId) return undefined;
+  if (!target?.expertProfileId) return undefined;
 
   const holdable = await tx.expertEarnings.findMany({
     where: {
-      consultantProfileId: target.consultantProfileId,
+      expertProfileId: target.expertProfileId,
       status: { in: [...HOLDABLE_EARNING_STATUSES, EarningStatus.HELD] },
     },
     select: { id: true },
@@ -560,7 +560,7 @@ async function softDeleteReview(
   if (!reviewId) return {};
   const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true, deletedAt: true, removedBy: true },
+    select: { expertProfileId: true, deletedAt: true, removedBy: true },
   });
   if (!review) return {};
   // Already taken down by moderation: nothing to do. An AUTHOR's withdrawal is
@@ -575,10 +575,10 @@ async function softDeleteReview(
   });
   if (removed.count === 0) return {};
   // #705 — one implementation of the rating rule, never an inlined `_avg`.
-  await recomputeConsultantRating(tx, review.consultantProfileId);
+  await recomputeConsultantRating(tx, review.expertProfileId);
   return {
     reviewRemoved: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
   };
 }
 
@@ -591,7 +591,7 @@ async function excludeReviewFromAggregate(
   const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
     select: {
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: { select: { userId: true } },
     },
   });
@@ -615,7 +615,7 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  await recomputeConsultantRating(tx, review.consultantProfileId);
+  await recomputeConsultantRating(tx, review.expertProfileId);
   const expertUserId = review.expertProfile.userId;
   const statementReason = moderationStatementOfReasons({
     actionType: "REVIEW_EXCLUDED_FROM_AGGREGATE",
@@ -642,7 +642,7 @@ async function excludeReviewFromAggregate(
   });
   return {
     reviewExcludedFromAggregate: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
     expertUserId,
     stagedBells: excludedBell ? [excludedBell] : [],
     stagedEmails: [
@@ -738,7 +738,7 @@ async function runUnpaidSalesEnding(
     const { endUnverifiedExpertSales } =
       await import("@/lib/booking/unverified-expert-notices");
     const outcome = await endUnverifiedExpertSales({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       actorUserId: staffUserId,
     });
     summary.payLinksClosed = outcome.payLinksClosed;

@@ -15,7 +15,7 @@ jest.mock("@/hooks/use-toast", () => ({
 }));
 jest.mock("@/lib/auth-client", () => ({
   useSession: () => ({
-    data: { user: { id: "owner_1", consultantProfileId: "cp_owner" } },
+    data: { user: { id: "owner_1", expertProfileId: "cp_owner" } },
     isPending: false,
   }),
 }));
@@ -41,7 +41,7 @@ type Reply = { ok: boolean; body: unknown };
 const signed: Reply = {
   ok: true,
   body: {
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
     href: `/explore/experts/cp_owner?via=${TOKEN}`,
   },
 };

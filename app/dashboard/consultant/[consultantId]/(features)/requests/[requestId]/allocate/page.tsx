@@ -96,7 +96,7 @@ export async function generateMetadata({
   // Metadata runs BEFORE the body's guards and is not covered by them, so the
   // same ownership check runs here — otherwise the tab title named the
   // offering and the buyer for any request id a signed-in consultant tried.
-  if (!request || request.consultantProfileId !== consultantId) {
+  if (!request || request.expertProfileId !== consultantId) {
     return { title: "Allocate slots — Familiarise" };
   }
 
@@ -140,7 +140,7 @@ export default async function AllocateSlotsPage({
 
   // Binds the request to the URL's consultant; the guard above binds that
   // consultant to the session.
-  if (request.consultantProfileId !== consultantId) notFound();
+  if (request.expertProfileId !== consultantId) notFound();
   // This URL outlives the work: it is linkable from a notification, survives a
   // refresh, and goBack() pushes, so the back button returns here once the
   // allocation is done. Without this a consultant reopens a live grid for a
@@ -257,7 +257,7 @@ export default async function AllocateSlotsPage({
     request.eventType === "subscription" && request.sessionsPerWeek
       ? hostFeasibilityWarnings(
           await assessExpertFeasibility(prisma, {
-            consultantProfileId: consultantId,
+            expertProfileId: consultantId,
             zone: request.schedulingTimezone ?? viewer.zone,
             sessionMinutes: Math.round(
               (request.sessionDurationInHours ?? 1) * 60,
@@ -284,7 +284,7 @@ export default async function AllocateSlotsPage({
         viewerZone={viewer.own ? viewer.zone : null}
         warnings={warnings}
         subject={{
-          consultantProfileId: consultantId,
+          expertProfileId: consultantId,
           eventType: request.eventType,
           eventId: request.id,
           counterpartUserId: request.consulteeUserId,

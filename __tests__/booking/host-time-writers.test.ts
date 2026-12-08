@@ -220,7 +220,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
 
   it("host-time writers: the transient schedule conflict", async () => {
     const refused = await lockHostBatchInTx(tx(), [
-      { consultantProfileId: "cp_host", startsAt: start, endsAt: end },
+      { expertProfileId: "cp_host", startsAt: start, endsAt: end },
     ]).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HostTimeHeldError);
     expect(refused).toBeInstanceOf(ConsultantScheduleConflictError);
@@ -232,7 +232,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
     );
     const refused = await lockTrialPickInTx({ $queryRaw } as never, {
       consulteeUserId: "user_buyer",
-      consultantProfileId: "cp_host",
+      expertProfileId: "cp_host",
       buyerConsultantProfileId: "cp_buyer",
       startsAt: start,
       endsAt: end,
@@ -271,7 +271,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
   it("a Redis grant maps back to the atoms it holds", () => {
     const entries = [
       {
-        consultantProfileId: "cp_host",
+        expertProfileId: "cp_host",
         startsAt: start,
         endsAt: new Date("2027-03-01T11:00:00.000Z"),
       },

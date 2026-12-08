@@ -41,9 +41,9 @@ describe("B2C recording notice deep link", () => {
   });
 
   it("sends an expert-only host to their hosted recordings", () => {
-    expect(
-      landing({ role: "CONSULTANT", consultantProfileId: "cp-1" }, HOST),
-    ).toBe(`/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`);
+    expect(landing({ role: "CONSULTANT", expertProfileId: "cp-1" }, HOST)).toBe(
+      `/dashboard/consultant/cp-1/appointments/${APPOINTMENT}/recordings`,
+    );
   });
 
   it("sends a dual-profile host to the expert side, not their learner Library", () => {
@@ -51,7 +51,7 @@ describe("B2C recording notice deep link", () => {
       landing(
         {
           role: "CONSULTANT",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           learnerProfileId: "ce-1",
         },
         HOST,
@@ -70,7 +70,7 @@ describe("B2C recording notice deep link", () => {
       landing(
         {
           role: "CONSULTANT",
-          consultantProfileId: "cp-3",
+          expertProfileId: "cp-3",
           learnerProfileId: "ce-3",
         },
         ATTENDEE,

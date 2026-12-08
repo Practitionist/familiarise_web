@@ -184,7 +184,7 @@ interface Earning extends Row {
   holdUntil: null;
   consultantSharePaise: number;
   refundedShareAmount: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   payoutId: string | null;
   payout: { status: string; amount: number; tdsDeducted: number } | null;
 }
@@ -275,7 +275,7 @@ function bookingJournal(paymentId: string) {
   const account = (kind: string) => ({
     kind,
     organizationId: null,
-    consultantProfileId: null,
+    expertProfileId: null,
   });
   return {
     id: `ltx_booking_${paymentId}`,
@@ -427,7 +427,7 @@ function earning(
     holdUntil: null,
     consultantSharePaise: 0,
     refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     payoutId: null,
     payout: null,
     ...over,

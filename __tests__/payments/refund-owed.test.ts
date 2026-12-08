@@ -217,7 +217,7 @@ const mockDb = {
   // One tenured payee waiting on the stamp (no new-expert days).
   expertEarnings: {
     updateMany: jest.fn(async () => ({ count: 1 })),
-    findMany: jest.fn(async () => [{ consultantProfileId: "cp-1" }]),
+    findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
     aggregate: jest.fn(async () => ({
       _sum: { consultantSharePaise: 9e9, refundedShareAmount: 0 },
@@ -1253,7 +1253,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
         where: expect.objectContaining({
           paymentId: "t1",
           holdUntil: null,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         }),
         data: { holdUntil: expect.any(Date) },
       }),

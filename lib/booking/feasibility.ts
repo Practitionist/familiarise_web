@@ -428,7 +428,7 @@ export async function readFeasibilitySpans(
     const weekly = partitionWeeklyRows(profile.availabilityWindowsWeekly);
     reportIncompleteWeeklyRows(weekly.refused, {
       op: "feasibility",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
     });
     for (const row of weekly.usable) {
       for (const interval of weeklyRowIntervalsInRange(row, from, to)) {
@@ -448,7 +448,7 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
@@ -473,7 +473,7 @@ type FeasibilityDb = Pick<
 export async function assessExpertFeasibility(
   db: FeasibilityDb,
   params: Omit<FeasibilityInput, "windows" | "busy" | "reservedSessions"> & {
-    consultantProfileId: string;
+    expertProfileId: string;
     /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
     countBookings: boolean;
     /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
@@ -486,14 +486,14 @@ export async function assessExpertFeasibility(
   const toMs = weeksFromMs + (params.weeks * 7 + 1) * DAY_MS;
   const spans = await readFeasibilitySpans(
     db,
-    params.consultantProfileId,
+    params.expertProfileId,
     { fromMs: fromMs - DAY_MS, toMs },
     now,
   );
   const reservedSessions =
     params.countBookings && params.planDemand
       ? await readUnplacedPlanSessions(db, {
-          consultantProfileId: params.consultantProfileId,
+          expertProfileId: params.expertProfileId,
           weekStarts: zoneDayBoundaries(
             weeksFromMs,
             params.zone,
@@ -540,7 +540,7 @@ export interface PlanFeasibilityOutcome {
 export async function planPublishFeasibility(
   db: FeasibilityDb,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     sessionsPerWeek: number;
     sessionMinutes: number;
     perDayCap: number;
@@ -549,13 +549,13 @@ export async function planPublishFeasibility(
   now: Date = new Date(),
 ): Promise<PlanFeasibilityOutcome> {
   const owner = await db.expertProfile.findUnique({
-    where: { id: params.consultantProfileId },
+    where: { id: params.expertProfileId },
     select: { user: { select: { timezone: true } } },
   });
   const report = await assessExpertFeasibility(
     db,
     {
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       zone: resolveSchedulingTimezone(owner?.user?.timezone),
       sessionMinutes: params.sessionMinutes,
       sessionsPerWeek: params.sessionsPerWeek,
@@ -639,14 +639,14 @@ export function sessionLongerThanWindowsWarning(
  */
 export async function consultationPublishWarnings(
   db: FeasibilityDb,
-  params: { consultantProfileId: string; sessionMinutes: number },
+  params: { expertProfileId: string; sessionMinutes: number },
   now: Date = new Date(),
 ): Promise<FeasibilityReason[]> {
   const nowMs = now.getTime();
   const toMs = nowMs + (PLAN_FEASIBILITY_WEEKS * 7 + 1) * DAY_MS;
   const { windows } = await readFeasibilitySpans(
     db,
-    params.consultantProfileId,
+    params.expertProfileId,
     { fromMs: nowMs - DAY_MS, toMs },
     now,
   );

@@ -22,7 +22,7 @@ const member: GuardedMembership = {
   userId: "u-olivia",
   role: "LEARNER",
   status: "ACTIVE",
-  consultantProfileId: null,
+  expertProfileId: null,
 };
 
 // Counts 1 only for a live LEARNER seat stamped with this org.

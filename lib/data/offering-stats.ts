@@ -30,7 +30,7 @@ const BOOKED: ReadonlySet<AppointmentStatus> = new Set([
 interface PlanHead {
   id: string;
   title: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   archivedAt: Date | null;
 }
@@ -38,7 +38,7 @@ interface PlanHead {
 const PLAN_HEAD = {
   id: true,
   title: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
   archivedAt: true,
 } as const;
@@ -48,7 +48,7 @@ const eventPlanHead = (consultantProfileId: string) =>
   ({
     ...PLAN_HEAD,
     collaborators: {
-      where: { consultantProfileId, status: "ACCEPTED" },
+      where: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
       select: { id: true },
     },
   }) as const;
@@ -232,7 +232,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     _sum: { consultantSharePaise: true, refundedShareAmount: true },
   });
   if (grouped.length === 0) {
@@ -299,7 +299,7 @@ export async function readOfferingStats(
   const { byPlan, lifetime, paidWebinarPlanIds, paidClassPlanIds } =
     await readEarningsByPlan(consultantProfileId);
 
-  const ownedWhere = { consultantProfileId };
+  const ownedWhere = { expertProfileId: consultantProfileId };
   const consultationPlans = await prisma.consultationPlan.findMany({
     where: ownedWhere,
     select: PLAN_HEAD,
@@ -311,17 +311,19 @@ export async function readOfferingStats(
   const webinarPlans = await prisma.webinarPlan.findMany({
     where: {
       OR: [
-        { consultantProfileId },
+        { expertProfileId: consultantProfileId },
         {
           collaborators: {
-            some: { consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidWebinarPlanIds.length > 0
           ? [
               {
                 id: { in: paidWebinarPlanIds },
-                collaborators: { some: { consultantProfileId } },
+                collaborators: {
+                  some: { expertProfileId: consultantProfileId },
+                },
               },
             ]
           : []),
@@ -332,17 +334,19 @@ export async function readOfferingStats(
   const classPlans = await prisma.classPlan.findMany({
     where: {
       OR: [
-        { consultantProfileId },
+        { expertProfileId: consultantProfileId },
         {
           collaborators: {
-            some: { consultantProfileId, status: "ACCEPTED" },
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
           },
         },
         ...(paidClassPlanIds.length > 0
           ? [
               {
                 id: { in: paidClassPlanIds },
-                collaborators: { some: { consultantProfileId } },
+                collaborators: {
+                  some: { expertProfileId: consultantProfileId },
+                },
               },
             ]
           : []),
@@ -359,13 +363,13 @@ export async function readOfferingStats(
     plans
       .filter(
         (p) =>
-          p.consultantProfileId === consultantProfileId ||
+          p.expertProfileId === consultantProfileId ||
           p.collaborators.length > 0,
       )
       .map((p) => p.id);
   const ownedIds = (plans: PlanHead[]) =>
     plans
-      .filter((p) => p.consultantProfileId === consultantProfileId)
+      .filter((p) => p.expertProfileId === consultantProfileId)
       .map((p) => p.id);
 
   const tallies = new Map<string, Tally>();
@@ -400,7 +404,7 @@ export async function readOfferingStats(
         bookings: tally.bookings,
         earningsPaise,
         canDelete:
-          plan.consultantProfileId === consultantProfileId &&
+          plan.expertProfileId === consultantProfileId &&
           deletable.has(plan.id),
         orgGoverned: plan.organizationId !== null,
         archived: plan.archivedAt !== null,

@@ -103,7 +103,7 @@ describe("unpaid approval pay window", () => {
     );
     sessionUser.current = {
       id: host.userId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     };
 
     const response = await patchConsultation(

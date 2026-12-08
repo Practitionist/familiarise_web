@@ -60,7 +60,7 @@ export async function GET(
   const attendeeRatings = orgQualitySignalWhere(orgId, "occurrence");
   const grouped = (where: Prisma.AppointmentFeedbackWhereInput) =>
     prisma.appointmentFeedback.groupBy({
-      by: ["consultantProfileId", "userId"],
+      by: ["expertProfileId", "userId"],
       where,
       _count: { _all: true },
       _sum: { rating: true },
@@ -73,18 +73,18 @@ export async function GET(
 
   const allTimeMap = new Map<string, Pair>();
   for (const row of [...recent, ...older]) {
-    const key = `${row.consultantProfileId ?? ""}:${row.userId}`;
+    const key = `${row.expertProfileId ?? ""}:${row.userId}`;
     const existing = allTimeMap.get(key);
     if (existing) {
       allTimeMap.set(key, {
-        consultantProfileId: row.consultantProfileId,
+        expertProfileId: row.expertProfileId,
         userId: row.userId,
         _count: { _all: existing._count._all + row._count._all },
         _sum: { rating: (existing._sum.rating ?? 0) + (row._sum.rating ?? 0) },
       });
     } else {
       allTimeMap.set(key, {
-        consultantProfileId: row.consultantProfileId,
+        expertProfileId: row.expertProfileId,
         userId: row.userId,
         _count: { _all: row._count._all },
         _sum: { rating: row._sum.rating },
@@ -120,7 +120,7 @@ export async function GET(
   const UNATTRIBUTED = "";
   const byConsultant = new Map<string, Pair[]>();
   for (const pair of allTime) {
-    const id = pair.consultantProfileId ?? UNATTRIBUTED;
+    const id = pair.expertProfileId ?? UNATTRIBUTED;
     const entry = byConsultant.get(id);
     if (entry) entry.push(pair);
     else byConsultant.set(id, [pair]);
@@ -143,7 +143,7 @@ export async function GET(
 
   const cohorts = [...byConsultant.entries()]
     .map(([consultantProfileId, cohortRows]) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       name: names.get(consultantProfileId) ?? null,
       ...summarise(cohortRows),
     }))
@@ -151,13 +151,13 @@ export async function GET(
 
   const suppression = applyCohortSuppression(cohorts);
   const published = suppression.published.filter(
-    (c) => c.consultantProfileId !== UNATTRIBUTED,
+    (c) => c.expertProfileId !== UNATTRIBUTED,
   );
   // Named cohorts only: the unattributed one is not an expert being withheld.
   const consultantsSuppressed =
     suppression.suppressed === 0
       ? 0
-      : suppression.hidden.filter((c) => c.consultantProfileId !== UNATTRIBUTED)
+      : suppression.hidden.filter((c) => c.expertProfileId !== UNATTRIBUTED)
           .length;
 
   /** Below the floor NOTHING is reported — not the average, and not the counts.
@@ -208,7 +208,7 @@ export async function GET(
       minRespondents: ORG_QUALITY_MIN_RESPONDENTS,
       /** Per consultant, already floored and secondarily suppressed. */
       byConsultant: published.map((c) => ({
-        consultantProfileId: c.consultantProfileId,
+        expertProfileId: c.expertProfileId,
         name: c.name,
         ...reportable(c),
       })),

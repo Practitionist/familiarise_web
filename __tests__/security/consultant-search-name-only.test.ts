@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: jest.fn(async () => ({
-    user: { id: "host-user", consultantProfileId: "host-profile" },
+    user: { id: "host-user", expertProfileId: "host-profile" },
   })),
 }));
 jest.mock("../../lib/rate-limit", () => ({

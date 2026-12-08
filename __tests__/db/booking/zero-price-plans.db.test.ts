@@ -64,7 +64,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
     data: {
       title,
       pricePaise: BigInt(0),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -120,7 +120,7 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedFreeSubscriptionPlan(
-    host.consultantProfileId,
+    host.expertProfileId,
     "Free subscription",
   );
   const buyer = await seedBuyer();
@@ -128,7 +128,7 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
 
@@ -167,7 +167,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
     data: {
       title: "Free consultation",
       pricePaise: BigInt(0),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -189,7 +189,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
 it("a ₹0 class seat is bought on the no-gateway rail", async () => {
   const host = await seedHost();
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {
@@ -228,13 +228,13 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   await publishEveryHour(host);
   const buyer = await seedBuyer();
   const plan = await seedFreeSubscriptionPlan(
-    host.consultantProfileId,
+    host.expertProfileId,
     "Free plan after a trial",
   );
   const trial = await prisma.trial.create({
     data: {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       status: "COMPLETED",
       completedAt: new Date(Date.now() - 24 * 3_600_000),
@@ -275,7 +275,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
   });
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(0),
       platformFeePaise: BigInt(0),

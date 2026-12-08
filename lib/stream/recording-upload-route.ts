@@ -19,7 +19,7 @@ export async function authorizeUploadCaller(): Promise<
 > {
   const session = await getSession();
   if (!session?.user?.id) return { response: fileApiError("UNAUTHORIZED") };
-  if (!session.user.consultantProfileId) {
+  if (!session.user.expertProfileId) {
     return { response: fileApiError("FORBIDDEN") };
   }
   const limited = await applyRateLimit(

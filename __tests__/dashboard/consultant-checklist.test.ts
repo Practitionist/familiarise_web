@@ -19,7 +19,7 @@ const fullProfile = {
 };
 
 const payoutDone = payoutRequirements({
-  consultantProfileId: ID,
+  expertProfileId: ID,
   taxInfo: { panLast4: "1234", gstin: null, taxEntityType: "INDIVIDUAL" },
   defaultAccount: { isVerified: true },
   earningsCount: 0,
@@ -73,7 +73,7 @@ describe("deriveConsultantChecklist", () => {
       hasAvailability: false,
       hasPublishedOffering: false,
       payout: payoutRequirements({
-        consultantProfileId: ID,
+        expertProfileId: ID,
         taxInfo: null,
         defaultAccount: null,
         earningsCount: 0,
@@ -138,7 +138,7 @@ describe("deriveConsultantChecklist", () => {
 
   describe("payout", () => {
     const base = {
-      consultantProfileId: ID,
+      expertProfileId: ID,
       earningsCount: 0,
       isIndianResident: true,
       livePayoutsEnabled: true,

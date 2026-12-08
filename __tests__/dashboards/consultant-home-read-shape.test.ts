@@ -94,10 +94,10 @@ describe("consultant Home read shape", () => {
     const [args] = slotFindMany.mock.calls[0];
     const [orgArgs] = slotFindMany.mock.calls[1];
     expect(JSON.stringify(args.where.appointment)).toContain(
-      '"consultationPlan":{"consultantProfileId":"cp-1","organizationId":null}',
+      '"consultationPlan":{"expertProfileId":"cp-1","organizationId":null}',
     );
     expect(JSON.stringify(orgArgs.where.appointment)).toContain(
-      '"consultationPlan":{"consultantProfileId":"cp-1","organizationId":{"not":null},"organization":{"is":{"status"',
+      '"consultationPlan":{"expertProfileId":"cp-1","organizationId":{"not":null},"organization":{"is":{"status"',
     );
     expect(
       orgArgs.select.appointment.select.consultation.select.consultationPlan,
@@ -203,7 +203,7 @@ describe("consultant Home read shape", () => {
       expect.objectContaining({
         by: ["status"],
         where: {
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           status: { in: ["READY", "BATCHED"] },
         },
       }),

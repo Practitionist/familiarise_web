@@ -157,14 +157,14 @@ export async function provisionSsoMembership(
               role: joinRole,
               status: "ACTIVE",
               learnerProfileId: roleEffects.learnerProfileId,
-              consultantProfileId: roleEffects.consultantProfileId,
+              expertProfileId: roleEffects.expertProfileId,
               payoutRecipient: roleEffects.payoutRecipient,
             },
           });
-          if (joinRole === "EXPERT" && roleEffects.consultantProfileId) {
+          if (joinRole === "EXPERT" && roleEffects.expertProfileId) {
             await recomputeConsultantIsIndependent(
               tx,
-              roleEffects.consultantProfileId,
+              roleEffects.expertProfileId,
             );
           }
           await tx.orgAuditLog.create({

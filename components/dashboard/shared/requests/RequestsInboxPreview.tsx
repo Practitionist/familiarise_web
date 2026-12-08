@@ -62,7 +62,7 @@ function previewLine(row: InboxRowInput, zone: string): string {
 
 function previewQueryArgs(consultantProfileId: string, type: InboxType) {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     scope: "personal",
     type,
     chip: null,
@@ -104,8 +104,8 @@ async function fetchPreviewTab(
  * the inbox counts rows on it, so a paid plan waiting for times is listed.
  */
 export function RequestsInboxPreview({
-  consultantProfileId,
-}: Readonly<{ consultantProfileId?: string }>) {
+  expertProfileId: consultantProfileId,
+}: Readonly<{ expertProfileId?: string }>) {
   const params = useParams<{ consultantId: string }>();
   const consultantId = consultantProfileId ?? params?.consultantId ?? "";
   const viewer = useViewerZone();

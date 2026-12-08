@@ -11,7 +11,7 @@ import {
 
 export interface ProductForSale {
   id: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   visibility: OrgPlanVisibility;
   status: DigitalProductStatus;
@@ -32,7 +32,7 @@ export const SALE_REFUSAL_STATUS: Record<SaleRefusal, number> = {
 /** Whether this buyer may buy or claim the product right now, and on what price. */
 export async function checkProductForSale(
   productId: string,
-  buyer: { id: string; consultantProfileId?: string | null },
+  buyer: { id: string; expertProfileId?: string | null },
 ): Promise<
   { ok: true; product: ProductForSale } | { ok: false; code: SaleRefusal }
 > {
@@ -40,7 +40,7 @@ export async function checkProductForSale(
     where: { id: productId },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       visibility: true,
       status: true,
@@ -52,20 +52,20 @@ export async function checkProductForSale(
   if (!row) return { ok: false, code: "NOT_FOUND" };
   const { organization, ...product } = row;
   // An organisation's product is on sale only while the organisation may sell.
-  const sellerCanSell = product.consultantProfileId
+  const sellerCanSell = product.expertProfileId
     ? true
     : product.organizationId !== null && organizationCanSell(organization);
   if (product.status !== "PUBLISHED" || product.takenDownAt || !sellerCanSell) {
     return { ok: false, code: "NOT_FOR_SALE" };
   }
   if (
-    buyer.consultantProfileId &&
-    buyer.consultantProfileId === product.consultantProfileId
+    buyer.expertProfileId &&
+    buyer.expertProfileId === product.expertProfileId
   ) {
     return { ok: false, code: "OWN_PRODUCT" };
   }
   if (
-    !product.consultantProfileId &&
+    !product.expertProfileId &&
     product.organizationId &&
     (await isOrgCatalogManager(prisma, buyer.id, product.organizationId))
   ) {

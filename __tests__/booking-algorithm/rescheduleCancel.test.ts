@@ -234,7 +234,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
@@ -265,7 +265,7 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
@@ -290,7 +290,7 @@ function makeWebinarAppointment(overrides: Record<string, unknown> = {}) {
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-1" },
+      webinarPlan: { expertProfileId: "cp-1" },
     },
     class: null,
     ...overrides,
@@ -308,7 +308,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
     class: {
       id: "cls-1",
       status: "SCHEDULED",
-      classPlan: { consultantProfileId: "cp-1" },
+      classPlan: { expertProfileId: "cp-1" },
     },
     ...overrides,
   };
@@ -490,7 +490,7 @@ describe("Reschedule Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -602,7 +602,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it.each([
-    ["learner", { consultantProfileId: undefined }],
+    ["learner", { expertProfileId: undefined }],
     ["expert", { learnerProfileId: undefined }],
   ])(
     "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
@@ -611,7 +611,7 @@ describe("Reschedule Route Handler - POST", () => {
         user: {
           id: "user-1",
           learnerProfileId: "ce-1",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           ...profile,
         },
       });
@@ -783,7 +783,7 @@ describe("Reschedule Route Handler - POST", () => {
 
     it("refuses an expert's third reschedule, proposal or not", async () => {
       (getSession as jest.Mock).mockResolvedValue({
-        user: { id: "consultant-1", consultantProfileId: "cp-1" },
+        user: { id: "consultant-1", expertProfileId: "cp-1" },
       });
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment(),
@@ -1215,7 +1215,7 @@ describe("Cancel Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -1538,7 +1538,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           webinarPlan: {
             title: "Intro to X",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1583,7 +1583,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1616,7 +1616,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1706,7 +1706,7 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
@@ -1765,7 +1765,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "consultant-1",
         name: "Dr. Smith",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
     (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(

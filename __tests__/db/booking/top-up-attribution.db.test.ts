@@ -92,7 +92,7 @@ async function seat() {
   const bought = await seatClassBuyer(cls, CLASS);
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: bought.paymentId,
       grossAmount: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),

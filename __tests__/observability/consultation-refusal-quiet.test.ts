@@ -35,7 +35,7 @@ jest.mock("../../lib/auth-helpers", () =>
   jest.requireActual("../fixtures/route-auth-mock").routeAuthMock(() => ({
     id: "u-expert",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   })),
 );

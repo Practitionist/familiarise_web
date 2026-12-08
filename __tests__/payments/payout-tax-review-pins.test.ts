@@ -101,7 +101,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "ORG_PAYABLE",
           organizationId: "org_1",
-          consultantProfileId: null,
+          expertProfileId: null,
         },
       },
       {
@@ -110,7 +110,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "CASH",
           organizationId: null,
-          consultantProfileId: null,
+          expertProfileId: null,
         },
       },
     ],
@@ -130,7 +130,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "ORG_PAYABLE",
           organizationId: "org_1",
-          consultantProfileId: null,
+          expertProfileId: null,
         },
         direction: "CREDIT",
         amountPaise: 40_000,
@@ -139,7 +139,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "CASH",
           organizationId: null,
-          consultantProfileId: null,
+          expertProfileId: null,
         },
         direction: "DEBIT",
         amountPaise: 40_000,

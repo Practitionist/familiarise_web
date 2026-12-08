@@ -29,7 +29,7 @@ const combos = ROLES.flatMap((role) =>
           canSponsor,
           canHost,
           suspended,
-          consultantProfileId: delivers ? "cp-1" : null,
+          expertProfileId: delivers ? "cp-1" : null,
         })),
       ),
     ),
@@ -42,7 +42,7 @@ const key = (c: (typeof combos)[number]) =>
     c.canSponsor ? "sponsor" : "-",
     c.canHost ? "host" : "-",
     c.suspended ? "suspended" : "active",
-    c.consultantProfileId ? "delivers" : "-",
+    c.expertProfileId ? "delivers" : "-",
   ].join(" · ");
 
 /** Operators reach the merged Collaborations route behind Catalog's gate. */

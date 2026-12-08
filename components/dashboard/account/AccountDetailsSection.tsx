@@ -383,7 +383,7 @@ export function AccountDetailsSection() {
   ) => {
     try {
       const res = await fetch(
-        `/api/scheduling/availability/weekly?consultantProfileId=${encodeURIComponent(consultantProfileId)}&limit=100`,
+        `/api/scheduling/availability/weekly?expertProfileId=${encodeURIComponent(consultantProfileId)}&limit=100`,
       );
       const { data } = await parseJsonResponse(res, weeklyRowZonesSchema);
       const from = data.find(
@@ -420,8 +420,8 @@ export function AccountDetailsSection() {
         form.timezone !== "" && form.timezone !== baseline.timezone;
       setBaseline(form);
       toast({ title: "Account details saved" });
-      if (zoneChanged && user.consultantProfileId) {
-        void offerWeeklyZoneConversion(user.consultantProfileId, form.timezone);
+      if (zoneChanged && user.expertProfileId) {
+        void offerWeeklyZoneConversion(user.expertProfileId, form.timezone);
       }
     } catch {
       toast({

@@ -403,7 +403,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
     razorpayCaptured({
       id: "pay_1905",
       amount: 50000,
-      notes: { appointmentId: "appt-1905", consultantProfileId: "cp-1" },
+      notes: { appointmentId: "appt-1905", expertProfileId: "cp-1" },
     });
 
     const res = await POST(request());
@@ -414,7 +414,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
     expect(routeCapturedPayment).toHaveBeenCalledWith({
       orderId: "order_1905",
       gatewayPaymentId: "pay_1905",
-      notes: { appointmentId: "appt-1905", consultantProfileId: "cp-1" },
+      notes: { appointmentId: "appt-1905", expertProfileId: "cp-1" },
       amountPaise: 50000,
       captureTime: { kind: "payment_started", decidesLate: true },
     });

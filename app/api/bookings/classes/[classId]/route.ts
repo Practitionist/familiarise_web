@@ -120,8 +120,7 @@ export async function PUT(
           ? {}
           : {
               classPlan: {
-                consultantProfileId:
-                  session.user.consultantProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? "__none__",
               },
             }),
       },
@@ -195,8 +194,7 @@ export async function DELETE(
         ? {}
         : {
             classPlan: {
-              consultantProfileId:
-                session.user.consultantProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? "__none__",
             },
           }),
     };

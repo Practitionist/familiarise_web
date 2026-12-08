@@ -156,7 +156,7 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
           webinarPlan: {
             collaborators: [
               {
-                consultantProfileId: "cohost-cp-1",
+                expertProfileId: "cohost-cp-1",
                 expertProfile: {
                   user: {
                     id: "cohost-u-1",

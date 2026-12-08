@@ -22,14 +22,14 @@ import { PUT } from "../../../app/api/plans/consultations/[consultationPlanId]/r
 /** Custom windows of `hours` each, on three days in the coming week. */
 async function openWindows(host: SeededHost, hours: number) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { scheduleType: "CUSTOM" },
   });
   for (const day of [3, 4, 5]) {
     const startsAt = futureAt(day, 9);
     await prisma.availabilityWindowCustom.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         startsAt,
         endsAt: new Date(startsAt.getTime() + hours * HOUR_MS),
       },
@@ -38,7 +38,7 @@ async function openWindows(host: SeededHost, hours: number) {
 }
 
 const planBody = (host: SeededHost, status: "PUBLISHED" | "DRAFT") => ({
-  consultantProfileId: host.consultantProfileId,
+  expertProfileId: host.expertProfileId,
   title: "Career strategy session",
   description: "A focused conversation about your next career move.",
   durationInHours: 2,
@@ -120,7 +120,7 @@ it.each([
   async (_when, startOffsetMs) => {
     const host = await seedHost();
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: { scheduleType: "CUSTOM" },
     });
     const startsAt = new Date(
@@ -128,7 +128,7 @@ it.each([
     );
     await prisma.availabilityWindowCustom.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         startsAt,
         endsAt: new Date(startsAt.getTime() + 2 * HOUR_MS),
       },

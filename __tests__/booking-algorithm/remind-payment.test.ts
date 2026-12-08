@@ -50,7 +50,7 @@ const session = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfileId: null,
   },
 };
@@ -75,7 +75,7 @@ const awaiting = (over: Record<string, unknown> = {}) => ({
     user: { id: "u-buyer", name: "Buyer", email: "buyer@test" },
   },
   consultationPlan: {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     expertProfile: { user: { name: "Ethan" } },
   },
   appointment: {

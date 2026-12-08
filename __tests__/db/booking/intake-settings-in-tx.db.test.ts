@@ -77,7 +77,7 @@ import { POST as requestForApproval } from "../../../app/api/scheduling/request-
 
 const settle = (host: SeededHost, data: Record<string, unknown>) =>
   prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data,
   });
 
@@ -89,12 +89,12 @@ async function requestableHost() {
     data: {
       title: "Requestable consultation",
       pricePaise: BigInt(150_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
   const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
   return { host, planId: plan.id, rowId: row.id };
@@ -115,7 +115,7 @@ async function postRequest(
         "Idempotency-Key": randomUUID(),
       },
       body: JSON.stringify({
-        consultantProfileId: door.host.consultantProfileId,
+        expertProfileId: door.host.expertProfileId,
         consultationPlanId: door.planId,
         availabilityWindowCustomId: door.rowId,
         startsAt: startsAt.toISOString(),
@@ -223,7 +223,7 @@ describe("a trial", () => {
       data: {
         title: "Trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         sessionsPerWeek: 1,
         durationInMonths: 1,
         sessionDurationInHours: 1,
@@ -248,7 +248,7 @@ describe("a trial", () => {
         id: buyer.userId,
         role: "LEARNER",
         learnerProfileId: buyer.learnerProfileId,
-        consultantProfileId: null,
+        expertProfileId: null,
         name: "Buyer",
       };
       afterCapLock.current = () =>
@@ -261,7 +261,7 @@ describe("a trial", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             learnerProfileId: buyer.learnerProfileId,
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             mentorshipPlanId: planId,
             slot: {
               startsAt: startsAt.toISOString(),

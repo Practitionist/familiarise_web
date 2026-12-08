@@ -29,7 +29,7 @@ type ExpertMissCause = ExpertStrikeSource | "PLATFORM_VOID";
 export async function recordExpertStrike(
   tx: Pick<Tx, "systemEvent">,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     cause: ExpertMissCause;
     appointmentId: string;
     /** The sessions the strike is for; an incident over another session of the booking does not void it. */
@@ -46,11 +46,11 @@ export async function recordExpertStrike(
       message: `Expert reliability strike: ${args.cause}`,
       context: {
         strike: args.cause,
-        consultantProfileId: args.consultantProfileId,
+        consultantProfileId: args.expertProfileId,
         appointmentId: args.appointmentId,
         occurrenceIds: args.occurrenceIds,
       },
-      correlationId: expertReliabilityCorrelationId(args.consultantProfileId),
+      correlationId: expertReliabilityCorrelationId(args.expertProfileId),
     },
   });
   return true;
@@ -275,7 +275,7 @@ export async function readExpertStrikeReview(
   });
   const nameOf = new Map(profiles.map((p) => [p.id, p.user?.name ?? null]));
   return top.map(([id, g]) => ({
-    consultantProfileId: id,
+    expertProfileId: id,
     name: nameOf.get(id) ?? null,
     strikes: g.strikes,
     lastStrikeAt: g.lastStrikeAt.toISOString(),

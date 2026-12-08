@@ -92,7 +92,7 @@ export function payoutAccountHold(
 }
 
 export interface PayoutRequirementsInput {
-  consultantProfileId: string;
+  expertProfileId: string;
   taxInfo: {
     panLast4: string | null;
     gstin: string | null;
@@ -154,7 +154,7 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,

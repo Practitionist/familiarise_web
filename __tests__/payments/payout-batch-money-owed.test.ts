@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => {
       hits(where).length
         ? [
             {
-              consultantProfileId: "cp_1",
+              expertProfileId: "cp_1",
               _sum: {
                 consultantSharePaise: sum(hits(where), "consultantSharePaise"),
               },
@@ -147,7 +147,7 @@ beforeEach(() => {
     consultantRows.length,
     ...Object.entries(payments).map(([key, payment]) => ({
       id: `ce_${key}`,
-      consultantProfileId: CP,
+      expertProfileId: CP,
       status: "READY",
       payoutId: null,
       consultantSharePaise: 40_000,

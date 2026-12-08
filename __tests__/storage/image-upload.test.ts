@@ -149,7 +149,7 @@ jest.mock("@/lib/prisma", () => ({
         "coverImagePath" in args.select
           ? { coverImagePath: null }
           : {
-              consultantProfileId: "cp1",
+              expertProfileId: "cp1",
               slug: "guide",
               status: "PUBLISHED",
               takenDownAt: null,
@@ -355,7 +355,7 @@ describe("createImageUpload", () => {
       "the consultant cover",
       {
         target: "CONSULTANT_COVER",
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
         userId: "u1",
       } as ImageOwner,
       `profile-media/covers/cp1/${KEY}.png`,

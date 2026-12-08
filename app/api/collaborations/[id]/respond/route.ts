@@ -36,7 +36,7 @@ export async function PATCH(
     const data = await respondToInvitation({
       ...body,
       collaboratorId: id,
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       userId: session.user.id,
     });
     return NextResponse.json({ data });

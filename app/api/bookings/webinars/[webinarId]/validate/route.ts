@@ -133,7 +133,7 @@ export async function POST(
         [],
         {
           excludeOccurrenceIds,
-          consultantProfileId: webinarPlan.consultantProfileId ?? undefined,
+          expertProfileId: webinarPlan.expertProfileId ?? undefined,
         },
       );
       const viewer = {

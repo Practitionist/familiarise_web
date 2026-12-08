@@ -65,7 +65,7 @@ const RETURN_SELECT = {
   appointmentId: true,
   startsAt: true,
   endsAt: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   completionStatus: true,
   isTentative: true,
   deletedAt: true,
@@ -208,10 +208,8 @@ export async function returnSessionToPlan(args: {
               "This session can no longer be returned — it was moved, cancelled or already returned.",
             );
           }
-          if (occ.consultantProfileId) {
-            await stageNoticesForFreedWindows(tx, occ.consultantProfileId, [
-              occ,
-            ]);
+          if (occ.expertProfileId) {
+            await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
           }
 
           // The counter and the extension move together, so a plan is extended
