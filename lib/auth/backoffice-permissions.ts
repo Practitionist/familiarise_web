@@ -197,7 +197,7 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "trialPricing.manage": ADMIN_ONLY,
   "systemJobs.manage": ADMIN_ONLY,
   "maintenance.manage": ADMIN_ONLY,
-  "videoConfig.manage": OPERATORS,
+  "videoConfig.manage": ADMIN_ONLY,
   // #1527 Q5 — personal-data obligations (DPDP erasure, breach notices) and
   // the failed-email retry queue are admin's; staff read none of it.
   "compliance.manage": ADMIN_ONLY,
