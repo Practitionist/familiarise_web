@@ -215,6 +215,21 @@ function pdfLines(node: Node, out: string[] = []): string[] {
   return out;
 }
 
+/** The parties the invoice copied on the day of issue. */
+const ISSUED_PARTIES = {
+  buyerGstin: "29AAACW0387R1Z0",
+  buyerLegalName: "Wipro Limited",
+  buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+  buyerAddressLine2: null,
+  buyerCity: "Bengaluru",
+  buyerPincode: "560035",
+  buyerStateCode: "29",
+  supplierName: "Practitionist (OPC) Private Limited",
+  supplierGstin: "06ABCDE1234F1Z5",
+  supplierAddress: "Sector 67, Gurgaon",
+  supplierStateCode: "06",
+};
+
 const orgInvoiceRow = {
   id: "inv-1",
   organizationId: "org-1",
@@ -228,7 +243,7 @@ const orgInvoiceRow = {
   totalPaise: 118_000,
   hsnCode: "998311",
   placeOfSupply: "29",
-  gstin: "29AAACW0387R1Z0",
+  ...ISSUED_PARTIES,
   reverseCharge: false,
   issuedAt: ISSUED,
   dueDate: DUE,
@@ -337,7 +352,11 @@ beforeEach(() => {
     sgstPaise: 0,
     totalPaise: 11_800,
     organization: orgInvoiceRow.organization,
-    invoice: { invoiceNumber: "WIPRO-2026-0001", issuedAt: ISSUED },
+    invoice: {
+      invoiceNumber: "WIPRO-2026-0001",
+      issuedAt: ISSUED,
+      ...ISSUED_PARTIES,
+    },
   });
   db.consumerInvoice.findUnique.mockResolvedValue(consumerInvoiceRow);
   db.consumerCreditNote.findFirst.mockResolvedValue({
@@ -570,14 +589,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
           ...orgInvoiceRow,
           lutNumber: null,
           irpRetryCount: 0,
-          organization: {
-            name: "Wipro Limited",
-            taxInfo: {
-              gstin: "29AAACW0387R1Z0",
-              gstStateCode: "29",
-              hsnDefault: "999293",
-            },
-          },
+          organization: { taxInfo: { hsnDefault: "999293" } },
           lineItems: [
             {
               position: 0,
@@ -676,6 +688,10 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
           name: "Wipro Limited",
           gstin: "29AAACW0387R1Z0",
           stateCode: "29",
+          address1: "Doddakannelli, Sarjapur Road",
+          address2: null,
+          location: "Bengaluru",
+          pincode: "560035",
           hsnDefault: "999293",
         },
         seller: {

@@ -115,7 +115,7 @@ export type OrgInvoicePdfData = {
     name: string;
     gstin?: string | null;
     billingEmail?: string | null;
-    /** Registered address (org-side). Today stored in org metadata; optional. */
+    /** The buyer's registered address as it stood on the day of issue. */
     address?: string | null;
   };
   supplier: {

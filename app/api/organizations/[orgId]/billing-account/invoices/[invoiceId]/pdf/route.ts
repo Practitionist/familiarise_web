@@ -37,10 +37,8 @@ import {
   uploadInvoicePdf,
   createInvoicePdfSignedUrl,
 } from "@/lib/pdf/storage";
-import {
-  SUPPLIER_UNAVAILABLE_MESSAGE,
-  getPlatformSupplier,
-} from "@/lib/pdf/supplier";
+import { billingEmail } from "@/lib/email/config";
+import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
 const PDF_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h — matches signed-URL TTL
 
@@ -73,20 +71,6 @@ export async function GET(
     if (limited) return limited;
   }
 
-  // Fail-closed supplier identity (#1132/#1230) — the old dummy-GSTIN
-  // fallback produced legal-looking invoices carrying a fabricated GSTIN
-  // when PLATFORM_GSTIN slipped. Ops gets an actionable 503 instead.
-  const supplier = getPlatformSupplier();
-  if (!supplier) {
-    return NextResponse.json(
-      {
-        error: SUPPLIER_UNAVAILABLE_MESSAGE,
-        code: "SUPPLIER_GSTIN_UNCONFIGURED",
-      },
-      { status: 503 },
-    );
-  }
-
   const invoice = await prisma.organizationInvoice.findFirst({
     where: {
       id: invoiceId,
@@ -95,13 +79,7 @@ export async function GET(
       ...(access.error ? {} : visibleInvoiceWhere(access.member.role)),
     },
     include: {
-      organization: {
-        select: {
-          name: true,
-          billingEmail: true,
-          taxInfo: { select: { gstin: true } },
-        },
-      },
+      organization: { select: { billingEmail: true } },
       lineItems: { orderBy: { position: "asc" } },
     },
   });
@@ -109,10 +87,10 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
 
-  // DRAFT invoices aren't legally issued — refuse the PDF until ISSUED
-  // or later. Otherwise a finance team could circulate an unissued PDF
-  // that we'd later have to reconcile.
-  if (invoice.status === "DRAFT") {
+  // A tax invoice prints the parties copied at issue; one never issued (a
+  // draft, or a draft cancelled) has none and is never printed.
+  const parties = invoice.issuedAt ? printedInvoiceParties(invoice) : null;
+  if (invoice.status === "DRAFT" || !parties) {
     return NextResponse.json(
       {
         error:
@@ -156,7 +134,7 @@ export async function GET(
       totalPaise: invoice.totalPaise,
       hsnCode: invoice.hsnCode,
       placeOfSupply: invoice.placeOfSupply,
-      gstin: invoice.gstin,
+      gstin: parties.buyer.gstin,
       reverseCharge: invoice.reverseCharge,
       issuedAt: invoice.issuedAt,
       dueDate: invoice.dueDate,
@@ -165,11 +143,12 @@ export async function GET(
       billingCycleEnd: invoice.billingCycleEnd,
       items,
       org: {
-        name: invoice.organization.name,
-        gstin: invoice.organization.taxInfo?.gstin ?? null,
+        name: parties.buyer.name,
+        gstin: parties.buyer.gstin,
+        address: parties.buyer.address,
         billingEmail: invoice.organization.billingEmail,
       },
-      supplier,
+      supplier: { ...parties.supplier, email: billingEmail() },
       irn: {
         value: invoice.irn,
         ackNumber: invoice.ackNumber,

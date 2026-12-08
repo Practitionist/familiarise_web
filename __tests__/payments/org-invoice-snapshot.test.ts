@@ -1,0 +1,162 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The licence-subscription minter copies both parties onto the invoice it
+ * issues, from one read of the organisation inside its transaction, and holds
+ * the invoice as a DRAFT while the organisation has no registered address.
+ */
+
+import { runAsRegisteredPlatform, REGISTERED_TEST_GSTIN } from "../fixtures/gst-registered";
+
+jest.mock("@/lib/cron/with-cron-lock", () => ({
+  LONG_JOB_TTL_MS: 1,
+  withCronLock: (
+    _name: string,
+    _opts: unknown,
+    fn: (ctx: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: new AbortController().signal }),
+}));
+jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: jest.fn(async () => ({
+    invoiceNumber: "WIPRO-2026-001",
+    fiscalYear: 2026,
+  })),
+}));
+jest.mock("@/lib/payments/billing/org-invoice-journal", () => ({
+  postInvoiceIssuedJournal: jest.fn(),
+}));
+jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
+  notifyIssuedOrgInvoice: jest.fn(),
+}));
+jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: jest.fn(),
+}));
+const recordSystemEventSafe = jest.fn();
+jest.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEventSafe: (...a: unknown[]) => recordSystemEventSafe(...a),
+}));
+jest.mock("@/lib/novu/org-workflows", () => ({
+  notifyOrgLicenseRenewalUpcoming: jest.fn(),
+}));
+jest.mock("@/lib/email/senders/money", () => ({
+  sendOrgOperationalEmail: jest.fn(),
+}));
+
+const invoiceCreate = jest.fn(async ({ data }: { data: object }) => ({
+  id: "inv-1",
+  ...data,
+}));
+let taxRow: Record<string, string | null>;
+const tx = {
+  billingSubscription: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  // The organisation as the parties snapshot selects it.
+  organization: {
+    findUniqueOrThrow: jest.fn(async () => ({
+      name: "Wipro",
+      taxInfo: taxRow,
+    })),
+  },
+  organizationInvoice: { create: invoiceCreate },
+};
+const dueSub = {
+  id: "sub-1",
+  model: "FLAT_FEE",
+  flatFeePaise: 10_000_000,
+  ratePerSeatPaise: null,
+  activeSeatCount: 0,
+  billingAccountId: "ba-1",
+  cycle: "MONTHLY",
+  currentCycleStart: new Date("2027-01-01T00:00:00Z"),
+  currentCycleEnd: new Date("2027-02-01T00:00:00Z"),
+  contract: {
+    id: "ct-1",
+    paymentTermsDays: 30,
+    organization: {
+      id: "org-wipro",
+      name: "Wipro",
+      slug: "wipro",
+      invoiceNumberPrefix: "WIPRO",
+      requiresPO: false,
+      taxInfo: { gstStateCode: "29" },
+    },
+  },
+};
+const findMany = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    billingSubscription: { findMany: (...a: unknown[]) => findMany(...a) },
+    $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
+  },
+}));
+
+import { runGenerateSubscriptionInvoices } from "@/jobs/billing/generate-subscription-invoices";
+import { COMPANY_INFO } from "@/lib/company";
+
+runAsRegisteredPlatform();
+
+const ADDRESS = {
+  registeredAddressLine1: "Doddakannelli, Sarjapur Road",
+  registeredAddressLine2: null,
+  registeredCity: "Bengaluru",
+  registeredPincode: "560035",
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  // The reminder read first, then the due subscriptions.
+  findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([dueSub]);
+});
+
+it("issues with the eleven party columns as they stand inside the transaction", async () => {
+  taxRow = {
+    legalName: "Wipro Limited",
+    gstin: "29AABCW1234K1Z5",
+    gstStateCode: "KA",
+    ...ADDRESS,
+  };
+
+  await runGenerateSubscriptionInvoices({});
+
+  expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+    status: "ISSUED",
+    buyerGstin: "29AABCW1234K1Z5",
+    buyerLegalName: "Wipro Limited",
+    buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+    buyerAddressLine2: null,
+    buyerCity: "Bengaluru",
+    buyerPincode: "560035",
+    buyerStateCode: "29",
+    supplierName: COMPANY_INFO.name,
+    supplierGstin: REGISTERED_TEST_GSTIN,
+    supplierAddress: COMPANY_INFO.registeredAddress,
+    supplierStateCode: "06",
+  });
+});
+
+it("holds a DRAFT and reports it once while the address is missing", async () => {
+  taxRow = {
+    legalName: null,
+    gstin: null,
+    gstStateCode: "29",
+    registeredAddressLine1: null,
+    registeredAddressLine2: null,
+    registeredCity: null,
+    registeredPincode: null,
+  };
+
+  await runGenerateSubscriptionInvoices({});
+
+  expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+    status: "DRAFT",
+    issuedAt: null,
+    buyerLegalName: "Wipro",
+  });
+  expect(recordSystemEventSafe).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: expect.stringMatching(/^SUBSCRIPTION_ADDRESS_MISSING: 1 /),
+    }),
+  );
+});

@@ -18,10 +18,11 @@ import {
   renderOrgCreditNotePdf,
   type CreditNotePdfData,
 } from "@/lib/pdf/credit-note-renderer";
+import { billingEmail } from "@/lib/email/config";
 import {
-  SUPPLIER_UNAVAILABLE_MESSAGE,
-  getPlatformSupplier,
-} from "@/lib/pdf/supplier";
+  INVOICE_PARTIES_SELECT,
+  printedInvoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
 
 export async function GET(
   _req: NextRequest,
@@ -38,29 +39,18 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  // Fail-closed supplier identity — no fabricated GSTIN fallback (#1132).
-  const supplier = getPlatformSupplier();
-  if (!supplier) {
-    return NextResponse.json(
-      {
-        error: SUPPLIER_UNAVAILABLE_MESSAGE,
-        code: "SUPPLIER_GSTIN_UNCONFIGURED",
-      },
-      { status: 503 },
-    );
-  }
-
   const creditNote = await prisma.creditNote.findFirst({
     where: { id: creditNoteId, organizationId: orgId },
     include: {
-      organization: {
+      organization: { select: { billingEmail: true } },
+      // A credit note names the parties of the invoice it adjusts (Rule 53), as issued.
+      invoice: {
         select: {
-          name: true,
-          billingEmail: true,
-          taxInfo: { select: { gstin: true } },
+          invoiceNumber: true,
+          issuedAt: true,
+          ...INVOICE_PARTIES_SELECT,
         },
       },
-      invoice: { select: { invoiceNumber: true, issuedAt: true } },
     },
   });
   if (!creditNote) {
@@ -82,6 +72,18 @@ export async function GET(
     );
   }
 
+  const parties =
+    creditNote.invoice?.issuedAt && printedInvoiceParties(creditNote.invoice);
+  if (!creditNote.invoice || !parties) {
+    return NextResponse.json(
+      {
+        error: "This credit note's invoice carries no issued parties to print.",
+        code: "CREDIT_NOTE_INVOICE_NOT_ISSUED",
+      },
+      { status: 409 },
+    );
+  }
+
   const data: CreditNotePdfData = {
     creditNoteNumber: creditNote.creditNoteNumber,
     issuedAt: creditNote.issuedAt ?? creditNote.createdAt,
@@ -92,15 +94,15 @@ export async function GET(
     cgstPaise: Number(creditNote.cgstPaise),
     sgstPaise: Number(creditNote.sgstPaise),
     totalPaise: Number(creditNote.totalPaise),
-    originalInvoiceNumber: creditNote.invoice?.invoiceNumber ?? null,
-    originalInvoiceDate: creditNote.invoice?.issuedAt ?? null,
+    originalInvoiceNumber: creditNote.invoice.invoiceNumber,
+    originalInvoiceDate: creditNote.invoice.issuedAt,
     org: {
-      name: creditNote.organization.name,
-      gstin: creditNote.organization.taxInfo?.gstin ?? null,
+      name: parties.buyer.name,
+      gstin: parties.buyer.gstin,
       billingEmail: creditNote.organization.billingEmail,
-      address: null,
+      address: parties.buyer.address,
     },
-    supplier,
+    supplier: { ...parties.supplier, email: billingEmail() },
   };
 
   try {

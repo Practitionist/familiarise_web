@@ -33,6 +33,10 @@ import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numberi
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { drawCoveringPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import {
+  buyerAddressComplete,
+  snapshotInvoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
 import { supplierStateCode } from "@/lib/payments/billing/consumer-invoice";
 import {
   GST_UNREGISTERED_SKIP,
@@ -126,7 +130,7 @@ async function generateSubscriptionInvoices(
               slug: true,
               invoiceNumberPrefix: true,
               requiresPO: true,
-              taxInfo: { select: { gstStateCode: true, gstin: true } },
+              taxInfo: { select: { gstStateCode: true } },
             },
           },
         },
@@ -139,6 +143,8 @@ async function generateSubscriptionInvoices(
   let generated = 0;
   let skipped = 0;
   const heldForPo: { organizationId: string; invoiceNumber: string }[] = [];
+  const heldForAddress: { organizationId: string; invoiceNumber: string }[] =
+    [];
   let failed = 0;
   let attempted = 0;
   let visited = 0;
@@ -244,8 +250,14 @@ async function generateSubscriptionInvoices(
                 now,
               })
             : null;
-          const issue =
+          const poCovered =
             !sub.contract.organization.requiresPO || purchaseOrderId !== null;
+          const parties = await snapshotInvoiceParties(
+            tx,
+            sub.contract.organization.id,
+          );
+          const addressComplete = buyerAddressComplete(parties);
+          const issue = poCovered && addressComplete;
 
           const invoice = await tx.organizationInvoice.create({
             data: {
@@ -265,7 +277,7 @@ async function generateSubscriptionInvoices(
               hsnCode: gst.hsnCode,
               placeOfSupply: gst.placeOfSupply,
               reverseCharge: gst.reverseCharge,
-              gstin: sub.contract.organization.taxInfo?.gstin ?? null,
+              ...parties,
               lineItems: {
                 create: [
                   {
@@ -294,6 +306,7 @@ async function generateSubscriptionInvoices(
             return {
               claimed: true as const,
               issued: false as const,
+              heldFor: poCovered ? ("address" as const) : ("po" as const),
               invoiceId: invoice.id,
               invoiceNumber,
               totalPaise: gst.totalPaise,
@@ -332,7 +345,7 @@ async function generateSubscriptionInvoices(
 
       if (result.claimed && !result.issued) {
         generated++;
-        heldForPo.push({
+        (result.heldFor === "po" ? heldForPo : heldForAddress).push({
           organizationId: sub.contract.organization.id,
           invoiceNumber: result.invoiceNumber,
         });
@@ -374,6 +387,14 @@ async function generateSubscriptionInvoices(
       severity: "WARN",
       message: `SUBSCRIPTION_PO_NOT_COVERED: ${heldForPo.length} subscription invoice(s) held as DRAFT because no active purchase order covers them`,
       context: { invoices: heldForPo.slice(0, 50) },
+    });
+  }
+  if (heldForAddress.length > 0) {
+    await recordSystemEventSafe({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `SUBSCRIPTION_ADDRESS_MISSING: ${heldForAddress.length} subscription invoice(s) held as DRAFT because the organisation has no complete registered address`,
+      context: { invoices: heldForAddress.slice(0, 50) },
     });
   }
 

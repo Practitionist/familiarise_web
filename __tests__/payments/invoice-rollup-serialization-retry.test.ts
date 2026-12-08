@@ -115,8 +115,16 @@ beforeEach(() => {
   mockAttemptTrigger.mockResolvedValue({ outcome: "SENT" });
 });
 
+const ADDRESS = {
+  registeredAddressLine1: "Plot 4, Sector 18",
+  registeredAddressLine2: null,
+  registeredCity: "Gurugram",
+  registeredPincode: "122015",
+};
+
 /** A committed-looking tx double for the issue path. */
 function issuingTx(opts: {
+  address?: typeof ADDRESS | null;
   payments?: Array<{
     id: string;
     taxAmountPaise: number;
@@ -140,6 +148,28 @@ function issuingTx(opts: {
           { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
         ],
       updateMany: async () => ({ count: 1 }),
+    },
+    // The organisation as the parties snapshot selects it.
+    organization: {
+      findUniqueOrThrow: async () => {
+        const org = await mockOrgFindUnique();
+        return {
+          name: org.name,
+          taxInfo: {
+            legalName: null,
+            gstin: org.taxInfo?.gstin ?? null,
+            gstStateCode: org.taxInfo?.gstStateCode ?? null,
+            ...(opts.address === null
+              ? {
+                  registeredAddressLine1: null,
+                  registeredAddressLine2: null,
+                  registeredCity: null,
+                  registeredPincode: null,
+                }
+              : (opts.address ?? ADDRESS)),
+          },
+        };
+      },
     },
     organizationInvoice: { create: invoiceCreate },
     invoiceLineItem: { findMany: async () => [] },
@@ -200,21 +230,8 @@ describe("rollupOrgInvoiceAccruals — supplier state", () => {
 
   it("writes the GSTIN's state", async () => {
     process.env = { ...OLD_ENV, PLATFORM_GSTIN: "06AAFCF1234Q1ZN" };
-    const invoiceCreate = jest.fn().mockResolvedValue({ id: "inv_9" });
-    mockTransaction.mockImplementation(async (fn) =>
-      fn({
-        payment: {
-          findMany: async () => [
-            { id: "pay_1", taxAmountPaise: 180, legs: [{ amountPaise: 1180 }] },
-          ],
-          updateMany: async () => ({ count: 1 }),
-        },
-        organizationInvoice: { create: invoiceCreate },
-        invoiceLineItem: { findMany: async () => [] },
-        overageEvent: { findMany: async () => [] },
-        purchaseOrder: { findMany: async () => [] },
-      }),
-    );
+    const { tx, invoiceCreate } = issuingTx({});
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
 
     await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
 
@@ -371,6 +388,41 @@ describe("rollupOrgInvoiceAccruals — buyer GSTIN drives the tax head", () => {
 
     expect(r).toMatchObject({ invoiceId: null, skippedNoGstState: true });
     expect(mockTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("rollupOrgInvoiceAccruals — registered address", () => {
+  it("copies the issue-day parties onto an issued invoice", async () => {
+    const { tx, invoiceCreate } = issuingTx({});
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      buyerLegalName: "Acme",
+      buyerAddressLine1: "Plot 4, Sector 18",
+      buyerCity: "Gurugram",
+      buyerPincode: "122015",
+      buyerStateCode: "06",
+      supplierStateCode: "06",
+    });
+  });
+
+  it("holds the invoice as an unannounced DRAFT while the address is missing", async () => {
+    const { tx, invoiceCreate } = issuingTx({ address: null });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForAddress).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      buyerAddressLine1: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+    expect(mockDispatchWebhook).not.toHaveBeenCalled();
   });
 });
 
