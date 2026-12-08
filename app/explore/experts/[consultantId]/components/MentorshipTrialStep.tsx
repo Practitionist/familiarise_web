@@ -113,49 +113,40 @@ export function MentorshipTrialStep({
 
     try {
       setIsSubmitting(true);
-      // A 404 is the modelled "no learner profile yet" answer.
+      // A 404 is the modelled "no learner profile yet" answer: the trial
+      // request creates it, and with no profile there is no earlier trial.
       const profileResponse = await fetch(
         `/api/profiles/consultee?userId=${session.user.id}`,
       );
-      const profileBody =
+      const learnerProfileId =
         profileResponse.status === 404
-          ? null
-          : profileAnswerSchema.safeParse(
+          ? undefined
+          : (profileAnswerSchema.parse(
               await requireJsonResponse(
                 profileResponse,
                 "Profile lookup failed",
               ),
-            );
-      const learnerProfileId = profileBody?.success
-        ? profileBody.data.data?.id
-        : undefined;
-      if (!learnerProfileId) {
-        toast({
-          title: "Finish your profile first",
-          description:
-            "You need a learner profile to request a trial. Complete your profile setup, then try again.",
-          variant: "destructive",
-        });
-        return;
-      }
+            ).data?.id ?? undefined);
 
-      const eligibility = eligibilityAnswerSchema.parse(
-        await requireJsonResponse(
-          await fetch(
-            `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&consultantProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
+      if (learnerProfileId) {
+        const eligibility = eligibilityAnswerSchema.parse(
+          await requireJsonResponse(
+            await fetch(
+              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&consultantProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
+            ),
+            "Eligibility check failed",
           ),
-          "Eligibility check failed",
-        ),
-      ).data;
-      if (!eligibility.isEligible) {
-        toast({
-          title: "Not eligible",
-          description:
-            eligibility.reason ||
-            "You are not eligible for a trial with this expert",
-          variant: "destructive",
-        });
-        return;
+        ).data;
+        if (!eligibility.isEligible) {
+          toast({
+            title: "Not eligible",
+            description:
+              eligibility.reason ||
+              "You are not eligible for a trial with this expert",
+            variant: "destructive",
+          });
+          return;
+        }
       }
 
       const response = await fetch("/api/trials", {

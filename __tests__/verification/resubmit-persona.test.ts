@@ -3,14 +3,16 @@
  */
 
 /**
- * Resubmitting verification is gated by the expert profile, never the role
- * value: an ORG_WORKSPACE account that holds an expert profile may resubmit.
+ * Both verification write routes are gated by the caller's own expert
+ * profile, never the persona role value, and refuse a back-office account:
+ * an ORG_WORKSPACE expert may file, a STAFF or ADMIN holding a profile may not.
  */
 
 import { NextRequest } from "next/server";
 
 const mockGetSession = jest.fn();
 const mockFindUser = jest.fn();
+const mockFindExpert = jest.fn();
 const mockSubmit = jest.fn();
 
 jest.mock("@/lib/auth-server", () => ({
@@ -24,6 +26,10 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: (...args: unknown[]) => mockFindUser(...args) },
+    expertProfile: {
+      findUnique: (...args: unknown[]) => mockFindExpert(...args),
+    },
+    expertProfileVerification: { findUnique: async () => ({ id: "v2" }) },
   },
 }));
 jest.mock("@/lib/verification/submit-request", () => ({
@@ -34,23 +40,40 @@ jest.mock("@/lib/verification/notify-admins", () => ({
   attemptBellsAfterResponse: async () => undefined,
 }));
 
-import { POST } from "@/app/api/verification/resubmit/route";
+import { POST as resubmit } from "@/app/api/verification/resubmit/route";
+import { POST as submit } from "@/app/api/verification/submit/route";
 
-const request = () =>
-  new NextRequest("https://x.test/api/verification/resubmit", {
+const request = (path: string, body: unknown) =>
+  new NextRequest(`https://x.test/api/verification/${path}`, {
     method: "POST",
-    body: JSON.stringify({ notes: "Fixed the certificate" }),
+    body: JSON.stringify(body),
   });
 
-// The route's own select reads only the expert profile.
-function userRow(role: string, expertProfile: unknown) {
+const rejected = { id: "cp1", verificationStatus: "REJECTED" };
+
+// Each route's own select, answered with the caller's live role and profile.
+function caller(role: string, expertProfile: typeof rejected | null) {
   mockFindUser.mockImplementation(
     async (args: { select: Record<string, unknown> }) => {
-      expect(Object.keys(args.select)).toEqual(["expertProfile"]);
+      expect(Object.keys(args.select).sort()).toEqual([
+        "expertProfile",
+        "role",
+      ]);
       return { role, expertProfile };
     },
   );
+  mockFindExpert.mockImplementation(
+    async (args: { select: { user?: unknown } }) => {
+      expect(args.select.user).toEqual({ select: { role: true } });
+      return expertProfile ? { ...expertProfile, user: { role } } : null;
+    },
+  );
 }
+
+const doors = [
+  ["resubmit", () => resubmit(request("resubmit", { notes: "Fixed" }))],
+  ["submit", () => submit(request("submit", { notes: "Fixed" }))],
+] as const;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -63,20 +86,30 @@ beforeEach(() => {
   });
 });
 
-describe("POST /api/verification/resubmit", () => {
+describe.each(doors)("POST /api/verification/%s", (_door, call) => {
   it("admits an ORG_WORKSPACE account that holds a rejected expert profile", async () => {
-    userRow("ORG_WORKSPACE", { id: "cp1", verificationStatus: "REJECTED" });
-    const res = await POST(request());
+    caller("ORG_WORKSPACE", rejected);
+    const res = await call();
     expect(res.status).toBe(200);
     expect(mockSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u1", consultantProfileId: "cp1" }),
     );
   });
 
-  it("refuses an account with no expert profile, whatever its role", async () => {
-    userRow("CONSULTANT", null);
-    const res = await POST(request());
-    expect(res.status).toBe(403);
-    expect(mockSubmit).not.toHaveBeenCalled();
-  });
+  it.each(["STAFF", "ADMIN"])(
+    "refuses a %s account even when it holds an expert profile",
+    async (role) => {
+      caller(role, rejected);
+      const res = await call();
+      expect(res.status).toBe(403);
+      expect(mockSubmit).not.toHaveBeenCalled();
+    },
+  );
+});
+
+it("resubmit refuses an account with no expert profile, whatever its role", async () => {
+  caller("CONSULTANT", null);
+  const res = await resubmit(request("resubmit", { notes: "Fixed" }));
+  expect(res.status).toBe(403);
+  expect(mockSubmit).not.toHaveBeenCalled();
 });

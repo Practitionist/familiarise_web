@@ -13,6 +13,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { ConsultantVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
+import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -42,13 +43,14 @@ export async function POST(req: NextRequest) {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
       select: {
+        role: true,
         expertProfile: { select: { id: true, verificationStatus: true } },
       },
     });
-    // The expert profile is the persona, whatever the platform role.
-    if (!user?.expertProfile) {
+    // The expert profile is the persona; a back-office account acts as no expert.
+    if (!user?.expertProfile || isOperatorRole(user.role)) {
       return NextResponse.json(
-        { error: "Only experts can resubmit verification" },
+        { error: "Only an expert account can resubmit verification" },
         { status: 403 },
       );
     }

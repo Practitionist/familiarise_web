@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 import { VerificationSubmitSchema } from "@/schemas/verifications";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
@@ -46,19 +47,29 @@ export async function POST(request: NextRequest) {
     }
     const { linkedinUrl, notes, documentIds } = parsed.data;
 
-    // The expert profile is the persona: it is never deleted, so it alone
-    // authorizes the review-queue write, whatever the platform role.
+    // The caller's own expert profile authorizes the review-queue write; a
+    // back-office account acts as no expert.
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
         verificationStatus: true,
+        user: { select: { role: true } },
       },
     });
     if (!expertProfile) {
       return NextResponse.json(
         { success: false, error: "Consultant profile not found" },
         { status: 404 },
+      );
+    }
+    if (isOperatorRole(expertProfile.user.role)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Back-office accounts cannot file verification",
+        },
+        { status: 403 },
       );
     }
     // A re-file after NEEDS_INFO or REJECTED carries the unflagged documents

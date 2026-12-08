@@ -27,6 +27,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CreateTrialSchema } from "@/schemas/trials";
+import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
@@ -366,7 +367,7 @@ export async function POST(request: NextRequest) {
       );
     }
     const {
-      learnerProfileId,
+      learnerProfileId: namedLearnerProfileId,
       consultantProfileId,
       mentorshipPlanId: subscriptionPlanId,
       notes,
@@ -376,8 +377,19 @@ export async function POST(request: NextRequest) {
 
     const isPrivileged =
       session.user.role === "ADMIN" || session.user.role === "STAFF";
-    // Any role may take a trial as a learner, with their own learner profile.
-    if (!isPrivileged && session.user.learnerProfileId !== learnerProfileId) {
+    // A back-office account holds no learner profile, so it names the learner.
+    if (isPrivileged && namedLearnerProfileId === undefined) {
+      return NextResponse.json(
+        { error: "Name the learner profile", code: "VALIDATION_FAILED" },
+        { status: 400 },
+      );
+    }
+    // Any other account takes a trial as a learner, with its own learner profile.
+    if (
+      !isPrivileged &&
+      namedLearnerProfileId !== undefined &&
+      session.user.learnerProfileId !== namedLearnerProfileId
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -475,6 +487,11 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    // Every plan gate has passed: a first booking creates the caller's learner profile.
+    const learnerProfileId =
+      namedLearnerProfileId ??
+      (await ensureConsulteeProfile(prisma, session.user.id));
 
     // An earlier ended trial stays as it is; only one that holds the pair refuses.
     const blockingTrial = await prisma.trial.findFirst({
