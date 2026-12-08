@@ -51,7 +51,7 @@ it.each(["UNREGISTERED", null])(
             email: "priya@example.com",
             address: null,
             city: null,
-            consulteeProfile: { billingStateCode: "06" },
+            learnerProfile: { billingStateCode: "06" },
           },
         }),
       },

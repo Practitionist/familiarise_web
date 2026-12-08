@@ -59,7 +59,7 @@ model User {
   // Relations
   consultantProfile     ConsultantProfile?
   consultantProfileId   String?              @unique
-  consulteeProfile      LearnerProfile?
+  learnerProfile        LearnerProfile?
   consulteeProfileId    String?              @unique
   staffProfile          StaffProfile?
   staffProfileId        String?              @unique
@@ -1472,7 +1472,7 @@ model Membership {
 
   // Profile FKs (at most one set, depending on role + org capability).
   consulteeProfileId String?
-  consulteeProfile   LearnerProfile? @relation("ConsulteeMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
   consultantProfile   ConsultantProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -3508,7 +3508,7 @@ model ConsultantReview {
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
-  consulteeProfile   LearnerProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consulteeProfileId String
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
@@ -3667,7 +3667,7 @@ model LearnerProfile {
   userId String @unique
 
   // Enterprise: optional org memberships as MEMBER/LEARNER role.
-  memberships   Membership[] @relation("ConsulteeMembership")
+  memberships   Membership[] @relation("LearnerMembership")
   isIndependent Boolean      @default(true)
 
   /// #1365 — the buyer's GST state (2-digit numeric), remembered from checkout
@@ -4384,7 +4384,7 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  consulteeProfile   LearnerProfile @relation(fields: [consulteeProfileId], references: [id])
+  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id])
   consulteeProfileId String
 
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id])

@@ -163,14 +163,14 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         requestedBy?: { user?: UserRef };
-        consulteeProfile?: { user?: UserRef };
+        learnerProfile?: { user?: UserRef };
       }
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
     appt?.subscription?.requestedBy?.user,
     src?.requestedBy?.user,
-    src?.consulteeProfile?.user,
+    src?.learnerProfile?.user,
   );
 }
 

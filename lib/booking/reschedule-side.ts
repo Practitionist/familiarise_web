@@ -14,7 +14,7 @@ export const RESCHEDULE_SIDE_APPOINTMENT_SELECT = {
   trial: {
     select: {
       consultantProfileId: true,
-      consulteeProfile: { select: { userId: true } },
+      learnerProfile: { select: { userId: true } },
     },
   },
 } as const;
@@ -27,7 +27,7 @@ type SideAppointment = {
   subscription: { requestedBy: { userId: string } } | null;
   trial: {
     consultantProfileId: string;
-    consulteeProfile: { userId: string };
+    learnerProfile: { userId: string };
   } | null;
 };
 
@@ -47,7 +47,7 @@ export function consulteeUserIdOf(
   return (
     appointment?.consultation?.requestedBy.userId ??
     appointment?.subscription?.requestedBy.userId ??
-    appointment?.trial?.consulteeProfile.userId
+    appointment?.trial?.learnerProfile.userId
   );
 }
 

@@ -28,7 +28,7 @@ const trialDetail = {
         trialDurationMinutes: 30,
         consultantProfile: { id: "cp-1", user: { name: "Hannah" } },
       },
-      consulteeProfile: { user: { name: "Charlotte" } },
+      learnerProfile: { user: { name: "Charlotte" } },
     },
   },
 } as unknown as TAppointmentDetail;

@@ -5,7 +5,7 @@ export function sessionDocumentParties(userId: string) {
       OR: [
         { consultation: { requestedBy: { userId } } },
         { subscription: { requestedBy: { userId } } },
-        { trial: { consulteeProfile: { userId } } },
+        { trial: { learnerProfile: { userId } } },
       ],
     },
     asExpert: {

@@ -28,7 +28,7 @@ export interface AppointmentForOverlapMeta {
   webinar?: { webinarPlan?: { title?: string | null } | null } | null;
   class?: { classPlan?: { title?: string | null } | null } | null;
   trial?: {
-    consulteeProfile?: { user?: { name?: string | null } | null } | null;
+    learnerProfile?: { user?: { name?: string | null } | null } | null;
   } | null;
 }
 
@@ -53,7 +53,7 @@ export function extractOverlapTitleAndParticipant(
     case "TRIAL":
       return {
         title: "Trial session",
-        with: appt.trial?.consulteeProfile?.user?.name || undefined,
+        with: appt.trial?.learnerProfile?.user?.name || undefined,
       };
     default:
       return { title: appt.appointmentType || "Unknown" };

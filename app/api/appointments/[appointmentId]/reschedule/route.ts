@@ -1231,7 +1231,7 @@ async function requestReschedule(
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -1252,7 +1252,7 @@ async function requestReschedule(
         const requestedBy =
           consultation?.requestedBy ??
           subscription?.requestedBy ??
-          trial?.consulteeProfile ??
+          trial?.learnerProfile ??
           null;
 
         const userIds: string[] = [];

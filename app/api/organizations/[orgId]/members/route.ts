@@ -67,7 +67,7 @@ export async function GET(
         // `headline / rating / isVerified` in one round-trip without
         // needing a separate /consultants endpoint.
         consultantProfile: { select: MEMBER_EXPERT_SELECT },
-        consulteeProfile: {
+        learnerProfile: {
           select: { id: true },
         },
       },

@@ -141,7 +141,7 @@ async function readOwnedArm(
         select: {
           id: true,
           status: true,
-          consulteeProfile: { select: { userId: true } },
+          learnerProfile: { select: { userId: true } },
         },
       },
       webinarId: true,
@@ -165,7 +165,7 @@ async function readOwnedArm(
   if (appt.subscription)
     return requestArm(appt.subscription, "subscription", userId, moving);
   if (appt.trial) {
-    if (appt.trial.consulteeProfile.userId !== userId) return null;
+    if (appt.trial.learnerProfile.userId !== userId) return null;
     return appt.trial.status === "AWAITING_PAYMENT"
       ? { kind: "trial", id: appt.trial.id }
       : { kind: "none" };

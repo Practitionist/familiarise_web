@@ -104,7 +104,7 @@ export function buildUserAppointmentAccessOr(
   return [
     { consultation: { requestedBy: { userId } } },
     { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
+    { trial: { learnerProfile: { userId } } },
     { trial: { consultantProfile: { userId } } },
     {
       participants: {

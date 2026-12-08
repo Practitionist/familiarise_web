@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
     // NO consulteeProfileId filter. This route is PUBLIC (middleware.ts) and
     // CDN-cached, so an unauthenticated caller could pass any profile id and
     // read back that person's reviews — including the ones they marked
-    // anonymous. Stripping `consulteeProfile` from the RESPONSE does nothing
+    // anonymous. Stripping `learnerProfile` from the RESPONSE does nothing
     // there: the caller supplied the identity, so the filter itself is the
     // de-anonymisation. Nothing in the app ever passed this parameter.
     // A "my reviews" surface must authenticate and derive the profile from the
@@ -274,7 +274,7 @@ export async function POST(req: NextRequest) {
                 user: { select: { name: true } },
               },
             },
-            consulteeProfile: {
+            learnerProfile: {
               select: { user: { select: { name: true, image: true } } },
             },
           } as const;
@@ -337,7 +337,7 @@ export async function POST(req: NextRequest) {
           const isNew = !existing || withdrawnByAuthor;
           const reviewerName = created.isAnonymous
             ? "A verified client"
-            : created.consulteeProfile?.user?.name || "User";
+            : created.learnerProfile?.user?.name || "User";
           const reviewsInboxHref = goHref("expert", "reviews");
           let stagedReviewBell = null;
           if (isNew) {

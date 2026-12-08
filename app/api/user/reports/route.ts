@@ -95,7 +95,7 @@ export async function GET(req: NextRequest) {
       const actorWhere = {
         OR: [
           { report: { targetUserId: session.user.id } },
-          { review: { consulteeProfile: { userId: session.user.id } } },
+          { review: { learnerProfile: { userId: session.user.id } } },
           {
             review: { consultantProfile: { userId: session.user.id } },
             actionType: "REVIEW_REPLY_REMOVED" as const,

@@ -194,7 +194,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           include: {
             user: {
               include: {
-                consulteeProfile: true,
+                learnerProfile: true,
               },
             },
             programAssignments: {
@@ -233,7 +233,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           include: {
             user: {
               include: {
-                consulteeProfile: true,
+                learnerProfile: true,
               },
             },
             consultantProfile: {
@@ -307,7 +307,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   const wiproLearners = wipro.memberships.filter(
     (m) =>
       m.role === "LEARNER" &&
-      m.user.consulteeProfile &&
+      m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const learnProExperts = learnPro.memberships.filter(
@@ -320,7 +320,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     i++
   ) {
     const learnerMembership = wiproLearners[i];
-    const consulteeProfile = learnerMembership.user.consulteeProfile!;
+    const learnerProfile = learnerMembership.user.learnerProfile!;
     const assignment = learnerMembership.programAssignments[0];
     const expertMembership = learnProExperts[i];
     const consultantProfile = expertMembership.consultantProfile!;
@@ -349,7 +349,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      consulteeProfileId: learnerProfile.id,
       learnerUserId: learnerMembership.userId,
       learnerOrgId: wipro.id,
       expertUserId: expertMembership.userId,
@@ -450,7 +450,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   // -------------------------------------------------------------------------
   if (wiproLearners.length > 0 && learnProExperts.length > 0) {
     const learnerUser = wiproLearners[0].user;
-    const consulteeProfile = learnerUser.consulteeProfile!;
+    const learnerProfile = learnerUser.learnerProfile!;
     const hostExpert = learnProExperts[Math.min(2, learnProExperts.length - 1)];
     const consultantProfile = hostExpert.consultantProfile!;
     const pricePaise = 6_000 * 100;
@@ -467,7 +467,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      consulteeProfileId: learnerProfile.id,
       learnerUserId: learnerUser.id,
       learnerOrgId: learnPro.id,
       expertUserId: hostExpert.userId,
@@ -502,7 +502,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   const iitStudents = iitMadras.memberships.filter(
     (m) =>
       m.role === "LEARNER" &&
-      m.user.consulteeProfile &&
+      m.user.learnerProfile &&
       m.programAssignments.length > 0,
   );
   const iitExperts = iitMadras.memberships.filter(
@@ -511,7 +511,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
   if (iitStudents.length > 0 && iitExperts.length > 0) {
     const studentMembership = iitStudents[0];
-    const consulteeProfile = studentMembership.user.consulteeProfile!;
+    const learnerProfile = studentMembership.user.learnerProfile!;
     const studentAssignment = studentMembership.programAssignments[0];
     const profMembership = iitExperts[0];
     const profProfile = profMembership.consultantProfile!;
@@ -531,7 +531,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: consulteeProfile.id,
+      consulteeProfileId: learnerProfile.id,
       learnerUserId: studentMembership.userId,
       learnerOrgId: iitMadras.id,
       expertUserId: profMembership.userId,

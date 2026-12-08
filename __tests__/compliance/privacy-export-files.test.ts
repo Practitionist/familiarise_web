@@ -92,7 +92,7 @@ const accountRow = {
   certifications: [],
   cookiePreferences: null,
   notificationPreferences: null,
-  consulteeProfile: null,
+  learnerProfile: null,
   consultantProfile: null,
   memberships: [],
 };
