@@ -184,7 +184,7 @@ const VerificationDocumentsSchema = z
 
 export const OnboardingBaseSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   phone: z.string().optional(),
   address: z.string().optional(),
   timezone: z.string().max(64).optional(),
@@ -247,7 +247,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("role", [
 
 export const PersonalInfoAndRoleFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   phone: z.string().optional(),
   address: z.string().optional(),
   role: z.nativeEnum(PlatformRole),

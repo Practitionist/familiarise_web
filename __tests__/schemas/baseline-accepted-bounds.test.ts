@@ -26,6 +26,12 @@ describe("accepted column limits are refused as a 400 before the database sees t
     expect(
       PersonalInfoAndRoleSchema.shape.email.safeParse(address(321)).success,
     ).toBe(false);
+    expect(
+      OnboardingBaseSchema.shape.email.safeParse(address(321)).success,
+    ).toBe(false);
+    expect(
+      OnboardingBaseSchema.shape.email.safeParse(address(320)).success,
+    ).toBe(true);
   });
 
   it("an IANA zone longer than 64 characters", () => {
