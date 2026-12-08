@@ -33,7 +33,7 @@ export async function bookTopUpRefund(
     topUp: {
       billingAccountId: string;
       amountPaise: number;
-      providerOrderId: string;
+      clientIdempotencyKey: string;
     };
     refundId: string;
     amountPaise: number;
@@ -49,7 +49,7 @@ export async function bookTopUpRefund(
   const posted = await postLedgerTxn(tx, {
     idempotencyKey: `topup-refund:${refundId}`,
     kind: "TOPUP_REFUND",
-    description: `Refund for top-up ${topUp.providerOrderId} (gateway refund ${refundId})`,
+    description: `Refund for top-up ${topUp.clientIdempotencyKey} (gateway refund ${refundId})`,
     postings: [
       {
         account: { kind: "WALLET", organizationId: account.ownerOrgId },
@@ -116,7 +116,7 @@ export const walletRefundKey = (billingAccountId: string, topUpId: string) =>
 
 export interface WalletRefundLine {
   topUpId: string;
-  providerPaymentId: string;
+  gatewayPaymentId: string;
   refundId: string;
   amountPaise: number;
   status: RefundStatus;
@@ -166,7 +166,7 @@ async function bookIfSucceeded(
   topUp: {
     billingAccountId: string;
     amountPaise: number;
-    providerOrderId: string;
+    clientIdempotencyKey: string;
   },
 ): Promise<void> {
   if (line.status !== "SUCCEEDED") return;
@@ -217,8 +217,8 @@ type RefundableTopUp = {
   id: string;
   billingAccountId: string;
   amountPaise: number;
-  providerOrderId: string;
-  providerPaymentId: string;
+  clientIdempotencyKey: string;
+  gatewayPaymentId: string;
 };
 type GatewayRefund = Awaited<ReturnType<typeof listRazorpayRefunds>>[number];
 type ListedTopUp = {
@@ -253,7 +253,7 @@ const lineOf = (
   reused: boolean,
 ): WalletRefundLine => ({
   topUpId: topUp.id,
-  providerPaymentId: topUp.providerPaymentId,
+  gatewayPaymentId: topUp.gatewayPaymentId,
   refundId: refund.refundId,
   amountPaise: refund.amount,
   status: refund.status,
@@ -276,7 +276,7 @@ async function issueTopUpRefund(
   );
   if (amountPaise <= 0) return null;
   const created = await createRazorpayRefund({
-    paymentIntentId: topUp.providerPaymentId,
+    paymentIntentId: topUp.gatewayPaymentId,
     amount: amountPaise,
     reason,
     metadata: {
@@ -323,7 +323,7 @@ async function listTopUpRefunds(
   const listed: ListedTopUp[] = [];
   for (const topUp of topUps) {
     try {
-      const existing = await listRazorpayRefunds(topUp.providerPaymentId, 100);
+      const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100);
       const key = walletRefundKey(topUp.billingAccountId, topUp.id);
       const prior = existing.find((r) => r.metadata?.walletRefundKey === key);
       listed.push({ topUp, existing, prior });
@@ -396,20 +396,20 @@ export async function refundRemainingWalletBalance(params: {
     where: {
       billingAccountId,
       status: "CONFIRMED",
-      providerPaymentId: { not: null },
+      gatewayPaymentId: { not: null },
     },
     orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }],
     select: {
       id: true,
       billingAccountId: true,
       amountPaise: true,
-      providerOrderId: true,
-      providerPaymentId: true,
+      clientIdempotencyKey: true,
+      gatewayPaymentId: true,
     },
   });
   const topUps = rows.flatMap((t) =>
-    t.providerPaymentId
-      ? [{ ...t, providerPaymentId: t.providerPaymentId }]
+    t.gatewayPaymentId
+      ? [{ ...t, gatewayPaymentId: t.gatewayPaymentId }]
       : [],
   );
 

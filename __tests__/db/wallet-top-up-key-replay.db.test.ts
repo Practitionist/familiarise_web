@@ -100,7 +100,7 @@ it("refuses the key once its top-up is no longer pending", async () => {
   const clientIdempotencyKey = randomUUID();
   await post(orgId, { amountPaise: 150_000, clientIdempotencyKey });
   await prisma.walletTopUp.updateMany({
-    where: { providerOrderId: clientIdempotencyKey },
+    where: { clientIdempotencyKey },
     data: { status: "CONFIRMED" },
   });
 
@@ -117,4 +117,35 @@ it("refuses the key once its top-up is no longer pending", async () => {
   expect(await prisma.walletTopUp.count({ where: { billingAccountId } })).toBe(
     1,
   );
+}, 30_000);
+
+it("two concurrent initiations with one key leave one order on the row", async () => {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  // Both mints are in flight together, so each request can see the other's claim.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let minted = 0;
+  mockCreateOrder.mockImplementation(async () => {
+    const id = `order_race${++minted}${randomUUID().slice(0, 6)}`;
+    if (minted === 2) release();
+    await gate;
+    return { id };
+  });
+  setTimeout(() => release(), 2_000);
+
+  const answers = await Promise.all([
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+  ]);
+
+  const rows = await prisma.walletTopUp.findMany({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].gatewayOrderId).toMatch(/^order_race/);
+  for (const answer of answers.filter((a) => a.status < 300)) {
+    expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
+  }
 }, 30_000);

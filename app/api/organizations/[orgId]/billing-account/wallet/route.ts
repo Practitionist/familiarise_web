@@ -128,7 +128,7 @@ export async function GET(
             },
             orderBy: { createdAt: "desc" },
             select: {
-              providerOrderId: true,
+              clientIdempotencyKey: true,
               amountPaise: true,
               createdAt: true,
             },
@@ -170,7 +170,7 @@ export async function GET(
     },
     ledger,
     pendingTopUps: pendingTopUps.map((t) => ({
-      topUpId: t.providerOrderId,
+      topUpId: t.clientIdempotencyKey,
       amountPaise: Number(t.amountPaise),
       createdAt: t.createdAt,
     })),

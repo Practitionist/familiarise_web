@@ -102,19 +102,19 @@ const mockRefunds = [{ id: "r1", refundId: "rfnd_1", amountPaise: 9_000 }];
 const mockTopUps = [
   {
     id: "tu1",
-    providerPaymentId: "pay_t",
+    gatewayPaymentId: "pay_t",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu2",
-    providerPaymentId: "pay_tx",
+    gatewayPaymentId: "pay_tx",
     amountPaise: 9_000,
     status: "CONFIRMED",
   },
   {
     id: "tu3",
-    providerPaymentId: "pay_tf",
+    gatewayPaymentId: "pay_tf",
     amountPaise: 9_000,
     status: "FAILED",
   },
@@ -127,6 +127,12 @@ function mockByPayId<T extends { providerPaymentId: string }>(
 ): T[] {
   return rows.filter((r) =>
     where.providerPaymentId.in.includes(r.providerPaymentId),
+  );
+}
+type TopUpPayIdWhere = { where: { gatewayPaymentId: { in: string[] } } };
+function mockTopUpsByPayId({ where }: TopUpPayIdWhere) {
+  return mockTopUps.filter((r) =>
+    where.gatewayPaymentId.in.includes(r.gatewayPaymentId),
   );
 }
 
@@ -260,7 +266,7 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     walletTopUp: {
-      findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockTopUps, a)),
+      findMany: jest.fn(async (a: TopUpPayIdWhere) => mockTopUpsByPayId(a)),
     },
     organizationInvoice: {
       findMany: jest.fn(async (a: PayIdWhere) => mockByPayId(mockInvoices, a)),

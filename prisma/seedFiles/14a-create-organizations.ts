@@ -622,12 +622,13 @@ async function seedIit(params: {
   const now = new Date();
 
   for (let i = 0; i < 3; i++) {
-    const orderId = `order_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
+    const topUpKey = `we_iit_topup_${i + 1}_${faker.string.alphanumeric(8)}`;
     await prisma.walletTopUp.create({
       data: {
         billingAccountId: billingAccount.id,
-        providerOrderId: orderId,
-        providerPaymentId: `pay_${faker.string.alphanumeric(14)}`,
+        clientIdempotencyKey: topUpKey,
+        gatewayOrderId: `order_${faker.string.alphanumeric(14)}`,
+        gatewayPaymentId: `pay_${faker.string.alphanumeric(14)}`,
         amountPaise: TOPUP_PAISE,
         status: "CONFIRMED",
         confirmedAt: now,
@@ -635,7 +636,7 @@ async function seedIit(params: {
       },
     });
     await postLedgerTxn(prisma, {
-      idempotencyKey: `topup:${orderId}`,
+      idempotencyKey: `topup:${topUpKey}`,
       kind: "TOPUP",
       postings: [
         {

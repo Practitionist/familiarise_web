@@ -11,9 +11,9 @@
  *
  * Top-up flow (Razorpay-only for v1):
  *   1. API calls `initiateTopUp` → a PENDING WalletTopUp keyed by
- *      providerOrderId (@unique). Returns the Razorpay order id to client.
+ *      clientIdempotencyKey (@unique), then stamps the minted gatewayOrderId.
  *   2. Client completes Razorpay checkout.
- *   3. Webhook calls `confirmTopUp(providerOrderId, providerPaymentId)`.
+ *   3. Webhook calls `confirmTopUp(clientIdempotencyKey, gatewayPaymentId)`.
  *   4. `confirmTopUp` atomically: flips the WalletTopUp PENDING → CONFIRMED
  *      (idempotent claim), settles the org's open shortfall receivable first,
  *      bumps walletBalancePaise by the rest, and posts one txn (Dr GATEWAY_CLEARING /
@@ -333,12 +333,9 @@ export async function adjustWallet(
 }
 
 /**
- * Initiate a top-up: creates a PENDING WalletTopUp keyed by providerOrderId
- * so the webhook can idempotently confirm.
- *
- * The `@unique` constraint on WalletTopUp.providerOrderId provides the
- * idempotency guarantee — a second POST with the same order id fails fast.
- * Unlike the old WalletEntry placeholder, the amount is stored up front so
+ * Initiate a top-up: a PENDING WalletTopUp keyed by its unique
+ * clientIdempotencyKey, so a second POST with the same key fails fast. The
+ * creating request holds the mint claim; the amount is stored up front so
  * confirmTopUp can assert the webhook amount matches what was authorized.
  */
 export async function initiateTopUp(
@@ -346,7 +343,8 @@ export async function initiateTopUp(
   params: {
     billingAccountId: string;
     amountPaise: number;
-    providerOrderId: string;
+    clientIdempotencyKey: string;
+    orderMintClaimId: string;
     notes?: string;
   },
 ): Promise<void> {
@@ -354,18 +352,12 @@ export async function initiateTopUp(
     data: {
       billingAccountId: params.billingAccountId,
       amountPaise: params.amountPaise,
-      providerOrderId: params.providerOrderId,
+      clientIdempotencyKey: params.clientIdempotencyKey,
+      orderMintClaimId: params.orderMintClaimId,
       status: "PENDING",
       notes: params.notes ?? "Top-up initiated; awaiting webhook",
     },
   });
-}
-
-/** The Razorpay order id the top-up POST stamped into the row's notes as `razorpay_order=<id>`. */
-export function parseMintedOrderId(
-  notes: string | null | undefined,
-): string | null {
-  return /razorpay_order=(order_\w+)/.exec(notes ?? "")?.[1] ?? null;
 }
 
 /** Why a late capture on an abandoned top-up goes back to the card instead of the wallet. */
@@ -389,7 +381,7 @@ async function lateTopUpRefundReason(
 }
 
 /**
- * Confirm a top-up from a webhook. Idempotent: if the same providerOrderId
+ * Confirm a top-up from a webhook. Idempotent: if the same clientIdempotencyKey
  * is confirmed twice, the second call is a no-op. A FAILED (abandoned) row's
  * order can still capture; it is credited like a PENDING one, or refunded to
  * the card when the wallet is frozen or the organisation closed.
@@ -399,8 +391,8 @@ export async function confirmTopUp(
   // money types and its tx callback type blows the structural-compare limit.
   prisma: Db,
   params: {
-    providerOrderId: string;
-    providerPaymentId: string;
+    clientIdempotencyKey: string;
+    gatewayPaymentId: string;
     amountPaise: number;
   },
 ): Promise<{
@@ -414,13 +406,13 @@ export async function confirmTopUp(
   // ledger-post rollback. The whole confirm body is one $transaction, so a
   // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
   // PENDING; without this the abandoned-cleanup cron reaps the row and the
-  // captured money's only trace is lost. capturedAt + providerPaymentId persist
+  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
   // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
   await prisma.walletTopUp.updateMany({
-    where: { providerOrderId: params.providerOrderId, capturedAt: null },
+    where: { clientIdempotencyKey: params.clientIdempotencyKey, capturedAt: null },
     data: {
       capturedAt: new Date(),
-      providerPaymentId: params.providerPaymentId,
+      gatewayPaymentId: params.gatewayPaymentId,
     },
   });
 
@@ -431,10 +423,10 @@ export async function confirmTopUp(
     // losing race) sees count===0 and falls through to the no-op branch.
     const claimFrom = (status: "PENDING" | "FAILED") =>
       tx.walletTopUp.updateMany({
-        where: { providerOrderId: params.providerOrderId, status },
+        where: { clientIdempotencyKey: params.clientIdempotencyKey, status },
         data: {
           status: "CONFIRMED",
-          providerPaymentId: params.providerPaymentId,
+          gatewayPaymentId: params.gatewayPaymentId,
           confirmedAt: new Date(),
         },
       });
@@ -450,12 +442,12 @@ export async function confirmTopUp(
       // the current wallet balance so the caller can surface latest state;
       // throw only if the top-up genuinely never existed.
       const existing = await tx.walletTopUp.findUnique({
-        where: { providerOrderId: params.providerOrderId },
+        where: { clientIdempotencyKey: params.clientIdempotencyKey },
         select: { billingAccountId: true },
       });
       if (!existing) {
         throw new Error(
-          `No WalletTopUp for providerOrderId=${params.providerOrderId}`,
+          `No WalletTopUp for clientIdempotencyKey=${params.clientIdempotencyKey}`,
         );
       }
       const ba = await tx.billingAccount.findUniqueOrThrow({
@@ -470,7 +462,7 @@ export async function confirmTopUp(
     }
 
     const topUp = await tx.walletTopUp.findUniqueOrThrow({
-      where: { providerOrderId: params.providerOrderId },
+      where: { clientIdempotencyKey: params.clientIdempotencyKey },
       select: {
         id: true,
         billingAccountId: true,
@@ -485,7 +477,7 @@ export async function confirmTopUp(
     // amount check) would credit the wallet for the wrong figure undetected.
     if (params.amountPaise !== topUp.amountPaise) {
       throw new Error(
-        `Top-up amount mismatch for order ${params.providerOrderId}: ` +
+        `Top-up amount mismatch for order ${params.clientIdempotencyKey}: ` +
           `confirm=${params.amountPaise} paise vs authorized=${topUp.amountPaise} paise`,
       );
     }
@@ -507,8 +499,8 @@ export async function confirmTopUp(
             id: topUp.id,
             billingAccountId: topUp.billingAccountId,
             amountPaise: topUp.amountPaise,
-            providerOrderId: params.providerOrderId,
-            providerPaymentId: params.providerPaymentId,
+            clientIdempotencyKey: params.clientIdempotencyKey,
+            gatewayPaymentId: params.gatewayPaymentId,
           },
         }
       : null;
@@ -536,7 +528,7 @@ export async function confirmTopUp(
       },
     ];
     await postLedgerTxn(tx, {
-      idempotencyKey: `topup:${params.providerOrderId}`,
+      idempotencyKey: `topup:${params.clientIdempotencyKey}`,
       kind: "TOPUP",
       postings: [
         {
@@ -563,7 +555,7 @@ export async function confirmTopUp(
       billingAccountId: topUp.billingAccountId,
       amountPaise: walletPaise,
       reason: "TOPUP",
-      notes: `Top-up confirmed via webhook; order=${params.providerOrderId}`,
+      notes: `Top-up confirmed via webhook; order=${params.clientIdempotencyKey}`,
     });
     return {
       confirmed: true,

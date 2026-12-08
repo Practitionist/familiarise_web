@@ -5,7 +5,7 @@
 /**
  * #785 (task #23) — captured-but-uncredited wallet top-up reconciler. Re-runs the
  * idempotent confirmTopUp for top-ups whose confirm/ledger post rolled back
- * (capturedAt + providerPaymentId set outside the tx, still PENDING or FAILED). Pins the
+ * (capturedAt + gatewayPaymentId set outside the tx, still PENDING or FAILED). Pins the
  * query shape + the recredit/already-confirmed/failure accounting.
  */
 jest.mock("../../lib/prisma", () => ({
@@ -43,8 +43,8 @@ const mockFindMany = (
 const mockConfirm = confirmTopUp as jest.Mock;
 
 const orphan = (o: Record<string, unknown> = {}) => ({
-  providerOrderId: "we_1",
-  providerPaymentId: "pay_1",
+  clientIdempotencyKey: "we_1",
+  gatewayPaymentId: "pay_1",
   amountPaise: 50000,
   ...o,
 });
@@ -63,14 +63,14 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
 
     expect(r).toMatchObject({ scanned: 1, recredited: 1, stillFailing: 0 });
     expect(mockConfirm).toHaveBeenCalledWith(expect.anything(), {
-      providerOrderId: "we_1",
-      providerPaymentId: "pay_1",
+      clientIdempotencyKey: "we_1",
+      gatewayPaymentId: "pay_1",
       amountPaise: 50000,
     });
     // query: PENDING or FAILED + captured (capturedAt range, which excludes null) + paid id
     const where = mockFindMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: ["PENDING", "FAILED"] });
-    expect(where.providerPaymentId).toEqual({ not: null });
+    expect(where.gatewayPaymentId).toEqual({ not: null });
     expect(where.capturedAt).toHaveProperty("lt");
   });
 
@@ -96,16 +96,16 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
 
   it("stops before the next confirm once its lease is lost; confirmed top-ups stay confirmed", async () => {
     mockFindMany.mockResolvedValue(
-      [1, 2, 3, 4].map((n) => orphan({ providerOrderId: `we_${n}` })),
+      [1, 2, 3, 4].map((n) => orphan({ clientIdempotencyKey: `we_${n}` })),
     );
-    mockConfirm.mockImplementation(async (_db, { providerOrderId }) => {
-      if (providerOrderId === "we_2") mockLease.controller.abort();
+    mockConfirm.mockImplementation(async (_db, { clientIdempotencyKey }) => {
+      if (clientIdempotencyKey === "we_2") mockLease.controller.abort();
       return { confirmed: true, balanceAfter: 100000 };
     });
 
     const r = await sweepOrphanedTopupCaptures();
 
-    expect(mockConfirm.mock.calls.map(([, t]) => t.providerOrderId)).toEqual([
+    expect(mockConfirm.mock.calls.map(([, t]) => t.clientIdempotencyKey)).toEqual([
       "we_1",
       "we_2",
     ]);

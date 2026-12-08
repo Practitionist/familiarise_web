@@ -270,7 +270,7 @@ endpoint. Terminal outcomes:
 - **`pending`** — popup `handler` fired but webhook slow; balance catches up on next page load.
 - **`not_paid`** — popup dismissed or `payment.failed` fired.
 
-Webhook handling is idempotent on `WalletTopUp.providerOrderId @unique`
+Webhook handling is idempotent on `WalletTopUp.clientIdempotencyKey @unique`
 (#772 removed `WalletEntry`): confirmation is an atomic conditional
 PENDING → CONFIRMED claim, so a redelivery is a no-op.
 
@@ -292,7 +292,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `BillingAccount` | `"BillingAccount"` | `fundingSource` + `walletBalance` + `creditLimit` |
 | `Contract` | `"Contract"` | status: `DRAFT/ACTIVE/EXPIRED/TERMINATED` |
 | `BillingSubscription` | `"BillingSubscription"` | `PER_SEAT` or `FLAT_FEE` |
-| `WalletTopUp` | `"WalletTopUp"` | Top-up intents; `providerOrderId @unique` (replaced `WalletEntry`, #772) |
+| `WalletTopUp` | `"WalletTopUp"` | Top-up intents; `clientIdempotencyKey @unique` (replaced `WalletEntry`, #772) |
 | `OrganizationInvoice` | `"OrganizationInvoice"` | `invoiceNumber` + `fiscalYear`, per-org unique |
 | `OrgInvoiceCounter` | `org_invoice_counters` | Atomic seq allocator |
 | `PurchaseOrder` | `"PurchaseOrder"` | `@@unique([organizationId, poNumber])` |

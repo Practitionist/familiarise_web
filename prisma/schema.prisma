@@ -1821,7 +1821,7 @@ enum WalletReason {
 
 // #772 B3 — top-up idempotency + history record. Replaces the WalletEntry
 // "deltaPaise=0 placeholder" pattern: a top-up's lifecycle (PENDING → CONFIRMED
-// / FAILED) lives here, keyed by providerOrderId @unique. The wallet *balance*
+// / FAILED) lives here, keyed by clientIdempotencyKey @unique. The wallet *balance*
 // movement is the double-entry journal (Dr CASH / Cr WALLET, posted on confirm).
 model WalletTopUp {
   id               String         @id @default(uuid())
@@ -7408,7 +7408,7 @@ model TdsAdjustment {
 /// key of their own.
 ///
 /// Checkout and org wallet top-ups already carry one (`Payment.clientIdempotencyKey`,
-/// `WalletTopUp.providerOrderId`), but admin refunds, admin payout processing,
+/// `WalletTopUp.clientIdempotencyKey`), but admin refunds, admin payout processing,
 /// org payout creation and invoice payment did not: a double-clicked button, a
 /// proxy retry, or an operator refreshing a slow tab issued a second real
 /// mutation. The gateway-level keys stop a duplicate REFUND reaching the card,

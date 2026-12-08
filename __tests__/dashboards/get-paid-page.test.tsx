@@ -16,6 +16,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payoutAccount: {
+      findUnique: jest.fn().mockResolvedValue(null),
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
@@ -225,6 +226,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       razorpayFundAccId: "fa_1",
       razorpayContactId: "cont_1",
       accountHolderName: "ASHA RAO",
+      fundAccountValidationId: "fav_1",
       isVerified: true,
       isDefault: true,
     });

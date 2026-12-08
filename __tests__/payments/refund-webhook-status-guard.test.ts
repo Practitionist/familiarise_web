@@ -779,7 +779,7 @@ describe("a refund event that says its payment was never captured books nothing 
     id: "tu_1",
     billingAccountId: "ba_1",
     amountPaise: 5_000,
-    providerOrderId: "order_tu",
+    clientIdempotencyKey: "we_tu",
   };
   const INVOICE = {
     id: "inv_1",
