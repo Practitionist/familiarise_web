@@ -36,7 +36,7 @@ export async function resolveSubscriptionPurchase(
   const plan = await db.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: { user: true },
       },
     },
@@ -57,7 +57,7 @@ export async function resolveSubscriptionPurchase(
   // renewal starts no earlier than the prior plan's end, and the plan end is
   // fixed here once, from the start.
   const schedulingTimezone = resolveSchedulingTimezone(
-    plan.consultantProfile?.user?.timezone,
+    plan.expertProfile?.user?.timezone,
   );
   const priorPlanEnd = priorSubscription
     ? subscriptionPlanEnd(priorSubscription)

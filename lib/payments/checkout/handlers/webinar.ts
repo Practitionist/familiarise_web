@@ -36,7 +36,7 @@ export async function handleWebinarCheckout(
     include: {
       webinarPlan: {
         include: {
-          consultantProfile: true,
+          expertProfile: true,
         },
       },
       appointment: {
@@ -60,7 +60,7 @@ export async function handleWebinarCheckout(
   }
 
   const plan = webinar.webinarPlan;
-  const consultantUserId = plan.consultantProfile?.userId;
+  const consultantUserId = plan.expertProfile?.userId;
   const capacity = getWebinarCapacity({
     webinar,
     plan,

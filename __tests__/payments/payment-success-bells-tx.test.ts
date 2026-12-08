@@ -53,7 +53,7 @@ const APPOINTMENT_ROW = {
   consultation: {
     consultationPlan: {
       title: "Intro call",
-      consultantProfile: { user: { id: "host-1", name: "Arjun" } },
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
   mentorship: null,

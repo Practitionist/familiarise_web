@@ -5,6 +5,7 @@
  *   - `payment-legs-triggers.sql` (--payment-legs-triggers)
  *   - `analytics-views.sql`       (--analytics-views)
  *   - `database-settings.sql`     (--database-settings)
+ *   - `uuidv7.sql`                (--uuidv7)
  *
  * `prisma db push` / `prisma migrate` do NOT manage CHECK constraints,
  * partial unique indexes, or constraint triggers, so this must run after every
@@ -20,6 +21,7 @@
  *   --payment-legs-triggers
  *   --analytics-views
  *   --database-settings
+ *   --uuidv7
  *   --dry-run
  */
 import { readFileSync } from "fs";
@@ -60,6 +62,11 @@ const SIDECAR_TARGETS: SidecarTarget[] = [
     flag: "--database-settings",
     label: "database settings (time zone UTC)",
     file: "database-settings.sql",
+  },
+  {
+    flag: "--uuidv7",
+    label: "uuidv7() for raw SQL row ids",
+    file: "uuidv7.sql",
   },
 ];
 

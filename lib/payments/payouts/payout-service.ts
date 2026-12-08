@@ -195,7 +195,7 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
   const payouts = await prisma.expertPayout.findMany({
     where: { status: PayoutStatus.PENDING },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { name: true, email: true } },
         },
@@ -208,8 +208,8 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
   return payouts.map((p) => ({
     id: p.id,
     consultantProfileId: p.consultantProfileId,
-    consultantName: p.consultantProfile.user.name || "Unknown",
-    consultantEmail: p.consultantProfile.user.email,
+    consultantName: p.expertProfile.user.name || "Unknown",
+    consultantEmail: p.expertProfile.user.email,
     amount: p.amount,
     currency: p.currency,
     status: p.status,
@@ -224,7 +224,7 @@ export async function getPayoutById(payoutId: string) {
   return prisma.expertPayout.findUnique({
     where: { id: payoutId },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { name: true, email: true } },
           payoutAccounts: true,
@@ -377,6 +377,7 @@ async function runPayoutBatch(
   }
 
   try {
+    // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
     const batchId = `batch_${Date.now()}_${randomUUID().slice(0, 8)}`;
 
     const eligibleConsultants = await prisma.expertEarnings.groupBy({
@@ -388,7 +389,7 @@ async function runPayoutBatch(
           : {}),
         ...(opts.windowStart
           ? {
-              consultantProfile: {
+              expertProfile: {
                 payouts: {
                   none: { kind: null, createdAt: { gte: opts.windowStart } },
                 },
@@ -946,12 +947,12 @@ export async function rejectPayout(
         amount: true,
         currency: true,
         method: true,
-        consultantProfile: { select: { userId: true } },
+        expertProfile: { select: { userId: true } },
       },
     });
-    if (rejected?.consultantProfile?.userId) {
+    if (rejected?.expertProfile?.userId) {
       stagedNotice = await stageConsultantPayoutNotice(tx, {
-        userId: rejected.consultantProfile.userId,
+        userId: rejected.expertProfile.userId,
         payoutId,
         status: "FAILED",
         amountPaise: Number(rejected.amount),
@@ -970,7 +971,7 @@ const PAYOUT_PROCESS_LOCK_TTL = 35 * 60_000;
 
 const APPROVED_PAYOUT_INCLUDE = {
   payoutAccount: true,
-  consultantProfile: {
+  expertProfile: {
     include: {
       // Only for a payout minted before the snapshot existed (payoutAccountId null).
       payoutAccounts: { where: { isDefault: true, isVerified: true } },
@@ -994,13 +995,13 @@ type PayoutDestination = {
  */
 function payableDestination(payout: {
   payoutAccount: PayoutDestination | null;
-  consultantProfile: { payoutAccounts?: PayoutDestination[] };
+  expertProfile: { payoutAccounts?: PayoutDestination[] };
 }): PayoutDestination | null {
   const snapshot = payout.payoutAccount;
   if (snapshot) {
     return snapshot.isVerified && !snapshot.payoutsFrozenAt ? snapshot : null;
   }
-  const fallback = payout.consultantProfile.payoutAccounts?.[0] ?? null;
+  const fallback = payout.expertProfile.payoutAccounts?.[0] ?? null;
   return fallback?.isVerified && payoutAccountHold(fallback) === null
     ? fallback
     : null;
@@ -1220,6 +1221,7 @@ export async function createInstantPayout(
   try {
     minted = await mintConsultantPayout({
       consultantProfileId,
+      // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
       batchId: `instant_${Date.now()}_${randomUUID().slice(0, 8)}`,
       idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
       kind: "INSTANT",
@@ -1713,7 +1715,7 @@ async function processSinglePayout(
     idempotencyKey: string | null;
     retryCount?: number;
     payoutAccount: PayoutDestination | null;
-    consultantProfile: {
+    expertProfile: {
       payoutAccounts?: PayoutDestination[];
       user: {
         name: string | null;
@@ -2299,7 +2301,7 @@ function stagedRetryDestination(payout: {
   tdsDeductedAt: Date | null;
   sentFundAccountId: string | null;
   payoutAccount: PayoutDestination | null;
-  consultantProfile: { payoutAccounts?: PayoutDestination[] };
+  expertProfile: { payoutAccounts?: PayoutDestination[] };
 }): PayoutDestinationCheck {
   const account = payableDestination(payout);
   if (!account?.razorpayFundAccId) {

@@ -158,7 +158,7 @@ export async function ensureChannelsForAppointment(
           consultationPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -169,7 +169,7 @@ export async function ensureChannelsForAppointment(
           mentorshipPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
           appointment: { select: { organizationId: true } },
@@ -181,7 +181,7 @@ export async function ensureChannelsForAppointment(
           webinarPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -192,14 +192,14 @@ export async function ensureChannelsForAppointment(
           classPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
       trial: {
         select: {
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -209,12 +209,12 @@ export async function ensureChannelsForAppointment(
     return { ensured: false, reason: "appointment_not_found" };
   }
 
-  const consultantProfile =
-    appointment.consultation?.consultationPlan?.consultantProfile ||
-    appointment.mentorship?.mentorshipPlan?.consultantProfile ||
-    appointment.webinar?.webinarPlan?.consultantProfile ||
-    appointment.class?.classPlan?.consultantProfile ||
-    appointment.trial?.consultantProfile;
+  const expertProfile =
+    appointment.consultation?.consultationPlan?.expertProfile ||
+    appointment.mentorship?.mentorshipPlan?.expertProfile ||
+    appointment.webinar?.webinarPlan?.expertProfile ||
+    appointment.class?.classPlan?.expertProfile ||
+    appointment.trial?.expertProfile;
 
   const eventType = appointment.appointmentType;
   if (eventType === "TRIAL" || appointment.trial) {
@@ -222,7 +222,7 @@ export async function ensureChannelsForAppointment(
     return { ensured: true, skipped: "trial_chat_blocked" };
   }
 
-  const consultantUserId = consultantProfile?.userId;
+  const consultantUserId = expertProfile?.userId;
   if (!consultantUserId) {
     return { ensured: false, reason: "consultant_not_resolved" };
   }

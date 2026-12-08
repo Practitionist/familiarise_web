@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       session.user.role === "ADMIN"
         ? await prisma.learnerProfile.findMany({
             include: {
-              consultantReviews: { where: { deletedAt: null } },
+              expertReviews: { where: { deletedAt: null } },
               user: {
                 select: {
                   id: true,

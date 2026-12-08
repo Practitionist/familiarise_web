@@ -245,7 +245,7 @@ export const earningListItemSchema = z.object({
   consultantSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
   holdUntil: z.string().nullable(),
-  consultantProfile: z.object({
+  expertProfile: z.object({
     userId: z.string(),
     user: z.object({
       name: z.string().nullable(),

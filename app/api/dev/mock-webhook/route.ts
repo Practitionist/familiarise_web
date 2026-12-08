@@ -249,17 +249,15 @@ async function handleMockRefund(
   };
 }
 
-async function handleMockPayoutProcessed(
-  request: MockWebhookRequest,
+/** Finds the payout the mock names, stamps a provider id on it when it has none, and settles it through the real payout webhook handler. */
+async function settleMockPayout(
+  event: "payout.processed" | "payout.rejected",
+  payoutId: string | undefined,
+  outcome: { status: "COMPLETED" | "FAILED"; reason?: string },
+  message: string,
 ): Promise<MockWebhookResponse> {
-  const { payoutId } = request;
-
   if (!payoutId) {
-    return {
-      success: false,
-      event: "payout.processed",
-      message: "payoutId is required",
-    };
+    return { success: false, event, message: "payoutId is required" };
   }
 
   // Find payout by ID or providerPayoutId
@@ -270,11 +268,7 @@ async function handleMockPayoutProcessed(
   });
 
   if (!payout) {
-    return {
-      success: false,
-      event: "payout.processed",
-      message: "Payout not found",
-    };
+    return { success: false, event, message: "Payout not found" };
   }
 
   // Use a mock provider payout ID if not set
@@ -291,68 +285,33 @@ async function handleMockPayoutProcessed(
   await handlePayoutWebhook(
     PaymentGateway.RAZORPAY,
     providerPayoutId,
-    "COMPLETED",
-    undefined,
+    outcome.status,
+    outcome.reason,
   );
 
-  return {
-    success: true,
-    event: "payout.processed",
-    message: "Payout marked as completed and earnings marked as paid",
-    data: { payoutId: payout.id },
-  };
+  return { success: true, event, message, data: { payoutId: payout.id } };
+}
+
+async function handleMockPayoutProcessed(
+  request: MockWebhookRequest,
+): Promise<MockWebhookResponse> {
+  return settleMockPayout(
+    "payout.processed",
+    request.payoutId,
+    { status: "COMPLETED" },
+    "Payout marked as completed and earnings marked as paid",
+  );
 }
 
 async function handleMockPayoutRejected(
   request: MockWebhookRequest,
 ): Promise<MockWebhookResponse> {
-  const { payoutId } = request;
-
-  if (!payoutId) {
-    return {
-      success: false,
-      event: "payout.rejected",
-      message: "payoutId is required",
-    };
-  }
-
-  const payout = await prisma.expertPayout.findFirst({
-    where: {
-      OR: [{ id: payoutId }, { providerPayoutId: payoutId }],
-    },
-  });
-
-  if (!payout) {
-    return {
-      success: false,
-      event: "payout.rejected",
-      message: "Payout not found",
-    };
-  }
-
-  const providerPayoutId = payout.providerPayoutId || `mock_pout_${Date.now()}`;
-
-  // Update the payout with the mock provider ID if not set
-  if (!payout.providerPayoutId) {
-    await prisma.expertPayout.update({
-      where: { id: payout.id },
-      data: { providerPayoutId },
-    });
-  }
-
-  await handlePayoutWebhook(
-    PaymentGateway.RAZORPAY,
-    providerPayoutId,
-    "FAILED",
-    "Mock rejection for testing",
+  return settleMockPayout(
+    "payout.rejected",
+    request.payoutId,
+    { status: "FAILED", reason: "Mock rejection for testing" },
+    "Payout marked as failed",
   );
-
-  return {
-    success: true,
-    event: "payout.rejected",
-    message: "Payout marked as failed",
-    data: { payoutId: payout.id },
-  };
 }
 
 // ============================================

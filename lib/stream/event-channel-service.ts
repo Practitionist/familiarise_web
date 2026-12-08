@@ -166,7 +166,7 @@ async function resolveEventCollaboration(
   const collab = await prisma.collaborator.findFirst({
     where: {
       status: "ACCEPTED",
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
       ...(eventType === "webinar"
         ? { webinarPlan: { webinars: { some: { id: eventId } } } }
         : { classPlan: { classes: { some: { id: eventId } } } }),
@@ -561,17 +561,17 @@ export async function removeUsersFromEventChannel(
 }
 
 const groupEventPlanInclude = {
-  consultantProfile: {
+  expertProfile: {
     include: { user: { select: { id: true } } },
   },
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: {
       role: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
     },
   },
 };
@@ -589,10 +589,10 @@ function buildGroupEventData(
   plan: {
     title: string;
     organizationId: string | null;
-    consultantProfile?: { user?: { id: string } | null } | null;
+    expertProfile?: { user?: { id: string } | null } | null;
     collaborators?: {
       role?: string;
-      consultantProfile: { userId: string };
+      expertProfile: { userId: string };
     }[];
   },
   appointment: {
@@ -600,17 +600,17 @@ function buildGroupEventData(
     participants: { userId: string }[];
   } | null,
 ) {
-  const consultantId = plan.consultantProfile?.user?.id;
+  const consultantId = plan.expertProfile?.user?.id;
   if (!consultantId) return null;
 
   const collaborators = plan.collaborators ?? [];
   const members = [
-    ...collaborators.map((c) => c.consultantProfile.userId),
+    ...collaborators.map((c) => c.expertProfile.userId),
     ...(appointment?.participants.map((p) => p.userId) || []),
   ];
   const moderatorIds = collaborators
     .filter((c) => c.role && MODERATOR_COLLABORATOR_ROLES.has(c.role))
-    .map((c) => c.consultantProfile.userId);
+    .map((c) => c.expertProfile.userId);
 
   const organizationId = bookingOrgId({
     webinarPlan: plan,
@@ -623,7 +623,7 @@ function buildGroupEventData(
     moderatorIds,
     collaborators: {
       ref,
-      userIds: collaborators.map((c) => c.consultantProfile.userId),
+      userIds: collaborators.map((c) => c.expertProfile.userId),
     },
     name: plan.title,
     organizationId,
@@ -670,7 +670,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
         include: {
           consultationPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -684,7 +684,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
       if (!consultation) return null;
 
       const consultantId =
-        consultation.consultationPlan.consultantProfile?.user?.id;
+        consultation.consultationPlan.expertProfile?.user?.id;
       const consulteeId = consultation.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) return null;
 
@@ -707,7 +707,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
         include: {
           mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -720,8 +720,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
       });
       if (!subscription) return null;
 
-      const consultantId =
-        subscription.mentorshipPlan.consultantProfile?.user?.id;
+      const consultantId = subscription.mentorshipPlan.expertProfile?.user?.id;
       const consulteeId = subscription.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) return null;
 
@@ -789,13 +788,13 @@ export async function eventParticipantsAmong(
   const planSelect = {
     select: {
       organization: retentionOrgSelect,
-      consultantProfile: { select: { userId: true, deletedAt: true } },
+      expertProfile: { select: { userId: true, deletedAt: true } },
       collaborators: {
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { userId: { in: ids }, deletedAt: null },
+          expertProfile: { userId: { in: ids }, deletedAt: null },
         },
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
       },
     },
   };
@@ -852,12 +851,12 @@ export async function eventParticipantsAmong(
     return null;
   }
 
-  const host = plan?.consultantProfile;
+  const host = plan?.expertProfile;
   if (host && !host.deletedAt && ids.includes(host.userId)) {
     admitted.add(host.userId);
   }
   for (const c of plan?.collaborators ?? []) {
-    admitted.add(c.consultantProfile.userId);
+    admitted.add(c.expertProfile.userId);
   }
   if (
     appointment &&

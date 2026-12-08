@@ -291,7 +291,7 @@ export async function handleCheckout(
     const isSlotBasedCheckout = !!validatedData.startsAt;
     const planSalesProfileId =
       appointmentType === "SUBSCRIPTION"
-        ? planData.consultantProfile?.id
+        ? planData.expertProfile?.id
         : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
     const lockBudget = stageLockBudget(deadline, requestLockBudget());

@@ -317,7 +317,7 @@ function consultationSide() {
     requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
     consultationPlan: {
       title: "Plan",
-      consultantProfile: { user: { id: CONSULTANT, name: "Consultant" } },
+      expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
     },
   };
 }
@@ -378,7 +378,7 @@ function seed(
               requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
               mentorshipPlan: {
                 title: "Plan",
-                consultantProfile: {
+                expertProfile: {
                   user: { id: CONSULTANT, name: "Consultant" },
                 },
               },

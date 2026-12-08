@@ -13,6 +13,7 @@ import { CompanyLogo } from "@/components/ui/company-logo";
 import { InstitutionLogo } from "@/components/ui/institution-logo";
 import { WorkExperience, Education } from "@prisma/client";
 import type { ConsultantDetailData } from "../types";
+import { formatCalendarMonthYear } from "@/utils/calendar-day";
 
 type PublicCertification =
   ConsultantDetailData["user"]["certifications"][number];
@@ -24,11 +25,7 @@ interface ExperienceSectionProps {
 }
 
 function formatDate(date: Date | null | undefined): string {
-  if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", {
-    month: "short",
-    year: "numeric",
-  });
+  return date ? formatCalendarMonthYear(date) : "";
 }
 
 function formatDateRange(

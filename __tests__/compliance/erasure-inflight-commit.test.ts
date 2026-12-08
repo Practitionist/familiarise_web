@@ -42,7 +42,7 @@ jest.mock("@/lib/prisma", () => {
         videoIntroDurationSeconds: null,
       })),
       updateMany: jest.fn(async () => {
-        mockState.writes.push("consultantProfile");
+        mockState.writes.push("expertProfile");
         return { count: 1 };
       }),
     },

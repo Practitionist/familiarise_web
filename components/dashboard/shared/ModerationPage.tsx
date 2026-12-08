@@ -224,7 +224,7 @@ function reportTitle(report: ModerationReport): {
       return { primary: `Profile · ${report.targetUser.name ?? "Unknown"}` };
     case "REVIEW": {
       const consultantName =
-        report.review?.consultantProfile.user.name ?? "Unknown expert";
+        report.review?.expertProfile.user.name ?? "Unknown expert";
       const rating = report.review?.rating;
       const excerpt = report.review?.reviewDescription?.slice(0, 60) ?? "";
       return {
@@ -1420,7 +1420,7 @@ export function ModerationPage() {
                     </Label>
                     <p className="mt-1 text-muted-foreground">
                       {selectedReport.review.rating} out of 5 stars for{" "}
-                      {selectedReport.review.consultantProfile.user.name ??
+                      {selectedReport.review.expertProfile.user.name ??
                         "Unknown expert"}
                     </p>
                     {selectedReport.review.reviewDescription && (

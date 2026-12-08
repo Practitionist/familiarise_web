@@ -139,7 +139,7 @@ const ENGAGEMENT = {
 };
 const PLAN_ROW = {
   title: "Plan",
-  consultantProfile: { user: { id: "expert-user", name: "Dr Who" } },
+  expertProfile: { user: { id: "expert-user", name: "Dr Who" } },
 };
 
 jest.mock("@sentry/nextjs", () => ({

@@ -76,7 +76,7 @@ const reviewReportRow = () => ({
     id: "rev-1",
     rating: 1,
     reviewDescription: "Terrible, would not recommend at all.",
-    consultantProfile: { user: { name: "Consultant Kay" } },
+    expertProfile: { user: { name: "Consultant Kay" } },
   },
   actions: [
     {
@@ -108,7 +108,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
       id: true,
       rating: true,
       reviewDescription: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     });
@@ -126,7 +126,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
 
     expect(report.review).toMatchObject({
       rating: 1,
-      consultantProfile: { user: { name: "Consultant Kay" } },
+      expertProfile: { user: { name: "Consultant Kay" } },
     });
     expect(report.latestAction).toMatchObject({
       actionType: "REVIEW_REMOVED",

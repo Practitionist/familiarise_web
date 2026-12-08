@@ -460,7 +460,7 @@ const BaseEventPlanSchema = z.object({
 
   // Make consultant fields optional and nullable
   consultantProfileId: z.string().optional().nullable(),
-  consultantProfile: z.any().optional().nullable(),
+  expertProfile: z.any().optional().nullable(),
 
   ...planPositioningShape,
 });

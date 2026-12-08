@@ -9,15 +9,9 @@
  * pages a bounded window.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
@@ -106,7 +100,7 @@ const subscriptionPlan = {
   totalSessions: 24,
   pricePaise: 2400000,
   priceCurrency: "INR",
-  consultantProfile: consultant,
+  expertProfile: consultant,
 };
 
 function subscription(
@@ -152,7 +146,7 @@ function consultation(
       durationInHours: 1,
       pricePaise: 150000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     requestedBy: learner(`ce-${id}`),
     appointment,
@@ -178,7 +172,7 @@ function trial(
       trialDurationMinutes: 30,
       trialPricePaise: 50000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     appointment: null,
   };

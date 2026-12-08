@@ -99,7 +99,7 @@ const webinarContext = {
     status: "SCHEDULED",
     webinarPlan: {
       organizationId: null,
-      consultantProfile: { userId: "host-1" },
+      expertProfile: { userId: "host-1" },
       collaborators: [],
     },
   },

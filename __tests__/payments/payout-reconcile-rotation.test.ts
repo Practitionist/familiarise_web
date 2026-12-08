@@ -145,7 +145,7 @@ function rows(prefix: string, status: string, n: number): Row[] {
     retryCount: 0,
     amount: 1000,
     currency: "INR",
-    consultantProfile: { user: { name: "A" } },
+    expertProfile: { user: { name: "A" } },
   }));
 }
 

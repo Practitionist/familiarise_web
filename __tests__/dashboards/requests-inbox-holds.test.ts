@@ -6,15 +6,9 @@
 // listed under "Waiting on them" as "Checkout in progress" with no action, and
 // no requests-to-answer count includes it; a paid one is a real request.
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    mentorship: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { ANSWERABLE_CONSULTATION } from "@/lib/booking/request-cohort";
@@ -61,7 +55,7 @@ const inFlight = {
     durationInHours: 1,
     pricePaise: 150000,
     priceCurrency: "INR",
-    consultantProfile: person(CP, "Asha Rao"),
+    expertProfile: person(CP, "Asha Rao"),
   },
   requestedBy: person("ce-9", "Dev Patel"),
   appointment: {

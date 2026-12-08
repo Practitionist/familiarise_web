@@ -45,7 +45,7 @@ describe("buildWhere — personal and org scopes", () => {
       consultation: {
         consultationPlan: {
           organizationId: null,
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
         },
       },
     });
@@ -54,7 +54,7 @@ describe("buildWhere — personal and org scopes", () => {
         classPlan: {
           organizationId: null,
           collaborators: {
-            some: { consultantProfile: { userId: "u1" }, status: "ACCEPTED" },
+            some: { expertProfile: { userId: "u1" }, status: "ACCEPTED" },
           },
         },
       },
@@ -129,14 +129,14 @@ describe("buildWhere — personal and org scopes", () => {
       webinar: {
         webinarPlan: {
           organizationId: "org1",
-          consultantProfile: { userId: "u1" },
+          expertProfile: { userId: "u1" },
         },
       },
     });
     // A trial appears only on its delivery side, split on the plan's host org.
     expect(w.OR).toContainEqual({
       trial: {
-        consultantProfile: { userId: "u1" },
+        expertProfile: { userId: "u1" },
         mentorshipPlan: { organizationId: "org1" },
       },
     });

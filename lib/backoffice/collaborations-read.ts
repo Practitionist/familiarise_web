@@ -24,7 +24,7 @@ const SELECT = {
   consultantProfileId: true,
   webinarPlan: { select: PLAN },
   classPlan: { select: PLAN },
-  consultantProfile: { select: { user: { select: PERSON } } },
+  expertProfile: { select: { user: { select: PERSON } } },
   endedBy: { select: PERSON },
 } satisfies Prisma.CollaboratorSelect;
 
@@ -69,7 +69,7 @@ export async function readCollaborations(
       planId: row.webinarPlanId ?? row.classPlanId ?? "",
       planTitle: plan?.title ?? "",
       organizationName: plan?.organization?.name ?? null,
-      expert: row.consultantProfile.user,
+      expert: row.expertProfile.user,
       consultantProfileId: row.consultantProfileId,
       roleLabel: ROLE_INFO[row.role].label,
       sharePercent: bpsToPercent(row.revenueShareBps),

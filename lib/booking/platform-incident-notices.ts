@@ -32,7 +32,7 @@ const PLATFORM_INCIDENT_REPORT = "platform-incident-report";
 const TITLE = { select: { title: true } } as const;
 
 const EXPERT_NAME = {
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } as const;
 
 const DIGEST_SELECT = {
@@ -88,8 +88,8 @@ function digestItem(row: DigestRow): IncidentDigestItem {
     kind: row.kind,
     appointmentId: row.occurrence.appointmentId,
     expertName:
-      (appt.consultation?.consultationPlan ?? appt.trial)?.consultantProfile
-        .user.name ?? null,
+      (appt.consultation?.consultationPlan ?? appt.trial)?.expertProfile.user
+        .name ?? null,
     rebookedStartsAt: row.rebookedOccurrence?.startsAt ?? null,
     // Offered only while the remedy is still open, as the rebook door requires.
     rebookable:

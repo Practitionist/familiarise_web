@@ -235,17 +235,17 @@ export function WebinarDetails({
                     <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
                       <Image
                         src={
-                          plan.consultantProfile?.user?.image ??
+                          plan.expertProfile?.user?.image ??
                           "/placeholder-user.jpg"
                         }
-                        alt={plan.consultantProfile?.user?.name ?? "Instructor"}
+                        alt={plan.expertProfile?.user?.name ?? "Instructor"}
                         fill
                         className="object-cover"
                       />
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-semibold text-foreground">
-                        {plan.consultantProfile?.user?.name}
+                        {plan.expertProfile?.user?.name}
                       </h3>
                       <p className="text-sm text-muted-foreground">
                         Expert Host
@@ -256,9 +256,9 @@ export function WebinarDetails({
                     An experienced professional dedicated to sharing knowledge
                     and expertise.
                   </p>
-                  {hasPublicExpertPage(plan.consultantProfile) && (
+                  {hasPublicExpertPage(plan.expertProfile) && (
                     <Link
-                      href={`/explore/experts/${plan.consultantProfile?.id}`}
+                      href={`/explore/experts/${plan.expertProfile?.id}`}
                       className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
                     >
                       View Full Profile

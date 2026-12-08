@@ -24,17 +24,13 @@ const tx = {
   expertFeeWaiver: { findFirst: jest.fn() },
   membership: { findFirst: jest.fn() },
 };
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
-}));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/payments/checkout/occupancy-validate", () => ({
-  validateSlotAvailability: jest.fn(async () => undefined),
-}));
+jest.mock("../../lib/prisma", () =>
+  jest
+    .requireActual("../fixtures/checkout-open-order-edges")
+    .prismaOnTx(() => tx),
+);
 
+import "../fixtures/checkout-open-order-edges";
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import {
   findReusablePendingOrderPayment,
@@ -83,7 +79,7 @@ beforeEach(() => {
     visibility: "PUBLIC",
     organizationId: null,
     status: "PUBLISHED",
-    consultantProfile: {
+    expertProfile: {
       id: "cp-1",
       userId: "u-host",
       deletedAt: null,

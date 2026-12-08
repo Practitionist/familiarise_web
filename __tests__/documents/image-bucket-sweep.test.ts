@@ -89,7 +89,7 @@ const users: Array<{
 }> = [];
 const orgProfiles: Array<{ logo: string | null; bannerImage: string | null }> =
   [];
-const consultantProfiles: Array<{
+const expertProfiles: Array<{
   coverImagePath: string | null;
   videoIntroPath: string | null;
 }> = [];
@@ -153,7 +153,7 @@ jest.mock("../../lib/prisma", () => {
                 ["coverImagePath", "videoIntroPath"],
                 args,
               )
-            : consultantProfiles,
+            : expertProfiles,
         ),
       },
       certification: none,
@@ -177,7 +177,7 @@ beforeEach(() => {
   for (const key of Object.keys(listingErrors)) delete listingErrors[key];
   users.length = 0;
   orgProfiles.length = 0;
-  consultantProfiles.length = 0;
+  expertProfiles.length = 0;
   mockErasedUsers.clear();
   mockErasedProfiles.clear();
   mockOwnerRead.error = null;
@@ -366,7 +366,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
       [intro, minutesAgo(5)],
       [cover, minutesAgo(5)],
     ];
-    consultantProfiles.push(
+    expertProfiles.push(
       {
         coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
         videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
@@ -796,7 +796,7 @@ describe("reconcileDocumentStorage over profile-media", () => {
       ["intro/cp1/replaced.mp4", OLD],
       ["intro/cp3/uncommitted.mp4", YOUNG],
     ];
-    consultantProfiles.push(
+    expertProfiles.push(
       {
         coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
         videoIntroPath: url("profile-media", "intro/cp1/cur.mp4"),
@@ -845,7 +845,7 @@ describe("reconcileDocumentStorage over profile-media", () => {
       ["intro/cp1/old1.mp4", OLD],
       ["intro/cp1/old2.mp4", OLD],
     ];
-    consultantProfiles.push({
+    expertProfiles.push({
       coverImagePath: url("profile-media", "covers/cp1/cur.jpg"),
       videoIntroPath: null,
     });

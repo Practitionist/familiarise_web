@@ -82,7 +82,7 @@ beforeEach(() => {
     ok: true,
     url: "https://proj.supabase.co/storage/v1/object/public/x.png",
   });
-  planOwner.mockResolvedValue({ consultantProfile: { userId: "u1" } });
+  planOwner.mockResolvedValue({ expertProfile: { userId: "u1" } });
   mockRequireOrgAccess.mockResolvedValue({
     org: { status: "ACTIVE" },
     member: { id: "mem_1" },
@@ -172,7 +172,7 @@ describe("authorisers", () => {
     upload,
     (s: object) => post(commit, { ...s, path: `x/${KEY}.png` }),
   ])("refuses a plan cover for another expert's plan", async (call) => {
-    planOwner.mockResolvedValue({ consultantProfile: { userId: "u2" } });
+    planOwner.mockResolvedValue({ expertProfile: { userId: "u2" } });
     const res = await call({
       target: "PLAN_COVER",
       planType: "digital-products",

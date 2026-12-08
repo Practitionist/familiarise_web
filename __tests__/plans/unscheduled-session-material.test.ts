@@ -48,7 +48,7 @@ const material = () => ({
   webinarPlan: null,
   classPlan: {
     organizationId: null,
-    consultantProfile: { userId: "host" },
+    expertProfile: { userId: "host" },
     totalSessions: mockTotalSessions,
   },
 });

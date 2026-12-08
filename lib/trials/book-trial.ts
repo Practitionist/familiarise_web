@@ -74,7 +74,7 @@ export const TRIAL_CREATED_INCLUDE = {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  consultantProfile: {
+  expertProfile: {
     select: {
       ...consultantPublicScalars,
       user: { select: { id: true, name: true, email: true, image: true } },

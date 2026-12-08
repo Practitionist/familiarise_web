@@ -262,7 +262,7 @@ export async function GET(req: NextRequest) {
       const records = await prisma.tDSRecord.findMany({
         where: { financialYear: fy, reportedInForm26Q: false },
         include: {
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               taxInfo: true,
@@ -288,7 +288,7 @@ export async function GET(req: NextRequest) {
         consultantProfileId: r.consultantProfileId,
         organizationId: r.organizationId,
         deducteeName:
-          r.consultantProfile?.user?.name ??
+          r.expertProfile?.user?.name ??
           r.organization?.taxInfo?.legalName ??
           r.organization?.name ??
           null,
@@ -298,8 +298,8 @@ export async function GET(req: NextRequest) {
         tdsRatePercent: r.tdsRateBps / 100,
         cumulativeAmountCredited: r.cumulativeAmountCredited,
         isReversal: r.isReversal,
-        consultantPAN: r.consultantProfile?.taxInfo?.panEncrypted
-          ? decryptPAN(Buffer.from(r.consultantProfile.taxInfo.panEncrypted))
+        consultantPAN: r.expertProfile?.taxInfo?.panEncrypted
+          ? decryptPAN(Buffer.from(r.expertProfile.taxInfo.panEncrypted))
           : null,
         organizationPAN: r.organization?.taxInfo?.panEncrypted
           ? decryptPAN(Buffer.from(r.organization.taxInfo.panEncrypted))
@@ -409,7 +409,7 @@ export const POST = withOpsAction(
 
       let effectiveFilingDate: Date | null = null;
       if (filingDate) {
-        // The day the return was filed in India: 00:00 IST, today or earlier.
+        // The calendar day the return was filed, today or earlier in India.
         const parsedDate = istFilingDate(filingDate, new Date());
         if (!parsedDate) {
           throw new OpsRefusal(

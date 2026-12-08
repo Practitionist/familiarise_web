@@ -322,7 +322,7 @@ const deadRow = (id: string, storageKey: string, status: string) => ({
     id: "p",
     title: "Interview guide",
     organizationId: null,
-    consultantProfile: { userId: "expert_1" },
+    expertProfile: { userId: "expert_1" },
   },
   multipartUpload: null,
 });

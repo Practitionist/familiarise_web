@@ -53,7 +53,7 @@ const hosted = {
       id: "plan-1",
       title: "Spanish B1",
       consultantProfileId: "profile-1",
-      consultantProfile: { user: { id: "host", name: "Priya" } },
+      expertProfile: { user: { id: "host", name: "Priya" } },
     },
   },
 } as unknown as HostedClass;

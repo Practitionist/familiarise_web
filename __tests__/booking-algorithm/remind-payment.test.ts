@@ -76,7 +76,7 @@ const awaiting = (over: Record<string, unknown> = {}) => ({
   },
   consultationPlan: {
     consultantProfileId: "cp-1",
-    consultantProfile: { user: { name: "Ethan" } },
+    expertProfile: { user: { name: "Ethan" } },
   },
   appointment: {
     id: "a-1",

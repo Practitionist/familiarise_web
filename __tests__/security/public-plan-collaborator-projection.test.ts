@@ -84,7 +84,7 @@ import { GET as listClassPlans } from "@/app/api/plans/classes/route";
  */
 const ALLOWLISTED = {
   usesInclude: false,
-  fields: ["consultantProfile", "id", "role"],
+  fields: ["expertProfile", "id", "role"],
 };
 
 type CollaboratorRelation = {

@@ -181,7 +181,7 @@ export async function coalesceAndResolve<
     },
     orderBy: [{ localStartMinutes: "asc" }, { id: "asc" }],
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { name: true, email: true } } },
       },
     },
@@ -295,7 +295,7 @@ export async function coalesceAndResolveCustom<
     },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { name: true, email: true } } },
       },
     },

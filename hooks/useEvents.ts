@@ -41,7 +41,7 @@ export type TTrialWithPlan = {
     title: string;
     trialDurationMinutes: number;
     trialPricePaise: number;
-    consultantProfile: {
+    expertProfile: {
       id: string;
       user: {
         id: string;
@@ -120,9 +120,9 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 
           if (
             userDetails.role === "CONSULTANT" &&
-            userDetails.consultantProfile?.id
+            userDetails.expertProfile?.id
           ) {
-            queryParam = `consultantProfileId=${userDetails.consultantProfile.id}`;
+            queryParam = `consultantProfileId=${userDetails.expertProfile.id}`;
           } else if (
             userDetails.role === "LEARNER" &&
             userDetails.learnerProfile?.id

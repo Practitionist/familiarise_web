@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
             },
             orderBy: [{ startDay: "asc" }, { startTimeUtc: "asc" }],
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   id: true,
                   user: {
@@ -160,11 +160,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership check (also fetch user timezone for offset computation)
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: { userId: true, user: { select: { timezone: true } } },
     });
-    if (!consultantProfile || consultantProfile.userId !== session.user.id) {
+    if (!expertProfile || expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         { error: "Forbidden: you do not own this consultant profile" },
         { status: 403 },
@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
     // #1326 — the consultant's profile timezone decides the offset, and a
     // caller who sends one of their own may only agree with it. Resolved once,
     // before the transaction, so a contradiction costs no write.
-    const profileTimezone = consultantProfile.user?.timezone ?? null;
+    const profileTimezone = expertProfile.user?.timezone ?? null;
     let utcOffsetMinutes: number;
     try {
       utcOffsetMinutes = resolveWeeklyUtcOffsetMinutes({

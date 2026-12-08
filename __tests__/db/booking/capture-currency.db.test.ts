@@ -379,6 +379,13 @@ describe("a capture parked by the code before the ParkedCapture table, which lef
       currency: "USD",
       status: "OPEN",
     });
+    // The row materialised here takes its id from uuidv7(): the version digit is 7.
+    expect(
+      await prisma.parkedCapture.findUniqueOrThrow({
+        where: { gatewayPaymentId: seat.paymentId },
+        select: { id: true },
+      }),
+    ).toEqual({ id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) });
     expect(
       await prisma.systemEvent.count({
         where: { correlationId: `unapplied-capture:${seat.paymentId}` },

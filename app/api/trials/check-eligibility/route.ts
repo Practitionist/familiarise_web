@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
           visibility: true,
           organizationId: true,
           archivedAt: true,
-          consultantProfile: { select: publicProfileFacts },
+          expertProfile: { select: publicProfileFacts },
         },
       });
 
@@ -108,7 +108,7 @@ export async function GET(request: NextRequest) {
         consultantProfileId,
         trialEnabled: true,
         ...oneOnOnePlanDiscoverableWhere(),
-        ...(isOwner ? {} : { consultantProfile: publicExpertProfileWhere }),
+        ...(isOwner ? {} : { expertProfile: publicExpertProfileWhere }),
       },
       select: {
         id: true,

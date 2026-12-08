@@ -58,6 +58,7 @@ import { PURPOSE_CODES } from "../../lib/compliance/purpose-codes";
 import { gatewayCashAccount } from "../../lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 import type { UserWithProfiles } from "./1a-create-users";
+import { calendarDay } from "./utils";
 import { DEFAULT_SEED_PASSWORD, assertSeedPasswordSafeForEnv } from "./config";
 
 // The tour owner is ORG_WORKSPACE (not an operator): it shares the seed default.
@@ -169,7 +170,7 @@ export async function createOrganizations(
     .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
   const consultants = users
-    .filter((u) => u.consultantProfile)
+    .filter((u) => u.expertProfile)
     .slice(0, Math.min(users.length, 12)); // 12 = 5 LearnPro + 5 IIT + 1 solo + 1 IIT owner
 
   // -------------------------------------------------------- CONSENT ARTIFACTS
@@ -272,8 +273,8 @@ async function seedWipro(
     data: {
       organizationId: org.id,
       poNumber: "WIP-PO-2026-0042",
-      poDate: faker.date.recent({ days: 30 }),
-      validUntil: faker.date.future({ years: 1 }),
+      poDate: calendarDay(faker.date.recent({ days: 30 })),
+      validUntil: calendarDay(faker.date.future({ years: 1 })),
       totalAmountPaise: 50_00_000 * 100, // ₹50L
       remainingAmountPaise: 50_00_000 * 100,
       currency: Currency.INR,
@@ -489,16 +490,16 @@ async function seedLearnPro(
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Management",
-      consultantProfileId: owner.consultantProfile?.id ?? null,
+      consultantProfileId: owner.expertProfile?.id ?? null,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
 
   for (let idx = 0; idx < agencyConsultants.length; idx++) {
     const user = agencyConsultants[idx];
-    if (!user.consultantProfile) continue;
+    if (!user.expertProfile) continue;
     await prisma.expertProfile.update({
-      where: { id: user.consultantProfile.id },
+      where: { id: user.expertProfile.id },
       data: {
         residencyStatus: ResidencyStatus.RESIDENT,
         tdsSection: "194J",
@@ -515,7 +516,7 @@ async function seedLearnPro(
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: user.consultantProfile.id,
+        consultantProfileId: user.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         rateCardOverrideId: idx === 0 ? rateCard.id : null,
       },
@@ -676,7 +677,7 @@ async function seedIit(params: {
   });
 
   // OWNER membership (dean / org admin; payoutRecipient=ORGANIZATION for internal salaried)
-  if (params.owner.consultantProfile) {
+  if (params.owner.expertProfile) {
     await prisma.membership.create({
       data: {
         userId: params.owner.id,
@@ -684,7 +685,7 @@ async function seedIit(params: {
         role: OrgRole.OWNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: "Academic-Leadership",
-        consultantProfileId: params.owner.consultantProfile.id,
+        consultantProfileId: params.owner.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
       },
     });
@@ -692,14 +693,14 @@ async function seedIit(params: {
 
   // Internal professors (payoutRecipient=ORGANIZATION → salaried)
   for (const prof of params.internalProfessors) {
-    if (!prof.consultantProfile) continue;
+    if (!prof.expertProfile) continue;
     await prisma.membership.create({
       data: {
         userId: prof.id,
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: prof.consultantProfile.id,
+        consultantProfileId: prof.expertProfile.id,
         payoutRecipient: PayoutRecipient.ORGANIZATION,
         departmentLabel: "Academic-Faculty",
       },
@@ -708,14 +709,14 @@ async function seedIit(params: {
 
   // External consultants (payoutRecipient=SELF)
   for (const ext of params.externalConsultants) {
-    if (!ext.consultantProfile) continue;
+    if (!ext.expertProfile) continue;
     await prisma.membership.create({
       data: {
         userId: ext.id,
         organizationId: org.id,
         role: OrgRole.EXPERT,
         status: MemberStatus.ACTIVE,
-        consultantProfileId: ext.consultantProfile.id,
+        consultantProfileId: ext.expertProfile.id,
         payoutRecipient: PayoutRecipient.SELF,
         departmentLabel: "External-Panel",
       },
@@ -771,7 +772,7 @@ async function seedIit(params: {
 // ---------------------------------------------------------------------------
 
 async function seedSoloConsultant(user: UserWithProfiles) {
-  if (!user.consultantProfile) return;
+  if (!user.expertProfile) return;
 
   const org = await createRootOrg({
     name: `${user.name}'s Coaching`,
@@ -788,7 +789,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
       organizationId: org.id,
       role: OrgRole.OWNER,
       status: MemberStatus.ACTIVE,
-      consultantProfileId: user.consultantProfile.id,
+      consultantProfileId: user.expertProfile.id,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });

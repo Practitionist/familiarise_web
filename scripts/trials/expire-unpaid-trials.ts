@@ -84,7 +84,7 @@ const EXPIRY_SELECT = {
   mentorshipPlan: {
     select: {
       title: true,
-      consultantProfile: { select: { user: { select: { name: true } } } },
+      expertProfile: { select: { user: { select: { name: true } } } },
     },
   },
   appointment: {
@@ -106,7 +106,7 @@ type LapsedTrial = {
   learnerProfile: { user: { id: string; name: string | null } };
   mentorshipPlan: {
     title: string;
-    consultantProfile: { user: { name: string | null } };
+    expertProfile: { user: { name: string | null } };
   };
   appointment: {
     organizationId?: string | null;
@@ -195,7 +195,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   try {
     const dashboardUrl = goHref("client", "appointments");
     const consultantName =
-      trial.mentorshipPlan.consultantProfile.user.name || "Consultant";
+      trial.mentorshipPlan.expertProfile.user.name || "Consultant";
     const consulteeName = trial.learnerProfile.user.name || "User";
     const startsAt = trial.appointment?.occurrences[0]?.startsAt;
     const organizationId = trial.appointment?.organizationId ?? undefined;

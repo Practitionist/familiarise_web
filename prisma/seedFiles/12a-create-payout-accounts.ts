@@ -109,14 +109,14 @@ export async function createPayoutAccounts(): Promise<void> {
   // Get all consultants with their profiles
   const consultants = await prisma.user.findMany({
     where: {
-      consultantProfile: {
+      expertProfile: {
         isNot: null,
       },
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: {
+      expertProfile: {
         select: {
           id: true,
         },
@@ -135,9 +135,9 @@ export async function createPayoutAccounts(): Promise<void> {
   const payoutAccountsToCreate: PayoutAccountData[] = [];
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
-    const consultantProfileId = consultant.consultantProfile.id;
+    const consultantProfileId = consultant.expertProfile.id;
     const consultantName = consultant.name || "Account Holder";
 
     // Determine number of accounts for this consultant (1-3)

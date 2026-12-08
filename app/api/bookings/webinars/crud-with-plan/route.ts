@@ -101,7 +101,7 @@ import { purgePlanSurfaces } from "@/lib/data/public-cache";
 // Schema for POST request body based on WebinarPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
-  consultantProfile: true,
+  expertProfile: true,
   topics: true,
   scheduledAt: true,
 }).extend({
@@ -214,14 +214,14 @@ export async function POST(request: NextRequest) {
     } = validatedData;
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.expertProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         {
           error:
@@ -343,14 +343,14 @@ export async function POST(request: NextRequest) {
                   waitlistMax,
                   recordingEnabled,
                   shareRecordingsWithAllAttendees,
-                  consultantProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: consultantProfileId } },
                   topics:
                     topicIds.length > 0
                       ? { connect: topicIds.map((id: string) => ({ id })) }
                       : undefined,
                 },
                 include: {
-                  consultantProfile: PROFILE_OWNER_SELECT,
+                  expertProfile: PROFILE_OWNER_SELECT,
                   topics: true,
                   faqs: { orderBy: { order: "asc" } },
                 },
@@ -418,7 +418,7 @@ export async function POST(request: NextRequest) {
                 include: {
                   webinarPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                       topics: true,
                     },
                   },
@@ -618,7 +618,7 @@ export async function PATCH(request: NextRequest) {
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         webinars: {
           include: {
@@ -642,8 +642,8 @@ export async function PATCH(request: NextRequest) {
 
     // Verify ownership - user must own this webinar plan
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this webinar" },
@@ -654,7 +654,7 @@ export async function PATCH(request: NextRequest) {
     const orgRefusal = await orgPlanEditRefusal(
       prisma,
       existingPlan,
-      existingPlan.consultantProfile.id,
+      existingPlan.expertProfile.id,
     );
     if (orgRefusal) return NextResponse.json(orgRefusal, { status: 403 });
 
@@ -904,7 +904,7 @@ export async function PATCH(request: NextRequest) {
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
                   if (consultantProfileId !== undefined)
-                    updateData.consultantProfile = {
+                    updateData.expertProfile = {
                       connect: { id: consultantProfileId },
                     };
 
@@ -933,7 +933,7 @@ export async function PATCH(request: NextRequest) {
                       where: { id },
                       data: updateData,
                       include: {
-                        consultantProfile: PROFILE_OWNER_SELECT,
+                        expertProfile: PROFILE_OWNER_SELECT,
                         topics: true,
                         webinars: {
                           // Ensure webinars relation is included
@@ -1000,7 +1000,7 @@ export async function PATCH(request: NextRequest) {
                           })
                         : null;
                       const consultantUserId =
-                        existingPlan.consultantProfile?.userId;
+                        existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         appointmentWithSlots,
                         consultantUserId ? [consultantUserId] : [],
@@ -1037,7 +1037,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           webinarPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                             },
                           },
@@ -1055,7 +1055,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           webinarPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                             },
                           },
@@ -1075,15 +1075,13 @@ export async function PATCH(request: NextRequest) {
                       consultantProfileId ?? existingPlan.consultantProfileId;
                     let ownerUserId: string | undefined;
                     if (
-                      updatedWebinarPlan.consultantProfile?.id ===
-                      ownerProfileId
+                      updatedWebinarPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId =
-                        updatedWebinarPlan.consultantProfile?.userId;
+                      ownerUserId = updatedWebinarPlan.expertProfile?.userId;
                     } else if (
-                      existingPlan.consultantProfile?.id === ownerProfileId
+                      existingPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId = existingPlan.consultantProfile?.userId;
+                      ownerUserId = existingPlan.expertProfile?.userId;
                     }
                     const ownerChanged = Boolean(
                       consultantProfileId &&
@@ -1303,7 +1301,7 @@ export async function PATCH(request: NextRequest) {
                       include: {
                         webinarPlan: {
                           include: {
-                            consultantProfile: PROFILE_OWNER_SELECT,
+                            expertProfile: PROFILE_OWNER_SELECT,
                             topics: true,
                           },
                         },

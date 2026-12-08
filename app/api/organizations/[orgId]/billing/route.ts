@@ -38,6 +38,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { istDateKey, istMonthStart } from "@/lib/compliance/ist-period";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -62,9 +63,8 @@ export async function GET(
     select: { id: true, fundingSource: true, creditLimitPaise: true },
   });
 
-  const startOfMonth = new Date();
-  startOfMonth.setUTCDate(1);
-  startOfMonth.setUTCHours(0, 0, 0, 0);
+  // Month-to-date is the IST calendar month.
+  const startOfMonth = istMonthStart(istDateKey().slice(0, 7));
 
   const monthOrgSpend = {
     ...orgFundedPaymentWhere(orgId),

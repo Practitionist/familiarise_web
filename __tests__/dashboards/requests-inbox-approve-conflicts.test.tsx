@@ -5,34 +5,11 @@
  * moved on (allocated elsewhere, no longer pending) closes and refreshes.
  */
 
-// The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .clawbackNoticesModule(),
-);
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
-);
-jest.mock("next/navigation", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .inboxNavigationModule(),
-);
+import "../fixtures/requests-inbox-render-world";
+
 jest.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: { validateSlots: jest.fn(), allocateSlots: jest.fn() },
 }));
-jest.mock("../../lib/auth-client", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").signedOutAuthModule(),
-);
-jest.mock("../../lib/time/use-viewer-zone", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .kolkataViewerZoneModule(),
-);
-jest.mock("../../components/ui/use-toast", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").toastModule(),
-);
 
 import {
   act,

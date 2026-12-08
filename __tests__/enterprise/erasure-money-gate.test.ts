@@ -48,7 +48,7 @@ jest.mock("../../lib/novu/subscriber", () => ({
 
 const counts = {
   consultantPayout: 0,
-  consultantEarnings: 0,
+  expertEarnings: 0,
   dispute: 0,
   organizationInvoice: 0,
 };
@@ -102,7 +102,7 @@ jest.mock("../../lib/prisma", () => ({
     payoutAccount: { findMany: jest.fn(async () => []) },
     expertPayout: { count: jest.fn(async () => counts.consultantPayout) },
     expertEarnings: {
-      count: jest.fn(async () => counts.consultantEarnings),
+      count: jest.fn(async () => counts.expertEarnings),
     },
     dispute: { count: jest.fn(async () => counts.dispute) },
     organizationInvoice: {
@@ -146,14 +146,14 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockDeleteSubscriber.mockResolvedValue(true);
   counts.consultantPayout = 0;
-  counts.consultantEarnings = 0;
+  counts.expertEarnings = 0;
   counts.dispute = 0;
   counts.organizationInvoice = 0;
 });
 
 describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
   it("refuses a user with a BATCHED earning with the typed code and never scrubs", async () => {
-    counts.consultantEarnings = 1;
+    counts.expertEarnings = 1;
 
     const res = await post();
     const body = await res.json();

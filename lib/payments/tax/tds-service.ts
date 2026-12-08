@@ -623,24 +623,3 @@ export async function getConsultantTDSBreakdown(financialYear: string) {
     },
   }));
 }
-
-/**
- * Mark TDS records as filed in Form 26Q.
- */
-export async function markTDSAsFiled(params: {
-  financialYear: string;
-  quarter: number;
-  filingDate: Date;
-}) {
-  return prisma.tDSRecord.updateMany({
-    where: {
-      financialYear: params.financialYear,
-      quarter: params.quarter,
-      reportedInForm26Q: false,
-    },
-    data: {
-      reportedInForm26Q: true,
-      form26QFilingDate: params.filingDate,
-    },
-  });
-}

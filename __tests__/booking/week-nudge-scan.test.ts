@@ -72,7 +72,7 @@ const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
     totalSessions: 72,
     sessionsPerWeek: 3,
     durationInMonths: 6,
-    consultantProfile: {
+    expertProfile: {
       id: "cp-1",
       user: { id: "user-1", timezone: "Europe/London" },
     },

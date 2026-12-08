@@ -33,7 +33,7 @@ export async function canViewPlanDetail(
     /** #1527 Q4 — select it on 1:1 and subscription plans so drafts 404. */
     status?: OfferingPlanStatus | null;
     /** Select `publicProfileFacts` so an unverified expert's plan 404s. */
-    consultantProfile: {
+    expertProfile: {
       verificationStatus: ConsultantVerificationStatus;
       deletedAt: Date | null;
     } | null;

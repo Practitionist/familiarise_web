@@ -148,7 +148,7 @@ function productSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
+        expertProfile:
           "consultantProfileId" in owner
             ? { id: owner.consultantProfileId }
             : null,

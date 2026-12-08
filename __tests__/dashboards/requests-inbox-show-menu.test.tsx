@@ -3,31 +3,7 @@
  * writes `?chip=`, All clears it, and hovering an option prefetches its list.
  */
 
-jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .clawbackNoticesModule(),
-);
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
-);
-jest.mock("next/navigation", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .inboxNavigationModule(),
-);
-jest.mock("../../lib/auth-client", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").signedOutAuthModule(),
-);
-jest.mock("../../lib/time/use-viewer-zone", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .kolkataViewerZoneModule(),
-);
-jest.mock("../../components/ui/use-toast", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").toastModule(),
-);
-
+import "../fixtures/requests-inbox-render-world";
 import { act, fireEvent, screen } from "@testing-library/react";
 
 import type { RequestsInboxPayload } from "@/lib/dashboard/requests-inbox-state";

@@ -1,4 +1,8 @@
-import { readJsonBody } from "@/lib/api/parse";
+import {
+  openOneOnOnePlanCreate,
+  oneOnOnePlanListResponse,
+  readOneOnOnePlanList,
+} from "@/lib/api/plans/one-on-one-plan-request";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
@@ -13,53 +17,25 @@ import {
 } from "@/lib/api/plans/content";
 import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
 import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
-import {
-  oneOnOnePlanListCacheHeaders,
-  oneOnOnePlanListWhere,
-} from "@/lib/api/plans/visibility";
+
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
 import {
   assertSubscriptionPlanFloor,
   planEditRefusal,
 } from "@/lib/api/plans/plan-edit-guard";
 
-import { getSession } from "@/lib/auth-server";
 import * as Sentry from "@sentry/nextjs";
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const consultantId = searchParams.get("consultantId");
-    // Bounded: see consultations GET — no caller asks for more than 10.
-    const page = Math.max(
-      1,
-      Number.parseInt(searchParams.get("page") || "1") || 1,
-    );
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.parseInt(searchParams.get("limit") || "10") || 10),
-    );
-    const skip = (page - 1) * limit;
-
-    // #726 — public marketplace must not surface ORG_ONLY plans; #1527 Q4 —
-    // nor drafts, except to the owner's planner (the only consultantId caller).
-    // A failed session read degrades to the public list, never a 500.
-    const viewer = consultantId
-      ? await getSession().catch((error: unknown) => {
-          Sentry.captureException(error, { tags: { subsystem: "plans" } });
-          return null;
-        })
-      : null;
-    const where = oneOnOnePlanListWhere(
-      consultantId,
-      viewer?.user?.consultantProfileId,
-    );
+    const list = await readOneOnOnePlanList(new URL(request.url).searchParams);
+    const { where, skip, limit } = list;
 
     const [subscriptionPlans, total] = await Promise.all([
       prisma.mentorshipPlan.findMany({
         relationLoadStrategy: "join",
         where,
         include: {
-          consultantProfile: { select: planConsultantSelect },
+          expertProfile: { select: planConsultantSelect },
           topics: true,
           mentorshipContents: {
             orderBy: { order: "asc" },
@@ -77,22 +53,7 @@ export async function GET(request: NextRequest) {
     // Transform topics from objects to strings
     const transformedPlans = subscriptionPlans.map(transformTopicsToStrings);
 
-    return NextResponse.json(
-      {
-        data: transformedPlans,
-        meta: {
-          total,
-          page,
-          limit,
-          totalPages: Math.ceil(total / limit),
-        },
-      },
-      {
-        status: 200,
-        // Public marketplace list — CDN-cached like the sibling plan lists.
-        headers: oneOnOnePlanListCacheHeaders(consultantId),
-      },
-    );
+    return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
     console.error("Error fetching subscription plans:", error);
     Sentry.captureException(
@@ -108,44 +69,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const read = await readJsonBody(request);
-    if (read.error) return read.error;
-    const body = read.body;
-    const { consultantProfileId, ...planData } = body;
-
-    if (!consultantProfileId) {
-      return NextResponse.json(
-        { error: "Consultant profile ID is required" },
-        { status: 400 },
-      );
-    }
-
-    // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.expertProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create plans for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openOneOnOnePlanCreate(request);
+    if (!opened.ok) return opened.response;
+    const { consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = SubscriptionPlanBodySchema.safeParse(planData);
@@ -214,7 +140,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle subscription contents (roadmap)
-    const subscriptionContents = body.mentorshipContents as
+    const subscriptionContents = planData.mentorshipContents as
       | Array<{
           title: string;
           description: string;
@@ -255,7 +181,7 @@ export async function POST(request: NextRequest) {
         trialEnabled,
         trialDurationMinutes,
         trialPricePaise,
-        consultantProfile: { connect: { id: consultantProfileId } },
+        expertProfile: { connect: { id: consultantProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
@@ -271,7 +197,7 @@ export async function POST(request: NextRequest) {
             : undefined,
       },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
         mentorshipContents: {

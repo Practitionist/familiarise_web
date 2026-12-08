@@ -137,7 +137,7 @@ export function listBackupInterest(userId: string) {
       planKind: true,
       planId: true,
       status: true,
-      consultantProfile: { select: { user: { select: { name: true } } } },
+      expertProfile: { select: { user: { select: { name: true } } } },
     },
   });
 }
@@ -193,7 +193,7 @@ export async function stageBackupInterestNotices(
       planId: true,
       windowStart: true,
       windowEnd: true,
-      consultantProfile: { select: { user: { select: { name: true } } } },
+      expertProfile: { select: { user: { select: { name: true } } } },
     },
   });
   const bells: StagedTrigger[] = [];
@@ -204,7 +204,7 @@ export async function stageBackupInterestNotices(
       data: { status: BackupInterestStatus.NOTIFIED, notifiedAt: now },
     });
     if (claimed.count === 0) continue;
-    const consultantName = row.consultantProfile.user.name ?? "your consultant";
+    const consultantName = row.expertProfile.user.name ?? "your consultant";
     const href = backupBookHref({
       ...row,
       windowStart: row.windowStart.toISOString(),
