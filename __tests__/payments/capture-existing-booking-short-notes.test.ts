@@ -38,7 +38,7 @@ const tx = {
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   consultantProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
-  subscription: { findUnique: jest.fn() },
+  mentorship: { findUnique: jest.fn() },
   trial: { findUnique: jest.fn() },
 };
 
@@ -385,7 +385,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.consultation.findUnique.mockResolvedValue({
     id: "cons-1",
     status: "PENDING",

@@ -191,7 +191,7 @@ export async function loadOrgStreamSurfaces(
     },
   });
 
-  const subscriptions = await prisma.subscription.findMany({
+  const subscriptions = await prisma.mentorship.findMany({
     where: {
       status: dmEligibleStatusFilter(),
       ...(userId

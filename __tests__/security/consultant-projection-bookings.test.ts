@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
     consultation: {
       findUniqueOrThrow: (...a: unknown[]) => mockConsultationFind(...a),
     },
-    subscription: {
+    mentorship: {
       findUniqueOrThrow: (...a: unknown[]) => mockSubscriptionFind(...a),
     },
     webinar: {

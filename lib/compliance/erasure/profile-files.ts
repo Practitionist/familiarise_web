@@ -60,7 +60,7 @@ const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
 async function departingPlanIds(
   db: Pick<
     PrismaLike,
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan"
+    "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan"
   >,
   userId: string,
 ): Promise<Record<PlanType, string[]>> {
@@ -76,7 +76,7 @@ async function departingPlanIds(
       where: { ...personal, ...NO_LEARNER_ENTITLED.consultation },
       select,
     }),
-    db.subscriptionPlan.findMany({
+    db.mentorshipPlan.findMany({
       where: { ...personal, ...NO_LEARNER_ENTITLED.subscription },
       select,
     }),

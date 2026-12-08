@@ -161,7 +161,7 @@ async function readPlanCover(
     case "consultation-plans":
       return (await prisma.consultationPlan.findUnique(args))?.imageUrl ?? null;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.findUnique(args))?.imageUrl ?? null;
+      return (await prisma.mentorshipPlan.findUnique(args))?.imageUrl ?? null;
     case "digital-products":
       return (
         (
@@ -276,7 +276,7 @@ async function swapPlanCover(
     case "consultation-plans":
       return (await prisma.consultationPlan.updateMany(args)).count === 1;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.updateMany(args)).count === 1;
+      return (await prisma.mentorshipPlan.updateMany(args)).count === 1;
     case "digital-products": {
       const { count } = await prisma.digitalProduct.updateMany({
         where: { id: planId, coverImagePath: previous },

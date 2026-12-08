@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
@@ -170,7 +170,7 @@ function subscriptionFixture(
 }
 
 const mockTx = {
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     update: jest.fn(),
@@ -224,10 +224,10 @@ beforeEach(() => {
     async (callback: (tx: unknown) => unknown) => callback(mockTx),
   );
   base.appointment = mockTx.appointment;
-  base.subscription.findUnique = mockTx.subscription.findUnique;
+  base.mentorship.findUnique = mockTx.mentorship.findUnique;
   base.rescheduleRequest.findFirst.mockResolvedValue(null);
 
-  mockTx.subscription.findUnique.mockResolvedValue(subscriptionFixture());
+  mockTx.mentorship.findUnique.mockResolvedValue(subscriptionFixture());
   mockTx.appointment.findMany.mockResolvedValue([]);
   // The wrapper comes back with the row this batch attached (ordinal 1).
   mockTx.appointment.update.mockResolvedValue({
@@ -277,7 +277,7 @@ async function allocateOneSession() {
  * post-write utilization read sees the state the scenario describes.
  */
 function wrapperAfterWrite(occurrences: ReturnType<typeof occurrence>[]) {
-  mockTx.subscription.findUnique.mockImplementation(async () =>
+  mockTx.mentorship.findUnique.mockImplementation(async () =>
     mockTx.appointment.update.mock.calls.length > 0
       ? subscriptionFixture(occurrences)
       : subscriptionFixture(),

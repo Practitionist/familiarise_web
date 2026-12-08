@@ -31,7 +31,7 @@ jest.mock("@/lib/prisma", () => ({
     consultationPlan: {
       findFirst: (...a: unknown[]) => findFirst(...(a as [])),
     },
-    subscriptionPlan: {
+    mentorshipPlan: {
       findFirst: (...a: unknown[]) => findFirst(...(a as [])),
     },
     webinarPlan: { findFirst: (...a: unknown[]) => findFirst(...(a as [])) },

@@ -242,7 +242,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
 }
 
 async function createSubscription(tx: Tx, data: SubscriptionData) {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
       consultantProfile: { select: { user: { select: { timezone: true } } } },
@@ -261,7 +261,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
     schedulingTimezone,
   );
 
-  const subscription = await tx.subscription.create({
+  const subscription = await tx.mentorship.create({
     data: {
       subscriptionPlanId: data.planId,
       status: AppointmentStatus.PENDING,

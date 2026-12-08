@@ -45,7 +45,7 @@ jest.mock("@/lib/prisma", () => ({
       findUnique: jest.fn().mockResolvedValue({ userId: "user_learner" }),
     },
     consultation: { findMany: jest.fn().mockResolvedValue([]) },
-    subscription: { findMany: jest.fn().mockResolvedValue([]) },
+    mentorship: { findMany: jest.fn().mockResolvedValue([]) },
     trial: { findMany: jest.fn().mockResolvedValue([]) },
     webinar: {
       findMany: (...args: unknown[]) => webinarFindMany(...args),

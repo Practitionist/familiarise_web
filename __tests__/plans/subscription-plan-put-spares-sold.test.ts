@@ -12,8 +12,8 @@ const order: string[] = [];
 const sold = { count: 3 };
 const guard = { count: 1 };
 const tx = {
-  subscriptionContent: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  subscriptionPlan: {
+  mentorshipContent: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  mentorshipPlan: {
     updateMany: jest.fn(async () => ({ count: guard.count })),
     findUnique: jest.fn(async () => {
       order.push("read-plan");
@@ -30,7 +30,7 @@ const tx = {
       return { id: "plan-1", topics: [] };
     }),
   },
-  subscription: {
+  mentorship: {
     // The unit lock counts buyers inside the edit's transaction.
     count: jest.fn(async () => sold.count),
     findMany: jest.fn(async () => {
@@ -53,8 +53,8 @@ const tx = {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    subscriptionPlan: { findUnique: jest.fn() },
-    subscription: { count: jest.fn() },
+    mentorshipPlan: { findUnique: jest.fn() },
+    mentorship: { count: jest.fn() },
     $transaction: jest.fn((cb: (t: unknown) => unknown) => cb(tx)),
   },
 }));
@@ -90,8 +90,8 @@ import { planPublishFeasibility } from "@/lib/booking/feasibility";
 import { PUT } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
 
 const db = prisma as unknown as {
-  subscriptionPlan: { findUnique: jest.Mock };
-  subscription: { count: jest.Mock };
+  mentorshipPlan: { findUnique: jest.Mock };
+  mentorship: { count: jest.Mock };
 };
 
 const put = (body: unknown) =>
@@ -122,8 +122,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   order.length = 0;
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "owner" } });
-  db.subscriptionPlan.findUnique.mockResolvedValue(monthPlan);
-  db.subscription.count.mockResolvedValue(3);
+  db.mentorshipPlan.findUnique.mockResolvedValue(monthPlan);
+  db.mentorship.count.mockResolvedValue(3);
   sold.count = 3;
   guard.count = 1;
 });
@@ -143,7 +143,7 @@ it("stamps sold rows (cadence, length, total, end) before the plan changes", asy
     order.indexOf("update-plan"),
   );
   // The end comes from the length sold (1 month), not the edit's 2.
-  expect(tx.subscription.updateMany).toHaveBeenCalledWith({
+  expect(tx.mentorship.updateMany).toHaveBeenCalledWith({
     where: { id: "sub-legacy", planEndsAt: null },
     data: {
       planEndsAt: planEndOf(
@@ -165,16 +165,16 @@ it("refuses to switch a sold months plan to weeks", async () => {
   const res = await put({ durationInWeeks: 26 });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_LENGTH_UNIT_LOCKED" });
-  expect(tx.subscription.count).toHaveBeenCalled();
-  expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();
+  expect(tx.mentorship.count).toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
 it("lets an unsold months plan move to weeks", async () => {
-  db.subscription.count.mockResolvedValue(0);
+  db.mentorship.count.mockResolvedValue(0);
   sold.count = 0;
   const res = await put({ durationInWeeks: 26 });
   expect(res.status).toBe(200);
-  expect(tx.subscriptionPlan.update).toHaveBeenCalledWith(
+  expect(tx.mentorshipPlan.update).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
         durationInWeeks: 26,
@@ -209,7 +209,7 @@ it("refuses a terms edit the published hours can't deliver, before writing", asy
       publishing: true,
     }),
   );
-  expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
 it("never re-polices a published plan on an edit that leaves its terms alone", async () => {
@@ -219,7 +219,7 @@ it("never re-polices a published plan on an edit that leaves its terms alone", a
 });
 
 it("refuses a short pack priced under the pack floor in plain words, before any write", async () => {
-  db.subscriptionPlan.findUnique.mockResolvedValueOnce({
+  db.mentorshipPlan.findUnique.mockResolvedValueOnce({
     ...monthPlan,
     durationInWeeks: 4,
   });
@@ -229,17 +229,17 @@ it("refuses a short pack priced under the pack floor in plain words, before any 
     error: "A plan of 8 60-minute sessions must be priced at ₹5,994 or more.",
     code: "PLAN_PRICE_BELOW_FLOOR",
   });
-  expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
 it("leaves a month-based plan unfloored", async () => {
   const res = await put({ pricePaise: 100_000 });
   expect(res.status).toBe(200);
-  expect(tx.subscriptionPlan.update).toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).toHaveBeenCalled();
 });
 
 it("lets a full-form save that re-sends a short pack's stored price and terms through", async () => {
-  db.subscriptionPlan.findUnique.mockResolvedValueOnce({
+  db.mentorshipPlan.findUnique.mockResolvedValueOnce({
     ...monthPlan,
     pricePaise: 100_000,
     durationInWeeks: 4,
@@ -260,5 +260,5 @@ it("answers 409 when the price or terms changed after this edit read them", asyn
   const res = await put({ pricePaise: 6_000_000 });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_CHANGED" });
-  expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });

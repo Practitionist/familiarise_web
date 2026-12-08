@@ -160,7 +160,7 @@ describe("the allocator's validator", () => {
     new ScheduleValidationService({
       appointment: { findMany: jest.fn().mockResolvedValue([]) },
       appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
-      subscription: { findUnique: jest.fn().mockResolvedValue(null) },
+      mentorship: { findUnique: jest.fn().mockResolvedValue(null) },
     } as never).validate(
       eventType,
       "event-1",

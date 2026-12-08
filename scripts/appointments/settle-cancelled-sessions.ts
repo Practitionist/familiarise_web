@@ -688,9 +688,9 @@ const PLAN_END_SELECT = {
   schedulingTimezone: true,
   subscriptionPlan: { select: { durationInMonths: true } },
   appointment: { select: { id: true } },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type EndedPlan = Prisma.SubscriptionGetPayload<{
+type EndedPlan = Prisma.MentorshipGetPayload<{
   select: typeof PLAN_END_SELECT;
 }>;
 
@@ -713,7 +713,7 @@ const PLAN_SETTLE_SELECT = {
     },
   },
   appointment: { select: { organizationId: true } },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 /** Statuses whose own refund path already paid a void back. */
 const PLAN_REFUNDED_STATUSES: AppointmentStatus[] = [
@@ -745,7 +745,7 @@ async function settleVoidsOfCompletedPlans(
   limit: number,
   result: SettleCancelledSessionsResult,
 ): Promise<void> {
-  const plans = await prisma.subscription.findMany({
+  const plans = await prisma.mentorship.findMany({
     where: completedPlanWithVoidWhere(),
     orderBy: { id: "asc" },
     take: limit,
@@ -792,7 +792,7 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            const sub = await tx.subscription.findUnique({
+            const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
                 status: true,
@@ -888,20 +888,20 @@ function completedPlanWithVoidWhere() {
     appointment: {
       occurrences: { some: UNSETTLED_VOID, none: UNCONFIRMED_NEGATIVE_VOID },
     },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const LIVE_PLAN = {
   deletedAt: null,
   status: { in: PLAN_LIVE_STATUSES },
   appointment: { isNot: null },
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 function storedEndPlanWhere(now: Date) {
   return {
     ...LIVE_PLAN,
     planEndsAt: { lte: now },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 /** Prefiltered by start; the run checks the derived end per plan. */
@@ -910,7 +910,7 @@ function derivedEndPlanWhere(now: Date) {
     ...LIVE_PLAN,
     planEndsAt: null,
     schedulingPeriodStartsAt: { lt: subMonths(now, 1) },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 export async function hasSettleCancelledSessionsWork(
@@ -925,7 +925,7 @@ export async function hasSettleCancelledSessionsWork(
   });
   if (session) return true;
   if (outOfTime()) return true;
-  const plan = await db.subscription.findFirst({
+  const plan = await db.mentorship.findFirst({
     where: {
       OR: [
         completedPlanWithVoidWhere(),
@@ -973,7 +973,7 @@ export function parsePlanCursor(checkpoint: string | null): PlanCursor {
 function afterKey(
   field: "planEndsAt" | "schedulingPeriodStartsAt",
   key: PlanKey | null,
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   if (!key) return {};
   const tie = { id: { gt: key.id } };
   return field === "planEndsAt"
@@ -1068,7 +1068,7 @@ async function settleEndedPlans(
   const stored = await scanCohort(
     cursor.stored,
     (after) =>
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: {
           ...storedEndPlanWhere(now),
           ...afterKey("planEndsAt", after),
@@ -1083,7 +1083,7 @@ async function settleEndedPlans(
   const derived = await scanCohort(
     cursor.derived,
     (after) =>
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: {
           ...derivedEndPlanWhere(now),
           ...afterKey("schedulingPeriodStartsAt", after),
@@ -1126,7 +1126,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            const sub = await tx.subscription.findUnique({
+            const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
             });
@@ -1341,7 +1341,7 @@ async function driveMarkers(
 async function stagePlanEndedBell(
   tx: Parameters<typeof stageBell>[0],
   subscriptionId: string,
-  sub: Prisma.SubscriptionGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
+  sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
   const expert = sub.subscriptionPlan.consultantProfile.user;
   const learner = sub.requestedBy.user;

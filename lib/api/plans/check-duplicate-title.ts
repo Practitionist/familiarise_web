@@ -35,7 +35,7 @@ async function titleTaken(
     case "consultation":
       return !!(await prisma.consultationPlan.findFirst({ where, select }));
     case "subscription":
-      return !!(await prisma.subscriptionPlan.findFirst({ where, select }));
+      return !!(await prisma.mentorshipPlan.findFirst({ where, select }));
     case "webinar":
       return !!(await prisma.webinarPlan.findFirst({ where, select }));
     case "class":

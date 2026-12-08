@@ -228,7 +228,7 @@ export async function updateEventStatus(
         (args) => transitionSubscriptionRequest(tx, args),
         SETTLED_SUBSCRIPTION,
         async () => {
-          const unpaid = await tx.subscription.count({
+          const unpaid = await tx.mentorship.count({
             where: {
               id: eventId,
               status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
@@ -453,7 +453,7 @@ export async function fetchEventData(
     }
 
     case "subscription": {
-      const event = await db.subscription.findUnique({
+      const event = await db.mentorship.findUnique({
         where: { id: eventId },
         select: {
           sessionsTotal: true,

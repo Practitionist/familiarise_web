@@ -154,7 +154,7 @@ function frozenTx(world: {
     appointmentOccurrence: {
       findMany: jest.fn(async () => world.sessions ?? []),
     },
-    subscription: { updateMany: subscriptionUpdate },
+    mentorship: { updateMany: subscriptionUpdate },
   } as unknown as Tx;
   return { tx, subscriptionUpdate, writeMark };
 }

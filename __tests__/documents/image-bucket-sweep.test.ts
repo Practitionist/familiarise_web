@@ -142,7 +142,7 @@ jest.mock("../../lib/prisma", () => {
       classPlan: none,
       webinarPlan: none,
       consultationPlan: none,
-      subscriptionPlan: none,
+      mentorshipPlan: none,
       digitalProduct: none,
       orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
       consultantProfile: {
