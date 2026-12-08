@@ -246,7 +246,7 @@ Reads keep working across the swap in a UTC session, because the adapter turns a
 
 **With live data you cannot cast.** In the test, `'cm4k2x9a00001abcd'::uuid` failed with `invalid input syntax for type uuid`, and retyping a referenced key with a child still holding text failed with `foreign key constraint cannot be implemented`. A cuid is not a uuid. There are three real options, in order of risk.
 
-**Option 1: keep the text ids and use version 7 only for new rows.** Change the default and nothing else. No migration, no lock, no window. New rows get ordered ids and a mix of formats lives in each column. The cost is that the column stays 36 characters of text (against 16 bytes), every index and foreign key stays large, and the code must accept both formats everywhere. Format-agnostic code is in an open pull request: one shared id rule that accepts a uuid of any version or a cuid, an exact-match back-office search where it used `contains`, a 400 for a malformed id on a public route, and raw SQL with the `::text` casts removed. This is the answer when nobody needs the smaller indexes.
+**Option 1: keep the text ids and use version 7 only for new rows.** Change the default and nothing else. No migration, no lock, no window. New rows get ordered ids and a mix of formats lives in each column. The cost is that the column stays 36 characters of text (against 16 bytes), every index and foreign key stays large, and the code must accept both formats everywhere. Format-agnostic code is on `dev` (`docs/decisions/2026-12-08-id-format-agnostic-code.md`): one shared id rule in `schemas/common/id.ts` (`isId`, `idSchema`) that accepts a uuid of any version or a cuid, an exact-match back-office search where it used `contains`, a 400 for a malformed id on a public route, and raw SQL with the `::text` casts removed. This is the answer when nobody needs the smaller indexes.
 
 **Option 2: a mapping table, shadow columns, and a swap inside a window.** The only route to a native `uuid` column with live rows. Tested end to end on two tables:
 
@@ -320,6 +320,52 @@ Three refinements make it survivable at the real scale of 185 models:
 **Lock.** The swap holds `ACCESS EXCLUSIVE` on every table it touches in one transaction, so it is a window by construction. Dropping a foreign key and adding one `NOT VALID` take `ACCESS EXCLUSIVE` and `SHARE ROW EXCLUSIVE` on both tables (tested). Validation afterwards takes only `SHARE UPDATE EXCLUSIVE` on the child and `ROW SHARE` on the parent.
 
 **Rollback.** Inside the transaction, abort. After commit but before the window ends, reverse with the old columns still present. Once new rows have been written under the new ids, going back needs a reverse map and a reconciliation of everything written since, which is why the rehearsal on a restore is mandatory. After the contract, restore.
+
+### 9.1 A database function the new code calls: the `uuidv7()` sidecar
+
+**The change.** PostgreSQL 17 has no `uuidv7()`. Three raw SQL inserts mint their own ids because Prisma's client-side default never sees them: the Razorpay parked capture, the digital product review and the session-end access log. They call `uuidv7()` with no cast. The function is a sidecar, `public.uuidv7()`, defined in the open UUIDv7 pull request. It builds a version 7 uuid from `clock_timestamp()` over the bytes of `gen_random_uuid()`, pins `SET search_path = public, pg_temp` like every sidecar function, and is replayed by `npm run db:sidecars`. On PostgreSQL 18 the built-in in `pg_catalog` is searched before `public`, so the shim is shadowed and then dropped.
+
+**Order: function first, code second.** This is the general rule for any database object that new code calls: the database leads. Applying the function is additive and old code never calls it, so it can go in before the deploy with no window and no lock on any table (`CREATE OR REPLACE FUNCTION` took no table lock in the lock test of entry 14). The code that calls it ships only after the function is verified on the target database. The release schema gate does not protect this order, because it checks tables, columns, enum types and enum values and ignores sidecar objects (`this-repo.md`). The function's presence is asserted by `scripts/ci/check-db-sidecars.ts` once the UUIDv7 pull request merges, and that check has to be read before the deploy, not after.
+
+**Live rows.** None is touched. Existing ids stay as they are, and only new inserts use the function.
+
+**The owner command.** `npm run db:sidecars`, run by the owner and never by an agent. It replays every sidecar file idempotently, so it is safe to repeat.
+
+**Read-only verification**, from any session that may read:
+
+```sql
+SELECT uuidv7() AS id,
+       substring(uuidv7()::text FROM 15 FOR 1) AS version_nibble;   -- the nibble is 7
+SELECT proname, proconfig FROM pg_proc
+ WHERE proname = 'uuidv7' AND pronamespace = 'public'::regnamespace; -- {"search_path=public, pg_temp"}
+```
+
+Then `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` reports every sidecar object present, functions included.
+
+**Failure mode if the order is reversed.** The code deploys first and the three inserts fail with `42883 function uuidv7() does not exist`. The parked capture is on the Razorpay webhook path, so the request fails and Razorpay retries it. The retry succeeds once the function exists. The review insert fails for the learner who submitted it. The session-end log is best-effort and only reports to Sentry. No row is half-written, because each insert is one statement. The repair is the owner command above, then the retries land.
+
+**Rollback.** Revert the code, which puts the three inserts back on `gen_random_uuid()`. Leave the function: it is harmless when nothing calls it, and `DROP FUNCTION public.uuidv7()` is the only step needed if it must go.
+
+**In the cutover baseline.** The function is folded into the sidecar migration (one object, idempotent `CREATE OR REPLACE FUNCTION`), so a project built from the history has it before its first insert. The three inserts need no edit when the column becomes `uuid`, because they are uncast. An `INSERT` stores a `uuid` into a `text` column through the assignment cast and into a `uuid` column directly, whereas `uuidv7()::text` into a `uuid` column fails. After PostgreSQL 18 the shim is dropped.
+
+**Rehearsal evidence**, reported by the pull request's builder and not re-run here: the sidecars applied twice (idempotent) on a throwaway local PostgreSQL 17; the function returned version 7 on 100,000 distinct values with the variant bits right; and an uncast `uuidv7()` insert worked into both a `text` and a `uuid` id column. The database tier of CI applies the sidecars and runs the same checks. The id test in entry 9 built the same kind of uuid from a timestamp on a throwaway PostgreSQL 17.11 and read version nibble 7.
+
+### 9.2 Invitation: a version 7 id and a separate random token
+
+**Today.** `Invitation.id` is the accept token. `lib/enterprise/invitations.ts` mints `id: crypto.randomUUID()` (a random version 4) and the accept link is `/organizations/invite/<id>`; `GET /api/invitations/preview` reads `where: { id: token }`. So the id is a bearer secret as well as a row id. A version 7 id shows its creation time and its neighbours are narrower, so one value cannot be both. The owner decided on 8 December 2026 that, at the cutover baseline, `Invitation` gets a version 7 id and a separate random `token` column used in the accept link **(planned)**.
+
+**Here.** The baseline declares both columns on an empty table. No invitation exists that has to keep working.
+
+**With live data.** Every invitation already emailed carries an old id in its link, and that link has to work until the invitation expires.
+
+1. **Expand.** Add `token text`, nullable. Build a unique index on it concurrently (entry 12). Backfill `token = id` for every invitation that is still `PENDING` and unexpired, in batches, so each link already in an inbox resolves. Reusing the old value is safe because it was already the secret.
+2. **Dual-read, then switch.** Deploy the routes to look the invitation up by `token`. New invitations get a fresh random token (32 random bytes, url-safe, not a uuid), a version 7 id and a link built from the token. A backfilled row's token equals its old id, so old links still resolve.
+3. **Wait out the expiry.** Once `expiresAt` has passed for every invitation created before step 2, no link depends on an id. Prove it with `SELECT count(*) FROM "Invitation" WHERE "token" = "id" AND status = 'PENDING' AND "expiresAt" > now()`, which must be 0.
+4. **Contract.** `NOT NULL` through a validated check (entry 11). New rows already have version 7 ids by default. Old rows keep their ids, which are no longer secrets.
+
+**Lock.** `ADD COLUMN` takes `ACCESS EXCLUSIVE` for microseconds and the unique build takes `SHARE UPDATE EXCLUSIVE` (entries 3 and 12). No table rewrite.
+
+**Rollback.** Until step 4, point the routes back at the id: that still finds every backfilled invitation. It does not find an invitation created after step 2, whose token differs from its id, so those are cancelled and sent again. Say so in the change, because it is the one case where a rollback has a visible effect for a user.
 
 ## 10. Dropping dead columns and models
 
@@ -493,21 +539,21 @@ Nothing in this repository reads a client version today (a search of `lib`, `app
 
 Every row of the production-bound database today is seed data. `prisma db push` is the only way the schema changes, the sidecars are replayed, and the cutover rebuilds the database from a history of versioned migrations. The first production project is built empty from that history in Mumbai (PostgreSQL 17.12), and the shared project becomes the development project. So the changes below were all made with **no data to migrate**. The first change made after real customers exist must not copy any of them.
 
-| Change                                                                                             | What ran here                                                                                              | Why it was safe here                                                                       | Live-data entry |
-| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |
-| Model and table renames (rename C words 1, 2 and 3 pull request 1; the outbox tables in rename D1) | `@@map` to the old table; no DDL                                                                           | The maps vanish when the baseline is built with the real names                             | 2, 13           |
-| Field and foreign-key renames (rename B groups 1, 2a, 2b, 3 and 5; rename C word 2 pull request 3) | `@map` to the old column; no DDL                                                                           | Same                                                                                       | 3, 4, 7.1       |
-| `Paise` renames not yet built (group 4: earnings, payouts, tax records)                            | Planned, same mechanism                                                                                    | Same                                                                                       | 7.1             |
-| Enum type renames (`PlatformRole`, `OrgRole`, the newsletter enums)                                | `@@map` to the old type                                                                                    | Same                                                                                       | 5               |
-| Enum value rename `CONSULTEE` to `LEARNER`                                                         | `@map` on the value; stored value kept; the owner's one-time rewrite of pending notice rows is documented  | Nothing real was waiting to drain, because the fleet is paused before launch               | 6, 15           |
-| `creditBudgetPerCycle` from `Int` rupees to `BigInt` paise                                         | **(planned)**: a column in the baseline                                                                    | An empty table                                                                             | 7.2             |
-| `timestamp` to `timestamptz(3)`, true dates to `date`                                              | **(planned)**: the baseline declares the final types; the in-place `ALTER` was rejected                    | The database is rebuilt, so there is no rewrite and no lock                                | 8               |
-| Ids to UUIDv7                                                                                      | **(planned)**: reseed with `uuid(7)` defaults and `@db.Uuid`; format-agnostic code in an open pull request | Ids cannot be cast, and no external system holds a real id                                 | 9               |
-| Dead columns and models, constraints, indexes from the schema design audit                         | **(planned)**: absent from, or added by, the baseline                                                      | Nothing to preserve, validate against or build concurrently                                | 10, 11, 12      |
-| Outbox status enum unification (D2)                                                                | **(planned)**: with the rebuild                                                                            | No in-flight rows of value                                                                 | 13              |
-| Sidecar `search_path` pin                                                                          | Edited in `prisma/sql/`; live functions change when the owner re-applies the sidecars                      | Applying it is cheap and reversible                                                        | 14              |
-| Cache key versions, wire-key renames without an alias                                              | Shipped as code; no alias, no version gate                                                                 | No live traffic and no installed app                                                       | 16, 17          |
-| Runtime-only decisions (the Postgres pool contract, the 15-second maintenance convergence)         | Code and configuration; no data moved                                                                      | They change behaviour, not rows. The maintenance phases are the window lever of section 1. | 1               |
+| Change                                                                                             | What ran here                                                                                             | Why it was safe here                                                                       | Live-data entry |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |
+| Model and table renames (rename C words 1, 2 and 3 pull request 1; the outbox tables in rename D1) | `@@map` to the old table; no DDL                                                                          | The maps vanish when the baseline is built with the real names                             | 2, 13           |
+| Field and foreign-key renames (rename B groups 1, 2a, 2b, 3 and 5; rename C word 2 pull request 3) | `@map` to the old column; no DDL                                                                          | Same                                                                                       | 3, 4, 7.1       |
+| `Paise` renames not yet built (group 4: earnings, payouts, tax records)                            | Planned, same mechanism                                                                                   | Same                                                                                       | 7.1             |
+| Enum type renames (`PlatformRole`, `OrgRole`, the newsletter enums)                                | `@@map` to the old type                                                                                   | Same                                                                                       | 5               |
+| Enum value rename `CONSULTEE` to `LEARNER`                                                         | `@map` on the value; stored value kept; the owner's one-time rewrite of pending notice rows is documented | Nothing real was waiting to drain, because the fleet is paused before launch               | 6, 15           |
+| `creditBudgetPerCycle` from `Int` rupees to `BigInt` paise                                         | **(planned)**: a column in the baseline                                                                   | An empty table                                                                             | 7.2             |
+| `timestamp` to `timestamptz(3)`, true dates to `date`                                              | **(planned)**: the baseline declares the final types; the in-place `ALTER` was rejected                   | The database is rebuilt, so there is no rewrite and no lock                                | 8               |
+| Ids to UUIDv7, the `uuidv7()` sidecar, and the invitation token                                    | **(planned)**: reseed with `uuid(7)` defaults and `@db.Uuid`; format-agnostic code is on `dev`            | Ids cannot be cast, and no external system holds a real id                                 | 9, 9.1, 9.2     |
+| Dead columns and models, constraints, indexes from the schema design audit                         | **(planned)**: absent from, or added by, the baseline                                                     | Nothing to preserve, validate against or build concurrently                                | 10, 11, 12      |
+| Outbox status enum unification (D2)                                                                | **(planned)**: with the rebuild                                                                           | No in-flight rows of value                                                                 | 13              |
+| Sidecar `search_path` pin                                                                          | Edited in `prisma/sql/`; live functions change when the owner re-applies the sidecars                     | Applying it is cheap and reversible                                                        | 14              |
+| Cache key versions, wire-key renames without an alias                                              | Shipped as code; no alias, no version gate                                                                | No live traffic and no installed app                                                       | 16, 17          |
+| Runtime-only decisions (the Postgres pool contract, the 15-second maintenance convergence)         | Code and configuration; no data moved                                                                     | They change behaviour, not rows. The maintenance phases are the window lever of section 1. | 1               |
 
 Three shortcuts to refuse by name when the data is real:
 
