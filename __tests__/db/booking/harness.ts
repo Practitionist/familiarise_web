@@ -41,7 +41,7 @@ export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
 export async function seedConsultee() {
   const { userId } = await seedUser("CONSULTEE");
-  const profile = await prisma.consulteeProfile.create({ data: { userId } });
+  const profile = await prisma.learnerProfile.create({ data: { userId } });
   return { userId, consulteeProfileId: profile.id };
 }
 export type SeededConsultee = Awaited<ReturnType<typeof seedConsultee>>;
@@ -49,7 +49,7 @@ export type SeededConsultee = Awaited<ReturnType<typeof seedConsultee>>;
 /** A dual-role user: an expert who also books other experts as a client. */
 export async function seedDualRole() {
   const host = await seedHost();
-  const profile = await prisma.consulteeProfile.create({
+  const profile = await prisma.learnerProfile.create({
     data: { userId: host.userId },
   });
   return { ...host, consulteeProfileId: profile.id };

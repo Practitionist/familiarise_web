@@ -125,9 +125,9 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             queryParam = `consultantProfileId=${userDetails.consultantProfile.id}`;
           } else if (
             userDetails.role === "CONSULTEE" &&
-            userDetails.consulteeProfile?.id
+            userDetails.learnerProfile?.id
           ) {
-            queryParam = `consulteeProfileId=${userDetails.consulteeProfile.id}`;
+            queryParam = `consulteeProfileId=${userDetails.learnerProfile.id}`;
           } else {
             // If role or profile is not found, use empty arrays
             if (cancelled) return;

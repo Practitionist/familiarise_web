@@ -6,7 +6,7 @@
  * #1300 — what a PUBLIC review read is allowed to contain.
  *
  * The reads used a bare top-level `include:`, which on a root model returns every
- * scalar, and the nested `consulteeProfile` had the same shape — so a named
+ * scalar, and the nested `learnerProfile` had the same shape — so a named
  * reviewer's `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`,
  * `budgetPreference` and `billingStateCode` were serialised into the landing
  * page's RSC payload. 124 of 142 consultee profiles have `goals` filled in.
@@ -61,10 +61,10 @@ describe("the public review projection", () => {
   });
 
   it("does not select the reviewer's profile row, only their name and avatar", () => {
-    // The leak was here: `consulteeProfile: { include: { user: ... } }` returns
-    // every ConsulteeProfile scalar, which is where the reviewer's career goals
+    // The leak was here: `learnerProfile: { include: { user: ... } }` returns
+    // every LearnerProfile scalar, which is where the reviewer's career goals
     // live. A review card needs a name and a picture.
-    const consultee = publicReviewSelect.consulteeProfile.select;
+    const consultee = publicReviewSelect.learnerProfile.select;
     expect(Object.keys(consultee)).toEqual(["user"]);
     expect(Object.keys(consultee.user.select).sort()).toEqual([
       "image",
@@ -88,7 +88,7 @@ describe("sanitisePublicReview", () => {
     replyBody: "Thanks — glad it helped.",
     repliedAt: new Date("2026-09-01T00:00:00Z"),
     replyDeletedAt: null as Date | null,
-    consulteeProfile: { user: { name: "Priya S.", image: null } },
+    learnerProfile: { user: { name: "Priya S.", image: null } },
   };
 
   it("keeps a live reply and strips excludedFromAggregateAt while projecting notCounted", () => {
@@ -118,7 +118,7 @@ describe("sanitisePublicReview", () => {
 
   it("still strips the anonymous reviewer, reply or no reply", () => {
     const out = sanitisePublicReview({ ...base, isAnonymous: true });
-    expect(out.consulteeProfile).toBeNull();
+    expect(out.learnerProfile).toBeNull();
     expect(out.appointmentId).toBeNull();
     expect(out.ratingUnitId).toBeNull();
     expect(out.replyBody).toBe("Thanks — glad it helped.");
@@ -132,7 +132,7 @@ describe("sanitisePublicReview", () => {
  * loaders, because the projection is what leaks and the projection is at the call
  * site. A pin on `publicReviewSelect` alone cannot see that, and the three loaders
  * had gone on returning every review scalar and the reviewer's whole
- * ConsulteeProfile row.
+ * LearnerProfile row.
  *
  * Globbed over `lib/data/` rather than listing the three files: a fourth public
  * review loader is the same defect, and naming paths would let it ship untested and

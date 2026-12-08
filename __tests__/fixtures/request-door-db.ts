@@ -44,7 +44,7 @@ export function requestDoorDb(
     appointment: { id: "apt_1", organizationId: null, occurrences: [] },
   });
   const db: Record<string, unknown> = {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ id: "cs_1", user: {} })),
     },
     consultantProfile: {

@@ -274,7 +274,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   (validateWebhookMetadata as jest.Mock).mockReturnValue(VALID_METADATA);
@@ -428,7 +428,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
@@ -517,7 +517,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first

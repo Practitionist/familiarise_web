@@ -57,7 +57,7 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
 /** A consultee who can check out (billing state recorded). */
 export async function seedBuyer(): Promise<SeededConsultee> {
   const buyer = await seedConsultee();
-  await prisma.consulteeProfile.update({
+  await prisma.learnerProfile.update({
     where: { id: buyer.consulteeProfileId },
     data: { billingStateCode: "29" },
   });

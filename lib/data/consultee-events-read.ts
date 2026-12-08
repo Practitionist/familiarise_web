@@ -130,12 +130,12 @@ export async function readConsulteeEvents(
   scope: Scope,
 ): Promise<TConsulteeEventsResponse> {
   // Get the userId from the consultee profile to match slot membership
-  const consulteeProfile = await prisma.consulteeProfile.findUnique({
+  const learnerProfile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   });
 
-  if (!consulteeProfile) {
+  if (!learnerProfile) {
     // Modelled: the route maps this to a 404 (see class docstring) —
     // captured for visibility only (stale link / deleted profile), not a
     // fault in this read.
@@ -144,7 +144,7 @@ export async function readConsulteeEvents(
     throw notFoundErr;
   }
 
-  const userId = consulteeProfile.userId;
+  const userId = learnerProfile.userId;
   const callerPayments = callerPaymentsInclude(userId);
 
   // Build per-resource org filters. The 5 booking models attach to

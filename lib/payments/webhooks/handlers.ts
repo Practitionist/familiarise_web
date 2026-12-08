@@ -484,7 +484,7 @@ export async function handlePaymentSuccess(
   try {
     const prePayment = await prisma.payment.findUnique({
       where: { paymentIntent: paymentIntentId },
-      include: { user: { include: { consulteeProfile: true } } },
+      include: { user: { include: { learnerProfile: true } } },
     });
     if (
       noticeCredits &&
@@ -553,7 +553,7 @@ export async function handlePaymentSuccess(
           const readPayment = () =>
             tx.payment.findUnique({
               where: { paymentIntent: paymentIntentId },
-              include: { user: { include: { consulteeProfile: true } } },
+              include: { user: { include: { learnerProfile: true } } },
             });
           const payment =
             (await readPayment()) ??
@@ -3085,7 +3085,7 @@ async function stageTrialPaidAfterStartNotice(
         consultantProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
-        consulteeProfile: {
+        learnerProfile: {
           select: { user: { select: { id: true, name: true } } },
         },
       },
@@ -3095,7 +3095,7 @@ async function stageTrialPaidAfterStartNotice(
       return null;
     }
     const consultant = trial.consultantProfile.user;
-    const consultee = trial.consulteeProfile.user;
+    const consultee = trial.learnerProfile.user;
     const userIds = [consultant.id, consultee.id];
     const consultantName = consultant.name || "Consultant";
     const consulteeName = consultee.name || "User";

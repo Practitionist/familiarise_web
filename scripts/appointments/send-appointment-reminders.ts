@@ -74,7 +74,7 @@ export interface ReminderResult {
 
 const MAX_SESSIONS_PER_WINDOW_PER_RUN = 25;
 
-/** The `FailedEmail.entityRef` the email twin stages under. */
+/** The `EmailOutbox.entityRef` the email twin stages under. */
 function reminderEntityRef(appointmentId: string, window: ReminderWindowLabel) {
   return appointmentReminderEntityRef(appointmentId, window);
 }
@@ -146,7 +146,7 @@ async function stagedReminderSlotIds(
     "|",
     window.label,
   ).split("|");
-  const rows = await prisma.failedEmail.findMany({
+  const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
       createdAt: {
@@ -262,7 +262,7 @@ function queryUpcomingOccurrences(
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -419,9 +419,9 @@ function prepareSlotReminder(
     planTitle = apt.trial.subscriptionPlan?.title ?? "Trial";
     consultantName =
       apt.trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.trial.consulteeProfile?.user?.name ?? "Consultee";
+    consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
     const cId = apt.trial.subscriptionPlan?.consultantProfile?.userId;
-    const eId = apt.trial.consulteeProfile?.userId;
+    const eId = apt.trial.learnerProfile?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
@@ -469,7 +469,7 @@ async function preloadWindowContext(
   );
 
   const [stagedRows, preloadedUsers] = await Promise.all([
-    prisma.failedEmail.findMany({
+    prisma.emailOutbox.findMany({
       where: {
         emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
         entityRef: { in: entityRefs },
@@ -563,7 +563,7 @@ async function preloadWindowContext(
   const emailTx: StagingTx = {
     user: cachedUserDelegate,
     emailSuppression: cachedSuppressionDelegate,
-    failedEmail: prisma.failedEmail,
+    emailOutbox: prisma.emailOutbox,
   };
 
   return { alreadyStaged, bellTx, emailTx };

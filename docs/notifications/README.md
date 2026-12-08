@@ -1,6 +1,6 @@
 # Notification System
 
-Notifications use two delivery layers that share one owner of user preferences. **Resend** sends email directly from the app (`lib/email/`). **Novu** is a plain in-app transport: it delivers the bell and inbox feed and nothing else (`lib/novu/`). **Postgres** is the transactional outbox for both layers (`FailedEmail`, `FailedEmailBatch` and `NotificationOutbox`) and the only owner of notification preferences (`NotificationPreference`, the same personal switches for every user, workspace operators included). Novu holds no preference copy and no profile data; see [the decision record](../decisions/2026-11-06-notification-single-preference-owner.md).
+Notifications use two delivery layers that share one owner of user preferences. **Resend** sends email directly from the app (`lib/email/`). **Novu** is a plain in-app transport: it delivers the bell and inbox feed and nothing else (`lib/novu/`). **Postgres** is the transactional outbox for both layers (`EmailOutbox`, `EmailBatchOutbox` and `NotificationOutbox`) and the only owner of notification preferences (`NotificationPreference`, the same personal switches for every user, workspace operators included). Novu holds no preference copy and no profile data; see [the decision record](../decisions/2026-11-06-notification-single-preference-owner.md).
 
 A notification call never rolls back the business change. Each message is first written as a `PENDING` outbox row where the change commits (inside its transaction when the caller has one). It is then attempted once after the response, under a time budget, and a relay on the Netlify ticker finishes it if that attempt times out or fails transiently. A timeout is not a failure and never pages. A late duplicate is harmless because Resend gets a row-scoped idempotency key and Novu gets a generation-scoped `Idempotency-Key` that is reused verbatim after an unknown outcome. A missing or invalid `RESEND_API_KEY` leaves the row `PENDING` for the relay rather than dropping the message. All sixteen Novu workflow families are in-app only, so Novu never sends an email.
 
@@ -12,12 +12,12 @@ graph TD
 
     subgraph "Postgres (the only preference owner)"
         P["NotificationPreference"]
-        FE["FailedEmail / FailedEmailBatch"]
+        FE["EmailOutbox / EmailBatchOutbox"]
         NO["NotificationOutbox"]
     end
 
     subgraph "Relays on the ticker"
-        R1["retry-failed-emails<br/>every 15 min at :05"]
+        R1["drain-email-outbox<br/>every 15 min at :05"]
         R2["drain-notification-outbox<br/>every 10 min at :05"]
         R3["novu-step-failure-probe<br/>every 2 h at :10"]
     end
@@ -41,7 +41,7 @@ The full pipeline, with the lease timeline, the outbox state machine and the pol
 ## Core Principles
 
 - **Non-fatal, and durable** -- a notification failure never rolls back the persisted business work, because the only thing inside the transaction is the outbox row; the send happens after the commit, under a budget, and the relay finishes it. Every call site is awaited (an un-awaited call is dropped when the Netlify instance freezes after the response), so "non-fatal" does not mean "fire-and-forget". `app/api/contact/route.ts` answers success once the inquiry row exists and keeps its 502 only for the case where even the row could not be written
-- **A missing key is captured, not dropped** -- a missing Novu secret key for the current environment (`NOVU_DEVELOPMENT_KEY` or `NOVU_PRODUCTION_KEY`) leaves the `NotificationOutbox` row `PENDING` for the drain to deliver once the key exists. On the Resend side a missing `RESEND_API_KEY` (`EmailNotConfiguredError`) leaves the `FailedEmail` row `PENDING` and pages once at level "error"; a terminal cause (dead key, unverified domain, `validation_error`) dead-letters the row on the spot. The relays skip every row while the key is absent, replay it once the key exists, and move a transient failure to `RETRY` on the shared backoff ladder
+- **A missing key is captured, not dropped** -- a missing Novu secret key for the current environment (`NOVU_DEVELOPMENT_KEY` or `NOVU_PRODUCTION_KEY`) leaves the `NotificationOutbox` row `PENDING` for the drain to deliver once the key exists. On the Resend side a missing `RESEND_API_KEY` (`EmailNotConfiguredError`) leaves the `EmailOutbox` row `PENDING` and pages once at level "error"; a terminal cause (dead key, unverified domain, `validation_error`) dead-letters the row on the spot. The relays skip every row while the key is absent, replay it once the key exists, and move a transient failure to `RETRY` on the shared backoff ladder
 - **Singleton clients** -- both Resend and Novu use lazy-initialized singleton instances
 - **Subscriber = User** -- Novu `subscriberId` is the Prisma `User.id`
 - **108 notification events in 16 Novu workflow families** -- each event has a typed payload; the family is the Novu workflow and carries the event as `payload.event`; every family is in-app only, so Novu never carries an email
@@ -100,7 +100,7 @@ The full pipeline, with the lease timeline, the outbox state machine and the pol
 | File                                               | Purpose                                                                                                                                   |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `schemas/user.ts`                                  | `NotificationPreferenceSchema`, `NotificationPreferenceUpdateSchema`                                                                      |
-| [06-schema-reference.md](./06-schema-reference.md) | The Prisma tables behind outbox-first delivery: `FailedEmail`, `FailedEmailBatch`, `EmailEvent`, `EmailSuppression`, `NotificationOutbox` |
+| [06-schema-reference.md](./06-schema-reference.md) | The Prisma tables behind outbox-first delivery: `EmailOutbox`, `EmailBatchOutbox`, `EmailEvent`, `EmailSuppression`, `NotificationOutbox` |
 
 ## Source of truth for Novu templates
 
@@ -129,6 +129,6 @@ These are the shapes the subsystem used to have. Delete any residual code or doc
 - **Two copies of preferences.** A second copy lived in the Novu subscriber `data`, was rewritten on every dashboard load, and drove step `skip` rules. It is deleted (see the decision record).
 - **Broadcasts and in-app quiet hours.** Announcements and maintenance notices were Novu broadcasts with no preference check, and in-app quiet hours deferred bells while the email went out at once. Both are removed.
 - **Ticker with no stagger and a daily heartbeat workflow.** All targets fired on the same minutes, and a GitHub Actions workflow was the only writer of the cron heartbeat. The ticker is now phase-staggered and `withCronLock` writes the heartbeat.
-- **Message brokers.** Kafka, RabbitMQ or BullMQ, SQS and QStash were all considered and rejected because publishing to any of them from inside a Postgres transaction is a dual write that still needs a database outbox. The Postgres outbox plus the ticker is atomic with the business change, needs no extra compute, and handles the platform's volume. Upstash QStash remains a possible later step only if customer outbound webhooks (`OutboundWebhookDelivery`) outgrow the ticker.
+- **Message brokers.** Kafka, RabbitMQ or BullMQ, SQS and QStash were all considered and rejected because publishing to any of them from inside a Postgres transaction is a dual write that still needs a database outbox. The Postgres outbox plus the ticker is atomic with the business change, needs no extra compute, and handles the platform's volume. Upstash QStash remains a possible later step only if customer outbound webhooks (`WebhookOutbox`) outgrow the ticker.
 - **Engineering logs.** The September 2026 outage diagnosis and the outbox-first build log were folded into [01-architecture.md](./01-architecture.md) and are no longer separate files.
 - **Workspace notification routing.** `OrgWorkspaceProfile.notificationRoutingMode` duplicated the operator's own In-App and Email switches and was removed on 2026-11-07. Nothing reads it; the column is dropped with the next schema batch.

@@ -30,7 +30,7 @@ const tx = {
     findUniqueOrThrow: jest.fn(async () => ({ email: "user@example.com" })),
   },
   newsletterMailingListMember: { upsert: jest.fn() },
-  consulteeProfile: { upsert: jest.fn() },
+  learnerProfile: { upsert: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -56,7 +56,7 @@ const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
   name: "Ada Lovelace",
   email: "ada@example.com",
   dateOfBirth: "1990-06-15",
-  consulteeProfile: { create: {} },
+  learnerProfile: { create: {} },
   termsAccepted: true,
   privacyAccepted: true,
   ...overrides,
@@ -83,7 +83,7 @@ beforeEach(() => {
     args.select ? { id: USER_ID } : storedUser(),
   );
   tx.user.updateMany.mockResolvedValue({ count: 1 });
-  tx.consulteeProfile.upsert.mockResolvedValue({ id: "cee_1" });
+  tx.learnerProfile.upsert.mockResolvedValue({ id: "cee_1" });
   tx.user.update.mockResolvedValue(storedUser());
 });
 
@@ -94,7 +94,7 @@ describe("processOnboardingData claim-first CAS", () => {
       order.push("claim");
       return { count: 1 };
     });
-    tx.consulteeProfile.upsert.mockImplementation(async () => {
+    tx.learnerProfile.upsert.mockImplementation(async () => {
       order.push("profile");
       return { id: "cee_1" };
     });
@@ -166,7 +166,7 @@ describe("processOnboardingData claim-first CAS", () => {
 
     expect(first.success).toBe(true);
     expect(second.success).toBe(true);
-    expect(tx.consulteeProfile.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.learnerProfile.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("a lost claim for a different role is ALREADY_ONBOARDED, not silent success", async () => {
@@ -184,7 +184,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
 
     expect(result).toMatchObject({ success: false, code: "ALREADY_ONBOARDED" });
-    expect(tx.consulteeProfile.upsert).not.toHaveBeenCalled();
+    expect(tx.learnerProfile.upsert).not.toHaveBeenCalled();
   });
 
   it("a lost claim whose role profile is missing is not reported as success", async () => {
@@ -203,7 +203,7 @@ describe("processOnboardingData claim-first CAS", () => {
   });
 
   it("recovers a concurrent P2002 once the other request completed onboarding", async () => {
-    tx.consulteeProfile.upsert.mockRejectedValue(
+    tx.learnerProfile.upsert.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError("unique", {
         code: "P2002",
         clientVersion: "test",

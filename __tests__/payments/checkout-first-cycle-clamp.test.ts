@@ -171,7 +171,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
       findUnique: jest.fn().mockResolvedValue({ maxActivePlanClients: null }),
     },
     appointment: { create: jest.fn().mockResolvedValue({ id: "apt-1" }) },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "buyer-user" }),
     },
     appointmentParticipant: {

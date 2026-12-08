@@ -122,7 +122,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
             }),
       },
       include: {
-        consulteeProfile: {
+        learnerProfile: {
           include: {
             user: {
               select: {
@@ -171,7 +171,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     // #1589 T-P1-02 — a lost link is re-minted on the consultee's own read
     // while the pay window is open, so "unavailable" is no longer terminal.
     if (
-      trial.consulteeProfile.userId === session.user.id &&
+      trial.learnerProfile.userId === session.user.id &&
       needsTrialPayLinkRemint(trial)
     ) {
       trial.pendingPaymentUrl = await remintTrialPayLink({
@@ -192,7 +192,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       trial.consulteeProfileId === session.user.consulteeProfileId ||
       trial.consultantProfileId === session.user.consultantProfileId;
     const data = isStaffNonParty(session.user.role, isParty)
-      ? { ...trial, consulteeProfile: publicRequester(trial.consulteeProfile) }
+      ? { ...trial, learnerProfile: publicRequester(trial.learnerProfile) }
       : trial;
     return NextResponse.json({ data });
   } catch (error) {
@@ -259,7 +259,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
             }),
       },
       include: {
-        consulteeProfile: {
+        learnerProfile: {
           include: {
             user: { select: { id: true, name: true, image: true } },
           },
@@ -438,10 +438,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           const staged = await stageTrialCompletedNotices({
             trialId,
             consultantUserId: existingTrial.consultantProfile.user.id,
-            consulteeUserId: existingTrial.consulteeProfile.user.id,
+            consulteeUserId: existingTrial.learnerProfile.user.id,
             consultantName:
               existingTrial.consultantProfile.user.name || "Consultant",
-            consulteeName: existingTrial.consulteeProfile.user.name || "User",
+            consulteeName: existingTrial.learnerProfile.user.name || "User",
             planTitle: existingTrial.subscriptionPlan.title,
             subscriptionPlanId: existingTrial.subscriptionPlan.id,
             dashboardUrl: goHref("auto", "appointments"),
@@ -460,7 +460,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (status === TrialStatus.CANCELLED) {
         const userIds = [
           existingTrial.consultantProfile.user.id,
-          existingTrial.consulteeProfile.user.id,
+          existingTrial.learnerProfile.user.id,
         ].filter((id) => id !== session.user.id);
         const notice: TrialCancelNotice = {
           trialId,
@@ -473,7 +473,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           ),
           consultantName:
             existingTrial.consultantProfile.user.name || "Consultant",
-          consulteeName: existingTrial.consulteeProfile.user.name || "User",
+          consulteeName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.subscriptionPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
         };
@@ -644,7 +644,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         where: { id: trialId },
         data: restUpdate,
         include: {
-          consulteeProfile: {
+          learnerProfile: {
             include: {
               user: {
                 select: {
@@ -803,7 +803,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       },
       include: {
         consultantProfile: PROFILE_WITH_USER_SELECT,
-        consulteeProfile: {
+        learnerProfile: {
           include: { user: { select: { id: true, name: true } } },
         },
         subscriptionPlan: { select: { title: true } },
@@ -881,7 +881,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const { click } = read;
     const noticeUserIds = [
       existingTrial.consultantProfile.user.id,
-      existingTrial.consulteeProfile.user.id,
+      existingTrial.learnerProfile.user.id,
     ].filter((id) => id !== session.user.id);
     const notice: TrialCancelNotice = {
       trialId,
@@ -893,7 +893,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         noticeUserIds,
       ),
       consultantName: existingTrial.consultantProfile.user.name || "Consultant",
-      consulteeName: existingTrial.consulteeProfile.user.name || "User",
+      consulteeName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.subscriptionPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
     };
@@ -1000,7 +1000,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     ) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
         id: trialId,
-        consulteeUserId: existingTrial.consulteeProfile.user.id,
+        consulteeUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.subscriptionPlan.title,
         consultantName: existingTrial.consultantProfile.user.name,
         required: staffCancel

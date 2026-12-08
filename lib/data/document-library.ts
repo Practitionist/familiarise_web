@@ -60,7 +60,7 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId } } },
     { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
+    { trial: { learnerProfile: { userId } } },
   ];
 }
 
@@ -244,7 +244,7 @@ function counterpartWhere(
         },
       }
     : {
-        consulteeProfile: {
+        learnerProfile: {
           OR: [
             { consultationRequests: { some: on } },
             { subscriptionRequests: { some: on } },
@@ -370,18 +370,18 @@ async function partiesOf(
     where: {
       OR: [
         { consultantProfile: { id: { in: experts } } },
-        { consulteeProfile: { id: { in: learners } } },
+        { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
       consultantProfile: { select: { id: true } },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
-    for (const profile of [user.consultantProfile, user.consulteeProfile]) {
+    for (const profile of [user.consultantProfile, user.learnerProfile]) {
       if (profile) {
         parties.set(profile.id, {
           id: profile.id,
@@ -454,9 +454,9 @@ function toBookingRow(
     };
   }
   if (t) {
-    const consulteeProfile = party(t.consulteeProfileId);
+    const learnerProfile = party(t.consulteeProfileId);
     const consultantProfile = party(t.consultantProfileId);
-    if (!consulteeProfile || !consultantProfile) return null;
+    if (!learnerProfile || !consultantProfile) return null;
     return {
       ...base,
       consultation: null,
@@ -464,7 +464,7 @@ function toBookingRow(
       trial: {
         status: t.status,
         updatedAt: t.updatedAt,
-        consulteeProfile,
+        learnerProfile,
         consultantProfile,
         subscriptionPlan: t.subscriptionPlan,
       },

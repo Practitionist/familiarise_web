@@ -65,7 +65,7 @@ export async function prepareNewRequestNotices(args: {
 
 /** Stages the prepared notices on the request's transaction: one insert per table. */
 export async function stageNewRequestNotices(
-  tx: Pick<Tx, "notificationOutbox" | "failedEmail">,
+  tx: Pick<Tx, "notificationOutbox" | "emailOutbox">,
   consultationId: string,
   prepared: PreparedRequestNotices,
 ): Promise<StagedRequestNotices> {

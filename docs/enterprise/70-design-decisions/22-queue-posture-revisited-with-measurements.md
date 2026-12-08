@@ -31,7 +31,7 @@ the median run duration:
 
 | Workflow                         | Declared     | Measured gap | Duration |
 | -------------------------------- | ------------ | ------------ | -------- |
-| `dispatch-outbound-webhooks`     | every minute | **102 min**  | 60 s     |
+| `drain-webhook-outbox`           | every minute | **102 min**  | 60 s     |
 | `cascade-refund-earnings`        | every 15 min | **101 min**  | 62 s     |
 | `reconcile-pending-refunds`      | every 15 min | **98 min**   | 62 s     |
 | `cleanup-abandoned-payments`     | every 15 min | **143 min**  | 60 s     |

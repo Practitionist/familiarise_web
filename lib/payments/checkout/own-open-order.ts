@@ -35,7 +35,7 @@ export async function ownOpenOrderHoldsForCheckout(
           },
         },
       });
-      const consultee = await tx.consulteeProfile.findUnique({
+      const consultee = await tx.learnerProfile.findUnique({
         where: { userId },
         select: { id: true },
       });

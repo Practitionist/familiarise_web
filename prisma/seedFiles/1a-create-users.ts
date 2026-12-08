@@ -6,7 +6,7 @@ import {
   CareerStage,
   ConsultantProfile,
   ConsultantVerificationStatus,
-  ConsulteeProfile,
+  LearnerProfile,
   Gender,
   Prisma,
   ScheduleType,
@@ -52,7 +52,7 @@ const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
   consultantProfile?: ConsultantProfile | null;
-  consulteeProfile?: ConsulteeProfile | null;
+  learnerProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;
 };
@@ -674,7 +674,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
           create: consultantProfileData,
         };
       } else if (userRole === "CONSULTEE") {
-        userData.consulteeProfile = {
+        userData.learnerProfile = {
           create: createConsulteeProfileData(),
         };
       } else if (userRole === "STAFF") {
@@ -693,7 +693,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         data: userData,
         include: {
           consultantProfile: true,
-          consulteeProfile: true,
+          learnerProfile: true,
           staffProfile: true,
           adminProfile: true,
         },
@@ -709,7 +709,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         where: { id: user.id },
         data: {
           consultantProfileId: user.consultantProfile?.id ?? null,
-          consulteeProfileId: user.consulteeProfile?.id ?? null,
+          consulteeProfileId: user.learnerProfile?.id ?? null,
           staffProfileId: user.staffProfile?.id ?? null,
           adminProfileId: user.adminProfile?.id ?? null,
         },
@@ -717,7 +717,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       // Keep the in-memory object consistent with the row — downstream seed
       // files receive this `user` and would otherwise read stale nulls.
       user.consultantProfileId = user.consultantProfile?.id ?? null;
-      user.consulteeProfileId = user.consulteeProfile?.id ?? null;
+      user.consulteeProfileId = user.learnerProfile?.id ?? null;
       user.staffProfileId = user.staffProfile?.id ?? null;
       user.adminProfileId = user.adminProfile?.id ?? null;
 
@@ -735,7 +735,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
       // For consultees, add a WorkExperience or Education record at User level
       if (userRole === "CONSULTEE") {
-        const consulteeStage = user.consulteeProfile?.careerStage;
+        const consulteeStage = user.learnerProfile?.careerStage;
         if (consulteeStage === "STUDENT") {
           await prisma.education.create({
             data: {

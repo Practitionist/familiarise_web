@@ -63,7 +63,7 @@ function makePrismaStub(
   const endpointUpdates: Array<Record<string, unknown>> = [];
   return {
     prisma: {
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         findMany: jest.fn().mockResolvedValue([initialRow]),
         // #812 — the IN_FLIGHT soft lock is now a guarded atomic claim.
         updateMany: jest.fn().mockImplementation((args) => {

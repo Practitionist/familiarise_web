@@ -58,7 +58,7 @@ function fakeDb(occurrences: Occ[]) {
         payment: [],
         subscription: null,
         consultation: null,
-        trial: { consulteeProfile: { userId: "user-buyer" } },
+        trial: { learnerProfile: { userId: "user-buyer" } },
         occurrences,
       })),
     },

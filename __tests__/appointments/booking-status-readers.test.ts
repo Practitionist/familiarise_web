@@ -34,7 +34,7 @@ jest.mock("@/lib/prisma", () => {
       findMany: () => Promise.resolve([]),
       groupBy: () => Promise.resolve([]),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: () => Promise.resolve({ userId: "u-l" }),
     },
     consultation: { findMany: (a: Row) => mockFind("consultation")(a) },

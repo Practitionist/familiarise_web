@@ -23,4 +23,4 @@ export const PAST_CAP_REVOCATION_WHERE = {
   status: { in: ["PENDING", "FAILED"] },
   kind: { in: [...UNCAPPED_REVOCATION_KINDS] },
   attempts: { gte: REVOCATION_ATTEMPT_CAP },
-} satisfies Prisma.StreamRevocationRetryWhereInput;
+} satisfies Prisma.StreamRevocationOutboxWhereInput;

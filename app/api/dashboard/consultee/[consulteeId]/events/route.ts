@@ -58,19 +58,19 @@ export async function GET(
     }
 
     // Get the userId from the consultee profile to match slot membership
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
       );
     }
 
-    const userId = consulteeProfile.userId;
+    const userId = learnerProfile.userId;
 
     // B1-personal-retrofit: parse + authorize ?orgScope=. Default
     // `personal` keeps every existing caller working without changes.

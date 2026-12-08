@@ -103,7 +103,7 @@ async function moderationAppealScope(
       report: { select: { reportedById: true, targetUserId: true } },
       review: {
         select: {
-          consulteeProfile: { select: { userId: true } },
+          learnerProfile: { select: { userId: true } },
           consultantProfile: {
             select: { user: { select: { id: true } } },
           },
@@ -116,7 +116,7 @@ async function moderationAppealScope(
     action &&
     (action.report?.reportedById === userId ||
       action.report?.targetUserId === userId ||
-      action.review?.consulteeProfile.userId === userId ||
+      action.review?.learnerProfile.userId === userId ||
       action.review?.consultantProfile.user?.id === userId ||
       action.feedback?.userId === userId);
   if (!action || !eligible)

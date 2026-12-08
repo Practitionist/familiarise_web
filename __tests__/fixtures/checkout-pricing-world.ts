@@ -68,7 +68,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
   });
   pricingTx.user.findUnique.mockResolvedValue({
     id: "buyer",
-    consulteeProfile: { id: "ce-1", billingStateCode: null },
+    learnerProfile: { id: "ce-1", billingStateCode: null },
   });
   pricingTx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",

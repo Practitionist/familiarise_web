@@ -14,7 +14,7 @@ jest.mock("../../lib/prisma", () => {
   return {
     __esModule: true,
     default: {
-      consulteeProfile: {
+      learnerProfile: {
         findUnique: jest.fn(),
         update: jest.fn(async () => ({ id: "cee-1" })),
         delete: jest.fn(),
@@ -42,7 +42,7 @@ import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 const { DELETE, GET, PATCH } = route;
 
 const db = prisma as unknown as {
-  consulteeProfile: Record<"findUnique" | "update" | "delete", jest.Mock>;
+  learnerProfile: Record<"findUnique" | "update" | "delete", jest.Mock>;
   consultation: { count: jest.Mock };
 };
 
@@ -60,7 +60,7 @@ beforeEach(() => {
     role: "USER",
     consulteeProfileId: "cee-1",
   });
-  db.consulteeProfile.findUnique.mockResolvedValue({
+  db.learnerProfile.findUnique.mockResolvedValue({
     id: "cee-1",
     userId: "u-buyer",
   });
@@ -70,7 +70,7 @@ it("refuses STAFF: only the owner deletes a learner profile", async () => {
   Object.assign(caller, { id: "u-staff", role: "STAFF" });
   const res = await DELETE(call("DELETE"), params);
   expect(res.status).toBe(403);
-  expect(db.consulteeProfile.delete).not.toHaveBeenCalled();
+  expect(db.learnerProfile.delete).not.toHaveBeenCalled();
 });
 
 it("refuses the owner while a booking is still live", async () => {
@@ -80,13 +80,13 @@ it("refuses the owner while a booking is still live", async () => {
   expect(await res.json()).toMatchObject({
     code: "ACTIVE_APPOINTMENTS_BLOCK_DELETE",
   });
-  expect(db.consulteeProfile.delete).not.toHaveBeenCalled();
+  expect(db.learnerProfile.delete).not.toHaveBeenCalled();
 });
 
 it("an edit that omits skillsToDevelop leaves the stored list untouched", async () => {
   await PATCH(call("PATCH", { aboutMe: "Hello" }), params);
   const { data } = (
-    db.consulteeProfile.update.mock.calls as unknown as Array<
+    db.learnerProfile.update.mock.calls as unknown as Array<
       [{ data: Record<string, unknown> }]
     >
   )[0][0];
@@ -98,10 +98,7 @@ describe("who reads and edits a learner profile", () => {
   const asOperator = (role: "ADMIN" | "STAFF") =>
     Object.assign(caller, { id: "u-ops", role, consulteeProfileId: null });
   const readArgs = () =>
-    db.consulteeProfile.findUnique.mock.calls[0]?.[0] as Record<
-      string,
-      unknown
-    >;
+    db.learnerProfile.findUnique.mock.calls[0]?.[0] as Record<string, unknown>;
 
   it.each([
     ["the owner", () => undefined],
@@ -138,7 +135,7 @@ describe("who reads and edits a learner profile", () => {
       asOperator(role);
       const res = await PATCH(call("PATCH", { aboutMe: "x" }), params);
       expect(res.status).toBe(403);
-      expect(db.consulteeProfile.update).not.toHaveBeenCalled();
+      expect(db.learnerProfile.update).not.toHaveBeenCalled();
     },
   );
 

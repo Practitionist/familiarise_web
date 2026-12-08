@@ -193,7 +193,7 @@ const awaitingTrial = {
   notes: null,
   requestedAt: hoursAgo(10),
   paymentDueAt: hoursAhead(20),
-  consulteeProfile: profile("ce-3", "Meera Iyer"),
+  learnerProfile: profile("ce-3", "Meera Iyer"),
   subscriptionPlan: {
     id: "plan-s",
     title: "Weekly coaching",

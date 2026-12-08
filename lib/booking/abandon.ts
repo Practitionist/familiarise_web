@@ -313,7 +313,7 @@ async function resolveTarget(
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
       trial: {
-        select: { id: true, consulteeProfile: { select: { userId: true } } },
+        select: { id: true, learnerProfile: { select: { userId: true } } },
       },
       webinar: { select: { id: true } },
       class: { select: { id: true } },
@@ -336,7 +336,7 @@ async function resolveTarget(
       : null;
   }
   if (appt.trial) {
-    return appt.trial.consulteeProfile.userId === userId
+    return appt.trial.learnerProfile.userId === userId
       ? { ...base, kind: "trial", requestId: appt.trial.id }
       : null;
   }

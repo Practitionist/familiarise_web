@@ -52,12 +52,12 @@ export async function GET(
       );
     }
 
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -67,7 +67,7 @@ export async function GET(
     if (searchParams.get("view") === "summary") {
       const summary = await readConsulteeMoneySummary({
         consulteeId,
-        userId: consulteeProfile.userId,
+        userId: learnerProfile.userId,
       });
       return NextResponse.json(
         { data: summary, success: true },
@@ -114,7 +114,7 @@ export async function GET(
 
     const data = await readConsulteePayments({
       consulteeId,
-      userId: consulteeProfile.userId,
+      userId: learnerProfile.userId,
       orgScope: scopeResolution.scope,
       // Paging is clamped inside the read; the filters were parsed above.
       query: {

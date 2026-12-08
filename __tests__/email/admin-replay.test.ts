@@ -7,7 +7,7 @@ const mockSuppression = jest.fn();
 const mockUserRead = jest.fn();
 const mockTx = {
   user: { findMany: (...args: unknown[]) => mockUserRead(...args) },
-  failedEmail: {
+  emailOutbox: {
     findMany: (...args: unknown[]) => mockFind(...args),
     updateMany: (...args: unknown[]) => mockMove(...args),
   },

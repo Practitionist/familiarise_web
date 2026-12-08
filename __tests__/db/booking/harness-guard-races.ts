@@ -365,7 +365,7 @@ async function deleteParticipant(
 
 /** The learner leaves the class, or takes its exit, bound to the terms the dialog showed. */
 export async function learnerLeaves(seat: ClassSeat, exit = false) {
-  const profile = await prisma.consulteeProfile.findFirstOrThrow({
+  const profile = await prisma.learnerProfile.findFirstOrThrow({
     where: { userId: seat.userId },
     select: { id: true },
   });

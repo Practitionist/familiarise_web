@@ -74,7 +74,7 @@ function createdRow(verificationStatus: string, deletedAt: Date | null) {
       deletedAt,
       user: { name: "Michael Anderson" },
     },
-    consulteeProfile: { user: { name: "Daniel Brown", image: null } },
+    learnerProfile: { user: { name: "Daniel Brown", image: null } },
   };
 }
 

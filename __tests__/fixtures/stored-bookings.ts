@@ -181,7 +181,7 @@ export function storedTrial(open: boolean) {
       trialPricePaise: 10_000,
       consultantProfile: expert,
     },
-    consulteeProfile: learner,
+    learnerProfile: learner,
     appointment: wrapper({
       appointmentType: "TRIAL",
       occurrences: [occurrence(true)],

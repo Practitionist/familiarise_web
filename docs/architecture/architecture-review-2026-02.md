@@ -29,7 +29,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
 1. **The `User` model is a god object (84 lines, 30+ fields, 20+ relations).**
 
    ```
-   User → consultantProfile, consulteeProfile, staffProfile, adminProfile,
+   User → consultantProfile, learnerProfile, staffProfile, adminProfile,
           appointmentOccurrences, payments, feedbacks, supportTickets, accounts,
           sessions, members, referralCode, referral, referralCredits,
           reportsSubmitted, reportsReceived, moderationActions,

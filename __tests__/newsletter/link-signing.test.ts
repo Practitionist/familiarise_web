@@ -17,7 +17,7 @@ jest.mock("@sentry/nextjs", () => ({
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { failedEmail: { create: jest.fn() } },
+  default: { emailOutbox: { create: jest.fn() } },
 }));
 
 const SECRET = "test-auth-secret-at-least-32-chars";

@@ -52,7 +52,7 @@ The consequence for you as a reader: **when you ask "what stops this from happen
 
 Most systems reach for an outbox: one table, one dispatcher, every side effect written as a row. This repository deliberately does not, because the durable state an outbox would provide already exists on the domain rows the platform writes anyway.
 
-`WebhookEvent` is the **inbox**, carrying a processed flag. `NotificationOutbox`, `FailedEmail` and `OutboundWebhookDelivery` are **outboxes**, each with its own retry state. Every money-bearing follow-up is keyed on a row that already must exist — a `Payment`, an `Appointment`, a `Refund`, a `WalletTopUp`.
+`WebhookEvent` is the **inbox**, carrying a processed flag. `NotificationOutbox`, `EmailOutbox` and `WebhookOutbox` are **outboxes**, each with its own retry state. Every money-bearing follow-up is keyed on a row that already must exist — a `Payment`, an `Appointment`, a `Refund`, a `WalletTopUp`.
 
 Where a follow-up must survive a crash, it is expressed as a **nullable stamp on the row it belongs to**. An appointment whose Stream chat channel still needs creating carries `Appointment.chatChannelEnsuredAt`. An idempotent ensure-step inside an existing sweeper checks that stamp before doing the work again. Nothing is lost if the process dies between the commit and the side effect; the next sweep simply re-checks.
 

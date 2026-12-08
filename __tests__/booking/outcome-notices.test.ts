@@ -133,7 +133,7 @@ const txWith = () => {
   );
   const tx = {
     notificationOutbox: { createManyAndReturn },
-    failedEmail: { createManyAndReturn: jest.fn(async () => []) },
+    emailOutbox: { createManyAndReturn: jest.fn(async () => []) },
   } as unknown as Tx;
   return { tx, createManyAndReturn };
 };

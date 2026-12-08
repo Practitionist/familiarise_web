@@ -100,7 +100,7 @@ async function alertRows(hostUserId: string, consultationId: string) {
       where: { transactionId },
       select: { payload: true },
     }),
-    prisma.failedEmail.count({
+    prisma.emailOutbox.count({
       where: {
         emailType: REQUEST_EXPIRING_EMAIL_TYPE,
         entityRef: requestExpiringEntityRef(consultationId),

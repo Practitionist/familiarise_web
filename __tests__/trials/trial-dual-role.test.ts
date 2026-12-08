@@ -90,7 +90,7 @@ const trialCreate = jest.fn(async () => {
     id: "trial-1",
     status: "PENDING",
     appointmentId: null,
-    consulteeProfile: { user: { name: "Dual" } },
+    learnerProfile: { user: { name: "Dual" } },
     consultantProfile: { user: { id: "u-other", name: "Other" } },
   };
 });
@@ -155,7 +155,7 @@ jest.mock("../../lib/prisma", () => {
           },
         })),
       },
-      consulteeProfile: {
+      learnerProfile: {
         findUnique: jest.fn(async () => ({
           user: { id: "u-dual", name: "Dual", image: null },
         })),

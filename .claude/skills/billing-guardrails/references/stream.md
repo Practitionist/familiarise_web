@@ -16,7 +16,7 @@ The repo records the account as the Maker plan (`docs/infrastructure/00-producti
 
 - Dev, preview and production share one Stream app (`.claude/skills/stream/SKILL.md`), so QA calls spend production minutes and MAU. The Stream MCP is pinned read-only (`STREAM_MCP_READ_ONLY` in `.mcp.json.example`).
 - `auto-complete-appointments` (every 30 min, 25 rows) and `detect-consultant-no-shows` (every 30 min, 10 rows) each make one Stream call-report request per row; the code comment in `netlify/functions/cron-tick.mts` explains the 30-minute cadence as a deliberate halving of Stream call-report volume.
-- `reconcile-orphaned-confirmations` and `retry-moderation-enforcement` make Stream round trips per row.
+- `reconcile-orphaned-confirmations` and `drain-vendor-revocations` make Stream round trips per row.
 - Recording copy to R2 (`lib/stream/recording-transfer-service.ts`) runs from jobs under `jobs/stream/`; see `references/cloudflare.md` for storage.
 - Chunk user upserts and roster adds at 100 with `RATE_LIMIT_DELAY_MS = 10_000`, and page channel queries at 30 (`queryChannelsPaged`), per the stream skill.
 

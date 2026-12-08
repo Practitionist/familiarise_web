@@ -41,7 +41,7 @@ type PageProps = {
 // React.cache so generateMetadata() and the page body share one query per request.
 const loadDetail = cache(readAppointmentDetail);
 const loadConsulteeUserId = cache(async (consulteeId: string) =>
-  prisma.consulteeProfile.findUnique({
+  prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   }),
@@ -65,7 +65,7 @@ function consulteeOwns(
   return (
     appointment.consultation?.requestedBy?.id === consulteeId ||
     appointment.subscription?.requestedBy?.id === consulteeId ||
-    appointment.trial?.consulteeProfile?.id === consulteeId ||
+    appointment.trial?.learnerProfile?.id === consulteeId ||
     appointment.participants.some((seat) => seat.userId === userId)
   );
 }

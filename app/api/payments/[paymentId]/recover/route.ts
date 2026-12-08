@@ -51,7 +51,7 @@ export async function GET(
       include: {
         user: {
           include: {
-            consulteeProfile: true,
+            learnerProfile: true,
           },
         },
         appointment: {

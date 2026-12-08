@@ -16,7 +16,7 @@
  *   Profile files (avatar, display image, cover, intro video, certificate
  *   files, verification documents, departing plans' materials) → deleted;
  *   see ./profile-files.ts
- *   ConsulteeProfile.goals → NULL (#1598 P4-P0-05)
+ *   LearnerProfile.goals → NULL
  *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
  *
  *   BetterAuth Session + Account rows → hard-deleted (forces sign-out
@@ -25,9 +25,9 @@
  *   180-day prune (CERT-In Directions, a legal obligation under DPDP s.17).
  *
  *   NewsletterMailingListMember rows (by userId or address) → deleted. Queued
- *   FailedEmail rows → DEAD_LETTER `policy:recipient_erased`, subject and
- *   bodies redacted; every FailedEmail row's recipient → an `erased:` digest;
- *   every FailedEmailBatch loses the address. EmailSuppression stays so the
+ *   EmailOutbox rows → DEAD_LETTER `policy:recipient_erased`, subject and
+ *   bodies redacted; every EmailOutbox row's recipient → an `erased:` digest;
+ *   every EmailBatchOutbox loses the address. EmailSuppression stays so the
  *   address remains unmailable.
  *
  *   AppointmentWaitlist and WindowBackupInterest rows → deleted.
@@ -277,7 +277,7 @@ export async function liveBookingsForUser(
     }),
     db.trial.count({
       where: {
-        consulteeProfile: { userId },
+        learnerProfile: { userId },
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     }),
@@ -677,7 +677,7 @@ async function cleanupUserRecordingsOnErasure(
                 {
                   trial: {
                     OR: [
-                      { consulteeProfile: { userId } },
+                      { learnerProfile: { userId } },
                       { consultantProfile: { userId } },
                       {
                         subscriptionPlan: {
@@ -751,7 +751,7 @@ async function settleVendorErasureOutbox(
   error: string | null,
   now: Date,
 ): Promise<void> {
-  if (!erasureRequestId || !prisma.vendorErasureRetry?.update) return;
+  if (!erasureRequestId || !prisma.vendorErasureOutbox?.update) return;
   const whereKey = {
     erasureRequestId_vendor_vendorRef: {
       erasureRequestId,
@@ -760,13 +760,13 @@ async function settleVendorErasureOutbox(
     },
   };
   let nextAttempt = 1;
-  if (error && prisma.vendorErasureRetry.findUnique) {
-    const existing = await prisma.vendorErasureRetry
+  if (error && prisma.vendorErasureOutbox.findUnique) {
+    const existing = await prisma.vendorErasureOutbox
       .findUnique({ where: whereKey, select: { attempts: true } })
       .catch(() => null);
     nextAttempt = (existing?.attempts ?? 0) + 1;
   }
-  await prisma.vendorErasureRetry
+  await prisma.vendorErasureOutbox
     .update({
       where: whereKey,
       data: error
@@ -890,8 +890,8 @@ async function settlePrincipalStreamErasure(
       extra: { userId },
     });
   }
-  if (prisma.streamRevocationRetry?.update) {
-    await prisma.streamRevocationRetry
+  if (prisma.streamRevocationOutbox?.update) {
+    await prisma.streamRevocationOutbox
       .update({
         where: {
           erasureRequestId_planType_planId: {
@@ -1026,10 +1026,7 @@ export async function readPublicFootprint(
   const reviewCount =
     (await db.consultantReview?.count?.({
       where: {
-        OR: [
-          { consulteeProfile: { userId } },
-          { consultantProfile: { userId } },
-        ],
+        OR: [{ learnerProfile: { userId } }, { consultantProfile: { userId } }],
       },
     })) ?? 0;
   return {
@@ -1209,12 +1206,12 @@ export async function scrubUser(
 
     // #1598 P4-P0-05 — the consultee's own free text: profile goals, trial
     // notes and consultation request notes are what they wrote about themselves.
-    await tx.consulteeProfile.updateMany({
+    await tx.learnerProfile.updateMany({
       where: { userId },
       data: { goals: null },
     });
     await tx.trial.updateMany({
-      where: { consulteeProfile: { userId } },
+      where: { learnerProfile: { userId } },
       data: { notes: null },
     });
     await tx.consultation.updateMany({
@@ -1252,7 +1249,7 @@ export async function scrubUser(
     });
     erasureRequestId = request?.id ?? null;
     const ownsRevocationOutbox = Boolean(
-      erasureRequestId && tx.streamRevocationRetry?.createMany,
+      erasureRequestId && tx.streamRevocationOutbox?.createMany,
     );
 
     // An erased consultant leaves every team, as a banned one does. Their
@@ -1276,7 +1273,7 @@ export async function scrubUser(
     }
 
     if (erasureRequestId && ownsRevocationOutbox) {
-      await tx.streamRevocationRetry.createMany({
+      await tx.streamRevocationOutbox.createMany({
         data: [
           ...collaborationsRemoved.map(({ planType, planId }) => ({
             erasureRequestId: erasureRequestId as string,
@@ -1295,7 +1292,7 @@ export async function scrubUser(
       principalOutboxQueued = true;
     }
 
-    if (erasureRequestId && tx.vendorErasureRetry?.upsert) {
+    if (erasureRequestId && tx.vendorErasureOutbox?.upsert) {
       const vendorStages: Array<{
         vendor: "NOVU" | "STREAM" | "RAZORPAY";
         payload?: Record<string, unknown>;
@@ -1315,7 +1312,7 @@ export async function scrubUser(
       }
       for (const stage of vendorStages) {
         const payloadField = stage.payload ? { payload: stage.payload } : {};
-        await tx.vendorErasureRetry.upsert({
+        await tx.vendorErasureOutbox.upsert({
           where: {
             erasureRequestId_vendor_vendorRef: {
               erasureRequestId,
@@ -1439,8 +1436,8 @@ export async function scrubUser(
         extra: { planType, planId },
       });
     }
-    if (!erasureRequestId || !prisma.streamRevocationRetry?.update) continue;
-    await prisma.streamRevocationRetry
+    if (!erasureRequestId || !prisma.streamRevocationOutbox?.update) continue;
+    await prisma.streamRevocationOutbox
       .update({
         where: {
           erasureRequestId_planType_planId: {

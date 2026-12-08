@@ -380,7 +380,7 @@ async function releaseTrialHolds(
     },
     select: {
       id: true,
-      consulteeProfile: {
+      learnerProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
       subscriptionPlan: PLAN,
@@ -432,7 +432,7 @@ async function releaseTrialHolds(
         "trial",
         NOTICE_TYPE.trial,
         trial.id,
-        trial.consulteeProfile,
+        trial.learnerProfile,
         trial.appointment,
         trial.subscriptionPlan,
         orders.orderExisted,

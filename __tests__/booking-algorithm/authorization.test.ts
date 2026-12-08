@@ -378,7 +378,7 @@ function makeMockTx(appointmentData: unknown = null) {
     },
     // An expert's cancel of a confirmed booking records a reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
-    streamRevocationRetry: createMockRevocationRetryTable(),
+    streamRevocationOutbox: createMockRevocationRetryTable(),
     // Cancel closes any live reschedule proposal so the appointment's
     // openForAppointmentId reservation is released.
     rescheduleRequest: {

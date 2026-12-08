@@ -345,7 +345,7 @@ export function presentationNames(
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.subscription?.requestedBy?.user?.name ??
-    a.trial?.consulteeProfile?.user?.name ??
+    a.trial?.learnerProfile?.user?.name ??
     null;
   // A group event has no single requester: the attendee viewing is the payer.
   const payer =

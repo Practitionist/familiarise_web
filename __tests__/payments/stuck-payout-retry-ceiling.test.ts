@@ -150,7 +150,7 @@ const mockDb = strict("prisma", {
   notificationOutbox: {},
   // Two administrators, so maker-checker applies.
   user: { count: jest.fn(async () => 2) },
-  failedEmail: {},
+  emailOutbox: {},
   organizationPayout: strict("prisma.organizationPayout", {
     findFirst: jest.fn(
       async ({ where }: { where: Where }) =>

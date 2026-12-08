@@ -87,7 +87,7 @@ export async function calculateAmountAndValidate(
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
-    // Lazy-create ConsulteeProfile if this is the user's first
+    // Lazy-create LearnerProfile if this is the user's first
     // consumer action. ORG_WORKSPACE / CONSULTANT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
@@ -96,11 +96,11 @@ export async function calculateAmountAndValidate(
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
-        consulteeProfile: true,
+        learnerProfile: true,
       },
     });
 
-    if (!user?.consulteeProfile) {
+    if (!user?.learnerProfile) {
       throw new Error("User profile not found");
     }
 
@@ -181,7 +181,7 @@ export async function calculateAmountAndValidate(
           validatedData.endsAt,
         );
 
-        // #1463 — the buyer's User id, not their ConsulteeProfile id: the
+        // The buyer's User id, not their LearnerProfile id: the
         // duplicate-hold step compares it to `Payment.userId`.
         await validateSlotAvailability(
           tx,
@@ -216,7 +216,7 @@ export async function calculateAmountAndValidate(
 
         assertPlanPurchasable(plan, "This subscription");
 
-        // #1463 — the buyer's User id; see the consultation arm above.
+        // The buyer's User id; see the consultation arm above.
         await validateSlotAvailability(
           tx,
           validatedData,
@@ -230,7 +230,7 @@ export async function calculateAmountAndValidate(
           {
             schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
             renewsSubscriptionId: validatedData.renewsSubscriptionId,
-            consulteeProfileId: user.consulteeProfile.id,
+            consulteeProfileId: user.learnerProfile.id,
             plan,
             schedulingTimezone: resolveSchedulingTimezone(
               plan.consultantProfile?.user?.timezone,
@@ -544,10 +544,10 @@ export async function calculateAmountAndValidate(
       taxAmount,
       currency,
       discountCodeId,
-      consulteeProfileId: user.consulteeProfile.id,
+      consulteeProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
-      consulteeBillingStateCode: user.consulteeProfile.billingStateCode,
+      consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       buyerCountry,
       isInternational,

@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => {
     dispute: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []) },
     notificationOutbox: { findMany: jest.fn(async () => []) },
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     moderationReport: { findMany: jest.fn(async () => []) },
     supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),

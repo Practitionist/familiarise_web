@@ -171,7 +171,7 @@ function trial(
     notes: null,
     requestedAt,
     paymentDueAt,
-    consulteeProfile: learner(`ce-${id}`),
+    learnerProfile: learner(`ce-${id}`),
     subscriptionPlan: {
       id: "plan-s",
       title: "Weekly coaching",

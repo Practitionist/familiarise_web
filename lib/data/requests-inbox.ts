@@ -216,7 +216,7 @@ const TRIAL_SELECT = {
   notes: true,
   requestedAt: true,
   paymentDueAt: true,
-  consulteeProfile: PROFILE_WITH_USER_SELECT,
+  learnerProfile: PROFILE_WITH_USER_SELECT,
   subscriptionPlan: {
     select: {
       id: true,
@@ -736,7 +736,7 @@ function trialRow(
     request,
     holdExpiresAt: deadline,
     plan: planOf({ trial: t }),
-    names: namesOf(t.consulteeProfile, t.subscriptionPlan.consultantProfile),
+    names: namesOf(t.learnerProfile, t.subscriptionPlan.consultantProfile),
   };
   const price = money(t.subscriptionPlan.trialPricePaise);
   return finish(
@@ -747,8 +747,8 @@ function trialRow(
       reminderExpiresAt: null,
       planTitle: t.subscriptionPlan.title,
       requester: {
-        name: t.consulteeProfile.user.name ?? "Learner",
-        image: t.consulteeProfile.user.image ?? null,
+        name: t.learnerProfile.user.name ?? "Learner",
+        image: t.learnerProfile.user.image ?? null,
       },
       requestedAt: t.requestedAt,
       deadline,
@@ -774,7 +774,7 @@ function trialRow(
       entitlement: null,
       trial: {
         durationMinutes: t.subscriptionPlan.trialDurationMinutes,
-        consulteeUserId: t.consulteeProfile.user.id,
+        consulteeUserId: t.learnerProfile.user.id,
       },
       checkoutHold: null,
       requestedStartPassed: false,

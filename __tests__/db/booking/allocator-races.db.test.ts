@@ -129,7 +129,7 @@ describe("allocator × checkout on one host time", () => {
       },
     });
     const buyer = await seedConsultee();
-    await prisma.consulteeProfile.update({
+    await prisma.learnerProfile.update({
       where: { id: buyer.consulteeProfileId },
       data: { billingStateCode: "29" },
     });
@@ -215,12 +215,12 @@ describe("dual-role U books expert E while U's own client books U", () => {
     await publishEveryHour(expertE);
     const dualU = await seedDualRole();
     await publishEveryHour(dualU);
-    await prisma.consulteeProfile.update({
+    await prisma.learnerProfile.update({
       where: { id: dualU.consulteeProfileId },
       data: { billingStateCode: "29" },
     });
     const clientC = await seedConsultee();
-    await prisma.consulteeProfile.update({
+    await prisma.learnerProfile.update({
       where: { id: clientC.consulteeProfileId },
       data: { billingStateCode: "29" },
     });
@@ -380,7 +380,7 @@ describe("availability shrink × allocator", () => {
 describe("consultant-as-client × own allocator", () => {
   it("U's allocator placing U's client at T and U booking expert E at T: U's own atoms let only one commit", async () => {
     const dualU = await seedDualRole();
-    await prisma.consulteeProfile.update({
+    await prisma.learnerProfile.update({
       where: { id: dualU.consulteeProfileId },
       data: { billingStateCode: "29" },
     });

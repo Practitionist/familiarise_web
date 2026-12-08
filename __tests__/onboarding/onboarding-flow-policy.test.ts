@@ -9,7 +9,7 @@
  * The 2-screen consultee wizard submits with NO profile-enrichment fields —
  * these tests guarantee that minimal payload still passes the client form
  * schema, the server payload schema, and produces an empty-but-valid
- * ConsulteeProfile create (the dashboard Settings tab + lazy
+ * LearnerProfile create (the dashboard Settings tab + lazy
  * ensureConsulteeProfile own enrichment afterwards).
  *
  * Pure modules only — no Prisma or server-only imports here.
@@ -60,7 +60,7 @@ describe("reduced 2-screen consultee flow", () => {
     expect(validated.data.role).toBe("CONSULTEE");
     if (validated.data.role !== "CONSULTEE") throw new Error("unreachable");
     // All enrichment fields optional → empty create object is legal.
-    expect(validated.data.consulteeProfile.create).toEqual({
+    expect(validated.data.learnerProfile.create).toEqual({
       aboutMe: undefined,
       preferredLanguage: undefined,
       goals: undefined,

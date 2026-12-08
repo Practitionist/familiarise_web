@@ -832,7 +832,7 @@ export async function settleDecidedRemoval(caseId: string): Promise<void> {
         },
         select: REFUND_OWED_SELECT,
       }),
-      prisma.streamRevocationRetry.findFirst({
+      prisma.streamRevocationOutbox.findFirst({
         where: {
           erasureRequestId: null,
           kind: "CONDUCT_CALL_BLOCK",

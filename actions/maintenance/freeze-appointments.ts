@@ -166,7 +166,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               consultantProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -435,12 +435,12 @@ async function freezeTrial(
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
       consultantUser: trial.consultantProfile?.user,
-      participantIds: trial.consulteeProfile?.user?.id
-        ? [trial.consulteeProfile.user.id]
+      participantIds: trial.learnerProfile?.user?.id
+        ? [trial.learnerProfile.user.id]
         : [],
       planTitle: trial.subscriptionPlan?.title || "Trial Session",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: trial.consulteeProfile?.user?.name || "User",
+      consulteeName: trial.learnerProfile?.user?.name || "User",
     }),
   );
   // #1074 — tombstone via the trials-domain helper AFTER the tx; it owns the

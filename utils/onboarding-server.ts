@@ -287,7 +287,7 @@ async function upsertConsulteeProfile(
   tx: Tx,
 ) {
   const scalarData = buildConsulteeScalarData(profileData);
-  const profile = await tx.consulteeProfile.upsert({
+  const profile = await tx.learnerProfile.upsert({
     where: { userId },
     create: { userId, ...scalarData },
     update: scalarData,
@@ -436,7 +436,7 @@ async function upsertProfileByRole(
     case UserRole.CONSULTEE:
       return upsertConsulteeProfile(
         userId,
-        validatedBody.consulteeProfile.create,
+        validatedBody.learnerProfile.create,
         tx,
       );
     default: {
@@ -654,7 +654,7 @@ async function submitVerificationRequest(
 
 const onboardingUserInclude = {
   consultantProfile: { select: { id: true } },
-  consulteeProfile: true,
+  learnerProfile: true,
   workExperiences: true,
   education: true,
   certifications: true,

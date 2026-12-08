@@ -49,7 +49,7 @@ flowchart TD
     end
     subgraph Profiles["Role Profiles"]
         ConsultantProfile
-        ConsulteeProfile
+        LearnerProfile
         OrgWorkspaceProfile
     end
     subgraph Taxonomy["Domain Taxonomy"]
@@ -66,13 +66,13 @@ flowchart TD
     end
     subgraph Plans["Service Plans"]
         ConsultationPlan
-        SubscriptionPlan
+        MentorshipPlan
         WebinarPlan
         ClassPlan
     end
     subgraph Bookings["Bookings"]
         Consultation
-        Subscription
+        Mentorship
         Webinar
         Class
         Trial
@@ -236,7 +236,7 @@ erDiagram
 
 ## 3. User Role Profiles
 
-One `User` can hold multiple profile types. `ConsultantProfile` and `ConsulteeProfile` can co-exist on the same account.
+One `User` can hold multiple profile types. `ConsultantProfile` and `LearnerProfile` can co-exist on the same account.
 
 ```mermaid
 erDiagram
@@ -262,7 +262,7 @@ erDiagram
         boolean isIndependent
         int maxActivePlanClients
     }
-    ConsulteeProfile {
+    LearnerProfile {
         string id
         string userId
         CareerStage careerStage
@@ -285,7 +285,7 @@ erDiagram
     }
 
     User ||--o| ConsultantProfile : "is consultant"
-    User ||--o| ConsulteeProfile : "is consultee"
+    User ||--o| LearnerProfile : "is consultee"
     User ||--o| StaffProfile : "is staff"
     User ||--o| AdminProfile : "is admin"
     User ||--o| OrgWorkspaceProfile : "is org operator"
@@ -646,7 +646,7 @@ The request-to-approval-to-payment state machine for 1-on-1 services.
 
 ```mermaid
 erDiagram
-    ConsulteeProfile {
+    LearnerProfile {
         string id
     }
     ConsultationPlan {
@@ -709,11 +709,11 @@ erDiagram
         string screenshareTargetResolution
     }
 
-    ConsulteeProfile ||--o{ Consultation : "requests"
+    LearnerProfile ||--o{ Consultation : "requests"
     ConsultationPlan ||--o{ Consultation : "booked under"
-    ConsulteeProfile ||--o{ Mentorship : "requests"
+    LearnerProfile ||--o{ Mentorship : "requests"
     MentorshipPlan ||--o{ Mentorship : "booked under"
-    ConsulteeProfile ||--o{ Trial : "trial"
+    LearnerProfile ||--o{ Trial : "trial"
     MentorshipPlan ||--o{ Trial : "trialled"
     Trial ||--o| Mentorship : "converts to"
 ```

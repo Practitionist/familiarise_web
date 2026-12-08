@@ -37,7 +37,7 @@ const mockTrial = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
+    learnerProfile: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     trial: { findUnique: (...a: unknown[]) => mockTrial(...a) },
   },
 }));
@@ -79,7 +79,7 @@ beforeEach(() => {
     id: "trial-1",
     consulteeProfileId: "cee-1",
     consultantProfileId: "cp-1",
-    consulteeProfile: requester(),
+    learnerProfile: requester(),
   });
 });
 
@@ -117,7 +117,7 @@ describe("the trial detail read", () => {
           },
         )
       ).json()
-    ).data.consulteeProfile;
+    ).data.learnerProfile;
 
   it("shows a non-party STAFF user the public shape", async () => {
     as("STAFF");
