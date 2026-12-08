@@ -38,7 +38,7 @@ export const consultationMetadataSchema = baseMetadataSchema.extend({
  */
 export const subscriptionMetadataSchema = baseMetadataSchema
   .extend({
-    appointmentType: z.literal(AppointmentsType.SUBSCRIPTION),
+    appointmentType: z.literal(AppointmentsType.MENTORSHIP),
     planId: z.string().cuid(),
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),
@@ -153,7 +153,7 @@ export function validateWebhookMetadata(rawMetadata: Record<string, string>) {
   switch (appointmentType) {
     case AppointmentsType.CONSULTATION:
       return consultationMetadataSchema.parse(metadata);
-    case AppointmentsType.SUBSCRIPTION:
+    case AppointmentsType.MENTORSHIP:
       return subscriptionMetadataSchema.parse(metadata);
     case AppointmentsType.WEBINAR:
       return webinarMetadataSchema.parse(metadata);

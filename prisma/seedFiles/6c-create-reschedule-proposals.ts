@@ -159,7 +159,7 @@ async function loadSubscriptionCandidates(
 ): Promise<Candidate[]> {
   const appointments = await prisma.appointment.findMany({
     where: {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       deletedAt: null,
       rescheduleRequests: { none: {} },
       mentorship: { status: "APPROVED" },

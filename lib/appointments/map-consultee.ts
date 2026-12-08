@@ -172,7 +172,7 @@ function mapSubscription(
   return {
     id: `subscription-${s.id}`,
     appointmentId: target?.id ?? null,
-    kind: "SUBSCRIPTION",
+    kind: "MENTORSHIP",
     title: s.mentorshipPlan.title,
     counterpart: person(s.mentorshipPlan.consultantProfile?.user),
     consultantProfileId: s.mentorshipPlan.consultantProfile?.id ?? null,
@@ -182,7 +182,7 @@ function mapSubscription(
         status,
         occurrences,
         ...bucketFactsOf(
-          { kind: "SUBSCRIPTION", source: s.bookingSource },
+          { kind: "MENTORSHIP", source: s.bookingSource },
           facts,
           now,
         ),

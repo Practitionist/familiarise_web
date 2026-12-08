@@ -238,7 +238,7 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
   const subscriptionId = rawSub?.id ?? null;
 
   const canRenewSubscription =
-    vm.kind === "SUBSCRIPTION" &&
+    vm.kind === "MENTORSHIP" &&
     (vm.status === "APPROVED" || vm.status === "COMPLETED") &&
     !hasLiveRenewal(readSubscriptionRenewal(rawSub)) &&
     Boolean(subscriptionPlanId) &&
@@ -272,7 +272,7 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     rawAppt.payment.every((p) => p.paymentStatus !== "SUCCEEDED");
   // A submitted request only: a pay-first hold has no expert answer to wait for.
   const isUnpaidRequested =
-    (vm.kind === "CONSULTATION" || vm.kind === "SUBSCRIPTION") &&
+    (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") &&
     vm.bookingSource !== "DIRECT_CHECKOUT" &&
     isPendingRequestEntity &&
     isVerifiedUnpaid;

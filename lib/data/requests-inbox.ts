@@ -642,11 +642,11 @@ function subscriptionRow(
 ): InboxRowInput {
   const s = withLapsedRequestRestored(stored, now);
   const request = lifecycleOf({ mentorship: s });
-  const facts = wrapperFacts(s.appointment, "SUBSCRIPTION");
+  const facts = wrapperFacts(s.appointment, "MENTORSHIP");
   const entitlement = entitlementOf(s, now);
   const holdDeadline =
     s.status === "PENDING"
-      ? requestHoldDeadline("SUBSCRIPTION", s.requestedAt)
+      ? requestHoldDeadline("MENTORSHIP", s.requestedAt)
       : null;
   // A next-cycle row's clock is the cycle window it must be placed in.
   const clock =

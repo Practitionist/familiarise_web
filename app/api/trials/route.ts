@@ -640,7 +640,7 @@ export async function POST(request: NextRequest) {
                 userIds: [consulteeUserId, consultantUserId],
                 learnerProfileId,
                 organizationId: resolvedOrgId,
-                plan: { kind: "SUBSCRIPTION", id: subscriptionPlanId },
+                plan: { kind: "MENTORSHIP", id: subscriptionPlanId },
               });
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(

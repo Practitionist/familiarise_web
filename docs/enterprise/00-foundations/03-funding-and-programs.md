@@ -278,7 +278,7 @@ tuple to one of three progressive-disclosure tiers rendered in the Program and B
 
 `Program.coveredPlanTypes: CoveredPlanType[]` enumerates which product
 lines a Program applies to. Values: `CONSULTATION`, `CLASS`, `WEBINAR`,
-`SUBSCRIPTION`. An empty array means "any plan type" (wildcard).
+`MENTORSHIP`. An empty array means "any plan type" (wildcard).
 
 ## `BillingCycle` and `BillingSubscription`
 

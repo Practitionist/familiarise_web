@@ -47,7 +47,7 @@ export const EXPERT_UNAVAILABLE_REASON = "EXPERT_UNAVAILABLE";
 export interface EndedSale {
   kind: "consultation" | "subscription" | "trial" | "seat";
   /** The booking's type, as the learner's notice names it. */
-  appointmentType: "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+  appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   id: string;
   appointmentId: string | null;
   organizationId: string | null;
@@ -159,8 +159,8 @@ interface EndingContext {
 
 const NOTICE_TYPE = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
-  trial: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
+  trial: "MENTORSHIP",
 } as const;
 
 function saleOf(

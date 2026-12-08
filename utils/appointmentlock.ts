@@ -166,7 +166,7 @@ const DEFAULT_LOCK_TTL = 60000;
  */
 export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
   CONSULTATION: 60_000,
-  SUBSCRIPTION: 45_000,
+  MENTORSHIP: 45_000,
   WEBINAR: 45_000,
   CLASS: 45_000,
 };

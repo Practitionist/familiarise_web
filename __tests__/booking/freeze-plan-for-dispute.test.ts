@@ -225,7 +225,7 @@ it("leaves a mark of its start on the plan, so a verdict knows the plan was paus
   expect(writeMark).toHaveBeenCalledTimes(1);
   expect(writeMark).toHaveBeenCalledWith({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: "sub-1",
       appointmentId: "apt-1",
       organizationId: null,

@@ -681,7 +681,7 @@ describe("Manual allocation", () => {
     });
 
     const createCall = mockTx.appointment.create.mock.calls[0][0];
-    expect(createCall.data.appointmentType).toBe(AppointmentsType.SUBSCRIPTION);
+    expect(createCall.data.appointmentType).toBe(AppointmentsType.MENTORSHIP);
     expect(createCall.data.subscriptionId).toBe("sub-1");
   });
 

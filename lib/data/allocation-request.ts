@@ -18,7 +18,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 /**
  * The one pending request the allocate page is placing.
  *
- * Keyed by the CONSULTATION/SUBSCRIPTION id, not an appointment id: the
+ * Keyed by the CONSULTATION/MENTORSHIP id, not an appointment id: the
  * `Appointment` row is downstream of the request and does not exist at all for
  * one that has never been scheduled, which is the ordinary case here.
  */

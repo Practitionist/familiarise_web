@@ -267,7 +267,7 @@ export async function updateEventStatus(
 
     case "class": {
       // Class model HAS schedulingPeriod fields
-      // FIX: Only set schedulingPeriod if not already configured — same guard as SUBSCRIPTION.
+      // FIX: Only set schedulingPeriod if not already configured — same guard as MENTORSHIP.
       // Overwriting an explicitly-set period on re-allocation shifts the window, allowing
       // slots outside the original range to pass the scheduling-period validation check.
       const periodData =

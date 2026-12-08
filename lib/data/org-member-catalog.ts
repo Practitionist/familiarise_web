@@ -100,7 +100,7 @@ export async function getOrgMemberCatalog(
 
   return [
     ...tag(consultations, "CONSULTATION"),
-    ...tag(subscriptions, "SUBSCRIPTION"),
+    ...tag(subscriptions, "MENTORSHIP"),
     ...tag(webinars, "WEBINAR"),
     ...tag(classes, "CLASS"),
   ].sort((a, b) => a.title.localeCompare(b.title));

@@ -84,7 +84,7 @@ const consultantRows = [
   },
   {
     id: "appt-awaiting",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     subscriptionId: "sub-1",
     occurrences: [],
     mentorship: {
@@ -257,7 +257,7 @@ describe("detail mapper and presentation input", () => {
   it("a subscription with no plan and no sessions maps to a placeholder", () => {
     const detail = detailOf({
       id: "appt-planless",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
       mentorship: {
         status: "APPROVED",
@@ -282,7 +282,7 @@ describe("detail mapper and presentation input", () => {
   it("an orphan wrapper (type set, relation gone) still maps", () => {
     const detail = detailOf({
       id: "appt-orphan",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
     });
     expect(() => mapAppointmentDetail(detail, "consultant", NOW)).not.toThrow();

@@ -39,7 +39,7 @@ export const PLAN_LEVEL_ORDER: PlanLevel[] = [
 
 const PLAN_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   CLASS: "Class",
   WEBINAR: "Webinar",
   TRIAL: "Trial session",

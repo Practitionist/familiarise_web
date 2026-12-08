@@ -10,7 +10,7 @@ import type { Tx } from "@/lib/prisma";
  */
 export const RELATED_PARTY_ROLE = "OWNER" as const;
 
-type PlanKind = "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+type PlanKind = "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 /** Who is paid for the plan: its owner and, for events, ACCEPTED co-hosts. */
 async function planPayeeUserIds(
@@ -29,7 +29,7 @@ async function planPayeeUserIds(
   const plan =
     kind === "CONSULTATION"
       ? await tx.consultationPlan.findUnique({ where, select: owner })
-      : kind === "SUBSCRIPTION"
+      : kind === "MENTORSHIP"
         ? await tx.mentorshipPlan.findUnique({ where, select: owner })
         : kind === "WEBINAR"
           ? await tx.webinarPlan.findUnique({

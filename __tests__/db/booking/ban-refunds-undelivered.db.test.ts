@@ -68,7 +68,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;

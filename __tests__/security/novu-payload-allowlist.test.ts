@@ -221,7 +221,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
 
     await notifyPaymentSuccess("u_kolkata", {
       ...appointmentBase,
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       amount: 5_567_948,
       currency: "INR",
     });

@@ -419,7 +419,7 @@ function processSubscription(
   // Build meeting appointment
   const joinableAppointment: MeetingAppointment = {
     id: nextAppointment?.id ?? "",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences:
       nextAppointment?.occurrences?.map((s) => ({
         id: s.id,

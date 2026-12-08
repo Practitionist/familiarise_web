@@ -125,7 +125,7 @@ const ENGAGEMENT = {
   requestedBy: { user: { id: "learner-user", name: "Ada" } },
   appointment: {
     id: "appt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     payment: [
       {

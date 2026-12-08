@@ -233,7 +233,7 @@ function lapsedLinkNotice(
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: appointment.occurrences[0]?.startsAt ?? null,
     reason: PAY_LINK_LAPSED_REASON,
   };
@@ -1469,7 +1469,7 @@ async function remindApprovalPaymentsDueUnlocked(
               appointmentType:
                 candidate.kind === "consultation"
                   ? "CONSULTATION"
-                  : "SUBSCRIPTION",
+                  : "MENTORSHIP",
               paymentUrl: candidate.pendingPaymentUrl,
               expiresAt: candidate.payment.expiresAt,
               reminder: true,

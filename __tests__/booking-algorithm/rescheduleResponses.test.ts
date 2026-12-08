@@ -129,7 +129,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
 function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
     mentorship: {
@@ -467,7 +467,7 @@ describe("Reschedule — 24-hour policy", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -539,7 +539,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -559,7 +559,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -583,7 +583,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));

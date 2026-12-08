@@ -56,7 +56,7 @@ async function ensureChannelsForBuyers(args: {
   } = args;
   const isOneToOne =
     (eventType === "CONSULTATION" && Boolean(consultationId)) ||
-    (eventType === "SUBSCRIPTION" && Boolean(subscriptionId));
+    (eventType === "MENTORSHIP" && Boolean(subscriptionId));
   const eventChannelSpec =
     eventType === "WEBINAR" && webinarId
       ? { kind: "webinar" as const, id: webinarId }

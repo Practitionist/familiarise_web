@@ -61,7 +61,7 @@ const rows = {
 const checkout = (userId = "buyer") =>
   handleCheckout(
     buildCheckoutInput({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       schedulingPeriodStartsAt: START.toISOString(),
     }),
     userId,

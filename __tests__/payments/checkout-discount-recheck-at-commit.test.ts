@@ -49,7 +49,7 @@ const FLOOR_PAISE = 32_920;
 const QUOTED_PAISE = LIST_PAISE - FLOOR_PAISE;
 
 const checkout: CheckoutInput = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
   paymentGateway: "RAZORPAY",
   schedulingPeriodStartsAt: new Date(Date.now() - 2 * 60_000).toISOString(),

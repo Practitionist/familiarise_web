@@ -150,7 +150,7 @@ const collaboratorsInclude = {
 
 const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",

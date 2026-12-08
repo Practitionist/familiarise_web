@@ -883,7 +883,7 @@ async function priceWithTax(
     gstRegime: currentGstRegime(),
     // A trial is a taster of a subscription plan, so it is taxed as one.
     serviceType: appointmentTypeToServiceType(
-      appointmentType === "TRIAL" ? "SUBSCRIPTION" : appointmentType,
+      appointmentType === "TRIAL" ? "MENTORSHIP" : appointmentType,
     ),
   });
   return {

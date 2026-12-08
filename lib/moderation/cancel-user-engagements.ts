@@ -688,19 +688,18 @@ async function notifyExclusiveCancellation(
   if (userIds.length === 0) return;
 
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
+  const appointmentType =
+    engagement.appointments[0]?.appointmentType ??
+    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
   await notifyAppointmentCancelled(
     userIds,
     {
       ...notificationScope(engagementOrgId),
-      appointmentType:
-        engagement.appointments[0]?.appointmentType ?? kind.toUpperCase(),
+      appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
       // #536 — never show the customer a placeholder as the session's name.
-      planTitle: planTitleOrSessionLabel(
-        engagement.planTitle,
-        engagement.appointments[0]?.appointmentType ?? kind,
-      ),
+      planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
       dashboardUrl: notificationHref(engagementOrgId, "appointments"),
       reason: "MODERATION",
       cancelledBy: "system",

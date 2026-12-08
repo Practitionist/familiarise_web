@@ -302,7 +302,7 @@ describe("the 24 h expiry tells the consultee", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt_s1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         reason: "lapsed",
       }),
     );

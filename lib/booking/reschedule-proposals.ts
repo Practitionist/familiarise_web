@@ -62,7 +62,7 @@ export function rescheduleReleasable(
 
 /** The 1:1 kinds whose parties may agree a move inside 24 hours. */
 export function allowsAgreedShortNotice(kind: string): boolean {
-  return kind === "CONSULTATION" || kind === "SUBSCRIPTION";
+  return kind === "CONSULTATION" || kind === "MENTORSHIP";
 }
 
 /** A published webinar moves to a new date only while its session is confirmed and the lead time out. */
@@ -158,9 +158,7 @@ export function supportsProposals(
   // from the row and may not find one.
   appointmentType: AppointmentsType | null | undefined,
 ): boolean {
-  return (
-    appointmentType === "CONSULTATION" || appointmentType === "SUBSCRIPTION"
-  );
+  return appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
 }
 
 /**

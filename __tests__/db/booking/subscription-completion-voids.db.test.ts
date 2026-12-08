@@ -85,7 +85,7 @@ async function seedPlan(opts: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
   });
   // Oldest first, a day apart, every one ended well before the 1 h buffer.
   const occurrenceIds: string[] = [];

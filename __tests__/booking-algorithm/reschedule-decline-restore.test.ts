@@ -371,7 +371,7 @@ function seed(
       appointment: {
         id: "appt-1",
         organizationId: null,
-        appointmentType: consultationId ? "CONSULTATION" : "SUBSCRIPTION",
+        appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
         mentorship: subscriptionId
           ? {

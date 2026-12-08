@@ -194,7 +194,7 @@ function remedyKindFor(
     return appt.trial.paymentId ? "REFUND_AT_DUE" : "TRIAL_REOFFER";
   }
   if (appt.consultationId) return paymentId ? "REFUND_AT_DUE" : null;
-  if (appt.subscriptionId) return "SUBSCRIPTION_EXTEND";
+  if (appt.subscriptionId) return "MENTORSHIP_EXTEND";
   if (appt.classId) return "CLASS_EXISTING";
   if (appt.webinarId) return paymentId ? "REFUND_NOW" : null;
   return null;

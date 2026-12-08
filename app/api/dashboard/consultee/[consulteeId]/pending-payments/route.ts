@@ -400,10 +400,13 @@ export async function GET(
         apt?.webinar?.webinarPlan?.consultantProfile?.user?.name ??
         apt?.class?.classPlan?.consultantProfile?.user?.name ??
         "Consultant";
+      // The wire label keeps "subscription" for a MENTORSHIP booking.
       const type =
-        (apt?.appointmentType?.toLowerCase() as
-          "consultation" | "subscription" | "webinar" | "class") ||
-        "consultation";
+        apt?.appointmentType === "MENTORSHIP"
+          ? ("subscription" as const)
+          : (apt?.appointmentType?.toLowerCase() as
+              "consultation" | "webinar" | "class" | undefined) ||
+            "consultation";
 
       // Gateway-pending payments expire based on expiresAt or default to 30 min from creation
       const expiresAt =

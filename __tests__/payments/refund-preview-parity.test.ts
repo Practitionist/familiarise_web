@@ -242,7 +242,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
   if (kind === "subscription") {
     return {
       ...base,
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       consultationId: null,
       subscriptionId: "sub-1",
       consultation: null,

@@ -165,7 +165,7 @@ export function useConsultantEventActions({
     try {
       const url =
         type === "Subscription"
-          ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+          ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 
       const payload: Record<string, unknown> = {};

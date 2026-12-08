@@ -41,7 +41,7 @@ export async function handleSubscriptionCheckout(
   );
   // A switch flipped while the order was minted refuses here; the abort tombstones that order.
   assertExpertTakesDirectCheckout(
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     purchase.plan.consultantProfile,
   );
   const {
@@ -165,7 +165,7 @@ export async function handleSubscriptionCheckout(
   // Makes this handler symmetrical with others - consultant allocates slots later
   const appointment = await tx.appointment.create({
     data: {
-      appointmentType: AppointmentsType.SUBSCRIPTION,
+      appointmentType: AppointmentsType.MENTORSHIP,
       subscriptionId: subscription.id,
       organizationId,
       // #1499 — the placeholder carries the money, so it must carry the terms too:
@@ -195,7 +195,7 @@ export async function handleSubscriptionCheckout(
   // the opening row carries the same attribution the participant rows do.
   await appendCreationHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     subscription.id,
     AppointmentStatus.PENDING,
     {

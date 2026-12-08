@@ -290,7 +290,7 @@ export async function handleCheckout(
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
     const planSalesProfileId =
-      appointmentType === "SUBSCRIPTION"
+      appointmentType === "MENTORSHIP"
         ? planData.consultantProfile?.id
         : undefined;
     // One deadline for every lock tier below: a wait on one is not available to the next.
@@ -570,7 +570,7 @@ export async function handleCheckout(
 
     // A full expert is refused before any gateway order exists; the commit
     // re-checks under the same lock. No transaction is open here.
-    if (appointmentType === "SUBSCRIPTION") {
+    if (appointmentType === "MENTORSHIP") {
       const purchase = await resolveSubscriptionPurchase(
         prisma,
         validatedData,

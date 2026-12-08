@@ -137,7 +137,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
     })),
     ...row.mentorshipPlans.map((p) => ({
       ...p,
-      planType: "SUBSCRIPTION" as const,
+      planType: "MENTORSHIP" as const,
     })),
     ...row.webinarPlans.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...row.classPlans.map((p) => ({ ...p, planType: "CLASS" as const })),

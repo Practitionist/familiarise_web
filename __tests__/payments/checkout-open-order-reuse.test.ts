@@ -107,7 +107,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
-    SUBSCRIPTION: 120_000,
+    MENTORSHIP: 120_000,
     WEBINAR: 120_000,
     CLASS: 600_000,
   },
@@ -775,7 +775,7 @@ describe("#1220-triage — reuse gates", () => {
     expect(supersede).toEqual([{ id: "pay-open", reason: "amount-mismatch" }]);
   });
 
-  test("SUBSCRIPTION: a live order for another period is left alone; both-null matches both-null only", async () => {
+  test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
@@ -793,7 +793,7 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withoutPeriod, withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
@@ -810,7 +810,7 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,

@@ -121,7 +121,11 @@ export function MaterialsPanel({
   const list = useListParams({ filterKeys: ["planId"] as const });
   const selected = plans.find((p) => p.id === list.filters.planId) ?? null;
   const kind = selected
-    ? PlanKindSchema.safeParse(selected.planType.toLowerCase())
+    ? PlanKindSchema.safeParse(
+        selected.planType === "MENTORSHIP"
+          ? "subscription"
+          : selected.planType.toLowerCase(),
+      )
     : null;
 
   return (

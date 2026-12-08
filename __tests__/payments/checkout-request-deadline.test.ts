@@ -229,7 +229,7 @@ const consultationCheckout = () =>
 const webinarCheckout = () =>
   checkoutRequest({ appointmentType: "WEBINAR", eventId: "web-1" });
 const subscriptionCheckout = () =>
-  checkoutRequest({ appointmentType: "SUBSCRIPTION" });
+  checkoutRequest({ appointmentType: "MENTORSHIP" });
 const FREE = { ...PRICED, amount: 0, originalAmount: 0 };
 
 const DATABASE_BUSY_BODY = {

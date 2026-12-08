@@ -119,7 +119,7 @@ export async function createAppointmentFromWebhook(
         agreedPricePaise: payment.originalAmountPaise,
       });
       break;
-    case AppointmentsType.SUBSCRIPTION:
+    case AppointmentsType.MENTORSHIP:
       console.warn(
         JSON.stringify({
           event: "legacy_subscription_creation",
@@ -277,7 +277,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
 
   const wrapper = await tx.appointment.create({
     data: {
-      appointmentType: AppointmentsType.SUBSCRIPTION,
+      appointmentType: AppointmentsType.MENTORSHIP,
       subscriptionId: subscription.id,
     },
     include: {
@@ -287,7 +287,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
 
   await appendCreationHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     subscription.id,
     subscription.status,
     {

@@ -413,7 +413,7 @@ function resolveRecordingNotificationMeta(
   }
   if (appointment?.mentorship) {
     return {
-      appointmentType: "subscription",
+      appointmentType: "MENTORSHIP",
       consultantName:
         appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.name ??
         "Unknown Consultant",

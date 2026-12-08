@@ -44,7 +44,7 @@ import { classifyError } from "@/lib/errors/classification/payment-error-classif
 import type { CheckoutInput } from "@/schemas/checkout";
 
 const input: CheckoutInput = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
   paymentGateway: "RAZORPAY",
   discountCode: "save10",

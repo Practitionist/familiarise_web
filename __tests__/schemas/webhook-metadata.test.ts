@@ -78,7 +78,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
 describe("validateWebhookMetadata — empty-string notes are absent fields", () => {
   const SUBSCRIPTION_BASE = {
     ...BASE,
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     schedulingPeriodStartsAt: "2026-09-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-12-01T00:00:00.000Z",
   };
@@ -92,7 +92,7 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
       notes: "",
     });
 
-    if (parsed.appointmentType !== "SUBSCRIPTION") {
+    if (parsed.appointmentType !== "MENTORSHIP") {
       throw new Error("expected subscription metadata");
     }
     expect(parsed.startsAt).toBeUndefined();
@@ -125,7 +125,7 @@ describe("validateWebhookMetadata — Better Auth user ids", () => {
   const SLOT = { startsAt: NEW_KEYS.startsAt, endsAt: NEW_KEYS.endsAt };
   const cases: Record<string, Record<string, string>> = {
     CONSULTATION: { planId: BASE.planId, ...SLOT },
-    SUBSCRIPTION: { planId: BASE.planId, ...SLOT },
+    MENTORSHIP: { planId: BASE.planId, ...SLOT },
     WEBINAR: { eventId: BASE.planId },
     CLASS: { eventId: BASE.planId },
     TRIAL: { planId: BASE.planId, trialId: BASE.planId, ...SLOT },

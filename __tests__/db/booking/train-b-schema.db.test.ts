@@ -235,7 +235,7 @@ describe("frozen purchase terms", () => {
       },
     });
     const input = checkoutSchema.parse({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: plan.id,
       schedulingPeriodStartsAt: start.toISOString(),
     });

@@ -52,7 +52,7 @@ export type LibraryOwner =
 
 const FILES_PER_SESSION = 50;
 const PEOPLE_FACET_CAP = 100;
-const DOCUMENT_KINDS = ["CONSULTATION", "SUBSCRIPTION", "TRIAL"] as const;
+const DOCUMENT_KINDS = ["CONSULTATION", "MENTORSHIP", "TRIAL"] as const;
 
 const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 

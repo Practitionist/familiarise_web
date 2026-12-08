@@ -407,7 +407,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
 // nothing.
 describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
   const SUB_METADATA = {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     userId: "user-1",
     planId: "plan-1",
     subscriptionId: "sub-1",

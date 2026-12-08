@@ -335,7 +335,7 @@ describe("remedy rows", () => {
     [{ consultationId: "c" }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: "pay-1" } }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: null } }, "TRIAL_REOFFER", 0],
-    [{ subscriptionId: "s" }, "SUBSCRIPTION_EXTEND", 0],
+    [{ subscriptionId: "s" }, "MENTORSHIP_EXTEND", 0],
     [{ classId: "k" }, "CLASS_EXISTING", 0],
     [{ webinarId: "w" }, "REFUND_NOW", 0],
   ])("%j owes %s", (appointment, kind, dueMinutes) => {

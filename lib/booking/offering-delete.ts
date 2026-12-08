@@ -28,8 +28,7 @@ import {
   unlockEventCheckout,
 } from "@/utils/appointmentlock";
 
-export type OfferingKind =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+export type OfferingKind = "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export class OfferingInUseError extends Error {
   readonly httpStatus = 409 as const;

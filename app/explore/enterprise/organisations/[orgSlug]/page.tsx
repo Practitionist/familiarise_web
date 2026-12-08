@@ -63,7 +63,7 @@ const PLAN_DETAIL_PATH: Record<
   string
 > = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };

@@ -76,7 +76,7 @@ export function BookingOpsPanel({
   const isLive = (s: Session) =>
     RESCHEDULABLE.has(s.completionStatus) &&
     new Date(s.startsAt).getTime() > now;
-  const perSession = v.type === "SUBSCRIPTION" || v.type === "CLASS";
+  const perSession = v.type === "MENTORSHIP" || v.type === "CLASS";
   // A booking with no session yet may still be awaiting its times.
   const canCancel =
     can("appointments.cancelForPlatform") &&
@@ -232,7 +232,7 @@ export function BookingOpsPanel({
       </div>
 
       {can("classSeries.money") &&
-        v.type === "SUBSCRIPTION" &&
+        v.type === "MENTORSHIP" &&
         v.subscriptionId && (
           <Button
             size="sm"

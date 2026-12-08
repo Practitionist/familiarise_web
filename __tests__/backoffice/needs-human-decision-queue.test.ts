@@ -267,7 +267,7 @@ it("offers Confirm on an applied negative verdict nobody confirmed and on a cons
       id: "occ-parked",
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
-      appointment: { ...closed.appointment, appointmentType: "SUBSCRIPTION" },
+      appointment: { ...closed.appointment, appointmentType: "MENTORSHIP" },
     },
     rows[0],
   ]);

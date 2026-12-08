@@ -635,7 +635,7 @@ export default async function MyProgramPage({
 // member evaluating an internal offering should read it before paying.
 const CATALOG_DETAIL_PATH: Record<string, string> = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };

@@ -123,8 +123,7 @@ export async function seedOneToOne(
   }
   const appointment = await prisma.appointment.create({
     data: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       consultationId,
       subscriptionId,
     },
@@ -196,8 +195,7 @@ export async function seedOneToOne(
     payment,
     /** The metadata the gateway order carries, as the capture reads it. */
     captureMetadata: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       userId: consultee.userId,
       planId,
       startsAt: window.startsAt.toISOString(),
@@ -250,7 +248,7 @@ export async function seedPaidSubscription(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
   });
   await prisma.appointmentParticipant.createMany({
     data: [

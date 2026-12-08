@@ -162,7 +162,7 @@ describe("a per-session move on a subscription", () => {
         deriveBucket(
           {
             status: "APPROVED",
-            kind: "SUBSCRIPTION",
+            kind: "MENTORSHIP",
             occurrences,
             moving: true,
             moveMine,

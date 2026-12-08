@@ -69,7 +69,7 @@ async function seedRefundedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", subscriptionId: subscription.id },
   });
   for (let i = 0; i < 10; i++) {
     const startsAt = new Date(now - (11 - i) * DAY_MS - 3 * HOUR_MS);

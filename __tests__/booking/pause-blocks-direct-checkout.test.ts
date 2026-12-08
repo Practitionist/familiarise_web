@@ -51,7 +51,7 @@ const oneToOne: Array<
       endsAt: new Date(START.getTime() + 3600_000).toISOString(),
     },
   ],
-  ["SUBSCRIPTION", {}],
+  ["MENTORSHIP", {}],
 ];
 const groupEvents: Array<
   [CheckoutInput["appointmentType"], Partial<CheckoutInput>]

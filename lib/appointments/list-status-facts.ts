@@ -35,7 +35,7 @@ export function unpaidLinkSeen(
 /** The EXPIRED edge a list read selects, so its row ends for the reason its booking page gives. */
 export const expiredEdgeInclude = {
   where: {
-    entity: { in: ["CONSULTATION", "SUBSCRIPTION"] },
+    entity: { in: ["CONSULTATION", "MENTORSHIP"] },
     toStatus: "EXPIRED",
   },
   orderBy: { createdAt: "desc" },

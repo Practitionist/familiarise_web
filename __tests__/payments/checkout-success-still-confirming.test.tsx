@@ -128,12 +128,12 @@ describe("checkout-success terminal states", () => {
     },
   );
 
-  // #1586 P1-J08 — the SUBSCRIPTION card headlined "Activated!" over a
+  // #1586 P1-J08 — the MENTORSHIP card headlined "Activated!" over a
   // request the consultant had not approved.
   it("never says Activated for a REQUESTED subscription", async () => {
     global.fetch = jest.fn().mockResolvedValue(
       verifyAnswer(200, {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         status: "SUCCEEDED",
         // #1675 — the dashboard's state names; a paid request is REQUESTED.
         bookingState: "REQUESTED",

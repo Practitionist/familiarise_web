@@ -385,7 +385,7 @@ async function sendConsultantNudge(
         ...notificationScope(null),
         consulteeName: weeks[0].consulteeName,
         planTitle: weeks[0].planTitle,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         dashboardUrl:
           weeks.length === 1
             ? weeks[0].url

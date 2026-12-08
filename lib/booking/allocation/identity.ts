@@ -59,7 +59,7 @@ export async function getConsultantProfileId(
 
 /**
  * #898 follow-up — resolve the single consultee's user id for the
- * consultee-booking lock key. Only CONSULTATION/SUBSCRIPTION have one booker;
+ * consultee-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
  * WEBINAR/CLASS are group events (many attendees) with no single consultee to
  * serialize on, so they return null and skip the lock.
  */
@@ -97,7 +97,7 @@ export async function getConsulteeUserId(
 export function getAppointmentType(eventType: EventType): AppointmentsType {
   const map: Record<EventType, AppointmentsType> = {
     consultation: AppointmentsType.CONSULTATION,
-    subscription: AppointmentsType.SUBSCRIPTION,
+    subscription: AppointmentsType.MENTORSHIP,
     webinar: AppointmentsType.WEBINAR,
     class: AppointmentsType.CLASS,
   };

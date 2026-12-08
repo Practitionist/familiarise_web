@@ -50,7 +50,7 @@ export interface ListAppointmentsParams {
   scope: Scope;
   /** The session user's id. Used as the personal-scope filter root. */
   userId: string;
-  /** Optional appointmentType filter (CONSULTATION/SUBSCRIPTION/...). */
+  /** Optional appointmentType filter (CONSULTATION/MENTORSHIP/...). */
   appointmentType?: AppointmentsType;
   /** Pagination — 1-indexed page, default 20 items per page. */
   page?: number;

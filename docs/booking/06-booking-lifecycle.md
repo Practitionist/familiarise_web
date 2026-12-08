@@ -152,7 +152,7 @@ flowchart TD
     START[Checkout Request Arrives] --> CHECK_TYPE{appointmentType?}
 
     CHECK_TYPE -->|CONSULTATION| CONSULT[handleConsultationCheckout]
-    CHECK_TYPE -->|SUBSCRIPTION| SUB[handleSubscriptionCheckout]
+    CHECK_TYPE -->|MENTORSHIP| SUB[handleSubscriptionCheckout]
     CHECK_TYPE -->|WEBINAR| WEB[handleWebinarCheckout]
     CHECK_TYPE -->|CLASS| CLS[handleClassCheckout]
     CHECK_TYPE -->|TRIAL| TRIAL[Trial Flow - No Checkout Handler]
@@ -328,7 +328,7 @@ sequenceDiagram
     participant CT as Consultant
 
     CE->>FE: Browse subscription plans, select scheduling period
-    FE->>API: POST /checkout (type=SUBSCRIPTION, planId, schedulingPeriodStart, schedulingPeriodEnd)
+    FE->>API: POST /checkout (type=MENTORSHIP, planId, schedulingPeriodStart, schedulingPeriodEnd)
 
     rect rgb(255, 249, 220)
         Note over API,DB: handleSubscriptionCheckout (handlers/subscription.ts)
@@ -340,7 +340,7 @@ sequenceDiagram
         opt Completed trial found
             API->>DB: UPDATE Trial status=CONVERTED, link convertedToSubscriptionId
         end
-        API->>DB: CREATE placeholder Appointment (type=SUBSCRIPTION, NO slots)
+        API->>DB: CREATE placeholder Appointment (type=MENTORSHIP, NO slots)
     end
 
     API->>GW: Create payment intent (amount from plan.pricePaise)
@@ -385,7 +385,7 @@ sequenceDiagram
 | Record                       | Key Fields                                                                                              | Notes                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Subscription`               | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until consultant allocates.       |
-| `Appointment` (placeholder)  | `appointmentType=SUBSCRIPTION`, `subscriptionId`, NO `appointmentOccurrences`                           | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
+| `Appointment` (placeholder)  | `appointmentType=MENTORSHIP`, `subscriptionId`, NO `appointmentOccurrences`                             | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
 | `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToSubscriptionId=subscription.id`                                         | Only if a completed trial exists for the same consultee+consultant pair.                       |
 
 #### Subscription-Specific Status Behavior

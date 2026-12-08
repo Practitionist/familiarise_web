@@ -129,7 +129,7 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
 
   const ownerId = await createEarningsFromPayment({
     payment: payment(gross),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     teamAt: new Date("2026-10-09T10:00:00Z"),
   });
 

@@ -156,7 +156,7 @@ beforeEach(() => {
 });
 
 it("extends a plan once across two runs", async () => {
-  state.rows = [remedy({ kind: "SUBSCRIPTION_EXTEND", paymentId: null })];
+  state.rows = [remedy({ kind: "MENTORSHIP_EXTEND", paymentId: null })];
   await settlePlatformIncidents();
   await settlePlatformIncidents();
   expect(extendPlan).toHaveBeenCalledTimes(1);

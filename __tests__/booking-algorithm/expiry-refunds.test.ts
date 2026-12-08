@@ -341,7 +341,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     expect(prisma.bookingStatusHistory.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          entity: "SUBSCRIPTION",
+          entity: "MENTORSHIP",
           entityId: "sub-read",
           toStatus: AppointmentStatus.EXPIRED,
           reason: expect.stringContaining("PENDING"),

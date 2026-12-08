@@ -58,7 +58,7 @@ function session(
 function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
   return {
     appointmentId: APPT,
-    type: "SUBSCRIPTION",
+    type: "MENTORSHIP",
     classId: null,
     subscriptionId: "sub-1",
     sessions: [

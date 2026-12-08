@@ -35,7 +35,7 @@ export const consumerBuyerStateSchema = z.object({
 // Base schemas for individual components
 export const appointmentTypeSchema = z.enum([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
   "TRIAL",
@@ -167,8 +167,8 @@ export const checkoutSchema = z
       }
     }
 
-    // === SUBSCRIPTION validation ===
-    if (data.appointmentType === "SUBSCRIPTION") {
+    // === MENTORSHIP validation ===
+    if (data.appointmentType === "MENTORSHIP") {
       const hasSlotData = data.startsAt && data.endsAt;
       // #1766 — the server derives the window (first cycle) from the start;
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
@@ -257,7 +257,7 @@ export const checkoutSchema = z
         refusal &&
         !(
           refusal.code === "SLOT_TOO_FAR" &&
-          data.appointmentType === "SUBSCRIPTION"
+          data.appointmentType === "MENTORSHIP"
         )
       ) {
         ctx.addIssue({
@@ -359,7 +359,7 @@ export const validateSearchParamsForAppointmentType = (
   switch (appointmentType) {
     case "CONSULTATION":
       return consultationSearchParamsSchema.safeParse(searchParams);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return subscriptionSearchParamsSchema.safeParse(searchParams);
     case "WEBINAR":
       return webinarSearchParamsSchema.safeParse(searchParams);

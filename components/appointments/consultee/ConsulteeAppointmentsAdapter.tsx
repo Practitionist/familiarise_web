@@ -114,7 +114,7 @@ function sourceId(vm: AppointmentVM): string | null {
       return appt.trial?.id ?? null;
     case "CONSULTATION":
       return appt.consultationId ?? null;
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return appt.subscriptionId ?? null;
     default:
       return null;
@@ -302,7 +302,7 @@ const KIND_TO_TYPE: Record<
   "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial"
 > = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -541,7 +541,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
       (isConfirmedStatus(vm.status) || isCompletedLikeStatus(vm.status)) &&
       (vm.kind === "CONSULTATION" ||
         vm.kind === "TRIAL" ||
-        vm.kind === "SUBSCRIPTION")
+        vm.kind === "MENTORSHIP")
     ) {
       items.push({
         key: "documents",

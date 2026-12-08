@@ -225,7 +225,7 @@ describe("purge-deleted-documents", () => {
     const booking = {
       in: [
         "CONSULTATION",
-        "SUBSCRIPTION",
+        "MENTORSHIP",
         "WEBINAR",
         "CLASS",
         "TRIAL",

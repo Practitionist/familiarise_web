@@ -11,7 +11,7 @@ import {
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
 /**
- * For SUBSCRIPTION: debit `engagementsConsumed` per occurrence created in
+ * For MENTORSHIP: debit `engagementsConsumed` per occurrence created in
  * this allocation batch against the consultee's active org program
  * assignment. No-op when the booking isn't org-sponsored. #1554 —
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
@@ -70,7 +70,7 @@ export async function recordSubscriptionAllocationCap(
   // Re-resolve the active ProgramAssignment at allocation time.
   // Mirrors the resolver in lib/payments/checkout/org-funding.ts so the
   // same coverage filters apply (assignment ACTIVE, program ACTIVE,
-  // contract ACTIVE, covers SUBSCRIPTION).
+  // contract ACTIVE, covers MENTORSHIP).
   const now = new Date();
   const assignment = await tx.programAssignment.findFirst({
     where: {
@@ -86,7 +86,7 @@ export async function recordSubscriptionAllocationCap(
         status: "ACTIVE",
         OR: [
           { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: "SUBSCRIPTION" } },
+          { coveredPlanTypes: { has: "MENTORSHIP" } },
         ],
         contract: {
           organizationId: orgPayment.organizationId,

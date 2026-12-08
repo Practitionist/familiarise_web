@@ -184,7 +184,7 @@ describe("getBookingTimeline", () => {
       servedLikeTheDatabase([
         {
           id: "hist-self-bare",
-          entity: "SUBSCRIPTION",
+          entity: "MENTORSHIP",
           entityId: "sub-1",
           fromStatus: "APPROVED",
           toStatus: "APPROVED",
@@ -194,7 +194,7 @@ describe("getBookingTimeline", () => {
         },
         {
           id: "hist-self-why",
-          entity: "SUBSCRIPTION",
+          entity: "MENTORSHIP",
           entityId: "sub-1",
           fromStatus: "APPROVED",
           toStatus: "APPROVED",
@@ -204,7 +204,7 @@ describe("getBookingTimeline", () => {
         },
         {
           id: "hist-self-who",
-          entity: "SUBSCRIPTION",
+          entity: "MENTORSHIP",
           entityId: "sub-1",
           fromStatus: "APPROVED",
           toStatus: "APPROVED",
@@ -289,7 +289,7 @@ describe("getBookingTimeline", () => {
       entity: {
         in: [
           "CONSULTATION",
-          "SUBSCRIPTION",
+          "MENTORSHIP",
           "WEBINAR",
           "CLASS",
           "TRIAL",

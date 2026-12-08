@@ -44,7 +44,7 @@ import type { CheckoutInput } from "@/schemas/checkout";
 
 // The page sends its load time as the start, which the server clamps to "now".
 const input: CheckoutInput = {
-  appointmentType: "SUBSCRIPTION",
+  appointmentType: "MENTORSHIP",
   planId: "plan-1",
   paymentGateway: "RAZORPAY",
   schedulingPeriodStartsAt: new Date(Date.now() - 2 * 60_000).toISOString(),

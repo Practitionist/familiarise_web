@@ -142,7 +142,7 @@ const reasonsOffered = (
 it("gives a paid trial's expert the host flow, so 'I was there' is the host's dispute", async () => {
   mockPrisma.appointment.findUnique.mockResolvedValueOnce({
     ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     webinar: null,
     trial: {
       mentorshipPlan: { consultantProfile: { userId: "u-trial-expert" } },
@@ -172,7 +172,7 @@ it("offers the report for the ended session the page names while upcoming action
   const future = new Date(Date.now() + 24 * 3_600_000);
   mockPrisma.appointment.findUnique.mockResolvedValue({
     ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     webinar: null,
     mentorship: {
       mentorshipPlan: { title: "S", consultantProfile: { userId: "u-host" } },
