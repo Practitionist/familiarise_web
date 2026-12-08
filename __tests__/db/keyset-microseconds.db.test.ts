@@ -52,7 +52,7 @@ async function seedRequests() {
       data: {
         id,
         consultationPlanId: plan.id,
-        requestedById: consultee.consulteeProfileId,
+        requestedById: consultee.learnerProfileId,
         status: "REJECTED",
         bookingSource: "REQUEST_SUBMITTED",
       },

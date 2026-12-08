@@ -344,7 +344,7 @@ export async function POST(req: NextRequest) {
 
       const roleData = {
         role: normalizedRole,
-        consulteeProfileId: roleEffects.consulteeProfileId,
+        learnerProfileId: roleEffects.learnerProfileId,
         consultantProfileId: roleEffects.consultantProfileId,
         payoutRecipient: roleEffects.payoutRecipient,
       };
@@ -456,7 +456,7 @@ export async function POST(req: NextRequest) {
 
   type RoleData = {
     role: typeof normalizedRole;
-    consulteeProfileId: string | null;
+    learnerProfileId: string | null;
     consultantProfileId: string | null;
     payoutRecipient: "SELF" | "ORGANIZATION";
   };

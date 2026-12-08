@@ -327,7 +327,7 @@ async function seedWipro(
       role: MemberRole.OWNER,
       status: MemberStatus.ACTIVE,
       departmentLabel: "Corporate-Ops",
-      consulteeProfileId: owner.learnerProfile?.id ?? null,
+      learnerProfileId: owner.learnerProfile?.id ?? null,
       payoutRecipient: PayoutRecipient.SELF,
     },
   });
@@ -346,7 +346,7 @@ async function seedWipro(
         role: MemberRole.LEARNER,
         status: MemberStatus.ACTIVE,
         departmentLabel: idx === 0 ? "EMEA-Product" : "India-Engineering",
-        consulteeProfileId: user.learnerProfile?.id ?? null,
+        learnerProfileId: user.learnerProfile?.id ?? null,
       },
     });
     const engagements = idx === 0 ? 3 : 1;
@@ -733,7 +733,7 @@ async function seedIit(params: {
         organizationId: org.id,
         role: MemberRole.LEARNER,
         status: MemberStatus.ACTIVE,
-        consulteeProfileId: student.learnerProfile?.id ?? null,
+        learnerProfileId: student.learnerProfile?.id ?? null,
         departmentLabel: "CSE-UG-2026",
       },
     });

@@ -37,7 +37,7 @@ export default function AppointmentsPageClient({
   // The route's learner decides which reschedule proposals are theirs, whoever is viewing.
   const { userDetails, learner } = useUser();
   const learnerUserId = learner?.userId ?? null;
-  const isOwner = userDetails?.consulteeProfileId === consulteeId;
+  const isOwner = userDetails?.learnerProfileId === consulteeId;
   const vms = useMemo(
     () => mapConsulteeEvents(eventsData, new Date(), zone, learnerUserId),
     [eventsData, zone, learnerUserId],

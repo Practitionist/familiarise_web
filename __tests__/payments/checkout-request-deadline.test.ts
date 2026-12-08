@@ -34,7 +34,7 @@ const PRICED = {
   taxAmount: 0,
   currency: "INR",
   creditsApplied: 0,
-  consulteeProfileId: "cp-1",
+  learnerProfileId: "cp-1",
   gstRegime: "UNREGISTERED",
   discountCodeId: null,
   subscriptionSchedulingPeriod: null,

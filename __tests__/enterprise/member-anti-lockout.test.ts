@@ -191,14 +191,14 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
 
     expect(res.status).toBe(200);
     // OWNER → MAINTAINER is an operator-role transition: the centralized
-    // applyMembershipRoleEffects helper clears any consulteeProfileId /
+    // applyMembershipRoleEffects helper clears any learnerProfileId /
     // consultantProfileId and resets payoutRecipient to SELF so a former
     // consumer/provider role doesn't leave a stale profile FK behind.
     expect(mockedPrisma.membership.update).toHaveBeenCalledWith({
       where: { id: "m-target" },
       data: {
         role: "MAINTAINER",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         consultantProfileId: null,
         payoutRecipient: "SELF",
       },

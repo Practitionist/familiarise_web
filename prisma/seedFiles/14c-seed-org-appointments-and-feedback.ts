@@ -22,7 +22,7 @@ import { atGridTime } from "./host-calendar";
 
 interface SeedCompletedOrgConsultationArgs {
   planId: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   learnerUserId: string;
   learnerOrgId: string;
   expertUserId: string;
@@ -57,7 +57,7 @@ async function seedCompletedOrgConsultation(
     data: {
       consultationPlanId: args.planId,
       status: AppointmentStatus.COMPLETED,
-      requestedById: args.consulteeProfileId,
+      requestedById: args.learnerProfileId,
       requestedAt: args.requestedAt,
       bookingSource: BookingSource.DIRECT_CHECKOUT,
     },
@@ -349,7 +349,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: learnerProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: learnerMembership.userId,
       learnerOrgId: wipro.id,
       expertUserId: expertMembership.userId,
@@ -467,7 +467,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: learnerProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: learnerUser.id,
       learnerOrgId: learnPro.id,
       expertUserId: hostExpert.userId,
@@ -531,7 +531,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
 
     const { appointment, payment } = await seedCompletedOrgConsultation({
       planId: plan.id,
-      consulteeProfileId: learnerProfile.id,
+      learnerProfileId: learnerProfile.id,
       learnerUserId: studentMembership.userId,
       learnerOrgId: iitMadras.id,
       expertUserId: profMembership.userId,

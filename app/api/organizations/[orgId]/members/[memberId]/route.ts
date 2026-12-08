@@ -183,7 +183,7 @@ function memberUpdateData(
       departmentLabel: patch.departmentLabel,
     }),
     ...(roleEffects && {
-      consulteeProfileId: roleEffects.consulteeProfileId,
+      learnerProfileId: roleEffects.learnerProfileId,
       consultantProfileId: roleEffects.consultantProfileId,
       payoutRecipient: roleEffects.payoutRecipient,
     }),

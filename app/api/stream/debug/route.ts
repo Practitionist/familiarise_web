@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
         email: isDev, // Only include email in dev
         role: true,
         consultantProfileId: true,
-        consulteeProfileId: true,
+        learnerProfileId: true,
       },
     });
 
@@ -98,10 +98,10 @@ export async function GET(req: NextRequest) {
               status: "APPROVED",
             },
           })
-        : user.consulteeProfileId
+        : user.learnerProfileId
           ? prisma.consultation.count({
               where: {
-                requestedById: user.consulteeProfileId,
+                requestedById: user.learnerProfileId,
                 status: "APPROVED",
               },
             })
@@ -115,10 +115,10 @@ export async function GET(req: NextRequest) {
               status: "APPROVED",
             },
           })
-        : user.consulteeProfileId
+        : user.learnerProfileId
           ? prisma.mentorship.count({
               where: {
-                requestedById: user.consulteeProfileId,
+                requestedById: user.learnerProfileId,
                 status: "APPROVED",
               },
             })
@@ -162,7 +162,7 @@ export async function GET(req: NextRequest) {
         name: user.name,
         role: user.role,
         isConsultant: !!user.consultantProfileId,
-        isConsultee: !!user.consulteeProfileId,
+        isConsultee: !!user.learnerProfileId,
       },
       stream: {
         channelCount: channels.length,

@@ -23,7 +23,7 @@ export async function personalLibraryRequest(
   if (auth.error) return { ok: false, response: auth.error };
   const user = auth.session.user;
   const owned =
-    kind === "consultee" ? user.consulteeProfileId : user.consultantProfileId;
+    kind === "consultee" ? user.learnerProfileId : user.consultantProfileId;
   if (owned !== profileId && !isPrivileged(user.role)) {
     return {
       ok: false,

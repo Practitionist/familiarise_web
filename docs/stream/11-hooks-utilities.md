@@ -327,10 +327,8 @@ if (userData.role === "CONSULTANT" && userData.consultantProfileId) {
 // Fetches:
 // - User details
 // - Consultee profile
-if (userData.role === "CONSULTEE" && userData.consulteeProfileId) {
-  const consulteeData = await fetchConsulteeDetails(
-    userData.consulteeProfileId,
-  );
+if (userData.role === "CONSULTEE" && userData.learnerProfileId) {
+  const consulteeData = await fetchConsulteeDetails(userData.learnerProfileId);
 }
 ```
 

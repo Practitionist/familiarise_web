@@ -75,7 +75,7 @@ You already note it:
 
 ```prisma
 // Application logic must ensure exactly one of consultantProfileId or
-// consulteeProfileId is set
+// learnerProfileId is set
 ```
 
 **Risk**
