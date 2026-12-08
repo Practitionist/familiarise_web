@@ -220,7 +220,8 @@ export async function POST(
                 planId: body.planId ?? null,
                 platformBps: body.platformBps,
                 orgBps: body.orgBps,
-                expertBps: body.expertBps,
+                // Stored audit key: rows written before the rename carry it.
+                consultantBps: body.expertBps,
                 effectiveFrom: created.effectiveFrom,
                 reason: body.reason ?? null,
               },
