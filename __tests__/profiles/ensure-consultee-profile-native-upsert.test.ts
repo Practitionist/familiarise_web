@@ -6,8 +6,8 @@
  * Two first bookings from one account race to create its learner profile.
  * The create must compile to one `INSERT ... ON CONFLICT ("userId")`, which
  * the loser joins, never a read-then-insert that the loser fails with P2002.
- * The real Prisma query compiler runs here against a driver adapter that
- * records each SQL statement and answers that no profile exists yet.
+ * The real Prisma query compiler compiles the helper's own upsert arguments
+ * against a driver adapter that records each SQL statement.
  */
 
 import { PrismaClient } from "@prisma/client";
@@ -18,7 +18,7 @@ import {
   type SqlResultSet,
 } from "@prisma/driver-adapter-utils";
 
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { learnerProfileUpsertArgs } from "@/lib/profiles/ensure-consultee-profile";
 
 const statements: string[] = [];
 
@@ -65,7 +65,7 @@ const adapter: SqlDriverAdapterFactory = {
 
 it("creates the learner profile with one INSERT ... ON CONFLICT on userId", async () => {
   const db = new PrismaClient({ adapter });
-  await ensureConsulteeProfile(db, "u-first");
+  await db.learnerProfile.upsert(learnerProfileUpsertArgs("u-first"));
   const insert = statements.find((s) =>
     /INSERT INTO "public"\."ConsulteeProfile"/.test(s),
   );
