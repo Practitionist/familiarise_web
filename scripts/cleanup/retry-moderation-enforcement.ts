@@ -703,6 +703,7 @@ async function drainVendorErasureRetries(
     eraseStreamPrincipalFootprint,
     offboardNotificationVendor,
     offboardPaymentVendors,
+    retryErasedUserStoredFiles,
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
@@ -721,6 +722,17 @@ async function drainVendorErasureRetries(
           razorpayCustomerId: payload.customerId ?? null,
           payoutAccounts: payload.payoutAccounts ?? [],
         });
+        if (failures.length > 0) error = failures.join("; ");
+      } else if (row.vendor === "STORAGE") {
+        const images = await prisma.user.findUnique({
+          where: { id: targetUserId },
+          select: { image: true, profileDisplayImage: true },
+        });
+        const failures = await retryErasedUserStoredFiles(
+          prisma,
+          targetUserId,
+          images ?? { image: null, profileDisplayImage: null },
+        );
         if (failures.length > 0) error = failures.join("; ");
       }
     } catch (error_) {

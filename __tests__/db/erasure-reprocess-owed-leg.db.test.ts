@@ -1,7 +1,7 @@
 /**
- * Reprocessing an erasure on real Postgres: a request whose Razorpay leg is
- * dead-lettered stays open and callable however the Novu and Stream retries go,
- * and completes once the retry sweep confirms the re-armed Razorpay leg.
+ * Reprocessing an erasure on real Postgres: a request stays open and callable
+ * while any step is owed (a dead-lettered Razorpay leg, an unconfirmed file
+ * deletion, a Stream revocation), and completes once every step is confirmed.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
@@ -11,10 +11,12 @@ import { seedUser } from "./seed";
 jest.mock("../../lib/stream-client", () =>
   jest.requireActual("../fixtures/erasure-stream-client-stub"),
 );
-// Profile files have their own suite; storage is not configured here.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
-);
+// Profile files have their own suite; here they only confirm or refuse the delete.
+const mockProfileFiles = { failures: [] as string[] };
+jest.mock("../../lib/compliance/erasure/profile-files", () => ({
+  ...jest.requireActual("../fixtures/profile-files-erasure-stub"),
+  retryProfileFiles: async () => mockProfileFiles.failures,
+}));
 jest.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
 }));
@@ -115,4 +117,56 @@ it("keeps a request with an owed Razorpay leg open across reprocessing, until th
   await retryModerationEnforcement();
 
   expect(await request()).toEqual({ status: "COMPLETED" });
+});
+
+const requestStatus = (id: string) =>
+  prisma.erasureRequest
+    .findUniqueOrThrow({ where: { id }, select: { status: true } })
+    .then((row) => row.status);
+
+it("keeps a request open while a stored-file deletion is unconfirmed, though the sweep settles the Razorpay leg", async () => {
+  mockOperator.id = (await seedUser("ADMIN")).userId;
+  const { requestId } = await seedErasedUserWithDeadRazorpayLeg();
+  mockProfileFiles.failures = [
+    "profile_files:profile-images: objects not confirmed deleted — re-run required",
+  ];
+  try {
+    expect((await process(requestId)).status).toBe(202);
+    await retryModerationEnforcement();
+    expect(await requestStatus(requestId)).toBe("IN_PROGRESS");
+    expect((await process(requestId)).status).toBe(202);
+
+    mockProfileFiles.failures = [];
+    expect((await process(requestId)).status).toBe(200);
+    expect(await requestStatus(requestId)).toBe("COMPLETED");
+  } finally {
+    mockProfileFiles.failures = [];
+  }
+});
+
+it("names an owed Stream revocation in the 202 when every vendor step is confirmed", async () => {
+  mockOperator.id = (await seedUser("ADMIN")).userId;
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { erasedAt: new Date(), pseudonymousId: `pseudo-${randomUUID()}` },
+  });
+  const request = await prisma.erasureRequest.create({
+    data: { userId, status: "IN_PROGRESS" },
+  });
+  await prisma.streamRevocationOutbox.create({
+    data: {
+      kind: "ERASURE_REVOKE",
+      erasureRequestId: request.id,
+      planType: "CLASS",
+      planId: randomUUID(),
+    },
+  });
+
+  const response = await process(request.id);
+
+  expect(response.status).toBe(202);
+  expect((await response.json()).owedSteps).toEqual([
+    "Stream revocation ERASURE_REVOKE (PENDING)",
+  ]);
 });

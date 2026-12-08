@@ -125,9 +125,11 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
 - An `ErasureRequest` becomes `COMPLETED` only through
   `completeErasureRequestIfSettled` (`lib/compliance/erasure/request-completion.ts`):
   one conditional write that also requires every Stream revocation and vendor
-  erasure step to be `SENT`. A dead-lettered step is still owed, so the request
-  stays `IN_PROGRESS`; reprocessing it from the admin route re-arms that step
-  for the retry sweep.
+  erasure step to be `SENT`. Every external side effect has a step row: Novu,
+  Stream, Razorpay, and `STORAGE` for the user's stored files (Supabase Storage,
+  R2, Stream recording copies). A dead-lettered step is still owed, so the
+  request stays `IN_PROGRESS`; reprocessing it from the admin route re-arms that
+  step for the retry sweep.
 
 ## Marketing consent, newsletter, cookies, mail erasure
 

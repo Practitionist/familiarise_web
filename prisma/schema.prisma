@@ -8808,6 +8808,8 @@ enum ErasureVendor {
   STREAM
   NOVU
   RAZORPAY
+  /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
+  STORAGE
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,

@@ -149,9 +149,12 @@ The flow runs through four steps and a self-imposed clock.
    `StreamRevocationOutbox` or `VendorErasureOutbox` step of the request is
    owed (`completeErasureRequestIfSettled` in
    `lib/compliance/erasure/request-completion.ts`, one conditional write that
-   the retry sweep uses too). While a step is owed the request stays
-   IN_PROGRESS, the route answers 202 with the owed steps, and a repeat call
-   is allowed.
+   the retry sweep uses too). Each external side effect is a step row: Novu,
+   Stream, Razorpay, and `STORAGE` for the user's stored files, which the
+   sweep retries by re-running the deletions (`retryErasedUserStoredFiles`,
+   safe to repeat). While a step is owed the request stays IN_PROGRESS, the
+   route answers 202 with the owed steps (vendor steps and Stream
+   revocations), and a repeat call is allowed.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
    `reason` — for example, the user has an open financial dispute.

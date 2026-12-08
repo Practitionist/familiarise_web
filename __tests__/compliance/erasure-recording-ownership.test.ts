@@ -61,6 +61,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],
     },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),

@@ -744,49 +744,43 @@ async function cleanupUserRecordingsOnErasure(
   return failures;
 }
 
+type ErasureVendorName = "STREAM" | "NOVU" | "RAZORPAY" | "STORAGE";
+
+/** Records one vendor step's outcome; a step the request never staged is created, so it is never lost. */
 async function settleVendorErasureOutbox(
   prisma: Db,
   erasureRequestId: string | null,
-  vendor: "STREAM" | "NOVU" | "RAZORPAY",
+  vendor: ErasureVendorName,
   vendorRef: string,
   error: string | null,
   now: Date,
 ): Promise<void> {
-  if (!erasureRequestId || !prisma.vendorErasureOutbox?.update) return;
-  const whereKey = {
-    erasureRequestId_vendor_vendorRef: {
-      erasureRequestId,
-      vendor,
-      vendorRef,
-    },
-  };
+  if (!erasureRequestId || !prisma.vendorErasureOutbox?.upsert) return;
+  const key = { erasureRequestId, vendor, vendorRef };
   let nextAttempt = 1;
   if (error && prisma.vendorErasureOutbox.findUnique) {
     const existing = await prisma.vendorErasureOutbox
-      .findUnique({ where: whereKey, select: { attempts: true } })
+      .findUnique({
+        where: { erasureRequestId_vendor_vendorRef: key },
+        select: { attempts: true },
+      })
       .catch(() => null);
     nextAttempt = (existing?.attempts ?? 0) + 1;
   }
+  // Past the cap the sweep no longer picks the row up, so a refusal there is a dead letter.
+  const gaveUp = nextAttempt >= REVOCATION_ATTEMPT_CAP;
+  const outcome = error
+    ? {
+        status: gaveUp ? ("DEAD_LETTER" as const) : ("RETRY" as const),
+        lastError: error,
+        nextRetryAt: gaveUp ? null : nextRetryAt(nextAttempt, now),
+      }
+    : { status: "SENT" as const, completedAt: new Date() };
   await prisma.vendorErasureOutbox
-    .update({
-      where: whereKey,
-      // Past the cap the sweep no longer picks the row up, so a refusal there is a dead letter.
-      data: error
-        ? {
-            status:
-              nextAttempt >= REVOCATION_ATTEMPT_CAP ? "DEAD_LETTER" : "RETRY",
-            attempts: { increment: 1 },
-            lastError: error,
-            nextRetryAt:
-              nextAttempt >= REVOCATION_ATTEMPT_CAP
-                ? null
-                : nextRetryAt(nextAttempt, now),
-          }
-        : {
-            status: "SENT",
-            attempts: { increment: 1 },
-            completedAt: new Date(),
-          },
+    .upsert({
+      where: { erasureRequestId_vendor_vendorRef: key },
+      create: { ...key, ...outcome, attempts: 1 },
+      update: { ...outcome, attempts: { increment: 1 } },
     })
     .catch((error_) =>
       reportSentryError(error_, {
@@ -838,6 +832,33 @@ async function retryErasedUserVendorCleanup(
       now,
     );
   }
+  const fileFailures = await retryErasedUserStoredFiles(prisma, userId, images);
+  if (activeRequest?.id) {
+    await settleVendorErasureOutbox(
+      prisma,
+      activeRequest.id,
+      "STORAGE",
+      userId,
+      fileFailures.length > 0 ? fileFailures.join("; ") : null,
+      now,
+    );
+  }
+  vendorFailures.push(...fileFailures);
+  return vendorFailures;
+}
+
+/**
+ * Deletes an erased user's remaining stored files (recordings, session documents,
+ * support evidence, product files, profile files, staged uploads); the failures
+ * are the STORAGE erasure step's outcome. Safe to repeat: each pass re-reads what
+ * is left, and an object already gone counts as deleted.
+ */
+export async function retryErasedUserStoredFiles(
+  prisma: Db,
+  userId: string,
+  images: { image: string | null; profileDisplayImage: string | null },
+): Promise<string[]> {
+  const now = new Date();
   const recordingFailures = await cleanupUserRecordingsOnErasure(
     prisma,
     userId,
@@ -862,15 +883,14 @@ async function retryErasedUserVendorCleanup(
   );
   const profileFileFailures = await retryProfileFiles(prisma, userId, images);
   const uploadFailures = await retryErasedUserUploads(prisma, userId);
-  vendorFailures.push(
+  return [
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
     ...profileFileFailures,
     ...uploadFailures,
-  );
-  return vendorFailures;
+  ];
 }
 
 async function settlePrincipalStreamErasure(
@@ -1300,9 +1320,9 @@ export async function scrubUser(
 
     if (erasureRequestId && tx.vendorErasureOutbox?.upsert) {
       const vendorStages: Array<{
-        vendor: "NOVU" | "STREAM" | "RAZORPAY";
+        vendor: ErasureVendorName;
         payload?: Record<string, unknown>;
-      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }];
+      }> = [{ vendor: "NOVU" }, { vendor: "STREAM" }, { vendor: "STORAGE" }];
       if (hasRazorpayWork) {
         vendorStages.push({
           vendor: "RAZORPAY",
@@ -1541,15 +1561,26 @@ export async function scrubUser(
     profileFiles,
   );
 
-  const vendorFailures = [
-    ...paymentFailures,
-    ...principalFailures,
+  const fileFailures = [
     ...recordingFailures,
     ...documentFailures,
     ...supportFailures,
     ...productFileFailures,
     ...uploadFailures,
     ...profileFileFailures,
+  ];
+  await settleVendorErasureOutbox(
+    prisma,
+    erasureRequestId,
+    "STORAGE",
+    userId,
+    fileFailures.length > 0 ? fileFailures.join("; ") : null,
+    now,
+  );
+  const vendorFailures = [
+    ...paymentFailures,
+    ...principalFailures,
+    ...fileFailures,
   ];
 
   const notificationFailures = await offboardNotificationVendor(userId);

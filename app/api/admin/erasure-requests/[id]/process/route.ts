@@ -24,7 +24,7 @@ import {
 } from "@/lib/compliance/erasure/scrub-user";
 import {
   completeErasureRequestIfSettled,
-  owedVendorErasureSteps,
+  owedErasureSteps,
   rearmDeadLetteredVendorErasure,
 } from "@/lib/compliance/erasure/request-completion";
 
@@ -140,6 +140,7 @@ export async function POST(
           affectedOrganizationIds: result.affectedOrganizationIds,
           pseudonymousId: result.pseudonymousId,
           vendorFailures: result.vendorFailures,
+          owedSteps: await owedErasureSteps(prisma, id),
         },
         { status: 202 },
       );
@@ -154,11 +155,11 @@ export async function POST(
         : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
     );
     if (!completed) {
-      const owedSteps = await owedVendorErasureSteps(prisma, id);
+      const owedSteps = await owedErasureSteps(prisma, id);
       await prisma.erasureRequest.update({
         where: { id },
         data: {
-          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ") || "Stream revocations"}`,
+          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ")}`,
         },
       });
       return NextResponse.json(

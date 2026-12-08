@@ -41,15 +41,28 @@ export async function rearmDeadLetteredVendorErasure(
   return count;
 }
 
-/** The vendor steps still owed, for the operator's message. */
-export async function owedVendorErasureSteps(
+/** Every outbox step still owed, vendor erasure and Stream revocation alike, for the operator. */
+export async function owedErasureSteps(
   db: PrismaLike,
   erasureRequestId: string,
 ): Promise<string[]> {
-  const rows = await db.vendorErasureOutbox.findMany({
-    where: { erasureRequestId, status: { in: [...OUTBOX_OWED] } },
-    select: { vendor: true, status: true },
-    orderBy: { vendor: "asc" },
-  });
-  return rows.map((row) => `${row.vendor} (${row.status})`);
+  const owed = { erasureRequestId, status: { in: [...OUTBOX_OWED] } };
+  const [vendorSteps, revocations] = await Promise.all([
+    db.vendorErasureOutbox.findMany({
+      where: owed,
+      select: { vendor: true, status: true },
+      orderBy: { vendor: "asc" },
+    }),
+    db.streamRevocationOutbox.findMany({
+      where: owed,
+      select: { kind: true, status: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+  return [
+    ...vendorSteps.map((row) => `${row.vendor} (${row.status})`),
+    ...revocations.map(
+      (row) => `Stream revocation ${row.kind} (${row.status})`,
+    ),
+  ];
 }

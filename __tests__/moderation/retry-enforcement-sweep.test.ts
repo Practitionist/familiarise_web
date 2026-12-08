@@ -88,10 +88,15 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 const mockOffboardNotificationVendor = jest.fn(async (_userId: string) => [
   "novu down",
 ]);
+const mockRetryStoredFiles = jest.fn(
+  async (_db: unknown, _userId: string, _images: unknown) => [] as string[],
+);
 jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
   ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
   offboardNotificationVendor: (userId: string) =>
     mockOffboardNotificationVendor(userId),
+  retryErasedUserStoredFiles: (db: unknown, userId: string, images: unknown) =>
+    mockRetryStoredFiles(db, userId, images),
 }));
 
 jest.mock("../../lib/moderation/side-effects", () => ({
@@ -766,6 +771,36 @@ describe("retryModerationEnforcement", () => {
 
     expect(completed).toEqual([]);
     expect(rows.map((r) => r.status)).toEqual(["SENT", "DEAD_LETTER"]);
+  });
+
+  it("re-runs the stored-file deletion for a STORAGE step and settles it SENT", async () => {
+    findMany.mockResolvedValue([]);
+    findUser.mockResolvedValue({
+      image: "avatar.png",
+      profileDisplayImage: null,
+    });
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      {
+        id: "vr-storage",
+        erasureRequestId: "er-1",
+        vendor: "STORAGE",
+        vendorRef: "u-erased",
+        payload: null,
+        attempts: 2,
+        erasureRequest: { userId: "u-erased" },
+      },
+    ]);
+
+    await retryModerationEnforcement();
+
+    expect(mockRetryStoredFiles).toHaveBeenCalledWith(prisma, "u-erased", {
+      image: "avatar.png",
+      profileDisplayImage: null,
+    });
+    expect(vendorOutboxUpdate).toHaveBeenCalledWith({
+      where: { id: "vr-storage" },
+      data: { status: "SENT", attempts: 3, completedAt: expect.any(Date) },
+    });
   });
 
   it("caps only the kinds whose give-up leaves no one with lost access", async () => {

@@ -93,6 +93,7 @@ jest.mock("../../lib/prisma", () => {
         updateMany: jest.fn(async () => ({ count: 0 })),
         findMany: jest.fn(async () => []),
       },
+      streamRevocationOutbox: { findMany: jest.fn(async () => []) },
       membership: { findMany: jest.fn(async () => []) },
       expertPayout: zero,
       expertEarnings: zero,

@@ -93,6 +93,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },
+    streamRevocationOutbox: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async () => ({
         id: "u1",
