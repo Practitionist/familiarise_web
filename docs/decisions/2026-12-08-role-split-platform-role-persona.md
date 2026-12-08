@@ -453,6 +453,8 @@ Word 4's last pull request renames the `CONSULTANT` value in `ParticipantRole`, 
 
 **What it changes.** The enums and fields in section 2.2; the session shape in section 2.7; every site marked **B** or **A+B** in section 3.2; all of sections 3.3, 3.4 and 3.5; the back-office helper renames (D7); the dropped mirrors (D8); the CHECK constraint; the program self-assignment refusal; the seed; the ledger rows; and the docs that describe today's roles (`docs/authorization/`, `docs/onboarding/02-identity-and-org-permutations.md`, the enterprise and support skills).
 
+**Onboarding is decided here, not in A.** `isFullyOnboarded()` (`utils/onboarding-shared.ts`) stays unchanged in the readers-only pull request (#3329), as the owner decided on 8 December 2026: the section 3.2 rule would send every invite-gate member back to the wizard, because the gate finishes onboarding with no profile. This pull request decides onboarding with the new `Membership.persona`, so an invite-gate member counts as onboarded through their membership persona. The persona pin's allowlist entry for `utils/onboarding-shared.ts` is removed with it.
+
 **Size and timing.** Removing an enum value fails every literal that names it, so this pull request is compiler-atomic and may pass 150 files; its body states the count and the reason, the same exception the renames used. It merges in the cutover's step-2 window, and the owner runs the push and the reseed in the order section 4.2 gives.
 
 ## 6. Test plan
