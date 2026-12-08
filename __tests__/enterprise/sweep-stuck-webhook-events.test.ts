@@ -70,7 +70,7 @@ const mockProcess = processRazorpayWebhookEvent as jest.Mock;
 const stuckRow = (over: Record<string, unknown> = {}) => ({
   eventId: "payment.captured:pay_1",
   eventType: "payment.captured",
-  provider: "razorpay",
+  provider: "RAZORPAY",
   payload: { payment: { entity: { id: "pay_1" } } },
   receivedAt: new Date("2026-06-01T00:00:00Z"),
   claimedAt: null as Date | null | undefined,
@@ -128,7 +128,7 @@ describe("sweepStuckWebhookEvents", () => {
 
     const where = mockWe.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      provider: { in: ["razorpay", "stream"] },
+      provider: { in: ["RAZORPAY", "STREAM"] },
     });
     expect(where.OR).toEqual([
       { processed: false, error: null },

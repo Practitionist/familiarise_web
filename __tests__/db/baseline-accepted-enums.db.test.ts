@@ -1,0 +1,55 @@
+/**
+ * The accepted enums on real Postgres: a value outside the enum is refused as
+ * invalid input, a resolution is stored as its text ("720p") through `@map`,
+ * and a payout is a batch payout unless it says it is instant.
+ */
+import { inRolledBackTransaction } from "./rollback-harness";
+import { relaxedInsert, type Values } from "./relaxed-insert";
+
+const outcome = (table: string, values: Values) =>
+  inRolledBackTransaction((tx) => relaxedInsert(tx, table, values)).then(
+    () => null,
+    (error: unknown) => String(error),
+  );
+
+describe("baseline accepted enums", () => {
+  it.each([
+    ["WebhookEvent", "provider", "RAZORPAYX", "razorpay"],
+    ["Lead", "sourceCategory", "TEAM_TRAINING", "team-training"],
+    [
+      "Referral",
+      "qualifyingAction",
+      "FIRST_PAID_BOOKING_RECEIVED",
+      "first_paid_booking",
+    ],
+    ["PlatformVideoConfig", "recordingQuality", "1080p", "P1080"],
+  ])(
+    "%s.%s takes %s and refuses %s",
+    async (table, column, accepted, refused) => {
+      expect(await outcome(table, { [column]: accepted })).toBeNull();
+      expect(await outcome(table, { [column]: refused })).toContain(
+        "invalid input value for enum",
+      );
+    },
+  );
+
+  it("keeps a resolution's database label as its text, not the enum's name", async () => {
+    const labels = await inRolledBackTransaction((tx) =>
+      tx.$queryRawUnsafe<{ labels: string }[]>(
+        `SELECT enum_range(NULL::"VideoResolution")::text AS labels`,
+      ),
+    );
+    expect(labels[0].labels).toBe("{480p,720p,1080p}");
+  });
+
+  it("an expert payout is a batch payout unless it is marked instant", async () => {
+    const isInstant = await inRolledBackTransaction(async (tx) => {
+      await relaxedInsert(tx, "ConsultantPayout", {});
+      const rows = await tx.$queryRawUnsafe<{ isInstant: boolean }[]>(
+        `SELECT "isInstant" FROM "ConsultantPayout" LIMIT 1`,
+      );
+      return rows[0].isInstant;
+    });
+    expect(isInstant).toBe(false);
+  });
+});

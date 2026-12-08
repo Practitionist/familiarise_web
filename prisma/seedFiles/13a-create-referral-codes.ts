@@ -95,7 +95,7 @@ export async function createReferralCodes() {
           ...(status === "QUALIFIED" || status === "REWARDED"
             ? {
                 qualifiedAt: faker.date.recent({ days: 14 }),
-                qualifyingAction: "first_paid_booking",
+                qualifyingAction: "FIRST_PAID_BOOKING",
               }
             : {}),
           ...(status === "REWARDED"

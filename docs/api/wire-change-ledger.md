@@ -417,6 +417,18 @@ These are not renames, but they change what a client sees, they are in the same 
 | #3259 | 2026-12-06 | Checkout body `displayCurrency`                                                                                             | accepted and stored                      | accepted and dropped | req | A body from an old tab is not refused. `Payment.displayCurrencyAtCheckout`, `exchangeRateAtCheckout` and the two `Refund` columns are no longer written; the columns stay until the schema freeze.                       |
 | #3259 | 2026-12-06 | `GET /api/currency`, `GET`, `PATCH /api/admin/exchange-rates`                                                               | the rate feed and the admin rate route   | deleted (404)        | n/a | Every price reads in INR, the currency charged. Plan writes accept INR only (anything else is refused with "Prices are in INR.").                                                                                        |
 
+### 6.4 Cutover baseline accepted types (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
+
+| Route or reader                                  | Old                                   | New                                                             |
+| ------------------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `GET /api/admin/payouts`, `payouts[]`            | `kind`: `"INSTANT"` or `null`         | `isInstant`: `true` or `false`                                  |
+| `GET /api/admin/payouts` query                   | `kind=INSTANT`                        | unchanged                                                       |
+| `GET /api/admin/leads`, `leads[].sourceCategory` | `enterprise`, `team-training`         | `ENTERPRISE`, `TEAM_TRAINING`                                   |
+| `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
+| `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

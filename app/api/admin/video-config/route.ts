@@ -11,7 +11,10 @@ import {
   getPlatformVideoConfig,
   VIDEO_CONFIG_ID,
 } from "@/lib/stream/video-config";
-import { videoConfigPatchShape } from "@/lib/stream/video-quality";
+import {
+  videoConfigPatchShape,
+  videoResolutionOf,
+} from "@/lib/stream/video-quality";
 
 export async function GET() {
   const auth = await requireBackofficeSurface("videoConfig.manage");
@@ -43,17 +46,27 @@ export const PATCH = withOpsAction(
         where: { id: VIDEO_CONFIG_ID },
         create: {
           id: VIDEO_CONFIG_ID,
-          callTargetResolution:
+          callTargetResolution: videoResolutionOf(
             callTargetResolution ?? before.callTargetResolution,
-          recordingQuality: recordingQuality ?? before.recordingQuality,
-          screenshareTargetResolution:
+          ),
+          recordingQuality: videoResolutionOf(
+            recordingQuality ?? before.recordingQuality,
+          ),
+          screenshareTargetResolution: videoResolutionOf(
             screenshareTargetResolution ?? before.screenshareTargetResolution,
+          ),
           updatedById: ctx.actor.userId,
         },
         update: {
-          callTargetResolution,
-          recordingQuality,
-          screenshareTargetResolution,
+          callTargetResolution: callTargetResolution
+            ? videoResolutionOf(callTargetResolution)
+            : undefined,
+          recordingQuality: recordingQuality
+            ? videoResolutionOf(recordingQuality)
+            : undefined,
+          screenshareTargetResolution: screenshareTargetResolution
+            ? videoResolutionOf(screenshareTargetResolution)
+            : undefined,
           updatedById: ctx.actor.userId,
         },
       });

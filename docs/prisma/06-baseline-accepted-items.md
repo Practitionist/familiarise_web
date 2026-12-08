@@ -10,7 +10,7 @@ last-reviewed: 2026-12-08
 
 The mechanical changes the owner accepted wholesale on 8 December 2026: types and enums, untyped bags, length limits, number types, nullability, keys, CHECKs, uniques, indexes and names. How to read an entry, how the live numbers were taken, and the owner's calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Drops are in [`04-baseline-drops.md`](./04-baseline-drops.md), adds in [`05-baseline-adds.md`](./05-baseline-adds.md). Everything here is **(planned)**.
 
-Because the database is rebuilt, no entry carries a backfill. A "live data" figure tells the builder what the seeds and the old writers left behind, so the seed is fixed in the same pull request and a new constraint is not first discovered by a failing reseed.
+Because the database is rebuilt, no entry carries a backfill. A "live data" figure tells the builder what the seeds and the old writers left behind, so the seed is fixed in the same pull request and a new constraint is not first discovered by a failing reseed. AC-A4 to AC-A7 and AC-A9 are built; the record is `docs/decisions/2026-12-09-baseline-accepted-types.md`.
 
 CHECKs go in `prisma/sql/check-constraints.sql` (the file's `-- SPLIT` convention, `DROP CONSTRAINT IF EXISTS` then `ADD CONSTRAINT`). Partial uniques go in the same file as `DROP INDEX IF EXISTS` then `CREATE UNIQUE INDEX … WHERE …` (the file's existing partial uniques, such as `invitations_org_email_pending_key`, are written this way). In both cases `scripts/ci/check-db-sidecars.ts` then guards their presence without extra work. After the cutover that file becomes a migration (`.claude/skills/schema/references/sidecars-as-migrations.md`).
 

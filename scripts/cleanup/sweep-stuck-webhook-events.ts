@@ -464,7 +464,7 @@ function stuckWebhookEventWhere(
   staleBefore: Date,
 ): Prisma.WebhookEventWhereInput {
   return {
-    provider: { in: ["razorpay", "stream"] },
+    provider: { in: ["RAZORPAY", "STREAM"] },
     receivedAt: { lt: staleBefore },
     AND: [
       {
