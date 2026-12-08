@@ -3,52 +3,32 @@
  */
 
 /**
- * The once-per-failure report a refund sweep sends. It is a fresh event, so an
- * error some door already captured still reaches Sentry; a change of gateway
- * status is a new failure kind, through the real budget filter too; a failure
- * the budget holds stays eligible; and two overlapping reporters page once.
+ * The once-per-failure report a refund sweep sends, through the real Sentry
+ * client and `beforeSend` over a fake HTTP layer. A failure is remembered only
+ * once Sentry accepted its page; until then it stays pending and a later run
+ * pages it, even when it does not recur. A change of gateway status is a new
+ * kind, and two overlapping reporters page once.
  */
 
-jest.mock("@sentry/core", () => ({
-  ...jest.requireActual("@sentry/core"),
-  captureException: jest.fn(() => "event-1"),
-  captureMessage: jest.fn(() => "event-2"),
-}));
-
-type Finding = { correlationId: string; createdAt: Date };
-const findings: Finding[] = [];
-/** The transaction's advisory lock, modelled as one promise chain per key. */
-const locks = new Map<string, Promise<void>>();
-
-/** Reads wait a moment for an overlapping reader, so both read before either writes. */
-async function overlappingRead(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-}
-
 jest.mock("../../lib/prisma", () => {
+  const { memTable } = jest.requireActual("../fixtures/mem-db");
+  const rows: Array<Record<string, unknown>> = [];
+  const table = memTable(rows, "event");
+  const state = { open: 0 };
+  /** Reads wait a moment, so two overlapping reporters both read before either writes. */
   const systemEvent = {
-    findMany: jest.fn(
-      async (args: { where: { correlationId?: { in: string[] } } }) => {
-        const wanted = args.where.correlationId?.in;
-        const snapshot = findings.filter(
-          (f) => !wanted || wanted.includes(f.correlationId),
-        );
-        await overlappingRead();
-        return snapshot;
-      },
-    ),
-    deleteMany: jest.fn(
-      async (args: { where: { correlationId: { in: string[] } } }) => {
-        const before = findings.length;
-        for (let i = findings.length - 1; i >= 0; i--) {
-          if (args.where.correlationId.in.includes(findings[i].correlationId))
-            findings.splice(i, 1);
-        }
-        return { count: before - findings.length };
-      },
-    ),
+    ...table,
+    findMany: async (args: unknown) => {
+      const found = await table.findMany(args);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return found;
+    },
   };
+  /** The advisory lock, modelled as one promise chain per key. */
+  const locks = new Map<string, Promise<void>>();
   const db = {
+    __rows: rows,
+    __state: state,
     systemEvent,
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       let release = () => {};
@@ -67,76 +47,94 @@ jest.mock("../../lib/prisma", () => {
           return 1;
         },
       };
-      const before = findings.length;
+      state.open += 1;
+      const before = rows.map((row) => ({ ...row }));
       try {
         return await fn(tx);
       } catch (error) {
-        findings.splice(before);
+        rows.splice(0, rows.length, ...before);
         throw error;
       } finally {
+        state.open -= 1;
         release();
       }
     },
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(async (event: { correlationId: string }) => {
-    findings.push({
-      correlationId: event.correlationId,
-      createdAt: new Date(),
-    });
-  }),
-  recordSystemEventsTx: jest.fn(
-    async (_tx: unknown, events: Array<{ correlationId: string }>) => {
-      for (const event of events) {
-        findings.push({
-          correlationId: event.correlationId,
-          createdAt: new Date(),
-        });
-      }
-    },
-  ),
-}));
 
-import * as Sentry from "@sentry/core";
-import type { Event } from "@sentry/core";
+import * as Sentry from "@sentry/nextjs";
+import prisma from "../../lib/prisma";
 import { reportSentryError } from "../../lib/observability/report";
-import { reportNewRowFailures } from "../../lib/observability/row-failures";
+import {
+  reportNewRowFailures,
+  ROW_FAILURE_CLAIM_LEASE_MS,
+} from "../../lib/observability/row-failures";
 import { failureKind } from "../../lib/observability/batch-kinds";
 import {
   applyErrorBudget,
+  initSentry,
   resetSentryBudgetState,
 } from "../../sentry.shared.config";
+import {
+  SYNTHETIC_DSN,
+  scriptedStatusTransport,
+  type ScriptedDelivery,
+} from "../fixtures/sentry-fake-transport";
 
-const sent = () =>
-  (Sentry.captureException as jest.Mock).mock.calls.length +
-  (Sentry.captureMessage as jest.Mock).mock.calls.length;
+const db = prisma as unknown as {
+  __rows: Array<Record<string, unknown>>;
+  __state: { open: number };
+  systemEvent: { updateMany: jest.Mock };
+};
+const script: number[] = [];
+const seen: ScriptedDelivery[] = [];
+/** Transactions open at each transport request. */
+const openAtSend: number[] = [];
 
-/** The batch messages that survived the real `beforeSend` budget stage, each judged once, when sent. */
-let judged = 0;
-let survived = 0;
-function delivered(): number {
-  const calls = (Sentry.captureMessage as jest.Mock).mock.calls as Array<
-    [string, Event]
-  >;
-  for (; judged < calls.length; judged++) {
-    const [message, context] = calls[judged];
-    const event = applyErrorBudget({
-      message,
-      level: context.level,
-      tags: context.tags,
-      extra: context.extra,
-      fingerprint: context.fingerprint,
-    });
-    if (event !== null) survived++;
-  }
-  return survived;
-}
+beforeAll(() => {
+  process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
+  process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
+  initSentry({
+    defaultIntegrations: false,
+    sendClientReports: false,
+    tracesSampleRate: 0,
+    transport: scriptedStatusTransport(script, seen, () =>
+      openAtSend.push(db.__state.open),
+    ),
+  });
+});
+
+afterAll(async () => {
+  await Sentry.close(0);
+  delete process.env.NEXT_PUBLIC_SENTRY_DSN;
+  delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+});
+
+beforeEach(() => {
+  db.__rows.length = 0;
+  script.length = 0;
+  seen.length = 0;
+  openAtSend.length = 0;
+  resetSentryBudgetState();
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+/** Row-failure pages Sentry accepted. */
+const accepted = () =>
+  seen.filter(
+    (s) =>
+      s.status === 200 && /failing in a new way/.test(s.event.message ?? ""),
+  ).length;
 
 const gatewayFailure = (id: string, status: number) => ({
   id,
-  error: new Error(`${status} Razorpay GET failed`),
+  error: new Error(`Razorpay GET failed: ${status}`),
 });
 
 const report = (failures: Array<{ id: string; error: unknown }>) =>
@@ -146,21 +144,16 @@ const report = (failures: Array<{ id: string; error: unknown }>) =>
     failures,
   });
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  findings.length = 0;
-  locks.clear();
-  resetSentryBudgetState();
-  judged = 0;
-  survived = 0;
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
-});
+/** Ten other faults this hour open the per-process breaker. */
+function openBreaker() {
+  for (let i = 0; i < 10; i++) {
+    applyErrorBudget({ message: `unrelated fault ${"x".repeat(i + 1)}` });
+  }
+}
 
 it("reports a failure whose error object a door already captured", async () => {
   const error = new Error("Refund failed at the gateway");
   reportSentryError(error, { subsystem: "payments", op: "refund" });
-  const before = sent();
 
   await reportNewRowFailures({
     job: "reconcile-payment-status",
@@ -168,7 +161,7 @@ it("reports a failure whose error object a door already captured", async () => {
     failures: [{ id: "pay-1", error }],
   });
 
-  expect(sent()).toBe(before + 1);
+  expect(accepted()).toBe(1);
 });
 
 it("treats a change of gateway status on the same row as a new failure", async () => {
@@ -184,28 +177,91 @@ it("treats a change of gateway status on the same row as a new failure", async (
     newFailures: 1,
     repeatFailures: 0,
   });
+  expect(accepted()).toBe(2);
 });
 
 it("delivers a 401 after a 503 through the real budget filter", async () => {
   await report([gatewayFailure("pay-1", 503)]);
   await report([gatewayFailure("pay-2", 401)]);
 
-  expect(delivered()).toBe(2);
+  expect(accepted()).toBe(2);
 });
 
-it("keeps a failure the budget held eligible for a later run", async () => {
-  // Ten other faults this hour open the per-process breaker.
-  for (let i = 0; i < 10; i++) {
-    applyErrorBudget({ message: `unrelated fault ${"x".repeat(i + 1)}` });
+it("reads the status of a structured gateway error, not only its text", async () => {
+  const structured = (statusCode: number) => ({
+    id: "pay-1",
+    error: Object.assign(new Error("Refund failed"), {
+      originalError: { statusCode, error: { code: "SERVER_ERROR" } },
+    }),
+  });
+
+  await report([structured(503)]);
+  await report([structured(401)]);
+
+  expect(accepted()).toBe(2);
+});
+
+it("keeps a failure Sentry refused pending until a later run delivers it", async () => {
+  script.push(503);
+
+  // Each tick in a fresh process: the refused run charged this process's hourly throttle.
+  const runs = [];
+  for (let tick = 0; tick < 3; tick++) {
+    resetSentryBudgetState();
+    runs.push(await report([gatewayFailure("pay-1", 503)]));
   }
-  await report([gatewayFailure("pay-1", 503)]);
-  expect(delivered()).toBe(0);
 
-  // An hour on, the breaker has closed.
+  expect(runs.map((r) => r.heldFailures)).toEqual([1, 0, 0]);
+  expect(runs.map((r) => r.newFailures)).toEqual([0, 1, 0]);
+  expect(runs.map((r) => r.repeatFailures)).toEqual([0, 0, 1]);
+  expect(accepted()).toBe(1);
+});
+
+it("pages a failure the budget held on a later run, even when it does not recur", async () => {
+  openBreaker();
+  expect(await report([gatewayFailure("pay-1", 503)])).toMatchObject({
+    heldFailures: 1,
+  });
+  expect(accepted()).toBe(0);
+
+  // An hour on, the breaker has closed; the trial hold's marker is gone, so the row does not fail again.
   resetSentryBudgetState();
+  expect(await report([])).toMatchObject({ newFailures: 1 });
+
+  expect(accepted()).toBe(1);
+  expect(await report([])).toMatchObject({ newFailures: 0 });
+  expect(accepted()).toBe(1);
+});
+
+it("pages a report its sender abandoned mid-send once the claim's lease runs out", async () => {
+  jest.useFakeTimers({
+    now: new Date("2026-12-08T10:00:00Z"),
+    doNotFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "setImmediate",
+      "clearImmediate",
+      "nextTick",
+      "queueMicrotask",
+      "hrtime",
+      "performance",
+    ],
+  });
+  script.push(503);
+  // The sender loses the database after Sentry refused it, so its claim is never released.
+  db.systemEvent.updateMany.mockRejectedValueOnce(new Error("connection lost"));
   await report([gatewayFailure("pay-1", 503)]);
 
-  expect(delivered()).toBe(1);
+  // Still within the lease: the claim is in flight, so a second reporter does not page it.
+  expect(await report([])).toMatchObject({ newFailures: 0 });
+  expect(accepted()).toBe(0);
+
+  jest.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
+  resetSentryBudgetState();
+  expect(await report([])).toMatchObject({ newFailures: 1 });
+  expect(accepted()).toBe(1);
 });
 
 it("pages once when two overlapping reporters meet the same failure", async () => {
@@ -214,11 +270,17 @@ it("pages once when two overlapping reporters meet the same failure", async () =
     report([gatewayFailure("pay-1", 503)]),
   ]);
 
-  expect((Sentry.captureMessage as jest.Mock).mock.calls).toHaveLength(1);
-  expect(findings).toHaveLength(1);
+  expect(accepted()).toBe(1);
+  expect(db.__rows).toHaveLength(1);
 });
 
-it("keeps only an explicit HTTP status in a failure kind, never a duration", () => {
+it("waits for Sentry with no claim transaction open", async () => {
+  await report([gatewayFailure("pay-1", 503)]);
+
+  expect(openAtSend).toEqual([0]);
+});
+
+it("keeps an explicit HTTP status in a failure kind, never a duration", () => {
   expect(failureKind("timeout after 401ms")).toBe(
     failureKind("timeout after 402ms"),
   );
@@ -228,20 +290,10 @@ it("keeps only an explicit HTTP status in a failure kind, never a duration", () 
   expect(failureKind("Refund failed (statusCode: 503)")).not.toBe(
     failureKind("Refund failed (statusCode: 401)"),
   );
-});
-
-it("leaves no suppression marker when the run stops before its report is sent", async () => {
-  (Sentry.captureMessage as jest.Mock).mockImplementationOnce(() => {
-    throw new Error("instance froze");
-  });
-  await report([gatewayFailure("pay-1", 503)]).catch(() => undefined);
-  (Sentry.captureMessage as jest.Mock).mockClear();
-
-  expect(findings).toHaveLength(0);
-  // The stopped run charged the hour's throttle; an hour on, the next run pages it.
-  resetSentryBudgetState();
-  expect(await report([gatewayFailure("pay-1", 503)])).toMatchObject({
-    newFailures: 1,
-    repeatFailures: 0,
-  });
+  expect(failureKind("Razorpay GET failed: 503")).not.toBe(
+    failureKind("Razorpay GET failed: 401"),
+  );
+  expect(failureKind('{"statusCode":503}')).not.toBe(
+    failureKind('{"statusCode":401}'),
+  );
 });

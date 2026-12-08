@@ -318,3 +318,45 @@ export function reportSentryMessage(message: string, opts: ReportOpts): string {
   const eventId = Sentry.captureMessage(message, context);
   return typeof eventId === "string" ? eventId : "";
 }
+
+/**
+ * {@link reportSentryMessage}, resolving true only once Sentry's transport
+ * answered 2xx for this event within `timeoutMs`; a refusal, a drop, a
+ * disabled client or a timeout resolves false.
+ */
+export async function reportSentryMessageDelivered(
+  message: string,
+  opts: ReportOpts,
+  timeoutMs: number,
+): Promise<boolean> {
+  const client = Sentry.getClient();
+  if (!client?.getDsn() || client.getOptions().enabled === false) {
+    reportSentryMessage(message, opts);
+    return false;
+  }
+  // Answers are kept by event id, so one that lands before the id is known still counts.
+  const answers = new Map<string, number | undefined>();
+  let wake = () => {};
+  const off = client.on("afterSendEvent", (event, response) => {
+    if (!event.event_id) return;
+    answers.set(event.event_id, response.statusCode);
+    wake();
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const eventId = reportSentryMessage(message, opts);
+    if (!eventId) return false;
+    const status = await new Promise<number | undefined>((resolve) => {
+      const check = () => {
+        if (answers.has(eventId)) resolve(answers.get(eventId));
+      };
+      wake = check;
+      timer = setTimeout(() => resolve(undefined), timeoutMs);
+      check();
+    });
+    return status !== undefined && status >= 200 && status < 300;
+  } finally {
+    clearTimeout(timer);
+    off();
+  }
+}

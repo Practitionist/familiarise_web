@@ -11,32 +11,29 @@ const mockRefundBookingPayment = jest.fn();
 const mockPaymentFindMany = jest.fn();
 const mockPaymentFindUnique = jest.fn();
 const mockLedgerEntryFindMany = jest.fn();
-/** The standing-finding rows recorded so far; the ledger a fresh process reads. */
-const mockFindingRows: Array<{ correlationId: string }> = [];
 
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    payment: {
-      findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
-      findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+jest.mock("@/lib/prisma", () => {
+  const { memTable } = jest.requireActual("../fixtures/mem-db");
+  // The row-failure findings recorded so far; the ledger a fresh process reads.
+  const systemEvent = memTable([], "event");
+  return {
+    __esModule: true,
+    default: {
+      payment: {
+        findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
+        findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      ledgerEntry: {
+        findMany: (...a: unknown[]) => mockLedgerEntryFindMany(...a),
+      },
+      systemEvent,
+      // The row-failure claim: one advisory lock, then a read and an insert on the transaction.
+      $transaction: async (fn: (tx: unknown) => unknown) =>
+        fn({ $executeRaw: async () => 1, systemEvent }),
     },
-    ledgerEntry: {
-      findMany: (...a: unknown[]) => mockLedgerEntryFindMany(...a),
-    },
-    systemEvent: {
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(async () => mockFindingRows),
-    },
-    // The row-failure claim: one advisory lock, then a read and an insert on the transaction.
-    $transaction: async (fn: (tx: unknown) => unknown) =>
-      fn({
-        $executeRaw: async () => 1,
-        systemEvent: { findMany: async () => mockFindingRows },
-      }),
-  },
-}));
+  };
+});
 const mockStampDisputeShares = jest.fn(async () => 0);
 jest.mock("@/lib/payments/operations/dispute-share-follow-up", () => ({
   hasDisputeShareToStamp: async () => false,
@@ -55,16 +52,15 @@ jest.mock("@/lib/enterprise/system-events", () => ({
   recordSystemError: jest.fn(),
   recordSystemErrorSafe: jest.fn(),
   recordSystemEvent: jest.fn(),
-  recordSystemEventsTx: async (
-    _tx: unknown,
-    events: Array<{ correlationId: string }>,
-  ) => {
-    mockFindingRows.push(...events);
-  },
+  recordSystemEventsTx: (
+    tx: { systemEvent: { createMany: (a: unknown) => Promise<unknown> } },
+    events: unknown[],
+  ) => tx.systemEvent.createMany({ data: events }),
 }));
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
+  reportSentryMessageDelivered: jest.fn(async () => true),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
@@ -78,8 +74,8 @@ jest.mock("@/lib/trials/cancellation", () => ({
 }));
 
 import { retryAutoRefunds } from "@/scripts/payments/retry-auto-refunds";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { reportSentryMessage } from "@/lib/observability/report";
+import { reportSentryMessageDelivered } from "@/lib/observability/report";
+import prisma from "@/lib/prisma";
 
 const parked = {
   id: "pay-short",
@@ -145,13 +141,8 @@ describe("auto-refund retry of a short capture", () => {
 
 describe("a refund row that keeps failing", () => {
   it("pages its failure once across three ticks and counts the two repeats", async () => {
-    mockFindingRows.length = 0;
-    (reportSentryMessage as jest.Mock).mockClear();
-    (recordSystemEvent as jest.Mock).mockImplementation(
-      async (event: { correlationId: string }) => {
-        mockFindingRows.push(event);
-      },
-    );
+    (prisma.systemEvent as unknown as { rows: unknown[] }).rows.length = 0;
+    (reportSentryMessageDelivered as jest.Mock).mockClear();
     mockLedgerEntryFindMany.mockRejectedValue(
       new Error("ledger read timed out"),
     );
@@ -168,12 +159,12 @@ describe("a refund row that keeps failing", () => {
     ];
 
     expect(runs.map((r) => r.errors)).toEqual([1, 1, 1]);
-    expect(reportSentryMessage).toHaveBeenCalledTimes(1);
+    expect(reportSentryMessageDelivered).toHaveBeenCalledTimes(1);
     expect(runs.map((r) => r.repeatFailures)).toEqual([0, 1, 1]);
     expect(runs.reduce((sum, r) => sum + (r.repeatFailures ?? 0), 0)).toBe(2);
     // Reporting waits for the deadline-bound money work, the dispute shares included.
     expect(mockStampDisputeShares.mock.invocationCallOrder[0]).toBeLessThan(
-      (reportSentryMessage as jest.Mock).mock.invocationCallOrder[0],
+      (reportSentryMessageDelivered as jest.Mock).mock.invocationCallOrder[0],
     );
   });
 });

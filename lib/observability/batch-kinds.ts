@@ -8,8 +8,9 @@ export const BATCH_KINDS_EXTRA = "failureKinds";
 /** Tag on an event its sender already ran through the error budget, so `beforeSend` does not charge it twice. */
 export const BUDGET_ADMITTED_TAG = "budget_admitted";
 
-/** Text right before a number that marks it as an HTTP status: `status`, `statusCode`, `status code` or `HTTP`, with an optional `:`, `=` or `(`. */
-const STATUS_LEAD = /(?:status\s*code|status|http)\s*[:=(]?\s*$/i;
+/** Text right before a number that marks it as an HTTP status: `status`, `statusCode` (also as a JSON key), `HTTP` or `failed:`. */
+const STATUS_LEAD =
+  /(?:(?:status\s*code|status|http)"?\s*[:=(]?|failed\s*:)\s*$/i;
 
 /** True when the digits at `offset` are an explicit HTTP error status, not a duration or a count. */
 function isExplicitStatus(
@@ -27,8 +28,8 @@ function isExplicitStatus(
 
 /**
  * A failure's kind: its text without uuids, long hex ids and numbers. An
- * explicit HTTP error status (a leading `503`, `statusCode: 401`, `HTTP 502`)
- * is kept, so a 503 and a 401 are two kinds; a duration such as `401ms` is not.
+ * explicit HTTP error status (a leading `503`, `statusCode: 401`, `HTTP 502`,
+ * `GET failed: 503`) is kept, so a 503 and a 401 are two kinds; `401ms` is not.
  */
 export function failureKind(text: string): string {
   return text
@@ -40,4 +41,19 @@ export function failureKind(text: string): string {
     .replace(/\d+/g, (digits: string, offset: number, all: string) =>
       isExplicitStatus(digits, offset, all) ? digits : "#",
     );
+}
+
+/** The HTTP error status a gateway error carries as `statusCode` or `status`, on itself or a wrapped `error`, `originalError` or `cause`. */
+export function errorHttpStatus(error: unknown): number | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4; depth++) {
+    if (!current || typeof current !== "object") return undefined;
+    const fields = current as Record<string, unknown>;
+    const status = fields.statusCode ?? fields.status;
+    if (typeof status === "number" && status >= 400 && status <= 599) {
+      return status;
+    }
+    current = fields.originalError ?? fields.cause ?? fields.error;
+  }
+  return undefined;
 }

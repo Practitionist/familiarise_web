@@ -77,6 +77,15 @@ jest.mock("../../../lib/observability/report", () => {
       note(message, opts);
       return actual.reportSentryMessage(message, opts);
     },
+    // Sentry accepts the page, so the finding is marked sent.
+    reportSentryMessageDelivered: async (
+      message: string,
+      opts: { expected?: boolean },
+    ) => {
+      note(message, opts);
+      actual.reportSentryMessage(message, opts);
+      return true;
+    },
   };
 });
 

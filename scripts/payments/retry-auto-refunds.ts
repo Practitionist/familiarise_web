@@ -325,8 +325,8 @@ async function retryRefundsOwed(
     const holdError = await startTrialHoldIfSettled(marker, outcome);
     if (holdError !== undefined) {
       result.errors += 1;
-      // The marker is already cleared, so this failure cannot come round again.
-      failures.push({ id: marker.paymentId, error: holdError, isNew: true });
+      // The marker is already cleared, so this failure never recurs; its pending page outlives a held run.
+      failures.push({ id: marker.paymentId, error: holdError });
     }
     if (outcome.kind === "refunded") result.owed.refunded += 1;
     else if (outcome.kind === "replayed" || outcome.kind === "settled") {

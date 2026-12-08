@@ -179,7 +179,10 @@ function emitEventTelemetry(params: RecordSystemEventParams): void {
  */
 export async function recordSystemEventsTx(
   tx: Tx,
-  events: readonly Omit<RecordSystemEventParams, "db" | "strict">[],
+  events: readonly (Omit<RecordSystemEventParams, "db" | "strict"> & {
+    /** Set by a caller that later compare-and-sets on the row's `createdAt`. */
+    createdAt?: Date;
+  })[],
 ): Promise<void> {
   if (events.length === 0) return;
   await tx.systemEvent.createMany({
@@ -190,6 +193,7 @@ export async function recordSystemEventsTx(
       message: e.message,
       context: withJobRunId(e.context) as Prisma.InputJsonValue,
       correlationId: e.correlationId ?? null,
+      ...(e.createdAt ? { createdAt: e.createdAt } : {}),
     })),
   });
   for (const e of events) emitEventTelemetry(e);

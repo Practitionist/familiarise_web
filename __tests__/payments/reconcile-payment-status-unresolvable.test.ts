@@ -23,6 +23,8 @@ jest.mock("@sentry/nextjs", () => ({
   ),
   getCurrentScope: jest.fn(() => ({ setTag: jest.fn(), setTags: jest.fn() })),
   flush: jest.fn(async () => true),
+  // No client unless a test binds one.
+  getClient: jest.fn(() => undefined),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
@@ -41,6 +43,8 @@ jest.mock("../../lib/prisma", () => ({
     // SystemEvent correlationId lookup before it fires.
     systemEvent: {
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({ id: "event-1" }),
     },
     // The row-failure claim runs its read on the transaction client: the same mocks.
@@ -107,6 +111,7 @@ import { resetSentryBudgetState } from "../../sentry.shared.config";
 import type { NextRequest } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "../../lib/prisma";
+import { memTable } from "../fixtures/mem-db";
 import { getCleanupJobHandlers } from "../../lib/cron/cleanup-registry";
 import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
@@ -964,15 +969,34 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
 
   it("pages a closed order's refund failure once across three ticks and counts the two repeats", async () => {
     resetSentryBudgetState();
-    const findings: Array<{ correlationId: string }> = [];
+    const findings: Array<Record<string, unknown>> = [];
+    const table = memTable(findings, "event");
     recordSystemEvent.mockImplementation(
-      async (event: { correlationId: string }) => {
+      async (event: Record<string, unknown>) => {
         findings.push(event);
       },
     );
-    (prisma.systemEvent.findMany as jest.Mock).mockImplementation(
-      async () => findings,
-    );
+    const events = prisma.systemEvent as unknown as Record<string, jest.Mock>;
+    events.findMany.mockImplementation(table.findMany);
+    events.findFirst.mockImplementation(table.findFirst);
+    events.updateMany.mockImplementation(table.updateMany);
+    // A bound client whose transport accepts every captured message.
+    const sent = new Set<(event: { event_id: string }, r: object) => void>();
+    (Sentry.getClient as jest.Mock).mockReturnValue({
+      getDsn: () => ({}),
+      getOptions: () => ({}),
+      on: (_hook: string, callback: (e: { event_id: string }) => void) => {
+        sent.add(callback);
+        return () => sent.delete(callback);
+      },
+    });
+    mockCaptureMessage.mockImplementation(() => {
+      const eventId = `event-${mockCaptureMessage.mock.calls.length}`;
+      setTimeout(() =>
+        sent.forEach((cb) => cb({ event_id: eventId }, { statusCode: 200 })),
+      );
+      return eventId;
+    });
     const lateCapturePages = () =>
       mockCaptureMessage.mock.calls.filter(
         ([message]) =>
@@ -989,7 +1013,11 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
 
     expect(lateCapturePages()).toBe(1);
     expect(runs.map((r) => r.lateCaptureRepeatFailures)).toEqual([0, 1, 1]);
+    (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
+    mockCaptureMessage.mockReset();
     recordSystemEvent.mockReset();
-    (prisma.systemEvent.findMany as jest.Mock).mockResolvedValue([]);
+    events.findMany.mockResolvedValue([]);
+    events.findFirst.mockResolvedValue(null);
+    events.updateMany.mockResolvedValue({ count: 0 });
   });
 });
