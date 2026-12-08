@@ -1861,6 +1861,8 @@ erDiagram
 
 Every enum in the schema and its values.
 
+The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover.
+
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PlatformRole`                      | CONSULTANT, LEARNER, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                           |
