@@ -81,7 +81,7 @@ export const POST = withOpsAction(
     mode: "gateway",
     target: ({ params }) => ({ kind: "ConsultantPayout", id: params.id }),
     run: async ({ params, body, actor }) => {
-      const payout = await prisma.consultantPayout.findUnique({
+      const payout = await prisma.expertPayout.findUnique({
         where: { id: params.id },
         select: { status: true, kind: true, amount: true },
       });

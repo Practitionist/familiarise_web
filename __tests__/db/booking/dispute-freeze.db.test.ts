@@ -638,7 +638,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
         },
       },
     });
-    const earnings = await prisma.consultantEarnings.findMany({
+    const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: payment.id },
       select: {
         status: true,
@@ -755,7 +755,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       });
     });
     // The shares were paid out since, so a second settlement could still reverse them.
-    await prisma.consultantEarnings.updateMany({
+    await prisma.expertEarnings.updateMany({
       where: { paymentId: row.paymentId },
       data: { status: "PAID" },
     });

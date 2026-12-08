@@ -90,8 +90,8 @@ function makeWorld(rail: "CARD" | "WALLET") {
   };
   const tx = {
     ...holds.db,
-    consultantEarnings: {
-      ...holds.db.consultantEarnings,
+    expertEarnings: {
+      ...holds.db.expertEarnings,
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: { data: object }) => {
         const row = {
@@ -165,7 +165,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     billingAccount: { findUnique: jest.fn(async () => ({ ownerOrgId: ORG })) },
     supportCase: { findMany: jest.fn(async () => []) },
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    consultantFeeWaiver: { findFirst: jest.fn(async () => null) },
+    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
     membership: { findFirst: jest.fn(async () => null) },
     organization: {

@@ -315,7 +315,7 @@ export async function handleCheckout(
       ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })

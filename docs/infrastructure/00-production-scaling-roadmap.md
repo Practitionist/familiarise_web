@@ -203,7 +203,7 @@ For a page of 10 consultants = ~60 queries. The `include` pattern causes N+1 at 
 ```typescript
 for (const consultant of eligibleConsultants) {
   const account = await prisma.payoutAccount.findFirst(...)  // DB call 1
-  const profile = await prisma.consultantProfile.findUnique(...) // DB call 2
+  const profile = await prisma.expertProfile.findUnique(...) // DB call 2
   await prisma.$transaction(...)  // DB call 3
 }
 ```

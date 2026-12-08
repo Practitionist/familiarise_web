@@ -87,7 +87,7 @@ async function ownCertification(userId: string, certificationId: string) {
 
 /** The public profile shows a badge per file; its cached page is purged on change. */
 async function purgeOwnerProfile(userId: string): Promise<void> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

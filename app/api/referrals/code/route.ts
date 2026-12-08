@@ -17,12 +17,12 @@ function currentCapWeekKey(now: Date = new Date()): string {
 }
 
 async function readActiveFeeWaivers(userId: string) {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
   if (!profile) return [];
-  const rows = await prisma.consultantFeeWaiver.findMany({
+  const rows = await prisma.expertFeeWaiver.findMany({
     where: {
       consultantProfileId: profile.id,
       sessionsRemaining: { gt: 0 },

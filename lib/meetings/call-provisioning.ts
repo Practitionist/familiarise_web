@@ -242,7 +242,7 @@ async function ensureOccurrenceProfileMapped(args: {
     profileToUser.set(occurrenceProfileId, args.callerUserId);
     return;
   }
-  const occProfile = await prisma.consultantProfile.findUnique({
+  const occProfile = await prisma.expertProfile.findUnique({
     where: { id: occurrenceProfileId },
     ...ownerProfileSelect,
   });

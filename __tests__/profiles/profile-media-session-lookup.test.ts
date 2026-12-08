@@ -25,7 +25,7 @@ jest.mock("@/lib/observability/report", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findFirst: jest.fn(async () => ({ id: "cp1" })) },
+    expertProfile: { findFirst: jest.fn(async () => ({ id: "cp1" })) },
   },
 }));
 jest.mock("@/lib/storage/image-upload", () => ({

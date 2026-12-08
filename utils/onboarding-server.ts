@@ -154,7 +154,7 @@ async function upsertConsultantProfile(
     }
   }
 
-  const consultantProfile = await tx.consultantProfile.upsert({
+  const consultantProfile = await tx.expertProfile.upsert({
     where: { userId },
     create: {
       userId,

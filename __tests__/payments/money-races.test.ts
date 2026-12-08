@@ -340,7 +340,7 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     hooks.afterReadyEarningsRead = async () => {
       await applyCappedEarningReversal(
-        { consultantEarnings: earningsTable } as never,
+        { expertEarnings: earningsTable } as never,
         { ...request, refundedShareAmount: 0, status: "READY" },
         400_000,
       );
@@ -367,7 +367,7 @@ describe("a refund against a payout of the same earning", () => {
     await createPayoutBatch();
 
     const outcome = await applyCappedEarningReversal(
-      { consultantEarnings: earningsTable } as never,
+      { expertEarnings: earningsTable } as never,
       stale,
       150_000,
     );
@@ -395,7 +395,7 @@ describe("a refund against a payout of the same earning", () => {
     seedEarning();
     await createPayoutBatch();
     await applyCappedEarningReversal(
-      { consultantEarnings: earningsTable } as never,
+      { expertEarnings: earningsTable } as never,
       { ...request, refundedShareAmount: 0, status: "BATCHED" },
       150_000,
     );

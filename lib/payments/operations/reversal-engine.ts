@@ -424,7 +424,7 @@ async function reverseConsultantPayoutClawback(
   });
   if (alreadyPosted) return false;
 
-  const payout = await tx.consultantPayout.findUnique({
+  const payout = await tx.expertPayout.findUnique({
     where: { id: consultantPayoutId },
     select: { id: true, clawbackInitiatedAt: true },
   });
@@ -442,7 +442,7 @@ async function reverseConsultantPayoutClawback(
 
   // Counter kept in step with the journal. Never flips payout status: that
   // would re-open PAID earnings for a second payout.
-  await tx.consultantPayout.update({
+  await tx.expertPayout.update({
     where: { id: consultantPayoutId },
     data: {
       clawbackAmountPaise: { increment: input.amountPaise },

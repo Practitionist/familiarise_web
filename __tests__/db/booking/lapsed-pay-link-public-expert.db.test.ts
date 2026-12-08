@@ -18,7 +18,7 @@ async function lapsedLink(expert: {
   deleted?: boolean;
 }) {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: {
       verificationStatus: expert.verificationStatus,

@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
     const { consultantProfileId, minRating, maxRating } = parsed.data;
     const { page, limit, skip: offset } = readPageParams(searchParams, 20);
 
-    const where: Prisma.ConsultantReviewWhereInput = {};
+    const where: Prisma.ExpertReviewWhereInput = {};
 
     if (consultantProfileId) {
       where.consultantProfileId = consultantProfileId;
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     }
 
     const [reviews, total] = await Promise.all([
-      prisma.consultantReview.findMany({
+      prisma.expertReview.findMany({
         relationLoadStrategy: "join",
         where,
         // An allowlist, not a bare include: the profiles carry statutory PII
@@ -104,7 +104,7 @@ export async function GET(req: NextRequest) {
         take: limit,
         skip: offset,
       }),
-      prisma.consultantReview.count({ where }),
+      prisma.expertReview.count({ where }),
     ]);
 
     const formattedReviews = reviews.map((review) => ({
@@ -150,7 +150,7 @@ export async function GET(req: NextRequest) {
     // different population. Two numbers on one screen have to count the same rows,
     // and on this screen that includes the removed ones — telling them apart is
     // what the queue is for.
-    const ratingDistribution = await prisma.consultantReview.groupBy({
+    const ratingDistribution = await prisma.expertReview.groupBy({
       by: ["rating"],
       where,
       _count: { id: true },

@@ -51,7 +51,7 @@ export async function GET() {
       istDayStart(new Date()).getTime() - (TREND_DAYS - 1) * DAY_MS,
     );
 
-    const rows = await prisma.consultantPayout.findMany({
+    const rows = await prisma.expertPayout.findMany({
       where: { createdAt: { gte: since } },
       select: { createdAt: true, amount: true },
     });

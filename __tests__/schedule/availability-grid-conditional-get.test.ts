@@ -18,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
   },
@@ -39,7 +39,7 @@ const QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC";
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 
 function marker(overrides: Record<string, Date | number | null> = {}) {

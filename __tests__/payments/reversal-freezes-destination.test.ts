@@ -36,7 +36,7 @@ let mockAccounts: Row[];
 let mockEarnings: Row[];
 
 const mockDb = strict("prisma", {
-  consultantPayout: strict("prisma.consultantPayout", {
+  expertPayout: strict("prisma.expertPayout", {
     findFirst: jest.fn(async ({ where }: { where: Where }) =>
       matches(mockPayout, where) ? { ...mockPayout } : null,
     ),
@@ -48,7 +48,7 @@ const mockDb = strict("prisma", {
       },
     ),
   }),
-  consultantEarnings: strict("prisma.consultantEarnings", {
+  expertEarnings: strict("prisma.expertEarnings", {
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
         const rows = mockEarnings.filter((e) => matches(e, where));
@@ -66,7 +66,7 @@ const mockDb = strict("prisma", {
       },
     ),
   }),
-  consultantProfile: strict("prisma.consultantProfile", {
+  expertProfile: strict("prisma.expertProfile", {
     findUnique: jest.fn(async () => ({ userId: "user_1" })),
   }),
   // The bell outbox exists, so the notice is staged in the reversing transaction.

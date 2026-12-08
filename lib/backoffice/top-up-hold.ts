@@ -122,7 +122,7 @@ async function releaseSettledTopUpHoldsTx(
     paymentId: { in: [...new Set(free.map(paymentOf))] },
     status: EarningStatus.HELD,
   };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });
@@ -255,7 +255,7 @@ export async function releaseTopUpHold(
     );
   }
   const where = { paymentId, status: EarningStatus.HELD };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });

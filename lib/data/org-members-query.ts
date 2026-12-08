@@ -68,9 +68,9 @@ export const MEMBER_EXPERT_SELECT = {
   publishedRatingGroup: true,
   ratedClientsOneToOne: true,
   ...publicProfileFacts,
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
-type MemberExpertRow = Prisma.ConsultantProfileGetPayload<{
+type MemberExpertRow = Prisma.ExpertProfileGetPayload<{
   select: typeof MEMBER_EXPERT_SELECT;
 }>;
 

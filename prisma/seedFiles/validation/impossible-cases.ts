@@ -80,7 +80,7 @@ export const impossibleCases: ValidationTestCase[] = [
         },
       });
 
-      await prisma.consultantProfile.create({
+      await prisma.expertProfile.create({
         data: {
           userId: user.id,
           domainId: "non-existent-domain-id-12345", // Invalid FK
@@ -224,7 +224,7 @@ export const impossibleCases: ValidationTestCase[] = [
 
       // #1554 — the profile's blended `rating` column is gone; the invalid
       // value now targets the published 1:1 score the recompute writes.
-      await prisma.consultantProfile.create({
+      await prisma.expertProfile.create({
         data: {
           userId: user.id,
           domainId: domain.id,
@@ -235,7 +235,7 @@ export const impossibleCases: ValidationTestCase[] = [
       });
     },
     cleanup: async () => {
-      await prisma.consultantProfile.deleteMany({
+      await prisma.expertProfile.deleteMany({
         where: { user: { email: { startsWith: "test-rating-" } } },
       });
       await prisma.user.deleteMany({
@@ -276,7 +276,7 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "data_integrity",
     expectedError: "Availability slots cannot overlap",
     execute: async () => {
-      const consultant = await prisma.consultantProfile.findFirst();
+      const consultant = await prisma.expertProfile.findFirst();
       if (!consultant) throw new Error("No consultant found for test");
 
       // Create first slot (9:00-12:00 UTC = 540-720 minutes since midnight)

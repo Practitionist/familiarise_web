@@ -79,7 +79,7 @@ jest.mock("@/lib/prisma", () => {
         },
       ),
     },
-    consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
+    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
     user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
     // The owner is not erased: the share lock finds the user's row.
     $queryRaw: jest.fn(async () => [{ id: "u1" }]),

@@ -20,7 +20,7 @@ const mockRosterDb = {
   payment: { findMany: jest.fn() },
   appointmentWaitlist: { count: jest.fn(async () => 0) },
   webinarPlan: { findUnique: jest.fn() },
-  consultantProfile: { findFirst: jest.fn() },
+  expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
   membership: { findUnique: jest.fn(), count: jest.fn() },
   // The roster also lists removed attendees and each seat's trail: none here.
@@ -166,7 +166,7 @@ function seedWebinar(
         (m) => m.userId === args.where.userId_organizationId.userId,
       ) ?? null,
   );
-  mockRosterDb.consultantProfile.findFirst.mockImplementation(
+  mockRosterDb.expertProfile.findFirst.mockImplementation(
     async (args: { where: { userId: string } }) =>
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );

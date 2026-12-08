@@ -82,7 +82,7 @@ function ownedPathOf(
 }
 
 async function readCurrent(owner: IntroVideoOwner) {
-  return prisma.consultantProfile.findFirst({
+  return prisma.expertProfile.findFirst({
     where: { id: owner.consultantProfileId, userId: owner.userId },
     select: { videoIntroPath: true, videoIntroDurationSeconds: true },
   });
@@ -245,7 +245,7 @@ export async function commitIntroVideo(
           if (!(await lockUnerasedUserTx(tx, owner.userId))) {
             throw new OwnerErasedError();
           }
-          return tx.consultantProfile.updateMany({
+          return tx.expertProfile.updateMany({
             where: {
               id: owner.consultantProfileId,
               userId: owner.userId,
@@ -300,7 +300,7 @@ export async function removeIntroVideo(
     purgeExpertSurfaces(owner.consultantProfileId);
     return { ok: true, removed: false };
   }
-  const { count } = await prisma.consultantProfile.updateMany({
+  const { count } = await prisma.expertProfile.updateMany({
     where: {
       id: owner.consultantProfileId,
       userId: owner.userId,

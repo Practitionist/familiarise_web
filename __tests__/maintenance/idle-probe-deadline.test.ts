@@ -115,7 +115,7 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-const earnings = new Set(["consultantEarnings", "organizationEarnings"]);
+const earnings = new Set(["expertEarnings", "organizationEarnings"]);
 
 describe("idle probe deadline", () => {
   it("starts no statement after the budget and dispatches the unfinished probe", async () => {
@@ -126,7 +126,7 @@ describe("idle probe deadline", () => {
 
     expect(idle).toEqual(["release-earnings"]);
     expect(starts.map((s) => s.model)).toEqual([
-      "consultantEarnings",
+      "expertEarnings",
       "organizationEarnings",
       "appointmentOccurrence",
     ]);

@@ -5,7 +5,7 @@
  * past the budget is missed and no consultant's group is split.
  */
 const mockPrisma = {
-  consultantProfile: {
+  expertProfile: {
     count: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
@@ -90,8 +90,8 @@ function runAt(iso: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.consultantProfile.count.mockResolvedValue(1);
-  mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+  mockPrisma.expertProfile.count.mockResolvedValue(1);
+  mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
   mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi"),
@@ -174,18 +174,18 @@ describe("rotation", () => {
   });
 
   it("reads consultants from the pivot to the end, then from the start", async () => {
-    mockPrisma.consultantProfile.count.mockResolvedValue(2500);
-    mockPrisma.consultantProfile.findFirst.mockResolvedValue({
+    mockPrisma.expertProfile.count.mockResolvedValue(2500);
+    mockPrisma.expertProfile.findFirst.mockResolvedValue({
       id: "cp-pivot",
     });
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([]);
     const now = "2026-03-09T10:00:00.000Z";
     await runAt(now);
     const offset = rotationOffset(2500, 1000, new Date(now));
-    expect(mockPrisma.consultantProfile.findFirst).toHaveBeenCalledWith(
+    expect(mockPrisma.expertProfile.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ skip: offset, orderBy: { id: "asc" } }),
     );
-    const segments = mockPrisma.consultantProfile.findMany.mock.calls.map(
+    const segments = mockPrisma.expertProfile.findMany.mock.calls.map(
       ([args]) => args.where.AND[1],
     );
     expect(segments).toEqual([
@@ -196,7 +196,7 @@ describe("rotation", () => {
 
   it("reads every plan of each selected consultant, so a group is never split", async () => {
     // A tiny budget (one page of consultants): the two plans still go together.
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
     jest.useFakeTimers({
       now: new Date("2026-03-09T10:00:00.000Z"),
       doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "setTimeout"],

@@ -61,7 +61,7 @@ const releasedIds: string[] = [];
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       aggregate: jest.fn().mockResolvedValue({ _count: 0, _sum: {} }),
@@ -81,7 +81,7 @@ import prisma from "@/lib/prisma";
 import { releaseEarningsFromHold } from "@/scripts/earnings/release-earnings";
 
 const mockedPrisma = prisma as unknown as {
-  consultantEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
+  expertEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
   organizationEarnings: { findMany: jest.Mock; updateMany: jest.Mock };
   $transaction: jest.Mock;
 };
@@ -90,8 +90,8 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
   afterEach(() => {
     // The consultant arm is a stubbed empty table except where a case
     // installs its own; restore it whether or not that case passed.
-    mockedPrisma.consultantEarnings.findMany.mockResolvedValue([]);
-    mockedPrisma.consultantEarnings.updateMany.mockResolvedValue({ count: 0 });
+    mockedPrisma.expertEarnings.findMany.mockResolvedValue([]);
+    mockedPrisma.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
   });
 
   beforeEach(() => {
@@ -171,7 +171,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
       },
     ];
     const claimed: string[] = [];
-    const consultantMocks = mockedPrisma.consultantEarnings;
+    const consultantMocks = mockedPrisma.expertEarnings;
     consultantMocks.findMany.mockImplementation(
       async (args: { where: { status: string; holdUntil: { lte: Date } } }) =>
         consultantRows.filter(

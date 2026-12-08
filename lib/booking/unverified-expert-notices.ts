@@ -228,7 +228,7 @@ export async function endUnverifiedExpertSales(args: {
 }): Promise<UnverifiedExpertSalesOutcome> {
   const readUntil = Date.now() + GATEWAY_READ_BUDGET_MS;
   const outOfTime = args.outOfTime ?? (() => Date.now() >= readUntil);
-  const standing = await prisma.consultantProfile.findUnique({
+  const standing = await prisma.expertProfile.findUnique({
     where: { id: args.consultantProfileId },
     select: publicProfileFacts,
   });

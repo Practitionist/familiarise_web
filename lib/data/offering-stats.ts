@@ -230,7 +230,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   const paidWebinarPlanIds = new Set<string>();
   const paidClassPlanIds = new Set<string>();
 
-  const grouped = await prisma.consultantEarnings.groupBy({
+  const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
     where: { consultantProfileId },
     _sum: { consultantSharePaise: true, refundedShareAmount: true },

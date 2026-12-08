@@ -91,7 +91,7 @@ export const POST = withOpsAction(
       const run = await createPayoutBatch(body.consultantProfileIds, {
         createdBy: actor.userId,
       });
-      const payouts = await prisma.consultantPayout.findMany({
+      const payouts = await prisma.expertPayout.findMany({
         where: { batchId: run.batchId },
         include: { consultantProfile: PARTY_PROFILE_SELECT },
       });

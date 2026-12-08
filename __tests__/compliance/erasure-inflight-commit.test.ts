@@ -35,7 +35,7 @@ jest.mock("@/lib/prisma", () => {
         return { count: 1 };
       }),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({ id: "cp1" })),
       findFirst: jest.fn(async () => ({
         videoIntroPath: null,

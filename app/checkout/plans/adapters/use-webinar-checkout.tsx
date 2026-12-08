@@ -22,7 +22,7 @@ import {
 import type {
   Appointment,
   AppointmentOccurrence,
-  ConsultantProfile,
+  ExpertProfile,
   Domain,
   SubDomain,
   Tag as PrismaTag,
@@ -51,7 +51,7 @@ import {
 export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
   pricePaise: number;
   consultantProfile:
-    | (ConsultantProfile & {
+    | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
             company: string;

@@ -43,7 +43,7 @@ export async function lockBuyerSeatAtoms(
   eventId: string,
   lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<SlotBatchGrant | null> {
-  const buyer = await prisma.consultantProfile.findUnique({
+  const buyer = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

@@ -1052,7 +1052,7 @@ export async function createAppointments(consultees: UserWithProfiles[]) {
   // validateNoConflicts query (which filters by user.some.id = consultantUserId)
   // cannot detect conflicts against seed-generated appointments.
   // The consultant's zone is what checkout stamps on a subscription.
-  const consultantProfiles = await prisma.consultantProfile.findMany({
+  const consultantProfiles = await prisma.expertProfile.findMany({
     select: { id: true, userId: true, user: { select: { timezone: true } } },
   });
   const consultants: Record<

@@ -139,7 +139,7 @@ describe.each([
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: plan.consultantProfile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),
@@ -200,7 +200,7 @@ describe("a 1:1 checkout that meets a held time in the database", () => {
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: plan.consultantProfile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),

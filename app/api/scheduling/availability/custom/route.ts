@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Ownership check
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: { userId: true },
     });

@@ -147,7 +147,7 @@ export async function seedUnpaidMemberOverage(
 
 /** The payment's expert earnings with their active holds. */
 export const earningsOf = (paymentId: string) =>
-  prisma.consultantEarnings.findMany({
+  prisma.expertEarnings.findMany({
     where: { paymentId },
     orderBy: { cycleOrdinal: "asc" },
     include: {

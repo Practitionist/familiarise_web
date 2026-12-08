@@ -140,7 +140,7 @@ function world(balances: Record<string, number>) {
       },
     },
     ledgerAccount: { createMany: async () => ({ count: 0 }) },
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
   };
   return { tx, amount, walletLeg, entries };

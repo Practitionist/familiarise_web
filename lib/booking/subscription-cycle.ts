@@ -31,7 +31,7 @@ import {
   type SoldTermsShape,
 } from "./entitlement";
 
-type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "consultantEarnings"> &
+type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
   NonNullable<TriggerOptions["tx"]>;
 
 /**
@@ -101,10 +101,7 @@ function deliveredTranches(
 export async function unstampUndeliveredTranches(
   tx: Pick<
     Tx,
-    | "$executeRaw"
-    | "appointment"
-    | "consultantEarnings"
-    | "organizationEarnings"
+    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
   >,
   args: { appointmentId: string; now: Date },
 ): Promise<number> {
@@ -161,7 +158,7 @@ export async function unstampUndeliveredTranches(
     holdUntil: { not: null },
     ...UNSTAMPED,
   };
-  const { count } = await tx.consultantEarnings.updateMany({
+  const { count } = await tx.expertEarnings.updateMany({
     where: { ...stamped, cycleOrdinal: { gt: matured } },
     data: { holdUntil: null },
   });
@@ -183,8 +180,8 @@ export async function unstampUndeliveredTranches(
  */
 export async function stampTranchesOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
@@ -196,9 +193,9 @@ export async function stampTranchesOnCancel(
     lastOccurrenceEndsAt: null,
     holdHours: holdHoursFor("SUBSCRIPTION"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           paymentId: args.paymentId,
           cycleOrdinal: { not: null },

@@ -27,7 +27,7 @@ const makeTx = () => ({
     count: async () => 0,
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
   consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
   // The pending-void gate's read: no void of this booking waits on a verdict.

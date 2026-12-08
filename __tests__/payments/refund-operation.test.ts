@@ -214,7 +214,7 @@ function txStub() {
         return created;
       }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       update: jest.fn(async ({ where, data }: any) => {
         const e = state.consultantEarnings.get(where.id);
         if (!e) throw new Error(`ConsultantEarnings ${where.id} not found`);
