@@ -342,11 +342,26 @@ export function renderMigrations(
 
 /** The statement without its blank lines (comments outside bodies are already gone). */
 function withoutBlankLines(statement: string): string {
-  return statement
-    .split("\n")
-    .map((line) => line.trimEnd())
-    .filter((line) => line.trim().length > 0)
-    .join("\n");
+  // Dollar-quoted bodies stay byte for byte, so each function's prosrc matches its sidecar.
+  const tidy = (text: string) =>
+    text.replace(/[ \t]+(?=\n)/g, "").replace(/\n{2,}/g, "\n");
+  let out = "";
+  let i = 0;
+  while (i < statement.length) {
+    const open = statement.slice(i).search(/\$(?:[A-Za-z_]\w*)?\$/);
+    if (open === -1) {
+      out += tidy(statement.slice(i));
+      break;
+    }
+    const start = i + open;
+    const tag =
+      /^\$(?:[A-Za-z_]\w*)?\$/.exec(statement.slice(start))?.[0] ?? "$$";
+    const close = statement.indexOf(tag, start + tag.length);
+    const end = close === -1 ? statement.length : close + tag.length;
+    out += tidy(statement.slice(i, start)) + statement.slice(start, end);
+    i = end;
+  }
+  return out.trim();
 }
 
 if (process.argv[1] && /cutover-migration-plan/.test(process.argv[1])) {

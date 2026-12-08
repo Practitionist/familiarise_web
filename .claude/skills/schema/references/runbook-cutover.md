@@ -26,9 +26,21 @@ operational order.
    and `npx tsx scripts/ci/check-db-live-drift.ts`; the only differences allowed
    are the reviewed sidecar entries in `prisma/sql/known-drift.json`.
 5. **Rehearse in a scratch container.** Never against the shared database.
+   - Rehearsals 1 and 2 are scripted, and CI runs them on every database pull
+     request: build the history from empty (timed), build the old way (schema
+     SQL plus every sidecar, no `db push`), and diff the two catalogs against
+     `scripts/db/cutover-rehearsal-allowlist.json`. Run them locally with
+     `scripts/dev/cutover-rehearsal.sh /tmp/rehearsal.log`, which starts and
+     removes a `postgres:17` container in UTC. The expected last line is
+     `catalog diff: 0 unexpected, 0 allowed, 0 stale allowlist entries`, and
+     the `cutover-rehearsal:` line gives the build time
+     (`docs/prisma/03-sidecars-to-migrations-plan.md`, section 8). After the
+     hand edits in step 7, add each intended difference (the `btree_gist` move)
+     to the allowlist and re-run.
    - Build a database from the migration history alone (steps 7 onward, run
      locally) and catalog-diff it against a fresh restore of the live
-     database taken after step 3.
+     database taken after step 3. This comparison against a live restore is not
+     scripted yet.
    - Atomicity test: apply a migration whose second statement fails and record
      whether the first statement stayed committed. This settles the reported
      per-statement commit (`prisma-mechanics.md`). Then repeat it with the two

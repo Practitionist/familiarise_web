@@ -120,6 +120,8 @@ The owner decided three points of the plan on 2026-12-08:
 
 `prisma/sql/uuidv7.sql` is placed by the same rule as every other function: it is owned as `function:uuidv7`, so the renderer writes `0_baseline_03_uuidv7`, with its pinned `search_path`, ahead of the guards.
 
+**Rehearsals 1 and 2 run in CI.** `scripts/db/cutover-rehearsal.ts` builds the history from empty and the old way (schema SQL plus the replayed sidecars, never `db push`) on two scratch databases in CI's Postgres container. It times the first build and fails on any catalog difference not in `scripts/db/cutover-rehearsal-allowlist.json`; an allowlist entry that matches nothing also fails. On 2026-12-08 the first run found four function bodies whose source differed, because the renderer removed blank lines inside them. Bodies are now copied unchanged, and the diff is empty.
+
 ### 7. The refund cap
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.

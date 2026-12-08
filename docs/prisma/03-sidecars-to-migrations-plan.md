@@ -106,19 +106,22 @@ the pair as a replacement.
   `DROP … IF EXISTS` is followed in the same file by the `CREATE` or `ADD` of
   the same name, which the gate reads as a replacement. On an empty database the
   drops are no-ops; they stay so a retried deploy is idempotent.
-- **No ticket archaeology.** The renderer drops comments outside function
-  bodies and heads each file with the folder's one-line purpose.
+- **No ticket archaeology, bodies unchanged.** The renderer drops comments and
+  blank lines outside dollar-quoted bodies and heads each file with the
+  folder's one-line purpose. Every body is copied byte for byte, so a
+  function's source in the history equals the sidecar's.
 
 ## 5. What enforces the plan
 
 - **`__tests__/db/cutover-migration-plan.test.ts`** (unit tier, every CI run)
-  checks four things:
+  checks five things:
   - every statement of today's `prisma/sql` lands in exactly one planned
     migration;
   - a new sidecar file, or a statement on a table no migration claims, fails
     with the file, the statement index and its owner;
   - `uuidv7.sql`'s one statement is owned as `function:uuidv7`, lands in
     `0_baseline_03_uuidv7`, and renders with its pinned `search_path`;
+  - every dollar-quoted body reaches its rendered migration byte for byte;
   - the rendered migrations pass `lintHistory`, the DDL gate, with no exception.
 - **`__tests__/db/cutover-migration-plan.db.test.ts`** (DB tier, Postgres 17 in
   CI) runs each rendered migration on the CI database inside its own
@@ -182,12 +185,70 @@ holds on cutover day.
    `public`, which Supabase's security advisor flags as an extension in the
    schema the Data API exposes.
 
-## 8. Not yet proven
+## 8. Rehearsals 1 and 2: build from empty, then diff the catalogs
 
-- **A build from empty.** Applying `0_baseline` plus the twelve migrations to
-  an empty Postgres 17, then diffing its catalog against a `db push` build, is
-  rehearsals 1 and 2 of the cutover plan. The DB-tier test proves only that each
-  file executes on a database that already has the tables.
+`scripts/db/cutover-rehearsal.ts` runs both on a throwaway Postgres 17 server
+and refuses any host but `localhost`. It never runs `prisma db push`, and it
+never reads `.env` URLs into Prisma.
+
+1. **Build from empty (rehearsal 1).** It creates `rehearsal_history`, applies
+   the `migrate diff --from-empty` schema SQL wrapped as `0_baseline`, then
+   the twelve rendered migrations in folder order, and times the build.
+2. **Build the old way and diff (rehearsal 2).** It creates `rehearsal_pushed`
+   from the same schema SQL, then applies every replayed sidecar in
+   `apply-sidecars.ts` order (`check-constraints`, `ledger-triggers`,
+   `payment-legs-triggers`, `analytics-views`, `database-settings`, `uuidv7`),
+   each in one transaction, as `db:sidecars` does. It then reads both catalogs
+   and compares them line by line, in twelve categories:
+   - extensions and their schema, and schemas with their grants;
+   - tables, views and sequences with row-level security, grants and options;
+   - columns with types, nullability, defaults, identity and collation;
+   - every constraint, by its definition (`CHECK`, `EXCLUDE`, keys);
+   - every index, by its definition (partial `WHERE` included), and whether it
+     is valid;
+   - triggers;
+   - functions, with their `search_path` setting, grants and a hash of the body;
+   - views, enums and domains, sequences, and default privileges.
+
+   Every difference not listed in `scripts/db/cutover-rehearsal-allowlist.json`
+   fails the run, and so does an allowlist entry that matches nothing. An entry
+   names the category, the side (`history-only` or `push-only`), the exact line
+   and a reason. The file is empty today. When the `btree_gist` move lands
+   (decision 3), its two lines go in, as `extensions` `history-only`
+   `btree_gist in schema extensions` and `push-only`
+   `btree_gist in schema public`.
+
+**Where it runs.** CI runs it in the database job, "Cutover rehearsal (history
+versus the old-way build)", on every pull request that touches `prisma/`,
+`scripts/db/` or the other database paths. Locally,
+`scripts/dev/cutover-rehearsal.sh [<log-file>]` starts a `postgres:17`
+container in UTC on a free port, runs the script, and removes the container.
+
+**Expected output today:**
+
+```text
+cutover-rehearsal: history build 0.36 s (13 migrations: 0_baseline + 12 rendered); old-way build 0.31 s (schema + 6 sidecars)
+catalog: extensions 2, schemas 1, relations 192, columns 2598, constraints 663, indexes 924, triggers 18, functions 20, views 1, types 167, sequences 0, default_privileges 0
+catalog diff: 0 unexpected, 0 allowed, 0 stale allowlist entries
+```
+
+The time is from a local Docker container on 2026-12-08. CI's log carries its
+own. **What the first run found:** four function bodies differed by their hash
+(`assert_collaborator_plan_caps`, `assert_collaborator_transition`,
+`assert_payment_legs_ok`, `assert_payment_refunds_within_amount`). The renderer
+removed blank lines inside dollar-quoted bodies. That changes no behaviour, but
+the history's function source would not have matched the sidecar's. The
+renderer now keeps bodies byte for byte, and a unit test pins it.
+
+**What it cannot show.** CI's plain Postgres has no Supabase roles, so the Data
+API `REVOKE` and the grants compare equal trivially there. The database time
+zone is a database setting, not a catalog object, so it is not compared.
+
+## 9. Not yet proven
+
+- **The hand edits.** Rehearsal 1 builds the rendered history without the five
+  hand edits in section 6. The row-level security line and the `btree_gist` move
+  are checked only once they are written into the cutover pull request.
 - **`btree_gist` in `extensions`** on a Supabase project, with the pooler and
   the Data API roles present (rehearsal 9). Decision 3 waits on it.
 
@@ -217,3 +278,6 @@ holds on cutover day.
   was open, the plan listed the file as arriving, and that entry failed CI once
   the file landed. The file is now placed by its owner, `function:uuidv7`, so the
   renderer writes `0_baseline_03_uuidv7` and the list is gone.
+- **Renderer tidying inside function bodies.** The first renderer removed blank
+  lines everywhere, which changed four function bodies. Rehearsal 2 caught it,
+  and bodies are now copied unchanged.

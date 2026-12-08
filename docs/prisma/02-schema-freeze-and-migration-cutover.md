@@ -314,6 +314,7 @@ If the owner accepts every DROP row, the freeze removes 31 columns, three enum t
 - `scripts/ci/check-db-sidecars.ts`, `scripts/ci/check-db-live-drift.ts`: the assertion and the live drift check; `.github/workflows/ci.yaml` (`db-guards`) and `.github/workflows/db-live-drift.yml`.
 - `scripts/ci/check-migrations.ts`, `scripts/ci/migration-ddl-exceptions.json`, `scripts/ci/migrate-gate.ts`, `.github/workflows/db-migrate.yml` and the build command in `netlify.toml`: the migration tooling, inert until `prisma/migrations/migration_lock.toml` exists (`docs/decisions/2026-12-08-migration-cutover-tooling.md`).
 - `scripts/db/cutover-migration-plan.ts`: which planned migration owns each `prisma/sql` statement, and the renderer for step 5 (`03-sidecars-to-migrations-plan.md`).
+- `scripts/db/cutover-rehearsal.ts`, `scripts/db/cutover-rehearsal-allowlist.json` and `scripts/dev/cutover-rehearsal.sh`: rehearsals 1 and 2 (build the history from empty, diff its catalog against the old-way build), run in CI's database job.
 - `prisma/seed.ts`: the `SEED_TARGET_CONFIRM` host guard.
 - `lib/prisma.ts`: the runtime connection (`DATABASE_URL`).
 

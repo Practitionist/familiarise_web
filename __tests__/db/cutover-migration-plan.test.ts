@@ -10,6 +10,7 @@ import path from "node:path";
 
 import { lintHistory } from "@/scripts/ci/check-migrations";
 import {
+  CUTOVER_MIGRATIONS,
   placeStatements,
   planProblems,
   renderMigrations,
@@ -55,6 +56,22 @@ it("renders uuidv7() as its own pinned migration ahead of the guards", () => {
   )?.sql;
   expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.uuidv7\(\)/);
   expect(sql).toMatch(/SET search_path = public, pg_temp/);
+});
+
+it("renders every dollar-quoted body byte for byte", () => {
+  const rendered = new Map(renderMigrations().map((m) => [m.folder, m.sql]));
+  const renderedHere = (p: { file: string; folders: string[] }) =>
+    CUTOVER_MIGRATIONS.some(
+      (m) => m.folder === p.folders[0] && !m.takes.includes(`file:${p.file}`),
+    );
+  const altered = placeStatements()
+    .filter(renderedHere)
+    .flatMap((p) =>
+      [...p.statement.matchAll(/\$(\w*)\$[\s\S]*?\$\1\$/g)]
+        .filter((body) => !rendered.get(p.folders[0])?.includes(body[0]))
+        .map(() => `${p.file} statement ${p.index} (${p.owner})`),
+    );
+  expect(altered).toEqual([]);
 });
 
 it("renders migrations the DDL gate accepts: wrapped, pinned, expand-only", () => {

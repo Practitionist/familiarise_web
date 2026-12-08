@@ -198,6 +198,15 @@ jobs:
           esac
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
 
+      - name: Cutover rehearsal (history versus the old-way build)
+        # Two scratch databases in this container: the planned migration history from empty
+        # (timed), and the schema SQL plus every replayed sidecar. Fails on a catalog
+        # difference not in scripts/db/cutover-rehearsal-allowlist.json.
+        if: steps.changed.outputs.db == 'true'
+        env:
+          REHEARSAL_SERVER_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node_modules/.bin/tsx scripts/db/cutover-rehearsal.ts
+
       - name: Support transaction races on disposable Postgres
         # __tests__/db/guard.ts refuses any DATABASE_URL other than this container.
         if: steps.changed.outputs.db == 'true'
