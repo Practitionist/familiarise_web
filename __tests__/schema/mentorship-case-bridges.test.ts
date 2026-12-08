@@ -31,7 +31,7 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
   });
 
   it("the slot read sends a type the scheduling route accepts", async () => {
-    const fetchMock = jest.fn(async () => ({
+    const fetchMock = jest.fn(async (_url: string) => ({
       ok: true,
       json: async () => ({ data: [] }),
     }));
