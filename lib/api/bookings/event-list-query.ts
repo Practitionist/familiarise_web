@@ -20,12 +20,95 @@ type EventListFilters = {
   scope: Scope;
 };
 
+type Refusal = { ok: false; response: NextResponse };
+type CallerProfiles = {
+  role: string | null | undefined;
+  learnerProfileId?: string | null;
+  consultantProfileId?: string | null;
+};
+
+/**
+ * IDOR protection: a caller who is not ADMIN/STAFF may ask only for their own
+ * profile's rows, and one who names no profile is given their own, so the
+ * unfiltered read is never theirs.
+ */
+function ownProfileFilter(
+  user: CallerProfiles,
+  asked: {
+    learnerProfileId: string | null;
+    consultantProfileId: string | null;
+  },
+  noun: string,
+):
+  | {
+      ok: true;
+      learnerProfileId: string | null;
+      consultantProfileId: string | null;
+    }
+  | Refusal {
+  if (isPrivileged(user.role)) return { ok: true, ...asked };
+  const { learnerProfileId, consultantProfileId } = asked;
+  if (learnerProfileId && user.learnerProfileId !== learnerProfileId) {
+    return {
+      ok: false,
+      response: forbiddenResponse(
+        `You can only view your own enrolled ${noun}`,
+      ),
+    };
+  }
+  if (consultantProfileId && user.consultantProfileId !== consultantProfileId) {
+    return {
+      ok: false,
+      response: forbiddenResponse(`You can only view your own ${noun}`),
+    };
+  }
+  if (learnerProfileId || consultantProfileId) return { ok: true, ...asked };
+  // User has no profile (e.g. incomplete onboarding) — must not reach the unfiltered query.
+  if (!user.learnerProfileId && !user.consultantProfileId) {
+    return {
+      ok: false,
+      response: forbiddenResponse(
+        `You are not authorized to view ${noun} without a profile`,
+      ),
+    };
+  }
+  return user.learnerProfileId
+    ? { ok: true, learnerProfileId: user.learnerProfileId, consultantProfileId }
+    : {
+        ok: true,
+        learnerProfileId,
+        consultantProfileId: user.consultantProfileId ?? null,
+      };
+}
+
+/** The 400 for a date range that does not parse (an unparsable date used to reach Prisma as Invalid Date and 500; the ISO schema also refuses a real-looking 2026-02-30). */
+function dateRangeRefusal(
+  startDateStr: string | null,
+  endDateStr: string | null,
+): Refusal | null {
+  const dateRange = listDateFilterSchema.safeParse({
+    startDateStr,
+    endDateStr,
+  });
+  if (dateRange.success) return null;
+  return {
+    ok: false,
+    response: NextResponse.json(
+      {
+        error:
+          dateRange.error.issues[0]?.message ??
+          "startDate and endDate must be valid ISO 8601 date-times",
+        code: "INVALID_DATE",
+      },
+      { status: 400 },
+    ),
+  };
+}
+
 /**
  * Reads and authorizes the query of the webinar and class lists, including
- * their `?orgScope=`. A caller who
- * is not ADMIN/STAFF may ask only for their own profile's rows, and one who
- * names no profile is given their own (so the unfiltered read is never theirs).
- * On refusal `response` is the 400/403 the route returns as is.
+ * their `?orgScope=`. On refusal `response` is the 400/403 the route returns
+ * as is.
  *
  * `noun` is the plural in the refusal sentences; `refuseDatesOnUnscheduled`
  * is set where the unscheduled list holds runs with no sessions, which no
@@ -33,81 +116,26 @@ type EventListFilters = {
  */
 export async function readEventListQuery(input: {
   searchParams: URLSearchParams;
-  user: {
-    id: string;
-    role: string | null | undefined;
-    learnerProfileId?: string | null;
-    consultantProfileId?: string | null;
-  };
+  user: CallerProfiles & { id: string };
   noun: "webinars" | "classes";
   refuseDatesOnUnscheduled: boolean;
-}): Promise<
-  ({ ok: true } & EventListFilters) | { ok: false; response: NextResponse }
-> {
+}): Promise<({ ok: true } & EventListFilters) | Refusal> {
   const { searchParams, user, noun } = input;
-  let learnerProfileId = searchParams.get("learnerProfileId");
-  let consultantProfileId = searchParams.get("consultantProfileId");
+  const profiles = ownProfileFilter(
+    user,
+    {
+      learnerProfileId: searchParams.get("learnerProfileId"),
+      consultantProfileId: searchParams.get("consultantProfileId"),
+    },
+    noun,
+  );
+  if (!profiles.ok) return profiles;
 
-  // IDOR protection: non-privileged users can only request their own profile's data
-  if (!isPrivileged(user.role)) {
-    if (learnerProfileId && user.learnerProfileId !== learnerProfileId) {
-      return {
-        ok: false,
-        response: forbiddenResponse(
-          `You can only view your own enrolled ${noun}`,
-        ),
-      };
-    }
-    if (
-      consultantProfileId &&
-      user.consultantProfileId !== consultantProfileId
-    ) {
-      return {
-        ok: false,
-        response: forbiddenResponse(`You can only view your own ${noun}`),
-      };
-    }
-    // No-filter fallthrough guard: auto-fill from session so the unfiltered else
-    // branch is never reached by non-privileged users with no params supplied.
-    if (!learnerProfileId && !consultantProfileId) {
-      if (user.learnerProfileId) {
-        learnerProfileId = user.learnerProfileId;
-      } else if (user.consultantProfileId) {
-        consultantProfileId = user.consultantProfileId;
-      } else {
-        // User has no profile (e.g. incomplete onboarding) — must not reach unfiltered query
-        return {
-          ok: false,
-          response: forbiddenResponse(
-            `You are not authorized to view ${noun} without a profile`,
-          ),
-        };
-      }
-    }
-  }
   const startDateStr = searchParams.get("startDate");
   const endDateStr = searchParams.get("endDate");
   const unscheduled = searchParams.get("unscheduled") === "1";
-  // An unparsable date used to reach Prisma as Invalid Date and 500; the ISO
-  // schema also refuses a real-looking 2026-02-30.
-  const dateRange = listDateFilterSchema.safeParse({
-    startDateStr,
-    endDateStr,
-  });
-  if (!dateRange.success) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error:
-            dateRange.error.issues[0]?.message ??
-            "startDate and endDate must be valid ISO 8601 date-times",
-          code: "INVALID_DATE",
-        },
-        { status: 400 },
-      ),
-    };
-  }
+  const badRange = dateRangeRefusal(startDateStr, endDateStr);
+  if (badRange) return badRange;
   if (
     input.refuseDatesOnUnscheduled &&
     unscheduled &&
@@ -131,8 +159,8 @@ export async function readEventListQuery(input: {
   if (!scope.ok) return scope;
   return {
     ok: true,
-    learnerProfileId,
-    consultantProfileId,
+    learnerProfileId: profiles.learnerProfileId,
+    consultantProfileId: profiles.consultantProfileId,
     startDateStr,
     endDateStr,
     unscheduled,
