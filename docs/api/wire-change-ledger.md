@@ -367,16 +367,16 @@ The six money and basis-point scalars named after the consultant are renamed, ea
 
 Unchanged on purpose: the database columns, `prisma/sql/check-constraints.sql` (`organization_earnings_*`, `rate_card_bps_sum_is_whole`) and every `$queryRaw` string.
 
-#### Part 4: the enum values (#NNNN, open)
+#### Part 4: the enum values (#3342, open)
 
 The enum value `CONSULTANT` is now `EXPERT` in `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`, each with `@map("CONSULTANT")`. The database keeps `CONSULTANT`; only the Prisma client and the JSON change. `PlatformRole` keeps `CONSULTANT` (it is replaced by the role-split design), so a session or user row still says `"CONSULTANT"`. The enums `ConsultantFeeWaiverReason` and `ConsultantVerificationStatus` are now `ExpertFeeWaiverReason` and `ExpertVerificationStatus` with `@@map`; their members and every JSON value are unchanged. The merge date is filled in when the pull request lands.
 
 | PR    | Merged | Route or reader                                                                                                                                                             | Old            | New        | Dir  | Notes                                                                                                                    |
 | ----- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------ |
-| #NNNN | open   | Appointment, booking and event JSON that lists participants or seats: `participants[].role`, `seat.role`                                                                    | `"CONSULTANT"` | `"EXPERT"` | res  | `ParticipantRole`. A `LEARNER` participant is unchanged.                                                                 |
-| #NNNN | open   | Reschedule request and proposal JSON: `initiatorRole`, including `reschedule.initiatorRole` on `GET /api/staff/appointments`                                                | `"CONSULTANT"` | `"EXPERT"` | res  | `RescheduleInitiatorRole`; the staff list response is validated by `z.nativeEnum`.                                       |
-| #NNNN | open   | Document and document-thread JSON: `uploadedByRole`                                                                                                                         | `"CONSULTANT"` | `"EXPERT"` | res  | `DocumentUploadRole`. The Novu document-share template compares only `'LEARNER'`, so it needs no sync.                   |
-| #NNNN | open   | Review and feedback JSON and bodies: `ratingCause`, `ratingCauses`, and the body of `POST /api/appointments/[appointmentId]/feedback`, `POST` and `PATCH /api/user/reviews` | `"CONSULTANT"` | `"EXPERT"` | both | `RatingCause`, validated by `RatingCauseSchema`. The meaning is "about the expert"; the other five causes are unchanged. |
+| #3342 | open   | Appointment, booking and event JSON that lists participants or seats: `participants[].role`, `seat.role`                                                                    | `"CONSULTANT"` | `"EXPERT"` | res  | `ParticipantRole`. A `LEARNER` participant is unchanged.                                                                 |
+| #3342 | open   | Reschedule request and proposal JSON: `initiatorRole`, including `reschedule.initiatorRole` on `GET /api/staff/appointments`                                                | `"CONSULTANT"` | `"EXPERT"` | res  | `RescheduleInitiatorRole`; the staff list response is validated by `z.nativeEnum`.                                       |
+| #3342 | open   | Document and document-thread JSON: `uploadedByRole`                                                                                                                         | `"CONSULTANT"` | `"EXPERT"` | res  | `DocumentUploadRole`. The Novu document-share template compares only `'LEARNER'`, so it needs no sync.                   |
+| #3342 | open   | Review and feedback JSON and bodies: `ratingCause`, `ratingCauses`, and the body of `POST /api/appointments/[appointmentId]/feedback`, `POST` and `PATCH /api/user/reviews` | `"CONSULTANT"` | `"EXPERT"` | both | `RatingCause`, validated by `RatingCauseSchema`. The meaning is "about the expert"; the other five causes are unchanged. |
 
 Still old on purpose: every `User.role` value (`PlatformRole`), the `by` and `side` labels in booking-status facts, the payout `rail` and the TDS `deducteeType`, the `CONSULTANT_PAYABLE` and `CONSULTANT_RECEIVABLE` ledger kinds and the `CONSULTANT_*` values of `CancellationReason` and `SupportIssueType`.
 
@@ -463,8 +463,8 @@ The mobile repository's own notes describe its copy as stale (129 models against
 | `ProgramExpertAllowlist`            | `ProgramConsultantAllowlist`      | model | #3318 |
 | `PlatformRole`                      | `UserRole`                        | enum  | #3302 |
 | `OrgRole`                           | `MemberRole`                      | enum  | #3302 |
-| `ExpertFeeWaiverReason`             | `ConsultantFeeWaiverReason`       | enum  | #NNNN |
-| `ExpertVerificationStatus`          | `ConsultantVerificationStatus`    | enum  | #NNNN |
+| `ExpertFeeWaiverReason`             | `ConsultantFeeWaiverReason`       | enum  | #3342 |
+| `ExpertVerificationStatus`          | `ConsultantVerificationStatus`    | enum  | #3342 |
 | `EmailOutbox`                       | `FailedEmail`                     | model | #3291 |
 | `EmailBatchOutbox`                  | `FailedEmailBatch`                | model | #3291 |
 | `WebhookOutbox`                     | `OutboundWebhookDelivery`         | model | #3291 |
@@ -525,10 +525,10 @@ Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPl
 | `BookingHistoryEntity`    | `MENTORSHIP`        | `SUBSCRIPTION`        | #3321 (open) | `BookingStatusHistory.entity`                                                                  |
 | `CoveredPlanType`         | `MENTORSHIP`        | `SUBSCRIPTION`        | #3321 (open) | `Program.coveredPlanTypes`, `RateCard.planType`                                                |
 | `IncidentRemedyKind`      | `MENTORSHIP_EXTEND` | `SUBSCRIPTION_EXTEND` | #3321 (open) | `IncidentRemedy.kind`                                                                          |
-| `ParticipantRole`         | `EXPERT`            | `CONSULTANT`          | #NNNN (open) | `AppointmentParticipant.role`                                                                  |
-| `RescheduleInitiatorRole` | `EXPERT`            | `CONSULTANT`          | #NNNN (open) | `RescheduleRequest.initiatorRole`                                                              |
-| `DocumentUploadRole`      | `EXPERT`            | `CONSULTANT`          | #NNNN (open) | `AppointmentDocument.uploadedByRole`                                                           |
-| `RatingCause`             | `EXPERT`            | `CONSULTANT`          | #NNNN (open) | `AppointmentFeedback.ratingCause`, `ExpertReview.ratingCause`                                  |
+| `ParticipantRole`         | `EXPERT`            | `CONSULTANT`          | #3342 (open) | `AppointmentParticipant.role`                                                                  |
+| `RescheduleInitiatorRole` | `EXPERT`            | `CONSULTANT`          | #3342 (open) | `RescheduleRequest.initiatorRole`                                                              |
+| `DocumentUploadRole`      | `EXPERT`            | `CONSULTANT`          | #3342 (open) | `AppointmentDocument.uploadedByRole`                                                           |
+| `RatingCause`             | `EXPERT`            | `CONSULTANT`          | #3342 (open) | `AppointmentFeedback.ratingCause`, `ExpertReview.ratingCause`                                  |
 
 Because the `PlatformRole` database type is `UserRole`, a raw cast reads `::"UserRole"`, and the `OrgRole` type is `"MemberRole"`. `OrgRole` has its own `LEARNER` value (a member who consumes services through an organisation) that was always stored as `LEARNER`; do not confuse the two.
 
