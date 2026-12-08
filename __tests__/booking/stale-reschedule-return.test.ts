@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
           requestedBy: { user: { id: "u-learner", name: "Asha" } },
           mentorshipPlan: {
             title: "Mentoring",
-            consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
           },
         },
       }),

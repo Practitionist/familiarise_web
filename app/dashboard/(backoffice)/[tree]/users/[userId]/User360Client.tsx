@@ -412,7 +412,7 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
         back={{ href: `${basePath}/users`, label: "Users" }}
         actions={
           <div className="flex flex-wrap gap-2">
-            {profile.consultantProfile && viewDashboard("consultant")}
+            {profile.expertProfile && viewDashboard("consultant")}
             {profile.learnerProfile && viewDashboard("consultee")}
           </div>
         }
@@ -558,7 +558,7 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
           />
         </Section>
 
-        {profile.consultantProfile && (
+        {profile.expertProfile && (
           <Section title="Verification">
             <ResponsiveTable
               columns={verificationColumns}

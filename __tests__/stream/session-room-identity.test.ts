@@ -166,7 +166,7 @@ const consultationAppointment = {
   consultation: {
     consultationPlan: {
       title: "Career strategy deep dive",
-      consultantProfile: profile("cp-1", "user-consultant"),
+      expertProfile: profile("cp-1", "user-consultant"),
     },
   },
 };
@@ -177,10 +177,8 @@ const webinarAppointment = {
   webinar: {
     webinarPlan: {
       title: "Scaling past Series A",
-      consultantProfile: profile("cp-owner", "user-owner"),
-      collaborators: [
-        { consultantProfile: profile("cp-collab", "user-collab") },
-      ],
+      expertProfile: profile("cp-owner", "user-owner"),
+      collaborators: [{ expertProfile: profile("cp-collab", "user-collab") }],
     },
   },
 };
@@ -889,7 +887,7 @@ describe("organization scoping on Stream Call custom and DB Meeting row", () => 
         webinarPlan: {
           title: "Enterprise Town Hall",
           organizationId: "org-plan-77",
-          consultantProfile: profile("cp-owner", "user-owner"),
+          expertProfile: profile("cp-owner", "user-owner"),
           collaborators: [],
         },
       },

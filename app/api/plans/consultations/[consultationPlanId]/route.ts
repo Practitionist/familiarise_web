@@ -49,7 +49,7 @@ export async function GET(
       relationLoadStrategy: "join",
       where: { id: consultationPlanId },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: { ...planConsultantSelect, ...publicProfileFacts },
         },
         topics: true,
@@ -113,7 +113,7 @@ export async function PUT(
     // Verify ownership - user must own this consultation plan
     const existingPlan = await prisma.consultationPlan.findUnique({
       where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -123,7 +123,7 @@ export async function PUT(
       );
     }
 
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
+    if (existingPlan.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         {
           error: "You do not have permission to update this consultation plan",
@@ -215,7 +215,7 @@ export async function PUT(
           ...topicsUpdate,
         },
         include: {
-          consultantProfile: { select: planConsultantSelect },
+          expertProfile: { select: planConsultantSelect },
           consultations: true,
           topics: true,
           faqs: { orderBy: { order: "asc" } },
@@ -286,7 +286,7 @@ export async function PATCH(
 
     const existingPlan = await prisma.consultationPlan.findUnique({
       where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -296,7 +296,7 @@ export async function PATCH(
       );
     }
 
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
+    if (existingPlan.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         {
           error: "You do not have permission to update this consultation plan",
@@ -369,7 +369,7 @@ export async function DELETE(
     // Verify ownership - user must own this consultation plan
     const existingPlan = await prisma.consultationPlan.findUnique({
       where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -379,7 +379,7 @@ export async function DELETE(
       );
     }
 
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
+    if (existingPlan.expertProfile.userId !== session.user.id) {
       return NextResponse.json(
         {
           error: "You do not have permission to delete this consultation plan",
@@ -393,7 +393,7 @@ export async function DELETE(
     // findMany-then-delete let a request land in between and cascade away.
     const ownedPlan = {
       id: consultationPlanId,
-      consultantProfile: { userId: session.user.id },
+      expertProfile: { userId: session.user.id },
     };
     const consultationPlan = await deleteUntouchedOffering(
       "CONSULTATION",
@@ -402,7 +402,7 @@ export async function DELETE(
         const plan = await tx.consultationPlan.findFirst({
           where: ownedPlan,
           include: {
-            consultantProfile: { select: planConsultantSelect },
+            expertProfile: { select: planConsultantSelect },
             topics: true,
           },
         });

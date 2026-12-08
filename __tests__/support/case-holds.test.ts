@@ -63,7 +63,7 @@ function world() {
     findMany: jest.fn(async (args: Record<string, never> = {}) => {
       for (const hold of store.holds) {
         Object.assign(hold, {
-          consultantEarnings: store.consultant.find(
+          expertEarnings: store.consultant.find(
             (e) => e.id === hold.consultantEarningsId,
           ),
           organizationEarnings: store.org.find(

@@ -30,7 +30,7 @@ jest.mock("../../lib/prisma", () => ({
             consultationPlan: {
               title: "Plan",
               durationInHours: 1,
-              consultantProfile: { userId: "u-expert" },
+              expertProfile: { userId: "u-expert" },
             },
             requestedBy: { userId: "u-client" },
           },

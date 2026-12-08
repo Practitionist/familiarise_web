@@ -47,7 +47,7 @@ function eventWorld() {
   );
   const plan = {
     maxParticipants: 2,
-    consultantProfile: { userId: "host-user" },
+    expertProfile: { userId: "host-user" },
   };
   const event = (args: {
     include: { appointment: { include: { participants: { where: Where } } } };

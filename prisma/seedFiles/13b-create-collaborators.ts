@@ -73,12 +73,12 @@ async function seedCollaborator(
 export async function createCollaborators() {
   console.log("Creating collaborators...");
 
-  const consultantProfiles = await prisma.expertProfile.findMany({
+  const expertProfiles = await prisma.expertProfile.findMany({
     select: { id: true },
     take: 30,
   });
 
-  if (consultantProfiles.length < 3) {
+  if (expertProfiles.length < 3) {
     console.log("Not enough consultant profiles. Skipping collaborators.");
     return;
   }
@@ -102,7 +102,7 @@ export async function createCollaborators() {
 
   for (const { planType, plans } of batches) {
     for (const plan of plans.slice(0, Math.ceil(plans.length * 0.5))) {
-      const others = consultantProfiles.filter(
+      const others = expertProfiles.filter(
         (profile) => profile.id !== plan.consultantProfileId,
       );
       const invitees = faker.helpers

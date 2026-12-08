@@ -96,13 +96,13 @@ const referralForVest = {
   referralCode: {
     select: {
       userId: true,
-      user: { select: { consultantProfile: { select: { id: true } } } },
+      user: { select: { expertProfile: { select: { id: true } } } },
     },
   },
   referredUser: {
     select: {
       name: true,
-      consultantProfile: {
+      expertProfile: {
         select: {
           id: true,
           taxInfo: { select: { panLast4: true } },
@@ -126,7 +126,7 @@ const referralForVest = {
       disputes: { select: { status: true } },
       earnings: {
         where: { role: "OWNER" },
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
         take: 1,
       },
     },
@@ -546,7 +546,7 @@ async function vestExpertReferral(
   ready: { occurrenceId: string; deliveredBefore: Date; endsAt: Date },
   now: Date,
 ): Promise<VestOutcome> {
-  const referee = r.referredUser.consultantProfile;
+  const referee = r.referredUser.expertProfile;
   if (!referee) return voidReferral(tx, r.id, "NO_EXPERT_PROFILE", now);
   const kycDone =
     !!referee.taxInfo?.panLast4 &&
@@ -586,7 +586,7 @@ async function vestExpertReferral(
   if (vested.count === 0) throw new VestRaced("referral");
 
   const expiresAt = new Date(now.getTime() + cfg.expertWaiverDays * DAY_MS);
-  const referrerProfileId = r.referralCode.user.consultantProfile?.id;
+  const referrerProfileId = r.referralCode.user.expertProfile?.id;
   await tx.expertFeeWaiver.createMany({
     data: [
       {
@@ -644,7 +644,7 @@ export async function settleQualifyingReferral(
             return voidReferral(tx, r.id, state.reason, now);
           }
 
-          const sellerUserId = pay?.earnings[0]?.consultantProfile.userId;
+          const sellerUserId = pay?.earnings[0]?.expertProfile.userId;
           const referrerUserId = r.referralCode.userId;
           if (
             isExpertReferral

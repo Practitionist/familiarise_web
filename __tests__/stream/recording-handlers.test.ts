@@ -170,7 +170,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
           organizationId: "org-1",
           mentorship: {
             mentorshipPlan: {
-              consultantProfile: { user: { name: "Consultant" } },
+              expertProfile: { user: { name: "Consultant" } },
             },
           },
           consultation: null,
@@ -229,7 +229,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -285,7 +285,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -331,7 +331,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
           organizationId: "org-2",
           webinar: {
             webinarPlan: {
-              consultantProfile: { user: { name: "Dr. Rao" } },
+              expertProfile: { user: { name: "Dr. Rao" } },
             },
           },
           consultation: null,
@@ -385,7 +385,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
           organizationId: null,
           webinar: {
             webinarPlan: {
-              consultantProfile: { user: { name: "Host" } },
+              expertProfile: { user: { name: "Host" } },
             },
           },
           consultation: null,
@@ -437,7 +437,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -520,7 +520,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -845,7 +845,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -959,7 +959,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         appointment: {
           id: "appt-ooo",
           organizationId: null,
-          consultation: { consultationPlan: { consultantProfile: null } },
+          consultation: { consultationPlan: { expertProfile: null } },
           mentorship: null,
           trial: null,
           webinar: null,
@@ -1257,7 +1257,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
       occurrence: {
         appointment: {
           organizationId: null,
-          webinar: { webinarPlan: { consultantProfile: null } },
+          webinar: { webinarPlan: { expertProfile: null } },
           consultation: null,
           mentorship: null,
           trial: null,

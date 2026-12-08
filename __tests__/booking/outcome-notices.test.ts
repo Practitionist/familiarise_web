@@ -59,7 +59,7 @@ const ZONES: Record<string, string> = {
 const plan = (title: string) => ({
   title,
   recordingEnabled: false,
-  consultantProfile: { userId: "host" },
+  expertProfile: { userId: "host" },
 });
 
 const BOOKED = new Date("2026-11-01T09:00:00Z");
@@ -502,7 +502,7 @@ it("tells the hosts the session had: a co-host removed since still hears of it, 
     status: endedAt ? ("REMOVED" as const) : ("ACCEPTED" as const),
     acceptedAt: new Date(acceptedAt),
     endedAt: endedAt ? new Date(endedAt) : null,
-    consultantProfile: {
+    expertProfile: {
       userId,
       deletedAt: endedAt ? new Date(endedAt) : null,
     },

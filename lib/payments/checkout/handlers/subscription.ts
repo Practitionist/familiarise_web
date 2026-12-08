@@ -40,10 +40,7 @@ export async function handleSubscriptionCheckout(
     precomputedSchedulingPeriod,
   );
   // A switch flipped while the order was minted refuses here; the abort tombstones that order.
-  assertExpertTakesDirectCheckout(
-    "SUBSCRIPTION",
-    purchase.plan.consultantProfile,
-  );
+  assertExpertTakesDirectCheckout("SUBSCRIPTION", purchase.plan.expertProfile);
   const {
     plan,
     priorSubscription,

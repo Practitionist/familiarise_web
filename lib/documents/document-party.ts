@@ -80,7 +80,7 @@ export const documentBookingSelect = {
       updatedAt: true,
       requestedBy: personSelect,
       consultationPlan: {
-        select: { title: true, consultantProfile: personSelect },
+        select: { title: true, expertProfile: personSelect },
       },
     },
   },
@@ -97,7 +97,7 @@ export const documentBookingSelect = {
         select: {
           title: true,
           durationInMonths: true,
-          consultantProfile: personSelect,
+          expertProfile: personSelect,
         },
       },
     },
@@ -107,7 +107,7 @@ export const documentBookingSelect = {
       status: true,
       updatedAt: true,
       learnerProfile: personSelect,
-      consultantProfile: personSelect,
+      expertProfile: personSelect,
       mentorshipPlan: { select: { title: true } },
     },
   },
@@ -152,7 +152,7 @@ export function toDocumentBooking(
   if (row.consultation) {
     const c = row.consultation;
     const learner = person(c.requestedBy);
-    const expert = person(c.consultationPlan.consultantProfile);
+    const expert = person(c.consultationPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(c.status);
     core = {
@@ -170,7 +170,7 @@ export function toDocumentBooking(
   } else if (row.mentorship) {
     const s = row.mentorship;
     const learner = person(s.requestedBy);
-    const expert = person(s.mentorshipPlan.consultantProfile);
+    const expert = person(s.mentorshipPlan.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_REQUEST_STATUSES.includes(s.status);
     core = {
@@ -188,7 +188,7 @@ export function toDocumentBooking(
   } else if (row.trial) {
     const t = row.trial;
     const learner = person(t.learnerProfile);
-    const expert = person(t.consultantProfile);
+    const expert = person(t.expertProfile);
     if (!learner || !expert) return null;
     const terminal = TERMINAL_TRIAL_STATUSES.includes(t.status);
     core = {
@@ -233,14 +233,14 @@ export function documentPartyWhere(
     OR: [
       { consultation: { requestedBy: ownsProfile } },
       {
-        consultation: { consultationPlan: { consultantProfile: ownsProfile } },
+        consultation: { consultationPlan: { expertProfile: ownsProfile } },
       },
       { mentorship: { requestedBy: ownsProfile } },
       {
-        mentorship: { mentorshipPlan: { consultantProfile: ownsProfile } },
+        mentorship: { mentorshipPlan: { expertProfile: ownsProfile } },
       },
       { trial: { learnerProfile: ownsProfile } },
-      { trial: { consultantProfile: ownsProfile } },
+      { trial: { expertProfile: ownsProfile } },
     ],
   };
 }

@@ -68,7 +68,7 @@ function createdRow(verificationStatus: string, deletedAt: Date | null) {
     updatedAt: new Date("2026-11-20T10:00:00.000Z"),
     replyDeletedAt: null,
     excludedFromAggregateAt: null,
-    consultantProfile: {
+    expertProfile: {
       userId: "u_michael",
       verificationStatus,
       deletedAt,
@@ -97,11 +97,11 @@ it.each([
     const body = await res.json();
     expect(body.profileIsPublic).toBe(expected);
     // The answer is projected away from the row: the status itself is not published.
-    expect(body.consultantProfile).toEqual({
+    expect(body.expertProfile).toEqual({
       user: { name: "Michael Anderson" },
     });
     expect(
-      mockCreate.mock.calls[0][0].select.consultantProfile.select,
+      mockCreate.mock.calls[0][0].select.expertProfile.select,
     ).toMatchObject({ verificationStatus: true, deletedAt: true });
   },
 );

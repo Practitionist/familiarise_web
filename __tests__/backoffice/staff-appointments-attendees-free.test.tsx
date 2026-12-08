@@ -78,7 +78,7 @@ const freeConsultation = {
       pricePaise: 0,
       priceCurrency: "INR",
       durationInHours: 0.5,
-      consultantProfile: { userId: "u-host" },
+      expertProfile: { userId: "u-host" },
     },
     requestedBy: { userId: "u-learner" },
   },

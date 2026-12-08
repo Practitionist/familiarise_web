@@ -143,7 +143,7 @@ export interface AdminDashboardStats {
 // ─── Earnings (admin/payouts) ──────────────────────────────────────
 export interface Earning {
   id: string;
-  consultantProfile: {
+  expertProfile: {
     user: { name: string; email: string };
   };
   grossAmount: number;

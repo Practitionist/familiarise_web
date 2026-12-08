@@ -54,7 +54,7 @@ export function seedEarnings(
     status,
     holdUntil: PAST,
     consultantSharePaise: 80_000,
-    consultantProfile: { user: { name: "C", email: "c@x" } },
+    expertProfile: { user: { name: "C", email: "c@x" } },
     payment,
   });
   organizationEarnings.rows.splice(0, organizationEarnings.rows.length, {

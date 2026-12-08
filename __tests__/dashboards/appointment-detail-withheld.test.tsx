@@ -99,7 +99,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           title: "Design Systems Live",
           pricePaise: 30_000,
           priceCurrency: "INR",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-host",
             userId: HOST,
             user: user(HOST, "Grace"),
@@ -107,7 +107,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           collaborators: [
             {
               tier: "PRESENTER",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-presenter",
                 userId: PRESENTER,
                 user: user(PRESENTER, "David"),
@@ -115,7 +115,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
             },
             {
               tier: "CREW",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-crew",
                 userId: CREW,
                 user: user(CREW, "Ethan"),

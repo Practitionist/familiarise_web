@@ -510,7 +510,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
             select: {
               consultationPlan: {
                 select: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true } } },
                   },
                 },
@@ -519,10 +519,8 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           })
           .then((rows) =>
             rows.forEach((r) => {
-              if (r.consultationPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.consultationPlan.consultantProfile.user.id,
-                );
+              if (r.consultationPlan?.expertProfile?.user?.id)
+                relatedUserIds.add(r.consultationPlan.expertProfile.user.id);
             }),
           ),
         prisma.mentorship
@@ -538,7 +536,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
             select: {
               mentorshipPlan: {
                 select: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true } } },
                   },
                 },
@@ -547,8 +545,8 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           })
           .then((rows) =>
             rows.forEach((r) => {
-              if (r.mentorshipPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(r.mentorshipPlan.consultantProfile.user.id);
+              if (r.mentorshipPlan?.expertProfile?.user?.id)
+                relatedUserIds.add(r.mentorshipPlan.expertProfile.user.id);
             }),
           ),
       );

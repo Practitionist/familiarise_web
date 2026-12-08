@@ -142,7 +142,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       consultationPlan: {
         title: "Career review",
         consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfile: {
           userId: "expert-user",
           user: { name: "Dr. Smith" },
         },

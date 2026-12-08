@@ -359,7 +359,7 @@ it("settles an organisation's product to the organisation, with no consultant on
       tx: mockTx,
       payment: expect.objectContaining({
         appointment: {
-          consultantProfile: null,
+          expertProfile: null,
           organizationId: "org_a",
           webinar: null,
           class: null,

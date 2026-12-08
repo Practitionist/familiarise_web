@@ -7,7 +7,7 @@ import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 
 const plan = {
   title: "Advanced Class",
-  consultantProfile: { id: "e1", user: { name: "Aarav Anderson" } },
+  expertProfile: { id: "e1", user: { name: "Aarav Anderson" } },
 };
 
 describe("PlanBreadcrumb", () => {

@@ -26,7 +26,7 @@ const TEAM_MEMBER_SELECT = {
   role: true,
   tier: true,
   revenueShareBps: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } satisfies Prisma.CollaboratorSelect;
 
 type TeamMemberRow = Prisma.CollaboratorGetPayload<{
@@ -36,7 +36,7 @@ type TeamMemberRow = Prisma.CollaboratorGetPayload<{
 const toTeamMember = (row: TeamMemberRow): TeamMember => ({
   collaboratorId: row.id,
   consultantProfileId: row.consultantProfileId,
-  userId: row.consultantProfile.userId,
+  userId: row.expertProfile.userId,
   role: row.role,
   tier: row.tier,
   revenueShareBps: row.revenueShareBps,
@@ -101,7 +101,7 @@ export async function currentTeam(
     where: {
       ...planWhere(ref),
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: TEAM_MEMBER_SELECT,
     orderBy: [{ acceptedAt: "asc" }, { id: "asc" }],
@@ -126,9 +126,7 @@ export async function teamAsOf(
       ...planWhere(ref),
       acceptedAt: { lte: at },
       OR: [{ endedAt: null }, { endedAt: { gt: at } }],
-      ...(opts.liveProfilesOnly
-        ? { consultantProfile: { deletedAt: null } }
-        : {}),
+      ...(opts.liveProfilesOnly ? { expertProfile: { deletedAt: null } } : {}),
     },
     select: TEAM_MEMBER_SELECT,
     orderBy: [{ acceptedAt: "asc" }, { id: "asc" }],

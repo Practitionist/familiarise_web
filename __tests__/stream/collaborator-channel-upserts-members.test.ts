@@ -35,15 +35,15 @@ const mockFence = jest.fn(async (..._args: unknown[]) => ({
 const mockWebinarPlanFindUnique = jest.fn(async () => ({
   title: "Intro Webinar",
   organizationId: null as string | null,
-  consultantProfile: { user: { id: "host-user" } },
-  collaborators: [{ consultantProfile: { user: { id: "collab-user" } } }],
+  expertProfile: { user: { id: "host-user" } },
+  collaborators: [{ expertProfile: { user: { id: "collab-user" } } }],
 }));
 
 const mockClassPlanFindUnique = jest.fn(async () => ({
   title: "Advanced Class",
   organizationId: "org-enterprise-1" as string | null,
-  consultantProfile: { user: { id: "host-user" } },
-  collaborators: [{ consultantProfile: { user: { id: "collab-user" } } }],
+  expertProfile: { user: { id: "host-user" } },
+  collaborators: [{ expertProfile: { user: { id: "collab-user" } } }],
 }));
 
 jest.mock("../../lib/prisma", () => ({
@@ -172,12 +172,12 @@ describe("createCollaboratorChannel", () => {
       await import("../../actions/stream/chat/channel.action");
 
     const collaborators = Array.from({ length: 149 }, (_, i) => ({
-      consultantProfile: { user: { id: `collab-${i}` } },
+      expertProfile: { user: { id: `collab-${i}` } },
     }));
     mockWebinarPlanFindUnique.mockResolvedValueOnce({
       title: "Mega Summit",
       organizationId: "org-summit",
-      consultantProfile: { user: { id: "host-user" } },
+      expertProfile: { user: { id: "host-user" } },
       collaborators,
     });
     mockChannel.create.mockResolvedValue({});

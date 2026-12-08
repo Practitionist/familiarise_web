@@ -648,11 +648,10 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.requestedBy?.userId ??
     detail.appointment.trial?.learnerProfile?.userId;
   const hostUserId =
-    detail.appointment.consultation?.consultationPlan?.consultantProfile
-      ?.userId ??
-    detail.appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId ??
-    detail.appointment.trial?.consultantProfile?.userId ??
-    detail.appointment.trial?.mentorshipPlan?.consultantProfile?.userId;
+    detail.appointment.consultation?.consultationPlan?.expertProfile?.userId ??
+    detail.appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
+    detail.appointment.trial?.expertProfile?.userId ??
+    detail.appointment.trial?.mentorshipPlan?.expertProfile?.userId;
   let viewerSide: RescheduleSide | null = null;
   if (viewerId && viewerId === requesterUserId) viewerSide = "LEARNER";
   else if (viewerId && viewerId === hostUserId) viewerSide = "CONSULTANT";

@@ -32,7 +32,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
           pricePaise: true,
           priceCurrency: true,
           durationInHours: true,
-          consultantProfile: USER_ID,
+          expertProfile: USER_ID,
         },
       },
       requestedBy: USER_ID,
@@ -53,7 +53,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
           pricePaise: true,
           priceCurrency: true,
           durationInMonths: true,
-          consultantProfile: USER_ID,
+          expertProfile: USER_ID,
         },
       },
       requestedBy: USER_ID,
@@ -71,7 +71,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
         },
       },
       // The trial's own host, who may not be the plan's author.
-      consultantProfile: USER_ID,
+      expertProfile: USER_ID,
       learnerProfile: USER_ID,
     },
   },
@@ -86,7 +86,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
           pricePaise: true,
           priceCurrency: true,
           maxParticipants: true,
-          consultantProfile: USER_ID,
+          expertProfile: USER_ID,
         },
       },
     },
@@ -102,7 +102,7 @@ export const APPOINTMENT_HEADLINE_SELECT = {
           pricePaise: true,
           priceCurrency: true,
           maxParticipants: true,
-          consultantProfile: USER_ID,
+          expertProfile: USER_ID,
         },
       },
     },
@@ -141,24 +141,24 @@ export interface HeadlineInput {
     consultationPlan: {
       title: string;
       durationInHours: number;
-      consultantProfile: UserRef;
+      expertProfile: UserRef;
     };
     requestedBy: UserRef;
   } | null;
   mentorship: {
     status: string;
     bookingSource: BookingSource | null;
-    mentorshipPlan: { title: string; consultantProfile: UserRef };
+    mentorshipPlan: { title: string; expertProfile: UserRef };
     requestedBy: UserRef;
   } | null;
   trial: HeadlineTrial | null;
   webinar: {
     status: string;
-    webinarPlan: { title: string; consultantProfile: UserRef | null };
+    webinarPlan: { title: string; expertProfile: UserRef | null };
   } | null;
   class: {
     status: string;
-    classPlan: { title: string; consultantProfile: UserRef | null };
+    classPlan: { title: string; expertProfile: UserRef | null };
   } | null;
 }
 
@@ -170,7 +170,7 @@ interface HeadlineTrial {
     trialPricePaise: number | bigint;
     trialDurationMinutes: number;
   };
-  consultantProfile: UserRef;
+  expertProfile: UserRef;
   learnerProfile: UserRef;
 }
 
@@ -183,13 +183,13 @@ export function headlineUserIds(rows: readonly HeadlineInput[]): string[] {
   const ids = new Set<string>();
   for (const row of rows) {
     for (const id of [
-      row.consultation?.consultationPlan.consultantProfile.userId,
+      row.consultation?.consultationPlan.expertProfile.userId,
       row.consultation?.requestedBy.userId,
-      row.mentorship?.mentorshipPlan.consultantProfile.userId,
+      row.mentorship?.mentorshipPlan.expertProfile.userId,
       row.mentorship?.requestedBy.userId,
-      row.webinar?.webinarPlan.consultantProfile?.userId,
-      row.class?.classPlan.consultantProfile?.userId,
-      row.trial?.consultantProfile.userId,
+      row.webinar?.webinarPlan.expertProfile?.userId,
+      row.class?.classPlan.expertProfile?.userId,
+      row.trial?.expertProfile.userId,
       row.trial?.learnerProfile.userId,
     ]) {
       if (id) ids.add(id);
@@ -227,7 +227,7 @@ export function appointmentHeadline(
       return {
         ...empty,
         title: t.mentorshipPlan.title,
-        expert: userOf(t.consultantProfile.userId),
+        expert: userOf(t.expertProfile.userId),
         learner: userOf(t.learnerProfile.userId),
         lifecycleStatus: t.status,
         durationMinutes: t.mentorshipPlan.trialDurationMinutes,
@@ -239,7 +239,7 @@ export function appointmentHeadline(
       return {
         ...empty,
         title: c.consultationPlan.title,
-        expert: userOf(c.consultationPlan.consultantProfile.userId),
+        expert: userOf(c.consultationPlan.expertProfile.userId),
         learner: userOf(c.requestedBy.userId),
         lifecycleStatus: c.status,
         bookingSource: c.bookingSource,
@@ -252,7 +252,7 @@ export function appointmentHeadline(
       return {
         ...empty,
         title: s.mentorshipPlan.title,
-        expert: userOf(s.mentorshipPlan.consultantProfile.userId),
+        expert: userOf(s.mentorshipPlan.expertProfile.userId),
         learner: userOf(s.requestedBy.userId),
         lifecycleStatus: s.status,
         bookingSource: s.bookingSource,
@@ -264,7 +264,7 @@ export function appointmentHeadline(
       return {
         ...empty,
         title: w.webinarPlan.title,
-        expert: userOf(w.webinarPlan.consultantProfile?.userId),
+        expert: userOf(w.webinarPlan.expertProfile?.userId),
         attendeeLabel: attendeeLabel(attendees, "attendee"),
         lifecycleStatus: w.status,
       };
@@ -275,7 +275,7 @@ export function appointmentHeadline(
       return {
         ...empty,
         title: k.classPlan.title,
-        expert: userOf(k.classPlan.consultantProfile?.userId),
+        expert: userOf(k.classPlan.expertProfile?.userId),
         attendeeLabel: attendeeLabel(attendees, "student"),
         lifecycleStatus: k.status,
       };

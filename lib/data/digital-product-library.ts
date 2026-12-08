@@ -60,7 +60,7 @@ export async function readDigitalProductLibrary(
           category: true,
           coverImagePath: true,
           takenDownAt: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
           organization: { select: { name: true } },
           reviews: {
             where: { buyerId: userId },
@@ -89,7 +89,7 @@ export async function readDigitalProductLibrary(
         coverImagePath: product.coverImagePath,
         // The seller: the expert, or the organisation that owns the product.
         creatorName:
-          product.consultantProfile?.user.name ??
+          product.expertProfile?.user.name ??
           product.organization?.name ??
           null,
         purchasedAt: createdAt,

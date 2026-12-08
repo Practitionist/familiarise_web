@@ -225,7 +225,7 @@ async function reconcilePayoutStatusUnlocked(
   const stalePayouts = await prisma.expertPayout.findMany({
     where: stalePayoutWhere(minAge, maxAge),
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { email: true, name: true } },
         },
@@ -265,7 +265,7 @@ async function reconcilePayoutStatusUnlocked(
       console.log(`   Provider Payout ID: ${payout.providerPayoutId}`);
       console.log(`   Current Status: ${payout.status}`);
       console.log(
-        `   Consultant: ${payout.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
         `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,

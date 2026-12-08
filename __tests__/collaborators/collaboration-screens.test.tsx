@@ -100,7 +100,7 @@ const member = (over: Partial<TeamMember> = {}): TeamMember => ({
   status: "ACCEPTED",
   revenueShareBps: 1500,
   expiresAt: null,
-  consultantProfile: { id: "profile-3", user: { name: "Arjun", image: null } },
+  expertProfile: { id: "profile-3", user: { name: "Arjun", image: null } },
   ...over,
 });
 
@@ -124,7 +124,7 @@ const invitation = (
     language: null,
     level: null,
     webinars: [],
-    consultantProfile: {
+    expertProfile: {
       id: "profile-1",
       user: { name: "Hannah", image: null },
     },

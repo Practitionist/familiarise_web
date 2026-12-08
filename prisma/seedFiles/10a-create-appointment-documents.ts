@@ -149,7 +149,7 @@ export async function createAppointmentDocuments(): Promise<void> {
           requestedById: true,
           consultationPlan: {
             select: {
-              consultantProfile: {
+              expertProfile: {
                 select: { userId: true },
               },
             },
@@ -161,7 +161,7 @@ export async function createAppointmentDocuments(): Promise<void> {
           requestedById: true,
           mentorshipPlan: {
             select: {
-              consultantProfile: {
+              expertProfile: {
                 select: { userId: true },
               },
             },
@@ -212,9 +212,8 @@ export async function createAppointmentDocuments(): Promise<void> {
 
       if (status !== "PENDING") {
         const consultantUserId =
-          appointment.consultation?.consultationPlan?.consultantProfile
-            ?.userId ||
-          appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId;
+          appointment.consultation?.consultationPlan?.expertProfile?.userId ||
+          appointment.mentorship?.mentorshipPlan?.expertProfile?.userId;
 
         if (consultantUserId && status !== "IN_REVIEW") {
           reviewedBy = consultantUserId;

@@ -115,7 +115,7 @@ const monthPlan = {
   trialPricePaise: 0,
   status: "PUBLISHED",
   consultantProfileId: "profile-1",
-  consultantProfile: { userId: "owner" },
+  expertProfile: { userId: "owner" },
 };
 
 beforeEach(() => {

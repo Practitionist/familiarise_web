@@ -63,7 +63,7 @@ export interface TeamMember {
   revenueShareBps: number | null;
   /** When a pending invitation lapses; sent to a plan's manager and on the plan's own team list. */
   expiresAt?: string | null;
-  consultantProfile: { id: string; user: Person };
+  expertProfile: { id: string; user: Person };
 }
 
 // ─── Collaborator perspective types ──────────────────────────────────────────
@@ -92,7 +92,7 @@ export interface Collaboration {
     language: string | null;
     level: string | null;
     webinars: WebinarEventSchedule[];
-    consultantProfile: PlanOwner | null;
+    expertProfile: PlanOwner | null;
     collaborators: TeamMember[];
   } | null;
   classPlan?: {
@@ -106,7 +106,7 @@ export interface Collaboration {
     totalSessions: number;
     lateJoinUntilSession: number | null;
     classes: ClassEventSchedule[];
-    consultantProfile: PlanOwner | null;
+    expertProfile: PlanOwner | null;
     collaborators: TeamMember[];
   } | null;
   invitedBy: { user: { name: string | null } } | null;
@@ -131,7 +131,7 @@ export interface HostedWebinarPlan {
   language: string | null;
   level: string | null;
   /** The plan's host; absent on an organisation plan with no owning expert. */
-  consultantProfile?: { user: Person } | null;
+  expertProfile?: { user: Person } | null;
   collaborators: TeamMember[];
   webinars: WebinarEventSchedule[];
 }
@@ -147,7 +147,7 @@ export interface HostedClassPlan {
   totalSessions: number;
   lateJoinUntilSession: number | null;
   /** The plan's host; absent on an organisation plan with no owning expert. */
-  consultantProfile?: { user: Person } | null;
+  expertProfile?: { user: Person } | null;
   collaborators: TeamMember[];
   classes: ClassEventSchedule[];
 }

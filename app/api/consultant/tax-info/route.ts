@@ -84,19 +84,19 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: { taxInfo: true },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
       );
     }
 
-    const taxInfo = consultantProfile.taxInfo;
+    const taxInfo = expertProfile.taxInfo;
     return NextResponse.json({
       hasTaxInfo: !!taxInfo,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
@@ -106,9 +106,9 @@ export async function GET() {
       country: taxInfo?.country ?? "IN",
       isIndianResident: taxInfo?.isIndianResident ?? true,
       taxEntityType: taxInfo?.taxEntityType ?? null,
-      msmeStatus: consultantProfile.msmeStatus,
-      udyamNumber: consultantProfile.udyamNumber,
-      msmeWrittenAgreement: consultantProfile.writtenAgreementWithFamiliarise,
+      msmeStatus: expertProfile.msmeStatus,
+      udyamNumber: expertProfile.udyamNumber,
+      msmeWrittenAgreement: expertProfile.writtenAgreementWithFamiliarise,
     });
   } catch (error) {
     reportSentryError(error, {

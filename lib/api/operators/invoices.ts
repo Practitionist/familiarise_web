@@ -135,7 +135,7 @@ export async function getOperatorInvoices(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -150,7 +150,7 @@ export async function getOperatorInvoices(
               include: {
                 mentorshipPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -165,7 +165,7 @@ export async function getOperatorInvoices(
               include: {
                 webinarPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -180,7 +180,7 @@ export async function getOperatorInvoices(
               include: {
                 classPlan: {
                   include: {
-                    consultantProfile: {
+                    expertProfile: {
                       select: {
                         id: true,
                         userId: true,
@@ -212,11 +212,10 @@ export async function getOperatorInvoices(
   ) => {
     if (!appointment) return undefined;
     return (
-      appointment.consultation?.consultationPlan?.consultantProfile?.user
-        ?.name ||
-      appointment.mentorship?.mentorshipPlan?.consultantProfile?.user?.name ||
-      appointment.webinar?.webinarPlan?.consultantProfile?.user?.name ||
-      appointment.class?.classPlan?.consultantProfile?.user?.name ||
+      appointment.consultation?.consultationPlan?.expertProfile?.user?.name ||
+      appointment.mentorship?.mentorshipPlan?.expertProfile?.user?.name ||
+      appointment.webinar?.webinarPlan?.expertProfile?.user?.name ||
+      appointment.class?.classPlan?.expertProfile?.user?.name ||
       undefined
     );
   };

@@ -114,7 +114,7 @@ const PERSON = { id: true, name: true, email: true } as const;
 const HOSTED_PLAN = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: PERSON } } },
+    expertProfile: { select: { user: { select: PERSON } } },
   },
 } as const;
 
@@ -129,7 +129,7 @@ const SESSION_BOOKING = {
   trial: {
     select: {
       mentorshipPlan: { select: { title: true } },
-      consultantProfile: { select: { user: { select: PERSON } } },
+      expertProfile: { select: { user: { select: PERSON } } },
     },
   },
 } satisfies Prisma.AppointmentSelect;
@@ -171,11 +171,11 @@ type SessionBooking = RecordingRow["meeting"]["occurrence"]["appointment"];
 
 function hostOf(a: SessionBooking): PersonLike | null {
   const profile =
-    a.consultation?.consultationPlan.consultantProfile ??
-    a.mentorship?.mentorshipPlan.consultantProfile ??
-    a.trial?.consultantProfile ??
-    a.webinar?.webinarPlan.consultantProfile ??
-    a.class?.classPlan.consultantProfile;
+    a.consultation?.consultationPlan.expertProfile ??
+    a.mentorship?.mentorshipPlan.expertProfile ??
+    a.trial?.expertProfile ??
+    a.webinar?.webinarPlan.expertProfile ??
+    a.class?.classPlan.expertProfile;
   return profile?.user ?? null;
 }
 

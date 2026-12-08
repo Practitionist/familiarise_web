@@ -70,7 +70,7 @@ it("never reaches an organisation's products: every product filter is on the con
   await purgeErasedCreatorFiles(db as unknown as Db, "u_member", now);
 
   // An organisation's product has no consultantProfile, so no filter below can match it.
-  const ownProducts = { consultantProfile: { userId: "u_member" } };
+  const ownProducts = { expertProfile: { userId: "u_member" } };
   expect(db.digitalProduct.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
       where: { ...ownProducts, status: { not: "ARCHIVED" } },

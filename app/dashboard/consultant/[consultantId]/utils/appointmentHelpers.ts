@@ -134,7 +134,7 @@ export const getConsumeeName = (
         plan?.consultantProfileId &&
         plan.consultantProfileId !== viewerConsultantId
       ) {
-        return plan.consultantProfile?.user?.name ?? "Unknown expert";
+        return plan.expertProfile?.user?.name ?? "Unknown expert";
       }
       return null;
     }
@@ -145,7 +145,7 @@ export const getConsumeeName = (
         plan?.consultantProfileId &&
         plan.consultantProfileId !== viewerConsultantId
       ) {
-        return plan.consultantProfile?.user?.name ?? "Unknown expert";
+        return plan.expertProfile?.user?.name ?? "Unknown expert";
       }
       return null;
     }
@@ -177,13 +177,13 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
     case "WEBINAR":
       // For webinars, show the consultant (host) image
       return (
-        appointment.webinar?.webinarPlan?.consultantProfile?.user?.image ??
+        appointment.webinar?.webinarPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
       );
     case "CLASS":
       // For classes, show the consultant (instructor) image
       return (
-        appointment.class?.classPlan?.consultantProfile?.user?.image ??
+        appointment.class?.classPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
       );
     default:

@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
           learnerProfile: { select: { userId: true } },
           appointment: { select: { organizationId: true } },
         },
@@ -182,7 +182,7 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      const consultantUserId = reported.consultantProfile?.userId;
+      const consultantUserId = reported.expertProfile?.userId;
       const hostOrgId = reported.appointment?.organizationId ?? null;
       if (consultantUserId !== session.user.id) {
         const isHostOrgAdmin = hostOrgId

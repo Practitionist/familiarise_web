@@ -47,7 +47,7 @@ function mockById(id: string): Row | null {
 jest.mock("@/lib/prisma", () => {
   const plan = {
     id: "plan-1",
-    consultantProfile: { id: "expert-profile", userId: "expert" },
+    expertProfile: { id: "expert-profile", userId: "expert" },
     organizationId: null,
   };
   const planMaterial = {

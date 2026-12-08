@@ -79,7 +79,7 @@ const PLAN_SELECT = {
   maxParticipants: true,
   waitlistEnabled: true,
   waitlistMax: true,
-  consultantProfile: { select: { userId: true, ...publicProfileFacts } },
+  expertProfile: { select: { userId: true, ...publicProfileFacts } },
   collaborators: {
     where: { status: { in: HOST_COLLABORATOR } },
     select: { consultantProfileId: true },
@@ -137,7 +137,7 @@ interface EventPlan {
   maxParticipants: number;
   waitlistEnabled: boolean;
   waitlistMax: number | null;
-  consultantProfile: {
+  expertProfile: {
     userId: string;
     verificationStatus: ConsultantVerificationStatus;
     deletedAt: Date | null;
@@ -300,7 +300,7 @@ function classEnrolmentOpen(view: EventView, now: Date): boolean {
 }
 
 function seatsRemaining(view: EventView): number {
-  const hostUserId = view.plan.consultantProfile?.userId;
+  const hostUserId = view.plan.expertProfile?.userId;
   const params = {
     plan: view.plan,
     excludeUserIds: hostUserId ? [hostUserId] : [],
@@ -318,7 +318,7 @@ const CLASS_SELLABLE = new Set(["SCHEDULED"]);
 
 /** The event, its plan and its verified, live host are live; nothing about timing yet. */
 function eventLive(view: EventView): boolean {
-  const host = view.plan.consultantProfile;
+  const host = view.plan.expertProfile;
   return (
     !view.deleted &&
     !view.appointment?.deletedAt &&

@@ -210,7 +210,7 @@ const WITHDRAW_PLAN_SELECT = {
   select: {
     title: true,
     consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -360,7 +360,7 @@ export async function withdrawApproval(args: {
       organizationId: row.appointment.organizationId,
       consulteeUserId: consultee.id,
       consulteeName: consultee.name ?? "Consultee",
-      consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+      consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
       planTitle: plan?.title ?? "Consultation",
       appointmentType: "CONSULTATION",
       startsAt: row.appointment.occurrences[0]?.startsAt ?? null,

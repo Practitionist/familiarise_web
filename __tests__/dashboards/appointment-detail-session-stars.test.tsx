@@ -124,7 +124,7 @@ function detail() {
           pricePaise: 150_000,
           priceCurrency: "INR",
           durationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "u-hannah",
             user: { id: "u-hannah", name: "Hannah", image: null },

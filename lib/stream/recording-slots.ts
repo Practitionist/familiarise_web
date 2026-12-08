@@ -1184,12 +1184,12 @@ async function readIdentity(userId: string): Promise<RecordingIdentity> {
     relationLoadStrategy: "join",
     where: { id: userId },
     select: {
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   return {
-    consultantProfileId: user?.consultantProfile?.id ?? null,
+    consultantProfileId: user?.expertProfile?.id ?? null,
     learnerProfileId: user?.learnerProfile?.id ?? null,
   };
 }
@@ -1215,20 +1215,20 @@ async function readPeople(
     where: {
       OR: [
         { id: { in: declinerIds } },
-        { consultantProfile: { id: { in: experts } } },
+        { expertProfile: { id: { in: experts } } },
         { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
-    for (const profile of [user.consultantProfile, user.learnerProfile]) {
+    for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
   }

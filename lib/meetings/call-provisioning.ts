@@ -54,9 +54,9 @@ const occurrenceSelect = {
 const collaboratorsSelect = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
-  select: { role: true, consultantProfile: ownerProfileSelect },
+  select: { role: true, expertProfile: ownerProfileSelect },
 } as const;
 
 const appointmentAccessSelect = (userId: string) =>
@@ -74,7 +74,7 @@ const appointmentAccessSelect = (userId: string) =>
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
@@ -85,7 +85,7 @@ const appointmentAccessSelect = (userId: string) =>
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
@@ -98,7 +98,7 @@ const appointmentAccessSelect = (userId: string) =>
             maxParticipants: true,
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
             collaborators: collaboratorsSelect,
           },
         },
@@ -112,7 +112,7 @@ const appointmentAccessSelect = (userId: string) =>
             maxParticipants: true,
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
             collaborators: collaboratorsSelect,
           },
         },
@@ -124,7 +124,7 @@ const appointmentAccessSelect = (userId: string) =>
           select: {
             title: true,
             organizationId: true,
-            consultantProfile: ownerProfileSelect,
+            expertProfile: ownerProfileSelect,
           },
         },
       },
@@ -211,11 +211,11 @@ function collectAppointmentProfiles(
   userToName: Map<string, string>,
 ): void {
   const planProfiles = [
-    appointment.consultation?.consultationPlan?.consultantProfile,
-    appointment.mentorship?.mentorshipPlan?.consultantProfile,
-    appointment.webinar?.webinarPlan?.consultantProfile,
-    appointment.class?.classPlan?.consultantProfile,
-    appointment.trial?.mentorshipPlan?.consultantProfile,
+    appointment.consultation?.consultationPlan?.expertProfile,
+    appointment.mentorship?.mentorshipPlan?.expertProfile,
+    appointment.webinar?.webinarPlan?.expertProfile,
+    appointment.class?.classPlan?.expertProfile,
+    appointment.trial?.mentorshipPlan?.expertProfile,
   ];
   for (const profile of planProfiles) {
     rememberProfile(profile, profileToUser, userToName);
@@ -225,7 +225,7 @@ function collectAppointmentProfiles(
     ...(appointment.class?.classPlan?.collaborators ?? []),
   ];
   for (const collaborator of collaborators) {
-    rememberProfile(collaborator.consultantProfile, profileToUser, userToName);
+    rememberProfile(collaborator.expertProfile, profileToUser, userToName);
   }
 }
 
@@ -253,11 +253,11 @@ function resolveOwnerProfileId(
   appointment: AuthorizedAppointment,
 ): string | null {
   return (
-    appointment.consultation?.consultationPlan?.consultantProfile?.id ??
-    appointment.mentorship?.mentorshipPlan?.consultantProfile?.id ??
-    appointment.webinar?.webinarPlan?.consultantProfile?.id ??
-    appointment.class?.classPlan?.consultantProfile?.id ??
-    appointment.trial?.mentorshipPlan?.consultantProfile?.id ??
+    appointment.consultation?.consultationPlan?.expertProfile?.id ??
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.id ??
+    appointment.webinar?.webinarPlan?.expertProfile?.id ??
+    appointment.class?.classPlan?.expertProfile?.id ??
+    appointment.trial?.mentorshipPlan?.expertProfile?.id ??
     null
   );
 }
@@ -287,7 +287,7 @@ function resolveHostIdentitySets(
     ...(appointment.class?.classPlan?.collaborators ?? []),
   ]
     .filter((collaborator) => isPresenterRole(collaborator.role))
-    .map((collaborator) => collaborator.consultantProfile?.id);
+    .map((collaborator) => collaborator.expertProfile?.id);
   const ownerProfileId = resolveOwnerProfileId(appointment);
   const hostControlUserIds = [
     ...new Set([

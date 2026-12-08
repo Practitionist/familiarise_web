@@ -364,7 +364,7 @@ beforeEach(() => {
       payoutsFrozenAt: null,
       updatedAt: new Date(SUBMITTED_AT.getTime() - 86_400_000),
     },
-    consultantProfile: { payoutAccounts: [], user: { name: "Asha" } },
+    expertProfile: { payoutAccounts: [], user: { name: "Asha" } },
   };
   mockEarnings = ["ce_1", "ce_2"].map((id) => ({
     id,

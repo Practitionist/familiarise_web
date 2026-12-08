@@ -109,7 +109,7 @@ const PLAN_SELECT = {
   title: true,
   organizationId: true,
   organization: { select: { name: true } },
-  consultantProfile: { select: PERSON },
+  expertProfile: { select: PERSON },
 } as const;
 
 /** The dedupe key of one row's notice of one event; a re-invite or an edit moves `updatedAt`. */
@@ -129,10 +129,10 @@ async function hostSideUserIds(
   tx: Tx,
   plan: {
     organizationId: string | null;
-    consultantProfile: Person;
+    expertProfile: Person;
   } | null,
 ): Promise<string[]> {
-  if (plan?.consultantProfile) return [plan.consultantProfile.userId];
+  if (plan?.expertProfile) return [plan.expertProfile.userId];
   if (!plan?.organizationId) return [];
   const members = await tx.membership.findMany({
     where: {
@@ -303,7 +303,7 @@ export async function stageCollaboratorNotifications(
     where: { id: row.consultantProfileId },
     select: PERSON,
   });
-  const owner: Person = plan?.consultantProfile ?? null;
+  const owner: Person = plan?.expertProfile ?? null;
   if (
     event === "EXPIRING_SOON" &&
     !(invitee && (await claimReminder(tx, row, invitee.userId)))

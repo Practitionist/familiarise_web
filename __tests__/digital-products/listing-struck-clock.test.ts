@@ -66,7 +66,7 @@ beforeEach(() => {
           effectiveFrom: new Date("2026-10-01T00:00:00Z"),
         },
       ],
-      consultantProfile: { id: "cp_1", user: { name: "Asha", image: null } },
+      expertProfile: { id: "cp_1", user: { name: "Asha", image: null } },
       organization: null,
     },
   ]);

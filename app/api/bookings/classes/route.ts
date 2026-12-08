@@ -150,7 +150,7 @@ export async function GET(request: NextRequest) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...consultantPublicScalars,
                   user: {
@@ -207,7 +207,7 @@ export async function GET(request: NextRequest) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: { select: consultantPublicScalars },
+              expertProfile: { select: consultantPublicScalars },
               topics: true,
               classContents: {
                 orderBy: {

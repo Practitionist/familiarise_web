@@ -246,7 +246,7 @@ function consultationAppointment() {
       consultationPlan: {
         title: "Strategy call",
         consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
@@ -269,7 +269,7 @@ function subscriptionAppointment() {
       mentorshipPlan: {
         title: "Monthly plan",
         consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },

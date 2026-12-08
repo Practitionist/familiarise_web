@@ -65,7 +65,7 @@ export async function GET(
         consultantProfileId: true,
         sessionsPerWeek: true,
         sessionDurationInHours: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             ...publicProfileFacts,
             user: { select: { timezone: true } },
@@ -82,9 +82,7 @@ export async function GET(
     const startsAtMs = query.data.startsAt
       ? Date.parse(query.data.startsAt)
       : now;
-    const zone = resolveSchedulingTimezone(
-      plan.consultantProfile?.user?.timezone,
-    );
+    const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
     const report = await assessExpertFeasibility(prisma, {
       consultantProfileId: plan.consultantProfileId,
       zone,

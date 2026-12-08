@@ -26,7 +26,7 @@ const trialDetail = {
         title: "Mentorship",
         trialPricePaise: 0,
         trialDurationMinutes: 30,
-        consultantProfile: { id: "cp-1", user: { name: "Hannah" } },
+        expertProfile: { id: "cp-1", user: { name: "Hannah" } },
       },
       learnerProfile: { user: { name: "Charlotte" } },
     },

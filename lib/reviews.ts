@@ -682,7 +682,7 @@ function loadReviewableAppointments(
       ...(appointmentId ? { id: appointmentId } : {}),
       ...(unreviewedOnly
         ? {
-            consultantReviews: {
+            expertReviews: {
               none: { learnerProfileId, deletedAt: null },
             },
           }
@@ -730,7 +730,7 @@ function loadReviewableAppointments(
             webinar: {
               webinarPlan: {
                 collaborators: {
-                  some: { status: "ACCEPTED", consultantProfile: { userId } },
+                  some: { status: "ACCEPTED", expertProfile: { userId } },
                 },
               },
             },
@@ -748,7 +748,7 @@ function loadReviewableAppointments(
             class: {
               classPlan: {
                 collaborators: {
-                  some: { status: "ACCEPTED", consultantProfile: { userId } },
+                  some: { status: "ACCEPTED", expertProfile: { userId } },
                 },
               },
             },
@@ -771,7 +771,7 @@ function loadReviewableAppointments(
             select: {
               title: true,
               consultantProfileId: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -787,7 +787,7 @@ function loadReviewableAppointments(
             select: {
               title: true,
               consultantProfileId: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -800,7 +800,7 @@ function loadReviewableAppointments(
       trial: {
         select: {
           consultantProfileId: true,
-          consultantProfile: {
+          expertProfile: {
             select: { ...publicProfileFacts, user: { select: { name: true } } },
           },
         },
@@ -811,7 +811,7 @@ function loadReviewableAppointments(
             select: {
               title: true,
               consultantProfileId: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -827,7 +827,7 @@ function loadReviewableAppointments(
             select: {
               title: true,
               consultantProfileId: true,
-              consultantProfile: {
+              expertProfile: {
                 select: {
                   ...publicProfileFacts,
                   user: { select: { name: true } },
@@ -892,11 +892,11 @@ function describe(
   if (!consultantProfileId) return null;
 
   const profile =
-    row.consultation?.consultationPlan?.consultantProfile ??
-    row.mentorship?.mentorshipPlan?.consultantProfile ??
-    row.trial?.consultantProfile ??
-    row.webinar?.webinarPlan?.consultantProfile ??
-    row.class?.classPlan?.consultantProfile ??
+    row.consultation?.consultationPlan?.expertProfile ??
+    row.mentorship?.mentorshipPlan?.expertProfile ??
+    row.trial?.expertProfile ??
+    row.webinar?.webinarPlan?.expertProfile ??
+    row.class?.classPlan?.expertProfile ??
     null;
 
   const track = trackForAppointment(row);

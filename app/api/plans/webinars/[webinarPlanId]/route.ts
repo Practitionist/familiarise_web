@@ -81,7 +81,7 @@ export async function PATCH(
 
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id: webinarPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -92,8 +92,8 @@ export async function PATCH(
     }
 
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this webinar plan" },

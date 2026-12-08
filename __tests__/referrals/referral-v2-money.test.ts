@@ -91,8 +91,8 @@ const qualifying = (refunds: { status: string }[] = []) => ({
   referredUserId: "buyer",
   qualifiedAt: new Date(NOW.getTime() - 10 * DAY),
   referralCodeId: "code-1",
-  referralCode: { userId: "referrer", user: { consultantProfile: null } },
-  referredUser: { consultantProfile: null },
+  referralCode: { userId: "referrer", user: { expertProfile: null } },
+  referredUser: { expertProfile: null },
   qualifyingPayment: {
     id: "pay-1",
     userId: "buyer",
@@ -100,7 +100,7 @@ const qualifying = (refunds: { status: string }[] = []) => ({
     appointment: { appointmentType: "CONSULTATION" },
     refunds,
     disputes: [],
-    earnings: [{ consultantProfile: { userId: "expert" } }],
+    earnings: [{ expertProfile: { userId: "expert" } }],
   },
   qualifyingOccurrence: {
     id: "occ-1",

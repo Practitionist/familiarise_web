@@ -34,7 +34,7 @@ export function CoHostList({ collaborators, className }: CoHostListProps) {
       </CardHeader>
       <CardContent className="space-y-3">
         {collaborators.map((collab) => {
-          const profile = collab.consultantProfile;
+          const profile = collab.expertProfile;
           const person = (
             <>
               <div className="relative h-10 w-10 rounded-full overflow-hidden ring-2 ring-border flex-shrink-0">

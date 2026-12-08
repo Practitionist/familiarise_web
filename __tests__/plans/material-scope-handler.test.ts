@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => {
   const ownedPlan = {
     findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
       id: where.id,
-      consultantProfile: { id: "expert-profile", userId: "expert" },
+      expertProfile: { id: "expert-profile", userId: "expert" },
       organizationId: null,
     })),
   };
@@ -106,7 +106,7 @@ jest.mock("../../lib/prisma", () => {
           webinarPlan: null,
           classPlan: {
             id: "plan-1",
-            consultantProfile: { id: "expert-profile", userId: "expert" },
+            expertProfile: { id: "expert-profile", userId: "expert" },
             organizationId: null,
           },
         })),
