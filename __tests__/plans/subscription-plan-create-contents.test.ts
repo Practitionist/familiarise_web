@@ -37,28 +37,42 @@ jest.mock("@/lib/api/plans/plan-edit-guard", () => ({
   assertSubscriptionPlanFloor: jest.fn(),
   planEditRefusal: jest.fn(() => null),
 }));
-jest.mock("@/schemas/plans", () => ({
-  SubscriptionPlanBodySchema: {
-    safeParse: (data: unknown) => ({
-      success: true,
-      data: {
-        title: "Mentorship",
-        description: "d",
-        pricePaise: 100_000,
-        priceCurrency: "INR",
-        sessionsPerWeek: 1,
-        durationInMonths: 1,
-        topics: [],
-        faqs: [],
-        ...(data as object),
-      },
-    }),
-  },
-}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("@/utils/contentValidation", () =>
+  jest.requireActual("../fixtures/content-validation-stub"),
+);
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/plans/subscriptions/route";
+
+/** A plan body the real schema accepts, with a roadmap of two sessions. */
+const PLAN = {
+  consultantProfileId: "cp-1",
+  title: "Career mentorship",
+  description: "Twelve weeks of weekly calls on your next career move.",
+  durationInMonths: 3,
+  pricePaise: 500_000,
+  priceCurrency: "INR",
+  sessionsPerWeek: 1,
+  language: "English",
+  level: "BEGINNER",
+  learningOutcomes: ["A plan for the next role"],
+  topics: ["Career"],
+  mentorshipContents: [
+    {
+      title: "Week one",
+      description: "Set the goal for the term",
+      order: 1,
+      hoursAllotted: 1,
+    },
+    {
+      title: "Week two",
+      description: "Map the market and the gaps",
+      order: 2,
+      hoursAllotted: 2,
+    },
+  ],
+};
 
 const post = (body: unknown) =>
   POST(
@@ -75,14 +89,8 @@ beforeEach(() => {
 });
 
 describe("POST /api/plans/subscriptions", () => {
-  it("creates the plan with the roadmap of the body, one hour to an item that names none", async () => {
-    const res = await post({
-      consultantProfileId: "cp-1",
-      mentorshipContents: [
-        { title: "Week 1", description: "Start", order: 1 },
-        { title: "Week 2", description: "Go", order: 2, hoursAllotted: 2 },
-      ],
-    });
+  it("creates the plan with the roadmap of the body", async () => {
+    const res = await post(PLAN);
 
     expect(res.status).toBe(201);
     const data = mockCreate.mock.calls[0][0].data;
@@ -95,15 +103,31 @@ describe("POST /api/plans/subscriptions", () => {
         ],
       ),
     ).toEqual([
-      ["Week 1", 1],
-      ["Week 2", 2],
+      ["Week one", 1],
+      ["Week two", 2],
     ]);
   });
 
   it("creates the plan with no roadmap when the body carries none", async () => {
-    const res = await post({ consultantProfileId: "cp-1" });
+    const res = await post({ ...PLAN, mentorshipContents: [] });
 
     expect(res.status).toBe(201);
     expect(mockCreate.mock.calls[0][0].data.mentorshipContents).toBeUndefined();
+  });
+
+  it("refuses a roadmap item that names no hours before anything is created", async () => {
+    const res = await post({
+      ...PLAN,
+      mentorshipContents: [
+        {
+          title: "Week one",
+          description: "Set the goal for the term",
+          order: 1,
+        },
+      ],
+    });
+
+    expect(res.status).toBe(400);
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 });
