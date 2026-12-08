@@ -489,7 +489,7 @@ async function collectAllOrgDmChannelIds(
         chat,
         orgId,
         { frozen: false },
-        { deadlineMs: failures.deadlineMs },
+        { deadlineMs: failures.deadlineMs, signal: failures.signal },
       );
     if (truncated) {
       result.errors.push(
@@ -663,6 +663,7 @@ async function purgeExpiredOrgRecordings(
     result.errors.length === orgErrorsBefore &&
     prisma.orgAuditLog?.create
   ) {
+    failures.signal.throwIfAborted();
     await prisma.orgAuditLog.create({
       data: {
         organizationId: org.id,
@@ -690,6 +691,8 @@ async function windDownSingleOrg(
 
   if (!alreadyWoundDown) {
     await endOrgActiveVideoCalls(org.id, now, result, failures);
+    // A lost lease may have left calls open; stop before enumeration so no marker hides them from the next run.
+    failures.signal.throwIfAborted();
 
     const surfaces = await loadOrgStreamSurfaces(org.id, {
       onlyUnfrozen: true,
@@ -718,6 +721,7 @@ async function windDownSingleOrg(
     await freezeOrgDmChannels(chat, org.id, dmChannelIds, result, failures);
 
     if (result.errors.length === errorsBefore && prisma.orgAuditLog?.create) {
+      failures.signal.throwIfAborted();
       await prisma.orgAuditLog.create({
         data: {
           organizationId: org.id,
