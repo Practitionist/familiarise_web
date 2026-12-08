@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
@@ -25,9 +25,9 @@ export interface OrgMembershipChangedEmailProps {
   supportEmail: string;
 }
 
-/** Human label for a MemberRole value; unknown strings pass through. */
+/** Human label for a OrgRole value; unknown strings pass through. */
 export function memberRoleLabel(role: string): string {
-  return MEMBER_ROLE_LABEL[role as MemberRole] ?? role;
+  return MEMBER_ROLE_LABEL[role as OrgRole] ?? role;
 }
 
 export function orgMembershipChangedSubject(args: {

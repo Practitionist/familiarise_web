@@ -14,7 +14,7 @@
 
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgStatus,
   OverageChargeStatus,
 } from "@prisma/client";
@@ -85,7 +85,7 @@ export interface OrgAnalyticsPayload {
   members: {
     total: number;
     active: number;
-    byRole: Array<{ role: MemberRole; count: number }>;
+    byRole: Array<{ role: OrgRole; count: number }>;
   };
   programs: {
     total: number;
@@ -542,7 +542,7 @@ export async function getOrgAnalytics(
  */
 export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
-  role: MemberRole,
+  role: OrgRole,
 ): OrgAnalyticsPayload {
   if (!hasOrgPermission(role, "billing.read")) {
     return {

@@ -6,7 +6,7 @@
  * existing ticket and thread routes and their guards.
  */
 
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { supportError } from "@/lib/api/support-http";
@@ -33,7 +33,7 @@ export async function GET(
     });
   }
   try {
-    const role = auth.session.user.role as UserRole;
+    const role = auth.session.user.role as PlatformRole;
     const data = await readCaseWorkspace(ref, {
       showContact: hasBackofficePermission(role, "users.read"),
       showPayment: hasBackofficePermission(role, "payments.read"),

@@ -53,7 +53,7 @@ import {
   PaymentStatus,
   Prisma,
   RefundStatus,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   attemptTrigger,
@@ -714,7 +714,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     // plus one queue per distinct staff profile — the same shape as
     // support-ticket opsRecipients.
     const ops = await prisma.user.findMany({
-      where: { role: { in: [UserRole.ADMIN, UserRole.STAFF] } },
+      where: { role: { in: [PlatformRole.ADMIN, PlatformRole.STAFF] } },
       select: { id: true, role: true },
     });
     const byQueue = new Map<string, string[]>();
@@ -723,7 +723,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       // refunds tab lives in the Money hub (the old refunds page 308s
       // there). Both roles hold refunds.read, so no one is skipped.
       const queue =
-        o.role === UserRole.ADMIN
+        o.role === PlatformRole.ADMIN
           ? "/dashboard/admin/money/refunds"
           : "/dashboard/staff/money/refunds";
       const bucket = byQueue.get(queue);

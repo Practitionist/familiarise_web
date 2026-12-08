@@ -1,5 +1,5 @@
 import prisma from "lib/prisma";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { notifyFeedbackReceived } from "@/lib/novu";
 import { stageNowAttemptAfter } from "@/lib/novu/stage-then-attempt";
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
       const results = await Promise.all(
         adminUsers.map((u) => {
           const queue =
-            u.role === UserRole.ADMIN
+            u.role === PlatformRole.ADMIN
               ? "/dashboard/admin/feedback"
               : "/dashboard/staff/feedback";
           return notifyFeedbackReceived(

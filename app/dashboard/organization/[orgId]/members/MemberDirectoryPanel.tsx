@@ -8,7 +8,7 @@
  */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { Users } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -33,7 +33,7 @@ const ROLE_OPTIONS = [
 
 interface DirectoryEntry {
   id: string;
-  role: MemberRole;
+  role: OrgRole;
   name: string | null;
   image: string | null;
 }
@@ -46,7 +46,7 @@ interface DirectoryPage {
 async function fetchDirectory(
   orgId: string,
   q: string,
-  role: MemberRole | undefined,
+  role: OrgRole | undefined,
   page: number,
 ): Promise<DirectoryPage> {
   const params = new URLSearchParams({

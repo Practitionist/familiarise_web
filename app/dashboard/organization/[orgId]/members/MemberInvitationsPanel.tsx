@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Copy } from "lucide-react";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
 import {
@@ -118,7 +118,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
       header: "Role",
       cell: (inv) => (
         <Badge variant="secondary">
-          {MEMBER_ROLE_LABEL[inv.role as MemberRole] ?? inv.role}
+          {MEMBER_ROLE_LABEL[inv.role as OrgRole] ?? inv.role}
         </Badge>
       ),
     },

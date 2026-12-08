@@ -1,9 +1,9 @@
-import type { MemberRole, Prisma } from "@prisma/client";
+import type { OrgRole, Prisma } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
 /** A draft invoice is visible only to a role that manages billing. */
-export function canSeeDraftInvoices(role: MemberRole): boolean {
+export function canSeeDraftInvoices(role: OrgRole): boolean {
   return hasOrgPermission(role, "billing.manage");
 }
 
@@ -13,7 +13,7 @@ export function canSeeDraftInvoices(role: MemberRole): boolean {
  * filter through it.
  */
 export function visibleInvoiceWhere(
-  role: MemberRole,
+  role: OrgRole,
 ): Prisma.OrganizationInvoiceWhereInput {
   return canSeeDraftInvoices(role) ? {} : { status: { not: "DRAFT" } };
 }

@@ -29,7 +29,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
   hasOrgPermission,
@@ -117,7 +117,7 @@ async function assertMayApprove(
   input: {
     orgId: string;
     payoutId: string;
-    actor: { id: string; role: MemberRole };
+    actor: { id: string; role: OrgRole };
     orgSlug: string;
     confirmSelfApproval: string | undefined;
   },

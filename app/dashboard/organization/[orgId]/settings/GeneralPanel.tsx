@@ -19,7 +19,7 @@ import {
 import type {
   FundingSource,
   GstRegStatus,
-  MemberRole,
+  OrgRole,
   MsmeStatus,
   OrgStatus,
 } from "@prisma/client";
@@ -1420,7 +1420,7 @@ export function DangerZoneCard({
                   {eligibleMembers.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.user.name ?? m.user.email ?? m.id} (
-                      {MEMBER_ROLE_LABEL[m.role as MemberRole] ?? m.role})
+                      {MEMBER_ROLE_LABEL[m.role as OrgRole] ?? m.role})
                     </option>
                   ))}
                 </select>

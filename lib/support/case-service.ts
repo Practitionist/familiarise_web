@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   Prisma,
   SupportCaseStatus,
-  type UserRole,
+  type PlatformRole,
   type SupportCase,
 } from "@prisma/client";
 import { SupportIssueTypeEnum } from "@/schemas/enums";
@@ -1988,7 +1988,7 @@ export async function readSupportCaseForViewer(
   viewer: {
     userId: string;
     isStaff: boolean;
-    role?: UserRole | null;
+    role?: PlatformRole | null;
     canReadPayments?: boolean;
     canReadContact?: boolean;
   },

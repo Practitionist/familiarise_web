@@ -5,7 +5,7 @@ import {
   Prisma,
   DisputeStatus,
   PaymentGateway,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -247,7 +247,7 @@ export async function GET(req: NextRequest) {
     }
 
     const skip = (page - 1) * limit;
-    const role = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
     const withEmail =
       role.success && hasBackofficePermission(role.data, "disputes.manage");
 

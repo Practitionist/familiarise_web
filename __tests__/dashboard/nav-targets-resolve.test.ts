@@ -15,7 +15,7 @@ jest.mock("@/lib/auth-client", () => ({ useSession: jest.fn() }));
 
 import { existsSync } from "fs";
 import { join } from "path";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { findMoneyTab } from "@/lib/backoffice/money-tabs";
@@ -189,7 +189,7 @@ describe("personal + workspace nav targets resolve", () => {
 });
 
 describe("org nav targets resolve for every role × capability", () => {
-  const ROLES: MemberRole[] = [
+  const ROLES: OrgRole[] = [
     "OWNER",
     "MAINTAINER",
     "BILLING_ADMIN",
@@ -280,7 +280,7 @@ describe("org nav role walk (#1527 matrix)", () => {
     "library",
     "support",
   ];
-  const EXPECTED: Record<MemberRole, string[]> = {
+  const EXPECTED: Record<OrgRole, string[]> = {
     OWNER: [
       ...BASE,
       "programs",
@@ -331,7 +331,7 @@ describe("org nav role walk (#1527 matrix)", () => {
     LEARNER: [...BASE, "my-program"],
   };
 
-  it.each(Object.keys(EXPECTED) as MemberRole[])("%s", (role) => {
+  it.each(Object.keys(EXPECTED) as OrgRole[])("%s", (role) => {
     const nav = buildOrganizationNav({
       orgId: "org-1",
       role,
@@ -461,7 +461,7 @@ describe("where Settings lives", () => {
   );
 
   it("the avatar menu's org entry follows the settings sections", () => {
-    const roles: MemberRole[] = [
+    const roles: OrgRole[] = [
       "OWNER",
       "MAINTAINER",
       "BILLING_ADMIN",
