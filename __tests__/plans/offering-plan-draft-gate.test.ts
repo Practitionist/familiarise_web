@@ -37,9 +37,9 @@ describe("#1527 Q4 — offering plan drafts", () => {
       visibility: "PUBLIC" as const,
       organizationId: "org1",
       archivedAt: null,
-      consultantProfileId: "cp1",
+      expertProfileId: "cp1",
       status: "DRAFT" as const,
-      consultantProfile: {
+      expertProfile: {
         verificationStatus: "VERIFIED" as const,
         deletedAt: null,
       },

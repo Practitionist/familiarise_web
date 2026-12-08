@@ -351,7 +351,7 @@ async function requestReschedule(
                 include: {
                   consultationPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -361,7 +361,7 @@ async function requestReschedule(
                 include: {
                   mentorshipPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -381,7 +381,7 @@ async function requestReschedule(
                 select: {
                   id: true,
                   status: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   learnerProfileId: true,
                 },
               },
@@ -392,7 +392,7 @@ async function requestReschedule(
             throw new AppointmentNotFoundError("appointment", appointmentId);
           }
 
-          const consultantProfileId = session.user.consultantProfileId;
+          const consultantProfileId = session.user.expertProfileId;
           const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
@@ -400,7 +400,7 @@ async function requestReschedule(
 
           if (appointment.consultation) {
             const consultationConsultantId =
-              appointment.consultation.consultationPlan?.consultantProfileId;
+              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === consultationConsultantId) ||
@@ -412,7 +412,7 @@ async function requestReschedule(
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.mentorship) {
             const subscriptionConsultantId =
-              appointment.mentorship.mentorshipPlan?.consultantProfileId;
+              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === subscriptionConsultantId) ||
@@ -424,14 +424,14 @@ async function requestReschedule(
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.webinar) {
             const webinarConsultantId =
-              appointment.webinar.webinarPlan?.consultantProfileId;
+              appointment.webinar.webinarPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === webinarConsultantId) ||
               isHostOrgOperator;
           } else if (appointment.class) {
             const classConsultantId =
-              appointment.class.classPlan?.consultantProfileId;
+              appointment.class.classPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === classConsultantId) ||
@@ -441,7 +441,7 @@ async function requestReschedule(
             // answer the move or cancel the trial.
             const isConsultant =
               Boolean(consultantProfileId) &&
-              consultantProfileId === appointment.trial.consultantProfileId;
+              consultantProfileId === appointment.trial.expertProfileId;
             const isConsultee =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;
@@ -496,7 +496,7 @@ async function requestReschedule(
           const derivedType = appointment.consultation
             ? "CONSULTATION"
             : appointment.mentorship
-              ? "SUBSCRIPTION"
+              ? "MENTORSHIP"
               : appointment.webinar
                 ? "WEBINAR"
                 : appointment.class
@@ -556,7 +556,7 @@ async function requestReschedule(
             (releasableFrom as string[]).includes(s.completionStatus),
           );
           const isPerSessionReschedule =
-            derivedType === "SUBSCRIPTION" &&
+            derivedType === "MENTORSHIP" &&
             Boolean(slotIds && slotIds.length > 0);
           const slotsToReschedule = isPerSessionReschedule
             ? liveOccurrences.filter((s) => slotIds?.includes(s.id))
@@ -1196,7 +1196,7 @@ async function requestReschedule(
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1211,7 +1211,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1226,7 +1226,7 @@ async function requestReschedule(
               mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1256,8 +1256,8 @@ async function requestReschedule(
           null;
 
         const userIds: string[] = [];
-        if (plan?.consultantProfile?.userId) {
-          userIds.push(plan.consultantProfile.userId);
+        if (plan?.expertProfile?.userId) {
+          userIds.push(plan.expertProfile.userId);
         }
         if (requestedBy?.userId) {
           userIds.push(requestedBy.userId);
@@ -1270,10 +1270,10 @@ async function requestReschedule(
         );
 
         const appointmentType = consultation
-          ? "consultation"
+          ? "CONSULTATION"
           : trial
-            ? "trial"
-            : "subscription";
+            ? "TRIAL"
+            : "MENTORSHIP";
 
         // Earliest of the times asked for, while they are still on offer.
         const proposedAt =
@@ -1315,8 +1315,7 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName:
-                  plan?.consultantProfile?.user?.name ?? "Consultant",
+                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
                 consulteeName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,

@@ -53,7 +53,7 @@ describe("extractOverlapTitleAndParticipant", () => {
   it("extracts subscription title + requester name", () => {
     const result = extractOverlapTitleAndParticipant({
       id: "a2",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
       mentorship: {
         mentorshipPlan: { title: "Monthly Mentorship" },

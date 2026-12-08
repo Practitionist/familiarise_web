@@ -243,8 +243,8 @@ function primePhase1() {
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
-      consultantProfile: { userId: CONSULTANT_USER },
+      expertProfileId: "consultant-profile-1",
+      expertProfile: { userId: CONSULTANT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -266,7 +266,7 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
     mentorship: null,
@@ -431,7 +431,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
   };
 
   beforeEach(() => {

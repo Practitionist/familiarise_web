@@ -43,7 +43,7 @@ export async function getOrgDetailsForSeed(
     membership: {
       role: access.member.role,
       status: access.member.status,
-      consultantProfileId: access.member.consultantProfileId,
+      expertProfileId: access.member.expertProfileId,
     },
   });
 }

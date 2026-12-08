@@ -4,15 +4,6 @@
 
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-}));
 jest.mock("../../lib/stream/collaborator-access", () => ({
   driveCollaboratorRevocation: jest.fn(async () => null),
 }));
@@ -57,35 +48,27 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 import "../fixtures/erasure-side-legs-free";
+import "../fixtures/erasure-outbound-free";
 import {
   eraseStreamPrincipalFootprint,
   principalStreamPlanId,
   scrubUser,
 } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
+import { quietBookingModels } from "../fixtures/erasure-scrub-models";
 
 const tx = {
   ...supportScrubModels(),
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: null })),
+    findUnique: jest.fn(async () => ({ expertProfileId: null })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
-  learnerProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    count: jest.fn(async () => 0),
-  },
-  consultation: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    count: jest.fn(async () => 0),
-  },
-  mentorship: { count: jest.fn(async () => 0) },
-  appointment: { count: jest.fn(async () => 0) },
+  ...quietBookingModels(),
   collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
@@ -283,14 +266,14 @@ describe("erasure purges the public caches after commit", () => {
 
   it("purges each archived product after commit", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
 
     await scrubUser(dbWithCaches as never, "u-erased-1");
 
     expect(mockPurgeProduct).toHaveBeenCalledTimes(1);
     expect(mockPurgeProduct).toHaveBeenCalledWith({
-      consultantProfileId: "cp1",
+      expertProfileId: "cp1",
       slug: "pack",
     });
   });
@@ -306,7 +289,7 @@ describe("erasure purges the public caches after commit", () => {
       where: {
         OR: [
           { learnerProfile: { userId: "u-erased-1" } },
-          { consultantProfile: { userId: "u-erased-1" } },
+          { expertProfile: { userId: "u-erased-1" } },
         ],
       },
     });
@@ -327,7 +310,7 @@ describe("erasure purges the public caches after commit", () => {
 
   it("does not purge products when the transaction throws", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
     db.$transaction.mockRejectedValueOnce(new Error("tx failed"));
 

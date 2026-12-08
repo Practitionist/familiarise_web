@@ -46,8 +46,7 @@ export async function recordSynchronousEarnings(
     }
     await recordReferralCaptureInSavepoint(tx, {
       paymentId: payment.id,
-      consultantProfileId: () =>
-        Promise.resolve(resolvedEarnings?.consultantProfileId),
+      expertProfileId: () => Promise.resolve(resolvedEarnings?.expertProfileId),
     });
   }
 }

@@ -38,9 +38,9 @@ it("opens a published or archived, never taken-down, listing to its expert or ca
     status: { in: ["PUBLISHED", "ARCHIVED"] },
     takenDownAt: null,
     OR: [
-      { consultantProfile: { userId: "u_1" } },
+      { expertProfile: { userId: "u_1" } },
       {
-        consultantProfileId: null,
+        expertProfileId: null,
         organization: {
           memberships: {
             some: {

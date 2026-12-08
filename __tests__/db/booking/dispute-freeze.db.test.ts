@@ -117,7 +117,7 @@ async function seedRunningPlan() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
         ...(held ? { completedAt: startsAt } : {}),
       },
@@ -136,7 +136,7 @@ async function seedRunningPlan() {
 /** The booking's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
 async function postBookingJournal(
   appointmentId: string,
-  type: "SUBSCRIPTION" | "CLASS" = "SUBSCRIPTION",
+  type: "MENTORSHIP" | "CLASS" = "MENTORSHIP",
 ) {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
@@ -465,7 +465,7 @@ async function seedDisputableSeat() {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(SEAT_PRICE),
       totalSessions: 8,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -483,7 +483,7 @@ async function seedDisputableSeat() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: i < 2 ? "COMPLETED" : "SCHEDULED",
       },
     });

@@ -194,7 +194,7 @@ function request(
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       consultationPlanId: "plan_1",
       startsAt,
       endsAt: "2030-01-01T11:00:00.000Z",
@@ -448,7 +448,7 @@ describe("request-for-approval consultant projection", () => {
     expect(res.status).toBe(201);
     const args = mockedPrisma.consultation.create.mock.calls[0][0];
     expectNoBareProfile(args);
-    expect(valuesAtKey(args, "consultantProfile")).toEqual([
+    expect(valuesAtKey(args, "expertProfile")).toEqual([
       PROFILE_WITH_USER_SELECT,
     ]);
   });
@@ -559,7 +559,7 @@ describe("request-for-approval Idempotency-Key", () => {
           "Idempotency-Key": "rq_attempt_1",
         },
         body: JSON.stringify({
-          consultantProfileId: "cp_1",
+          expertProfileId: "cp_1",
           consultationPlanId: "plan_1",
           startsAt: SLOT,
           endsAt: "2030-01-01T11:00:00.000Z",

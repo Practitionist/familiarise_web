@@ -16,80 +16,12 @@
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-// #908 — read/validate now run on the BASE client outside the write txn, so the
-// base mock carries appointment.findMany too. beforeEach points these read fns
-// at the same mockTx instances so existing per-test wiring still drives them.
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    // #1065 — a reschedule reads the initiator's stated placement preference
-    // before searching. Unstubbed it resolves undefined, which is the "no
-    // preference" case every test here means.
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-// Mock appointmentlock to avoid @upstash/redis ESM import issues in Jest
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  // allocate() takes a webinar's or class's checkout key, then the appointment lock.
-  withEventCheckoutLock: (
-    _key: unknown,
-    fn: (renew: () => unknown) => unknown,
-  ) => fn(async () => undefined),
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  // #898 follow-up — consultee-scoped lock used in the allocate paths.
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
-// Mock ScheduleValidationService to isolate unit under test.
-// RV-2 — keep the real isOccupiedByLiveAppointment export; the allocator imports
-// it from this module and findAvailableSlots calls it to drop expired holds.
-const mockValidateFn = jest.fn();
-// #908 — the short write txn re-checks conflicts via revalidateConflicts.
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
@@ -220,9 +152,9 @@ function makeConsultationEvent(overrides: Record<string, unknown> = {}) {
   return {
     id: "consult-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     appointment: null,
@@ -239,12 +171,12 @@ function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
     sessionsTotal: null,
     sessionsRefunded: 0,
     mentorshipPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 4,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     requestedBy: { user: { id: "consultee-1" } },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -261,12 +193,12 @@ function subscriptionPlanOf(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    consultantProfileId: "consultant-profile-1",
+    expertProfileId: "consultant-profile-1",
     durationInMonths: 1,
     sessionsPerWeek,
     sessionDurationInHours: 1,
     totalSessions: sessionsPerWeek * 4,
-    consultantProfile: makeConsultantProfile(),
+    expertProfile: makeConsultantProfile(),
     ...overrides,
   };
 }
@@ -275,9 +207,9 @@ function makeWebinarEvent(overrides: Record<string, unknown> = {}) {
   return {
     id: "webinar-1",
     webinarPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
     },
     ...overrides,
   };
@@ -287,11 +219,11 @@ function makeClassEvent(overrides: Record<string, unknown> = {}) {
   return {
     id: "class-1",
     classPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
-      consultantProfile: makeConsultantProfile(),
+      expertProfile: makeConsultantProfile(),
       classContents: [],
     },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
@@ -681,7 +613,7 @@ describe("Manual allocation", () => {
     });
 
     const createCall = mockTx.appointment.create.mock.calls[0][0];
-    expect(createCall.data.appointmentType).toBe(AppointmentsType.SUBSCRIPTION);
+    expect(createCall.data.appointmentType).toBe(AppointmentsType.MENTORSHIP);
     expect(createCall.data.mentorshipId).toBe("sub-1");
   });
 
@@ -1232,9 +1164,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [],
           }),
         },
@@ -1290,9 +1222,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
               makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 9, 10),
@@ -1344,9 +1276,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               // 09:00–11:00: candidate blocks start at 09:00, 09:30 and 10:00.
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1391,9 +1323,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1432,9 +1364,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1488,9 +1420,9 @@ describe("Auto allocation", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -1543,12 +1475,12 @@ describe("Auto allocation", () => {
     mockTx.class.findUnique.mockResolvedValue(
       makeClassEvent({
         classPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInMonths: 1,
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 8, // authoritative plan count → 8 × 2 slots = 16
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             // Only TWO available days per week for a THREE-per-week class.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1604,12 +1536,12 @@ describe("Auto allocation", () => {
     mockTx.class.findUnique.mockResolvedValue(
       makeClassEvent({
         classPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInMonths: 1,
           sessionsPerWeek: 3,
           sessionDurationInHours: 1,
           totalSessions: 3,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             // Mornings Mon–Fri, two sessions' room each day.
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 11),
@@ -1654,7 +1586,7 @@ describe("Auto allocation", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         mentorshipPlan: subscriptionPlanOf(3, {
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
             ],
@@ -1834,9 +1766,9 @@ describe("fetchEventData - config extraction", () => {
     mockTx.consultation.findUnique.mockResolvedValue({
       id: "consult-1",
       consultationPlan: {
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         durationInHours: 1,
-        consultantProfile: null, // missing!
+        expertProfile: null, // missing!
       },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: null,
@@ -1875,9 +1807,9 @@ describe("fetchEventData - config extraction", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1.5, // 3 slots needed
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -1927,7 +1859,7 @@ describe("fetchEventData - config extraction", () => {
       {
         consulteeUserId: "consultee-1",
         excludeOccurrenceIds: [],
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
         // Nothing held yet: every pick is a new time.
         heldSlotStarts: [],
@@ -1959,7 +1891,7 @@ describe("fetchEventData - config extraction", () => {
       {
         consulteeUserId: undefined,
         excludeOccurrenceIds: [],
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
         // Nothing held yet: every pick is a new time.
         heldSlotStarts: [],
@@ -1971,11 +1903,11 @@ describe("fetchEventData - config extraction", () => {
     mockTx.class.findUnique.mockResolvedValue(
       makeClassEvent({
         classPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInMonths: 2,
           sessionsPerWeek: 2,
           sessionDurationInHours: 1.5,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
           // Curriculum items deliberately disagree with the plan (average
           // 1.0h): they describe content coverage, not session length. The
           // allocator must follow the plan — crud-with-plan writes slots at
@@ -2020,7 +1952,7 @@ describe("fetchEventData - config extraction", () => {
       {
         consulteeUserId: undefined,
         excludeOccurrenceIds: [],
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
         // Nothing held yet: every pick is a new time.
         heldSlotStarts: [],
@@ -3058,12 +2990,12 @@ describe("partial reschedule slot count", () => {
   const partialReschedSub = () =>
     makeSubscriptionEvent({
       mentorshipPlan: {
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 2,
         sessionDurationInHours: 0.5,
         totalSessions: 10,
-        consultantProfile: makeConsultantProfile(),
+        expertProfile: makeConsultantProfile(),
       },
     });
   // Genuine reschedule releases: tentative + RESCHEDULED + live. Bare
@@ -3188,9 +3120,9 @@ describe("Edge cases", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 0.5,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -3212,9 +3144,9 @@ describe("Edge cases", () => {
     mockTx.webinar.findUnique.mockResolvedValue(
       makeWebinarEvent({
         webinarPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 2,
-          consultantProfile: makeConsultantProfile(),
+          expertProfile: makeConsultantProfile(),
         },
       }),
     );
@@ -3273,9 +3205,9 @@ describe("Edge cases", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: customConsultant,
+          expertProfile: customConsultant,
         },
       }),
     );
@@ -3434,7 +3366,7 @@ describe("Manual allocation - distributed lock", () => {
     const { lockConsulteeBooking, unlockAutoAllocate } = lockMocks();
 
     (prisma.consultation.findUnique as jest.Mock).mockResolvedValue({
-      consultationPlan: { consultantProfileId: "consultant-profile-1" },
+      consultationPlan: { expertProfileId: "consultant-profile-1" },
       requestedBy: { user: { id: "consultee-9" } },
     });
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
@@ -3469,9 +3401,9 @@ describe("Auto allocation - timezone day shift", () => {
     mockTx.consultation.findUnique.mockResolvedValue(
       makeConsultationEvent({
         consultationPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInHours: 1,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             user: { id: "consultant-1", timezone: "Asia/Kolkata" },
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 3, 11, 330),
@@ -3507,7 +3439,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         mentorshipPlan: subscriptionPlanOf(1, {
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
             ],
@@ -3557,12 +3489,12 @@ describe("allocation resilience — error codes", () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
         mentorshipPlan: {
-          consultantProfileId: "consultant-profile-1",
+          expertProfileId: "consultant-profile-1",
           durationInMonths: 1,
           sessionsPerWeek: 3, // needs 3/week but only 1 hour/week available
           sessionDurationInHours: 1,
           totalSessions: 6,
-          consultantProfile: makeConsultantProfile({
+          expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10), // only 1h/wk
             ],
@@ -3595,12 +3527,12 @@ describe("#1206 partial allocation", () => {
   const shortOnAvailability = () =>
     makeSubscriptionEvent({
       mentorshipPlan: {
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 3,
         sessionDurationInHours: 1,
         totalSessions: 6,
-        consultantProfile: makeConsultantProfile({
+        expertProfile: makeConsultantProfile({
           availabilityWindowsWeekly: [
             makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
           ],
@@ -3683,12 +3615,12 @@ describe("class session count, picked by hand", () => {
   const classOfTwo = (period: boolean) =>
     makeClassEvent({
       classPlan: {
-        consultantProfileId: "consultant-profile-1",
+        expertProfileId: "consultant-profile-1",
         durationInMonths: 1,
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 2,
-        consultantProfile: makeConsultantProfile(),
+        expertProfile: makeConsultantProfile(),
         classContents: [],
       },
       schedulingPeriodStartsAt: period
@@ -3897,7 +3829,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
         status: "PENDING",
         consultationPlan: {
           title: "Plan",
-          consultantProfile: { user: { id: "consultant-1", name: "Ethan" } },
+          expertProfile: { user: { id: "consultant-1", name: "Ethan" } },
         },
         requestedBy: { user: { id: "consultee-1", name: "Rachel" } },
         appointment: {

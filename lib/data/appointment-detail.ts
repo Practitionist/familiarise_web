@@ -144,13 +144,13 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
-    consultantProfile: consultantProfileSelect,
+    expertProfile: consultantProfileSelect,
   },
 } as const;
 
 const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",
@@ -199,7 +199,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       consultation: {
         include: {
           consultationPlan: {
-            include: { consultantProfile: hostProfileSelect },
+            include: { expertProfile: hostProfileSelect },
           },
           requestedBy: consultationPayerSelect,
         },
@@ -207,7 +207,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       mentorship: {
         include: {
           mentorshipPlan: {
-            include: { consultantProfile: hostProfileSelect },
+            include: { expertProfile: hostProfileSelect },
           },
           requestedBy: consulteeProfileSelect,
         },
@@ -216,7 +216,7 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: hostProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -226,7 +226,7 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: hostProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -236,9 +236,9 @@ async function loadAppointmentDetail(appointmentId: string) {
         include: {
           learnerProfile: consulteeProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
-          consultantProfile: consultantProfileSelect,
+          expertProfile: consultantProfileSelect,
           mentorshipPlan: {
-            include: { consultantProfile: hostProfileSelect },
+            include: { expertProfile: hostProfileSelect },
           },
         },
       },
@@ -328,11 +328,11 @@ async function loadAppointmentDetail(appointmentId: string) {
       appointment.trial?.learnerProfile.userId ??
       null,
     hosts: [
-      appointment.consultation?.consultationPlan.consultantProfile.userId,
-      appointment.mentorship?.mentorshipPlan.consultantProfile.userId,
-      appointment.trial?.mentorshipPlan.consultantProfile.userId,
-      appointment.webinar?.webinarPlan.consultantProfile?.userId,
-      appointment.class?.classPlan.consultantProfile?.userId,
+      appointment.consultation?.consultationPlan.expertProfile.userId,
+      appointment.mentorship?.mentorshipPlan.expertProfile.userId,
+      appointment.trial?.mentorshipPlan.expertProfile.userId,
+      appointment.webinar?.webinarPlan.expertProfile?.userId,
+      appointment.class?.classPlan.expertProfile?.userId,
     ],
   };
   const { consultation } = appointment;
@@ -353,11 +353,11 @@ async function loadAppointmentDetail(appointmentId: string) {
   const cls = appointment.class;
   // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
   const host =
-    trial?.mentorshipPlan.consultantProfile ??
-    consultation?.consultationPlan.consultantProfile ??
-    subscription?.mentorshipPlan.consultantProfile ??
-    webinar?.webinarPlan.consultantProfile ??
-    cls?.classPlan.consultantProfile ??
+    trial?.mentorshipPlan.expertProfile ??
+    consultation?.consultationPlan.expertProfile ??
+    subscription?.mentorshipPlan.expertProfile ??
+    webinar?.webinarPlan.expertProfile ??
+    cls?.classPlan.expertProfile ??
     null;
   const { _count: parked, ...row } = appointment;
   // A second read only when a session is parked, so each one can say so.
@@ -380,8 +380,8 @@ async function loadAppointmentDetail(appointmentId: string) {
         ...consultation,
         consultationPlan: {
           ...consultation.consultationPlan,
-          consultantProfile: withoutProfileFacts(
-            consultation.consultationPlan.consultantProfile,
+          expertProfile: withoutProfileFacts(
+            consultation.consultationPlan.expertProfile,
           ),
         },
         requestedBy: {
@@ -393,8 +393,8 @@ async function loadAppointmentDetail(appointmentId: string) {
         ...subscription,
         mentorshipPlan: {
           ...subscription.mentorshipPlan,
-          consultantProfile: withoutProfileFacts(
-            subscription.mentorshipPlan.consultantProfile,
+          expertProfile: withoutProfileFacts(
+            subscription.mentorshipPlan.expertProfile,
           ),
         },
       },
@@ -402,8 +402,8 @@ async function loadAppointmentDetail(appointmentId: string) {
         ...trial,
         mentorshipPlan: {
           ...trial.mentorshipPlan,
-          consultantProfile: withoutProfileFacts(
-            trial.mentorshipPlan.consultantProfile,
+          expertProfile: withoutProfileFacts(
+            trial.mentorshipPlan.expertProfile,
           ),
         },
       },
@@ -411,18 +411,18 @@ async function loadAppointmentDetail(appointmentId: string) {
         ...webinar,
         webinarPlan: {
           ...webinar.webinarPlan,
-          consultantProfile:
-            webinar.webinarPlan.consultantProfile &&
-            withoutProfileFacts(webinar.webinarPlan.consultantProfile),
+          expertProfile:
+            webinar.webinarPlan.expertProfile &&
+            withoutProfileFacts(webinar.webinarPlan.expertProfile),
         },
       },
       class: cls && {
         ...cls,
         classPlan: {
           ...cls.classPlan,
-          consultantProfile:
-            cls.classPlan.consultantProfile &&
-            withoutProfileFacts(cls.classPlan.consultantProfile),
+          expertProfile:
+            cls.classPlan.expertProfile &&
+            withoutProfileFacts(cls.classPlan.expertProfile),
         },
       },
       statusHistory: appointment.statusHistory.map(
@@ -498,9 +498,7 @@ function isPresenter(userId: string, detail: TAppointmentDetail): boolean {
   return [
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []),
     ...(appointment.class?.classPlan?.collaborators ?? []),
-  ].some(
-    (c) => c.tier === "PRESENTER" && c.consultantProfile?.userId === userId,
-  );
+  ].some((c) => c.tier === "PRESENTER" && c.expertProfile?.userId === userId);
 }
 
 /**
@@ -632,16 +630,16 @@ function participantUserIds(detail: TAppointmentDetail) {
     ...appointment.participants.map((seat) => seat.userId),
   ];
   const consultantUserIds = [
-    appointment.consultation?.consultationPlan?.consultantProfile?.userId,
-    appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId,
-    appointment.webinar?.webinarPlan?.consultantProfile?.userId,
-    appointment.class?.classPlan?.consultantProfile?.userId,
-    appointment.trial?.mentorshipPlan?.consultantProfile?.userId,
+    appointment.consultation?.consultationPlan?.expertProfile?.userId,
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
+    appointment.webinar?.webinarPlan?.expertProfile?.userId,
+    appointment.class?.classPlan?.expertProfile?.userId,
+    appointment.trial?.mentorshipPlan?.expertProfile?.userId,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
     ...(appointment.class?.classPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
   ];
   return { consulteeUserIds, consultantUserIds };

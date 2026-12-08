@@ -75,7 +75,7 @@ describe("image uploaders (display image, cover image)", () => {
   it.each([
     [{ target: "DISPLAY_IMAGE" } as const, "display/u1/k.png"],
     [
-      { target: "CONSULTANT_COVER", consultantProfileId: "cp1" } as const,
+      { target: "CONSULTANT_COVER", expertProfileId: "cp1" } as const,
       "covers/cp1/k.png",
     ],
   ])("%j sends bodies both image routes accept", async (subject, path) => {

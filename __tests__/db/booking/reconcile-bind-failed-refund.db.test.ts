@@ -56,7 +56,7 @@ async function seedDeliveredBooking(amount = PRICE) {
   });
   const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(PRICE),
       platformFeePaise: BigInt(30_000),

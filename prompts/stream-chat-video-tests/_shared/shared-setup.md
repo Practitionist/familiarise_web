@@ -93,7 +93,7 @@
    - Users lacking active `ConsentArtifact` (`STREAM_DATA_PROCESSING`) are fail-closed on Stream sync (`consent_required` / PII stripped).
 7. **INV-SCHED-01 — Single-Active-Session Consultant Concurrency (`prisma/sql/check-constraints.sql`):**
    - Every confirmed (`isTentative = false`, non-tombstoned) `AppointmentOccurrence` across `CONSULTATION`, `SUBSCRIPTION`, `WEBINAR`, `CLASS`, and `TRIAL` requires `consultantProfileId IS NOT NULL` (`occurrence_confirmed_requires_consultant_chk`) and cannot overlap (`tstzrange("startsAt", "endsAt", '[)') WITH &&`) any other confirmed occurrence for the same `consultantProfileId` (`occurrence_no_confirmed_overlap`).
-   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `consultantProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
+   - Owner transfer (`PATCH /api/appointments/[appointmentId]`) cascades `expertProfileId` to non-terminal occurrences; class make-up (`POST /api/classes/[classId]/make-up`) maps PostgreSQL `23P01` to HTTP `409 Conflict`.
 
 ---
 

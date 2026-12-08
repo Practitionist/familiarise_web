@@ -27,7 +27,7 @@ async function seedPlanWithLearnerAbsence() {
       totalSessions: 4,
       sessionsPerWeek: 2,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const subscription = await prisma.mentorship.create({
@@ -44,7 +44,7 @@ async function seedPlanWithLearnerAbsence() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   let absentId = "";
   // One hour a day on four different days, so no two sessions of the host overlap.
@@ -58,7 +58,7 @@ async function seedPlanWithLearnerAbsence() {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "COMPLETED",
         completedAt: startsAt,
         outcome: absent ? "LEARNER_ABSENT" : "HELD",
@@ -87,7 +87,7 @@ async function seedPlanWithLearnerAbsence() {
   for (const cycleOrdinal of [0, 1]) {
     const tranche = await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
         grossAmount: BigInt(PRICE / 2),
         platformFeePaise: BigInt(10_000),

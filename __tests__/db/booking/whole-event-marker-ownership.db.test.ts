@@ -154,7 +154,7 @@ describe("a whole-event cancel against another door's refund marker", () => {
     const host = await seedHost();
     await prisma.user.update({
       where: { id: host.userId },
-      data: { consultantProfileId: host.consultantProfileId },
+      data: { expertProfileId: host.expertProfileId },
     });
     const admin = await seedHost();
     const cls = await seedClassUnderWay(host, SHAPE);

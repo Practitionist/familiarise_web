@@ -17,7 +17,7 @@
  *
  * Query params on GET:
  *   scope=current|all           (default current — live cards only)
- *   planType=CONSULTATION|CLASS|WEBINAR|SUBSCRIPTION
+ *   planType=CONSULTATION|CLASS|WEBINAR|MENTORSHIP
  *   planId=<plan id>
  *   contractId=<contract id>    org-scoped by default; narrow via contractId
  */
@@ -39,7 +39,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const QuerySchema = z.object({

@@ -41,7 +41,7 @@ export async function GET(
         webinarPlan: {
           include: {
             topics: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         appointment: {
@@ -114,8 +114,7 @@ export async function PUT(
           ? {}
           : {
               webinarPlan: {
-                consultantProfileId:
-                  session.user.consultantProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? "__none__",
               },
             }),
       },
@@ -124,7 +123,7 @@ export async function PUT(
         webinarPlan: {
           include: {
             topics: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         appointment: {
@@ -179,8 +178,7 @@ export async function DELETE(
         ? {}
         : {
             webinarPlan: {
-              consultantProfileId:
-                session.user.consultantProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? "__none__",
             },
           }),
     };
@@ -212,7 +210,7 @@ export async function DELETE(
             webinarPlan: {
               include: {
                 topics: true,
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             appointment: { include: { occurrences: true } },

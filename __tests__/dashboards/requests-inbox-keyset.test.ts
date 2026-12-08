@@ -54,7 +54,7 @@ const cohort = (prefix: string, status: string) =>
       durationInHours: 1,
       pricePaise: 100000,
       priceCurrency: "INR",
-      consultantProfile: person(CP),
+      expertProfile: person(CP),
     },
     requestedBy: person(`ce-${i}`),
     appointment: null,
@@ -143,7 +143,7 @@ const read = (
   chip?: "declined",
 ) =>
   readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     chip,
     sort,

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { reportSentryError } from "@/lib/observability/report";
@@ -57,6 +56,7 @@ import {
   isUnerasedUser,
   lockUnerasedUserTx,
 } from "@/lib/compliance/erasure/live-owner";
+import { newId } from "@/lib/ids/new-id";
 
 // Type definitions
 export interface PlanMaterialsConfig {
@@ -73,7 +73,7 @@ export interface PlanMaterialsConfig {
 interface OrgMaterialActor {
   organizationId: string;
   membershipId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   planType: PlanType;
   planId: string;
 }
@@ -88,7 +88,7 @@ type MaterialAccess =
 
 interface MaterialPlan {
   id: string;
-  consultantProfile: { id: string; userId: string } | null;
+  expertProfile: { id: string; userId: string } | null;
   organizationId: string | null;
 }
 
@@ -102,16 +102,16 @@ async function resolvePlanAccess(
   plan: MaterialPlan | null,
   planType: PlanType,
 ): Promise<MaterialAccess> {
-  if (!plan?.consultantProfile) {
+  if (!plan?.expertProfile) {
     return { allowed: false, error: "Plan not found" };
   }
   if (
-    plan.consultantProfile.userId === userId &&
+    plan.expertProfile.userId === userId &&
     (!plan.organizationId ||
       (await isActiveOrgExpert(
         prisma,
         plan.organizationId,
-        plan.consultantProfile.id,
+        plan.expertProfile.id,
       )))
   ) {
     return {
@@ -131,7 +131,7 @@ async function resolvePlanAccess(
         orgActor: {
           organizationId: plan.organizationId,
           membershipId: access.member.id,
-          consultantProfileId: plan.consultantProfile.id,
+          expertProfileId: plan.expertProfile.id,
           planType,
           planId: plan.id,
         },
@@ -146,7 +146,7 @@ async function resolvePlanAccess(
 
 const PLAN_SELECT = {
   id: true,
-  consultantProfile: { select: { id: true, userId: true } },
+  expertProfile: { select: { id: true, userId: true } },
   organizationId: true,
 } as const;
 
@@ -270,7 +270,7 @@ async function auditOrgMaterialChange(
   const expert = await tx.membership.findFirst({
     where: {
       organizationId: actor.organizationId,
-      consultantProfileId: actor.consultantProfileId,
+      expertProfileId: actor.expertProfileId,
     },
     select: { id: true },
   });
@@ -860,7 +860,7 @@ export function handleUploadMaterial(
               where: inScope,
               _max: { order: true },
             });
-            const id = randomUUID();
+            const id = newId();
             const row = await tx.planMaterial.create({
               data: {
                 id,

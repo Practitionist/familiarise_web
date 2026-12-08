@@ -247,11 +247,11 @@ async function addHostedPlanCollabChannels(
   const [hostedWebinarPlans, hostedClassPlans] = await Promise.all([
     prisma.webinarPlan.findMany({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         collaborators: {
           some: {
             status: "ACCEPTED",
-            consultantProfile: { deletedAt: null },
+            expertProfile: { deletedAt: null },
           },
         },
       },
@@ -259,11 +259,11 @@ async function addHostedPlanCollabChannels(
     }),
     prisma.classPlan.findMany({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         collaborators: {
           some: {
             status: "ACCEPTED",
-            consultantProfile: { deletedAt: null },
+            expertProfile: { deletedAt: null },
           },
         },
       },
@@ -309,9 +309,9 @@ async function collectAcceptedCollaboratorTargets(
 ): Promise<void> {
   const acceptedCollaborations = await prisma.collaborator.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: {
       tier: true,
@@ -523,7 +523,7 @@ export async function syncUserEventChannels(userId: string): Promise<{
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
-        consultantProfileId: true,
+        expertProfileId: true,
         learnerProfileId: true,
       },
     });
@@ -551,14 +551,11 @@ export async function syncUserEventChannels(userId: string): Promise<{
     const collabPresenterDmPairs: DmPair[] = [];
     const collaboratorPlans: PlanRef[] = [];
 
-    if (user.consultantProfileId) {
-      await addHostedPlanCollabChannels(
-        user.consultantProfileId,
-        collabChannelIds,
-      );
+    if (user.expertProfileId) {
+      await addHostedPlanCollabChannels(user.expertProfileId, collabChannelIds);
       await collectAcceptedCollaboratorTargets(
         userId,
-        user.consultantProfileId,
+        user.expertProfileId,
         collaboratorPlans,
         collabChannelIds,
         eventIds,
@@ -653,7 +650,7 @@ async function collectConsultantDmPairs(
   const [consultations, subscriptions] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        consultationPlan: { consultantProfileId },
+        consultationPlan: { expertProfileId: consultantProfileId },
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
       },
@@ -665,7 +662,7 @@ async function collectConsultantDmPairs(
     }),
     prisma.mentorship.findMany({
       where: {
-        mentorshipPlan: { consultantProfileId },
+        mentorshipPlan: { expertProfileId: consultantProfileId },
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
       },
@@ -704,7 +701,7 @@ async function collectConsulteeDmPairs(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { id: true } } },
             },
           },
@@ -721,7 +718,7 @@ async function collectConsulteeDmPairs(
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { id: true } } },
             },
           },
@@ -731,7 +728,7 @@ async function collectConsulteeDmPairs(
     }),
   ]);
   for (const c of consultations) {
-    const consultantUserId = c.consultationPlan?.consultantProfile?.user?.id;
+    const consultantUserId = c.consultationPlan?.expertProfile?.user?.id;
     if (!consultantUserId || consultantUserId === userId) continue;
     const organizationId = bookingOrgId(c);
     const channelId = getDmChannelId(consultantUserId, userId, organizationId);
@@ -742,7 +739,7 @@ async function collectConsulteeDmPairs(
     });
   }
   for (const s of subscriptions) {
-    const consultantUserId = s.mentorshipPlan?.consultantProfile?.user?.id;
+    const consultantUserId = s.mentorshipPlan?.expertProfile?.user?.id;
     if (!consultantUserId || consultantUserId === userId) continue;
     const organizationId = bookingOrgId(s);
     const channelId = getDmChannelId(consultantUserId, userId, organizationId);
@@ -757,14 +754,14 @@ async function collectConsulteeDmPairs(
 async function getDmPairsForUser(
   userId: string,
   user: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   },
 ): Promise<DmPair[]> {
   const pairMap = new Map<string, DmPair>();
 
-  if (user.consultantProfileId) {
-    await collectConsultantDmPairs(userId, user.consultantProfileId, pairMap);
+  if (user.expertProfileId) {
+    await collectConsultantDmPairs(userId, user.expertProfileId, pairMap);
   }
   if (user.learnerProfileId) {
     await collectConsulteeDmPairs(userId, user.learnerProfileId, pairMap);
@@ -787,15 +784,15 @@ const eventPlanRetentionSelect = {
   select: {
     id: true,
     organizationId: true,
-    consultantProfile: { select: { user: { select: { id: true } } } },
+    expertProfile: { select: { user: { select: { id: true } } } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       select: {
         tier: true,
-        consultantProfile: { select: { user: { select: { id: true } } } },
+        expertProfile: { select: { user: { select: { id: true } } } },
       },
     },
     organization: {
@@ -835,13 +832,13 @@ type EventOrgRetentionShape = {
 
 type EventPlanCollaboratorShape = {
   tier?: string;
-  consultantProfile?: { user?: { id?: string } | null } | null;
+  expertProfile?: { user?: { id?: string } | null } | null;
 };
 
 type EventPlanRetentionShape = {
   id?: string;
   organizationId: string | null;
-  consultantProfile?: { user?: { id?: string } | null } | null;
+  expertProfile?: { user?: { id?: string } | null } | null;
   collaborators?: EventPlanCollaboratorShape[];
   organization?: EventOrgRetentionShape;
 } | null;
@@ -915,7 +912,7 @@ function buildAttendedRowDmPairs(
   const orgId = resolveNormalizedEventOrgId(row);
   const pairs: DmPair[] = [];
 
-  const consultantUserId = row.plan?.consultantProfile?.user?.id;
+  const consultantUserId = row.plan?.expertProfile?.user?.id;
   if (consultantUserId && consultantUserId !== userId) {
     pairs.push({
       consultantUserId,
@@ -926,7 +923,7 @@ function buildAttendedRowDmPairs(
 
   for (const collab of row.plan?.collaborators ?? []) {
     if (collab.tier !== "PRESENTER") continue;
-    const collabUserId = collab.consultantProfile?.user?.id;
+    const collabUserId = collab.expertProfile?.user?.id;
     if (collabUserId && collabUserId !== userId) {
       pairs.push({
         consultantUserId: collabUserId,
@@ -965,7 +962,7 @@ function collectNormalizedEventData(
       collabChannelIds.add(collabChannelId(eventType, row.plan.id));
     }
     const matchingCollab = (row.plan?.collaborators ?? []).find(
-      (c) => c.consultantProfile?.user?.id === userId,
+      (c) => c.expertProfile?.user?.id === userId,
     );
     if (matchingCollab?.tier === "PRESENTER") {
       dmPairs.push(...collectHostedRowDmPairs(userId, row));
@@ -989,7 +986,7 @@ function collectNormalizedEventData(
 async function getWebinarDataForUser(
   userId: string,
   user: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   },
 ): Promise<{ ids: string[]; collabChannelIds: string[]; dmPairs: DmPair[] }> {
@@ -1014,11 +1011,11 @@ async function getWebinarDataForUser(
     appointment: w.appointment,
   });
 
-  const [hostedWebinars, collaboratorWebinars] = user.consultantProfileId
+  const [hostedWebinars, collaboratorWebinars] = user.expertProfileId
     ? await Promise.all([
         prisma.webinar.findMany({
           where: {
-            webinarPlan: { consultantProfileId: user.consultantProfileId },
+            webinarPlan: { expertProfileId: user.expertProfileId },
           },
           select: webinarRetentionSelect,
         }),
@@ -1027,9 +1024,9 @@ async function getWebinarDataForUser(
             webinarPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: user.consultantProfileId,
+                  expertProfileId: user.expertProfileId,
                   status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },
@@ -1065,7 +1062,7 @@ async function getWebinarDataForUser(
 async function getClassDataForUser(
   userId: string,
   user: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     learnerProfileId: string | null;
   },
 ): Promise<{ ids: string[]; collabChannelIds: string[]; dmPairs: DmPair[] }> {
@@ -1093,11 +1090,11 @@ async function getClassDataForUser(
     appointment: c.appointment,
   });
 
-  const [hostedClasses, collaboratorClasses] = user.consultantProfileId
+  const [hostedClasses, collaboratorClasses] = user.expertProfileId
     ? await Promise.all([
         prisma.class.findMany({
           where: {
-            classPlan: { consultantProfileId: user.consultantProfileId },
+            classPlan: { expertProfileId: user.expertProfileId },
           },
           select: classRetentionSelect,
         }),
@@ -1106,9 +1103,9 @@ async function getClassDataForUser(
             classPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: user.consultantProfileId,
+                  expertProfileId: user.expertProfileId,
                   status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },

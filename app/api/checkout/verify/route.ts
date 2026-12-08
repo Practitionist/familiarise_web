@@ -88,7 +88,7 @@ async function deriveBookingState(
       request: request
         ? {
             status: request.status,
-            kind: appointment.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+            kind: appointment.consultation ? "CONSULTATION" : "MENTORSHIP",
             requestedAt: request.requestedAt,
           }
         : null,

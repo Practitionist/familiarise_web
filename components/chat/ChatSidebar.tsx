@@ -206,8 +206,8 @@ export const ChatSidebar = () => {
   const isConsultant =
     appRole === "CONSULTANT" ||
     Boolean(
-      (session?.user as { consultantProfileId?: string | null } | undefined)
-        ?.consultantProfileId,
+      (session?.user as { expertProfileId?: string | null } | undefined)
+        ?.expertProfileId,
     );
   // Channels can only be created against a webinar or class the viewer hosts,
   // so a consultee's dropdown had exactly one entry: "No events found".

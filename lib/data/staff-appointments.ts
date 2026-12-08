@@ -38,7 +38,7 @@ type StaffIssueType = (typeof STAFF_ISSUE_TYPES)[number];
 
 const STAFF_TYPE: Record<AppointmentsType, StaffAppointmentType> = {
   CONSULTATION: "consultation",
-  SUBSCRIPTION: "subscription",
+  MENTORSHIP: "subscription",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial",
@@ -235,7 +235,7 @@ export async function getStaffAppointments(
       {
         consultation: {
           consultationPlan: {
-            consultantProfile: {
+            expertProfile: {
               user: {
                 OR: [
                   { name: { contains: search, mode: "insensitive" } },
@@ -290,7 +290,7 @@ export async function getStaffAppointments(
           },
         },
       },
-      { trial: { consultantProfile: { user: people } } },
+      { trial: { expertProfile: { user: people } } },
       { trial: { learnerProfile: { user: people } } },
     ];
   }

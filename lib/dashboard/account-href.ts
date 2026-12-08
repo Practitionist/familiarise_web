@@ -11,7 +11,7 @@ export type AccountSection = "account" | "notifications";
 
 export interface AccountHrefUser {
   role?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
 }
@@ -19,8 +19,8 @@ export interface AccountHrefUser {
 /** The viewer's personal dashboard base; the role's own tree first. */
 function personalBase(user: AccountHrefUser): string | null {
   // A dual-profile user lands on the side they signed up as.
-  const consultant = user.consultantProfileId
-    ? `/dashboard/consultant/${user.consultantProfileId}`
+  const consultant = user.expertProfileId
+    ? `/dashboard/consultant/${user.expertProfileId}`
     : null;
   const consultee = user.learnerProfileId
     ? `/dashboard/consultee/${user.learnerProfileId}`

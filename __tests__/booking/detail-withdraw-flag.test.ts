@@ -17,8 +17,8 @@ jest.mock("../../utils/appointmentlock", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   resolveEventHostActor: jest.fn(
-    async (session: { user: { consultantProfileId: string | null } }) =>
-      session.user.consultantProfileId === "cp-1" ? "consultant" : null,
+    async (session: { user: { expertProfileId: string | null } }) =>
+      session.user.expertProfileId === "cp-1" ? "consultant" : null,
   ),
 }));
 jest.mock("../../lib/booking/org-actor", () => ({
@@ -41,7 +41,7 @@ import {
 
 const sessionOf = (id: string, consultantProfileId: string | null = null) =>
   ({
-    user: { id, role: "LEARNER", consultantProfileId },
+    user: { id, role: "LEARNER", expertProfileId: consultantProfileId },
   }) as unknown as Session;
 
 const LEARNER = sessionOf("u-buyer");
@@ -61,7 +61,7 @@ function detailWith(
       organizationId: "org-1",
       consultation: {
         requestedBy: { userId: "u-buyer" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
       mentorship: null,
       trial: null,

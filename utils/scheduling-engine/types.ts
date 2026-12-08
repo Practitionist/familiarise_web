@@ -71,7 +71,7 @@ export function isReleasedForReschedule(slot: {
  */
 /** What an allocation freed and placed, handed to `inTx` in the same transaction. */
 export interface AllocationMove {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Released windows the allocation replaced (a reschedule); empty otherwise. */
   freedWindows: { startsAt: Date; endsAt: Date }[];
   /** The occurrences the allocation wrote. */

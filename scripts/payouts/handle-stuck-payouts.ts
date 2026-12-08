@@ -383,7 +383,7 @@ async function handleStuckPayoutsUnlocked(
   const stuckPayouts = await prisma.expertPayout.findMany({
     where: stuckPayoutWhere(stuckThreshold),
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: {
           user: { select: { name: true, email: true } },
         },
@@ -431,7 +431,7 @@ async function handleStuckPayoutsUnlocked(
       ),
     async (payout) => {
       console.log(
-        `\nProcessing stuck payout ${payout.id} for ${payout.consultantProfile.user.name || "Unknown"}`,
+        `\nProcessing stuck payout ${payout.id} for ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
         `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,

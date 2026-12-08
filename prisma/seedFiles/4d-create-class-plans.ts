@@ -16,7 +16,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
   console.log(`Creating class plans for ${consultants.length} consultants...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
-    if (!consultant.consultantProfile) {
+    if (!consultant.expertProfile) {
       console.warn(`Skipping consultant ${consultant.id} - no profile found`);
       continue;
     }
@@ -27,7 +27,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       await Promise.all([
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Beginner Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -80,7 +80,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Intermediate Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -133,7 +133,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Advanced Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",

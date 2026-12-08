@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Prisma, type SessionEndReason } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -157,7 +156,7 @@ export async function recordSessionEnds(
       const expired = s.expiresAt <= now;
       const endReason: SessionEndReason =
         expired && reason !== "EXPIRED_COOKIE" ? "EXPIRED" : reason;
-      return Prisma.sql`(${randomUUID()}, ${s.id},
+      return Prisma.sql`(uuidv7(), ${s.id},
         ${liveUserId(s.userId, !sessionsLocked)}, ${s.ipAddress},
         ${s.userAgent}, ${s.createdAt}, ${expired ? s.expiresAt : now},
         ${endReason}::"SessionEndReason")`;

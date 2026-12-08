@@ -307,7 +307,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "consultant-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
@@ -387,7 +387,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
 
@@ -650,7 +650,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "consultant-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
@@ -693,7 +693,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockConsultantReview.findUnique.mockResolvedValue({
       id: "rev-1",
       learnerProfileId: "consultee-profile-1",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
     });
@@ -743,8 +743,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Reviewed Session",
-            consultantProfileId: "cp-1",
-            consultantProfile: { user: { name: "Expert One" } },
+            expertProfileId: "cp-1",
+            expertProfile: { user: { name: "Expert One" } },
           },
         },
         mentorship: null,
@@ -762,8 +762,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Unreviewed Session",
-            consultantProfileId: "cp-2",
-            consultantProfile: { user: { name: "Expert Two" } },
+            expertProfileId: "cp-2",
+            expertProfile: { user: { name: "Expert Two" } },
           },
         },
         mentorship: null,
@@ -780,7 +780,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         reviewDescription: "Great!",
         ratingCause: null,
         isAnonymous: false,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
       },

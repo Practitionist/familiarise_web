@@ -26,13 +26,13 @@ export async function createSlotsOfAvailability(
 
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
-    if (!consultant.consultantProfile) {
+    if (!consultant.expertProfile) {
       console.warn(`Skipping consultant ${consultant.id} - no profile found`);
       continue;
     }
 
     try {
-      const slotType = consultant.consultantProfile.scheduleType;
+      const slotType = consultant.expertProfile.scheduleType;
       const utcOffsetMinutes = consultant.timezone
         ? getTimezoneOffsetMinutes(consultant.timezone)
         : 0;
@@ -72,7 +72,7 @@ export async function createSlotsOfAvailability(
             faker.helpers.arrayElement(SEED_WINDOW_MINUTES),
           )) {
             weeklySlots.push({
-              consultantProfileId: consultant.consultantProfile.id,
+              expertProfileId: consultant.expertProfile.id,
               startDay: dayOfWeek,
               endDay: dayOfWeek,
               ...row,
@@ -98,7 +98,7 @@ export async function createSlotsOfAvailability(
               );
 
               weeklySlots.push({
-                consultantProfileId: consultant.consultantProfile.id,
+                expertProfileId: consultant.expertProfile.id,
                 startDay: dayOfWeek,
                 endDay: dayOfWeek, // Same day since it's a 1-hour slot
                 startTimeUtc: startMinutes,
@@ -119,7 +119,7 @@ export async function createSlotsOfAvailability(
       } else {
         // Create custom slots for the next 3 months
         const customSlots: {
-          consultantProfileId: string;
+          expertProfileId: string;
           startsAt: Date;
           endsAt: Date;
         }[] = [];
@@ -166,7 +166,7 @@ export async function createSlotsOfAvailability(
             );
             if (slotDate > startDate && slotDate < endDate && !overlaps) {
               customSlots.push({
-                consultantProfileId: consultant.consultantProfile.id,
+                expertProfileId: consultant.expertProfile.id,
                 startsAt: slotDate,
                 endsAt,
               });

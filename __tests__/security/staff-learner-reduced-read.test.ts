@@ -66,7 +66,7 @@ const as = (role: string, profiles: Record<string, string | null> = {}) => {
   caller.current = {
     id: "u-caller",
     role,
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: null,
     ...profiles,
   };
@@ -78,7 +78,7 @@ beforeEach(() => {
   mockTrial.mockResolvedValue({
     id: "trial-1",
     learnerProfileId: "cee-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     learnerProfile: requester(),
   });
 });
@@ -130,7 +130,7 @@ describe("the trial detail read", () => {
       "STAFF who is the learner",
       () => as("STAFF", { learnerProfileId: "cee-1" }),
     ],
-    ["the expert", () => as("CONSULTANT", { consultantProfileId: "cp-1" })],
+    ["the expert", () => as("CONSULTANT", { expertProfileId: "cp-1" })],
   ])("shows %s the whole requester", async (_who, become) => {
     become();
     expect(await trial()).toMatchObject(LEARNER_ONLY);
@@ -140,7 +140,7 @@ describe("the trial detail read", () => {
 describe("the consultant appointments rows", () => {
   const row = {
     consultation: {
-      consultationPlan: { consultantProfile: { id: "cp-1" } },
+      consultationPlan: { expertProfile: { id: "cp-1" } },
       requestedBy: requester(),
     },
     mentorship: null,
@@ -155,7 +155,7 @@ describe("the consultant appointments rows", () => {
     expect(
       withPublicRequesterForStaff(row, {
         role: "STAFF",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }),
     ).toBe(row);
     expect(withPublicRequesterForStaff(row, { role: "ADMIN" })).toBe(row);

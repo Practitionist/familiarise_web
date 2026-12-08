@@ -17,7 +17,7 @@ const base = (over: Record<string, unknown>) => ({
     requestedBy: { user: { name: "Lee" } },
     consultationPlan: {
       title: "Call",
-      consultantProfile: { user: { name: "Ana" } },
+      expertProfile: { user: { name: "Ana" } },
     },
   },
   mentorship: null,

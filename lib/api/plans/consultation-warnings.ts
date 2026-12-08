@@ -12,26 +12,26 @@ import { reportSentryError } from "@/lib/observability/report";
  */
 export async function publishedConsultationWarnings(plan: {
   status?: OfferingPlanStatus;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   durationInHours?: number;
 }): Promise<FeasibilityReason[]> {
   if (
     plan.status !== "PUBLISHED" ||
-    !plan.consultantProfileId ||
+    !plan.expertProfileId ||
     !plan.durationInHours
   ) {
     return [];
   }
   try {
     return await consultationPublishWarnings(prisma, {
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       sessionMinutes: Math.round(plan.durationInHours * 60),
     });
   } catch (error) {
     reportSentryError(error, {
       subsystem: "plans",
       op: "consultation-publish-warnings",
-      extra: { consultantProfileId: plan.consultantProfileId },
+      extra: { consultantProfileId: plan.expertProfileId },
     });
     return [];
   }

@@ -26,7 +26,7 @@ interface SeedCompletedOrgConsultationArgs {
   learnerUserId: string;
   learnerOrgId: string;
   expertUserId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   hostOrgId: string;
   appointmentOrgId: string;
   billingAccountId: string | null;
@@ -75,7 +75,7 @@ async function seedCompletedOrgConsultation(
   const occurrence = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: appointment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       ordinal: 1,
       startsAt: args.startsAt,
       endsAt: args.endsAt,
@@ -140,7 +140,7 @@ async function seedCompletedOrgConsultation(
     data: {
       organizationId: args.hostOrgId,
       paymentId: payment.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       role: EarningRole.OWNER,
       grossAmountPaise: args.totalPricePaise,
       platformFeePaise: args.platformFeePaise,
@@ -155,7 +155,7 @@ async function seedCompletedOrgConsultation(
     data: {
       appointmentId: appointment.id,
       appointmentOccurrenceId: occurrence.id,
-      consultantProfileId: args.consultantProfileId,
+      expertProfileId: args.expertProfileId,
       userId: args.learnerUserId,
       organizationId: args.appointmentOrgId,
       rating: args.rating,
@@ -212,11 +212,11 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
           where: {
             role: "EXPERT",
             status: "ACTIVE",
-            consultantProfileId: { not: null },
+            expertProfileId: { not: null },
           },
           include: {
             user: true,
-            consultantProfile: {
+            expertProfile: {
               include: {
                 consultationPlans: { take: 1 },
               },
@@ -236,7 +236,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
                 learnerProfile: true,
               },
             },
-            consultantProfile: {
+            expertProfile: {
               include: {
                 consultationPlans: { take: 1 },
               },
@@ -268,7 +268,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
   ) {
     const existing = await prisma.consultationPlan.findFirst({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
         pricePaise,
         archivedAt: null,
@@ -278,7 +278,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     if (existing) return existing;
     return await prisma.consultationPlan.create({
       data: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         organizationId: organizationId ?? null,
         title,
         description: "Enterprise coaching consultation session.",
@@ -311,7 +311,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       m.programAssignments.length > 0,
   );
   const learnProExperts = learnPro.memberships.filter(
-    (m) => m.consultantProfile !== null,
+    (m) => m.expertProfile !== null,
   );
 
   for (
@@ -323,7 +323,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const learnerProfile = learnerMembership.user.learnerProfile!;
     const assignment = learnerMembership.programAssignments[0];
     const expertMembership = learnProExperts[i];
-    const consultantProfile = expertMembership.consultantProfile!;
+    const expertProfile = expertMembership.expertProfile!;
 
     const isOverage = i === 1;
     const baseCoveredPaise = 8_000 * 100;
@@ -332,7 +332,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const coveredAccrualPaise = totalPricePaise - overagePaise;
 
     const plan = await ensureConsultationPlan(
-      consultantProfile.id,
+      expertProfile.id,
       `LearnPro Executive Advisory #${i + 1}`,
       totalPricePaise,
       learnPro.id,
@@ -353,7 +353,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: learnerMembership.userId,
       learnerOrgId: wipro.id,
       expertUserId: expertMembership.userId,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: wipro.id,
       billingAccountId: wipro.billingAccountId,
@@ -452,11 +452,11 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const learnerUser = wiproLearners[0].user;
     const learnerProfile = learnerUser.learnerProfile!;
     const hostExpert = learnProExperts[Math.min(2, learnProExperts.length - 1)];
-    const consultantProfile = hostExpert.consultantProfile!;
+    const expertProfile = hostExpert.expertProfile!;
     const pricePaise = 6_000 * 100;
 
     const plan = await ensureConsultationPlan(
-      consultantProfile.id,
+      expertProfile.id,
       "LearnPro Specialist Coaching",
       pricePaise,
       learnPro.id,
@@ -471,7 +471,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: learnerUser.id,
       learnerOrgId: learnPro.id,
       expertUserId: hostExpert.userId,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       hostOrgId: learnPro.id,
       appointmentOrgId: learnPro.id,
       billingAccountId: null,
@@ -506,7 +506,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       m.programAssignments.length > 0,
   );
   const iitExperts = iitMadras.memberships.filter(
-    (m) => m.role === "EXPERT" && m.consultantProfile !== null,
+    (m) => m.role === "EXPERT" && m.expertProfile !== null,
   );
 
   if (iitStudents.length > 0 && iitExperts.length > 0) {
@@ -514,7 +514,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     const learnerProfile = studentMembership.user.learnerProfile!;
     const studentAssignment = studentMembership.programAssignments[0];
     const profMembership = iitExperts[0];
-    const profProfile = profMembership.consultantProfile!;
+    const profProfile = profMembership.expertProfile!;
     const pricePaise = 5_000 * 100; // ₹5,000 = 5,000 credits
 
     const plan = await ensureConsultationPlan(
@@ -535,7 +535,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
       learnerUserId: studentMembership.userId,
       learnerOrgId: iitMadras.id,
       expertUserId: profMembership.userId,
-      consultantProfileId: profProfile.id,
+      expertProfileId: profProfile.id,
       hostOrgId: iitMadras.id,
       appointmentOrgId: iitMadras.id,
       billingAccountId: iitMadras.billingAccountId,

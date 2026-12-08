@@ -63,7 +63,7 @@ jest.mock("../../lib/prisma", () => {
   const ownedPlan = {
     findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
       id: where.id,
-      consultantProfile: { id: "expert-profile", userId: "expert" },
+      expertProfile: { id: "expert-profile", userId: "expert" },
       organizationId: null,
     })),
   };
@@ -106,7 +106,7 @@ jest.mock("../../lib/prisma", () => {
           webinarPlan: null,
           classPlan: {
             id: "plan-1",
-            consultantProfile: { id: "expert-profile", userId: "expert" },
+            expertProfile: { id: "expert-profile", userId: "expert" },
             organizationId: null,
           },
         })),
@@ -181,7 +181,7 @@ const CONSULTATION: PlanMaterialsConfig = {
   planIdField: "consultationPlanId",
   planModel: "consultationPlan",
 };
-const SUBSCRIPTION: PlanMaterialsConfig = {
+const MENTORSHIP: PlanMaterialsConfig = {
   planType: "subscription",
   planIdField: "subscriptionPlanId",
   planModel: "mentorshipPlan",
@@ -217,7 +217,7 @@ beforeEach(() => {
 });
 
 describe("a scope on a plan without sessions", () => {
-  it.each([CONSULTATION, SUBSCRIPTION])(
+  it.each([CONSULTATION, MENTORSHIP])(
     "is refused on a $planType commit before storage or a transaction",
     async (config) => {
       const res = await handleUploadMaterial(
@@ -233,7 +233,7 @@ describe("a scope on a plan without sessions", () => {
     },
   );
 
-  it.each([CONSULTATION, SUBSCRIPTION])(
+  it.each([CONSULTATION, MENTORSHIP])(
     "is refused on a $planType upload slot, list and reorder",
     async (config) => {
       const { storagePath: _unused, ...slot } = file(config);

@@ -15,12 +15,6 @@ jest.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  startSpan: (_o: unknown, fn: () => unknown) => fn(),
-}));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 // The first-week room check reads published hours; one free session by default.
 const firstWeekRoom = { placeable: 2 };
@@ -42,62 +36,13 @@ jest.mock("../../lib/booking/feasibility", () => ({
   firstWeekPlaceable: (report: { weeks: { placeable: number }[] }) =>
     report.weeks[0]?.placeable ?? 0,
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  __esModule: true,
-  refundPayment: jest.fn(),
-}));
-jest.mock("../../lib/payments/payouts", () => ({
-  __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  reverseEarningsForPayment: jest.fn(),
-}));
-jest.mock("../../lib/email", () => ({
-  __esModule: true,
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
-}));
-jest.mock("../../lib/novu", () => ({
-  __esModule: true,
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
-}));
-jest.mock("../../lib/referrals/service", () => ({
-  __esModule: true,
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  __esModule: true,
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({
-  __esModule: true,
-  streamLogger: { info: jest.fn(), error: jest.fn() },
-}));
-jest.mock("../../lib/enterprise/system-events", () => {
-  return {
-    __esModule: true,
-    recordSystemError: () => Promise.resolve(),
-    recordSystemErrorSafe: () => Promise.resolve(),
-  };
-});
-jest.mock("../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn().mockResolvedValue(true),
-}));
-jest.mock("../../lib/payments/utils/slot-validation", () => ({
-  __esModule: true,
-  validateSlotTiming: jest.fn().mockReturnValue(null),
-}));
 jest.mock("../../lib/events/capacity", () => ({
   __esModule: true,
   getWebinarCapacity: jest.fn(),
   getClassCapacity: jest.fn(),
 }));
 
+import "../fixtures/class-checkout-edges";
 import { assessExpertFeasibility } from "../../lib/booking/feasibility";
 import { handleSubscriptionCheckout } from "../../lib/payments/checkout/handlers/subscription";
 import {
@@ -157,8 +102,8 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1,
         totalSessions: 24,
-        consultantProfileId: "cp-1",
-        consultantProfile: { user: { timezone: "Asia/Kolkata" } },
+        expertProfileId: "cp-1",
+        expertProfile: { user: { timezone: "Asia/Kolkata" } },
       }),
     },
     mentorship: {
@@ -188,7 +133,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   await handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
       schedulingPeriodEndsAt: new Date(
@@ -247,7 +192,7 @@ function trialTx() {
   Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
-      mentorshipPlan: { consultantProfileId: "cp-1" },
+      mentorshipPlan: { expertProfileId: "cp-1" },
     }),
   });
   return { tx, trial };
@@ -257,7 +202,7 @@ const checkout = (tx: ReturnType<typeof makeTx>, skipPayment: boolean) =>
   handleSubscriptionCheckout(
     tx,
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       schedulingPeriodStartsAt: START.toISOString(),
     } as unknown as CheckoutInput,
@@ -285,7 +230,7 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
 });
 
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
-  const base = { appointmentType: "SUBSCRIPTION", planId: "plan-1" };
+  const base = { appointmentType: "MENTORSHIP", planId: "plan-1" };
   expect(
     checkoutSchema.safeParse({
       ...base,
@@ -307,7 +252,7 @@ describe("double-buy guard", () => {
     handleSubscriptionCheckout(
       tx,
       {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         schedulingPeriodStartsAt: START.toISOString(),
       } as unknown as CheckoutInput,

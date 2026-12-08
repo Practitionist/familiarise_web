@@ -65,7 +65,7 @@ describe.each(["consultation", "subscription"] as const)(
       sessionUser.current = {
         id: host.userId,
         role: "CONSULTANT",
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         learnerProfileId: null,
         name: "Host",
       };

@@ -70,7 +70,7 @@ function mockTx(opts: MockOpts = {}) {
   });
   holds.holds.push({
     id: "h1",
-    consultantEarningsId: "ce1",
+    expertEarningsId: "ce1",
     organizationEarningsId: null,
     reason: "OVERAGE",
     sourceRef: "parent1",

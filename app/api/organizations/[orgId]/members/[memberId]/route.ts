@@ -128,7 +128,7 @@ export async function GET(
         select: { id: true, name: true, email: true, image: true },
       },
       learnerProfile: { select: { id: true } },
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
     },
   });
   if (!membership) {
@@ -184,7 +184,7 @@ function memberUpdateData(
     }),
     ...(roleEffects && {
       learnerProfileId: roleEffects.learnerProfileId,
-      consultantProfileId: roleEffects.consultantProfileId,
+      expertProfileId: roleEffects.expertProfileId,
       payoutRecipient: roleEffects.payoutRecipient,
     }),
     ...(explicitPayout !== undefined && { payoutRecipient: explicitPayout }),

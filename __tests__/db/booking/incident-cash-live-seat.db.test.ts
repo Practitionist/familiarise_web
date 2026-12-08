@@ -10,9 +10,10 @@
  * sessions without paying a session twice.
  */
 import "./harness-cancel-route";
-import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
+import { banLearner } from "./harness-ban";
+import { declareOver } from "./harness-incident";
 import {
   hostCancels,
   seatClassBuyer,
@@ -21,13 +22,11 @@ import {
 import { seedWebinar } from "./harness-seats";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
-import { enumerateIncident } from "../../../lib/booking/platform-incidents";
 import {
   INCIDENT_REFUND_KEY_PREFIX,
   incidentRefundKey,
 } from "../../../lib/booking/incident-keys";
 import { refundIncidentSeat } from "../../../lib/payments/operations/incident-refunds";
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import { releasedSeatOwedTx } from "../../../lib/payments/operations/event-refunds";
 import {
   owedBalancePaise,
@@ -56,31 +55,6 @@ async function isolate(occurrenceId: string, daysAgo: number) {
   return startsAt;
 }
 
-/** Declares an incident inside the minute after `startsAt` and walks it to completion. */
-async function declareOver(startsAt: Date, userId: string) {
-  const incident = await prisma.platformIncident.create({
-    data: {
-      startsAt: new Date(startsAt.getTime() + 60_000),
-      endsAt: new Date(startsAt.getTime() + 2 * 60_000),
-      reason: `db tier ${randomUUID()}`,
-      declaredByUserId: userId,
-    },
-  });
-  const failures: unknown[] = [];
-  const complete = await enumerateIncident(
-    incident,
-    { limit: 10, pastDeadline: () => false, now: new Date() },
-    {
-      voided: 0,
-      remediesCreated: 0,
-      failed: (_id, error) => failures.push(error),
-    },
-  );
-  expect(failures).toEqual([]);
-  expect(complete).toBe(true);
-  return incident.id;
-}
-
 /** Money moved or owed on the payment under an incident's key. */
 async function incidentMoneyOn(paymentId: string) {
   const [payment, refunds] = await Promise.all([
@@ -101,31 +75,6 @@ async function incidentMoneyOn(paymentId: string) {
       : null,
     refunds,
   };
-}
-
-/** A moderation ban on the seat's learner, through the real door. */
-async function ban(userId: string) {
-  const [consultant, consultee] = await Promise.all([
-    prisma.expertProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    }),
-    prisma.learnerProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    }),
-  ]);
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      consultantProfileId: consultant?.id ?? null,
-      learnerProfileId: consultee?.id ?? null,
-    },
-  });
-  const admin = await seedHost();
-  return cancelFutureEngagementsForUser(userId, {
-    initiatedByUserId: admin.userId,
-  });
 }
 
 describe("an incident's cash refund on an event seat never overlaps a live seat's undelivered share", () => {
@@ -176,7 +125,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
     );
     expect((await incidentMoneyOn(seat.paymentId)).marker).toBe(key);
 
-    const summary = await ban(seat.userId);
+    const summary = await banLearner(seat.userId);
     expect(summary.failures).toEqual([]);
     expect(summary.attendeeRemovals).toBe(0);
     // The cancel's undelivered share and the incident's unit for a delivered session: nothing else.

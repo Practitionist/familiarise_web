@@ -101,11 +101,11 @@ import { purgePlanSurfaces } from "@/lib/data/public-cache";
 // Schema for POST request body based on WebinarPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
-  consultantProfile: true,
+  expertProfile: true,
   topics: true,
   scheduledAt: true,
 }).extend({
-  consultantProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
   // #1780 row 2 — the plan's free-cancellation window (24–168 h).
   refundWindowHours: refundWindowHoursSchema,
   // Topics as names - API will find or create them
@@ -158,9 +158,9 @@ export async function POST(request: NextRequest) {
     );
 
     // Verification check - consultant must be verified to create webinars
-    if (body.consultantProfileId) {
+    if (body.expertProfileId) {
       const verification = await checkConsultantVerification(
-        body.consultantProfileId,
+        body.expertProfileId,
       );
       if (!verification.isVerified) {
         return NextResponse.json(
@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
       whatsIncluded,
       faqs,
       priceCurrency,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
       status,
@@ -214,14 +214,14 @@ export async function POST(request: NextRequest) {
     } = validatedData;
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.expertProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         {
           error:
@@ -343,14 +343,14 @@ export async function POST(request: NextRequest) {
                   waitlistMax,
                   recordingEnabled,
                   shareRecordingsWithAllAttendees,
-                  consultantProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: consultantProfileId } },
                   topics:
                     topicIds.length > 0
                       ? { connect: topicIds.map((id: string) => ({ id })) }
                       : undefined,
                 },
                 include: {
-                  consultantProfile: PROFILE_OWNER_SELECT,
+                  expertProfile: PROFILE_OWNER_SELECT,
                   topics: true,
                   faqs: { orderBy: { order: "asc" } },
                 },
@@ -380,7 +380,7 @@ export async function POST(request: NextRequest) {
                 });
                 if (effectiveStatus === "SCHEDULED") {
                   await assertConsultantAvailable(tx, {
-                    consultantProfileId,
+                    expertProfileId: consultantProfileId,
                     consultantUserId: session.user.id,
                     startsAt: startTime,
                     endsAt: endTime,
@@ -407,7 +407,7 @@ export async function POST(request: NextRequest) {
                               create: buildOccurrence({
                                 startsAt: startTime,
                                 durationInHours,
-                                consultantProfileId,
+                                expertProfileId: consultantProfileId,
                                 isTentative: effectiveStatus !== "SCHEDULED",
                               }),
                             },
@@ -418,7 +418,7 @@ export async function POST(request: NextRequest) {
                 include: {
                   webinarPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                       topics: true,
                     },
                   },
@@ -589,7 +589,7 @@ export async function PATCH(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
       priceCurrency,
@@ -618,7 +618,7 @@ export async function PATCH(request: NextRequest) {
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         webinars: {
           include: {
@@ -642,8 +642,8 @@ export async function PATCH(request: NextRequest) {
 
     // Verify ownership - user must own this webinar plan
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this webinar" },
@@ -654,13 +654,13 @@ export async function PATCH(request: NextRequest) {
     const orgRefusal = await orgPlanEditRefusal(
       prisma,
       existingPlan,
-      existingPlan.consultantProfile.id,
+      existingPlan.expertProfile.id,
     );
     if (orgRefusal) return NextResponse.json(orgRefusal, { status: 403 });
 
     const reassignmentRefusal = await refuseForeignProfileReassignment(
       session.user.id,
-      existingPlan.consultantProfileId,
+      existingPlan.expertProfileId,
       consultantProfileId,
     );
     if (reassignmentRefusal) return reassignmentRefusal;
@@ -796,14 +796,13 @@ export async function PATCH(request: NextRequest) {
 
     // Host time this edit can make busy: the new run, or the live run being
     // published or handed to another owner. Lock order: event → slot batch.
-    const ownerForBatch =
-      consultantProfileId ?? existingPlan.consultantProfileId;
+    const ownerForBatch = consultantProfileId ?? existingPlan.expertProfileId;
     const batchWindows =
       startTime && endTime
         ? [{ startsAt: startTime, endsAt: endTime }]
         : status === "SCHEDULED" ||
             (consultantProfileId &&
-              consultantProfileId !== existingPlan.consultantProfileId)
+              consultantProfileId !== existingPlan.expertProfileId)
           ? (webinarToUpdate?.appointment?.occurrences ?? [])
               .filter((s) => !isDeadOccurrence(s))
               .map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt }))
@@ -904,7 +903,7 @@ export async function PATCH(request: NextRequest) {
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
                   if (consultantProfileId !== undefined)
-                    updateData.consultantProfile = {
+                    updateData.expertProfile = {
                       connect: { id: consultantProfileId },
                     };
 
@@ -933,7 +932,7 @@ export async function PATCH(request: NextRequest) {
                       where: { id },
                       data: updateData,
                       include: {
-                        consultantProfile: PROFILE_OWNER_SELECT,
+                        expertProfile: PROFILE_OWNER_SELECT,
                         topics: true,
                         webinars: {
                           // Ensure webinars relation is included
@@ -1000,7 +999,7 @@ export async function PATCH(request: NextRequest) {
                           })
                         : null;
                       const consultantUserId =
-                        existingPlan.consultantProfile?.userId;
+                        existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         appointmentWithSlots,
                         consultantUserId ? [consultantUserId] : [],
@@ -1037,7 +1036,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           webinarPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                             },
                           },
@@ -1055,7 +1054,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           webinarPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                             },
                           },
@@ -1072,22 +1071,20 @@ export async function PATCH(request: NextRequest) {
                     // rewritten atoms land on the new consultant's calendar (and
                     // occurrence_no_confirmed_overlap protects the right profile).
                     const ownerProfileId =
-                      consultantProfileId ?? existingPlan.consultantProfileId;
+                      consultantProfileId ?? existingPlan.expertProfileId;
                     let ownerUserId: string | undefined;
                     if (
-                      updatedWebinarPlan.consultantProfile?.id ===
-                      ownerProfileId
+                      updatedWebinarPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId =
-                        updatedWebinarPlan.consultantProfile?.userId;
+                      ownerUserId = updatedWebinarPlan.expertProfile?.userId;
                     } else if (
-                      existingPlan.consultantProfile?.id === ownerProfileId
+                      existingPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId = existingPlan.consultantProfile?.userId;
+                      ownerUserId = existingPlan.expertProfile?.userId;
                     }
                     const ownerChanged = Boolean(
                       consultantProfileId &&
-                      consultantProfileId !== existingPlan.consultantProfileId,
+                      consultantProfileId !== existingPlan.expertProfileId,
                     );
 
                     // 8. Replace the appointment's live slot run (#1071) when times change.
@@ -1164,7 +1161,7 @@ export async function PATCH(request: NextRequest) {
                       // co-host commitments, and confirmed sessions when scheduled.
                       if (effectiveWebinarStatus === "SCHEDULED") {
                         await assertConsultantAvailable(tx, {
-                          consultantProfileId: ownerProfileId,
+                          expertProfileId: ownerProfileId,
                           consultantUserId: ownerUserId,
                           startsAt: startTime,
                           endsAt: endTime,
@@ -1184,7 +1181,7 @@ export async function PATCH(request: NextRequest) {
                           appointmentId: appointment.id,
                           startsAt: startTime,
                           durationInHours: effectiveDurationForSlots,
-                          consultantProfileId: ownerProfileId,
+                          expertProfileId: ownerProfileId,
                           isTentative: effectiveWebinarStatus !== "SCHEDULED",
                         });
                       } else {
@@ -1198,7 +1195,7 @@ export async function PATCH(request: NextRequest) {
                               create: buildOccurrence({
                                 startsAt: startTime,
                                 durationInHours: effectiveDurationForSlots,
-                                consultantProfileId: ownerProfileId,
+                                expertProfileId: ownerProfileId,
                                 isTentative:
                                   effectiveWebinarStatus !== "SCHEDULED",
                               }),
@@ -1247,7 +1244,7 @@ export async function PATCH(request: NextRequest) {
                           ownerProfileId
                         ) {
                           await assertConsultantAvailableForWindows(tx, {
-                            consultantProfileId: ownerProfileId,
+                            expertProfileId: ownerProfileId,
                             consultantUserId: ownerUserId,
                             windows: liveWindows,
                             excludeAppointmentIds: [
@@ -1269,7 +1266,7 @@ export async function PATCH(request: NextRequest) {
                           appointmentId: updatedWebinar.appointment.id,
                           startsAt: liveWindows[0].startsAt,
                           durationInHours: effectiveDurationForSlots,
-                          consultantProfileId: ownerProfileId,
+                          expertProfileId: ownerProfileId,
                           isTentative: effectiveWebinarStatus !== "SCHEDULED",
                         });
                       } else {
@@ -1281,7 +1278,7 @@ export async function PATCH(request: NextRequest) {
                           data: {
                             ...(publishing ? { isTentative: false } : {}),
                             ...(ownerChanged && ownerProfileId
-                              ? { consultantProfileId: ownerProfileId }
+                              ? { expertProfileId: ownerProfileId }
                               : {}),
                           },
                         });
@@ -1303,7 +1300,7 @@ export async function PATCH(request: NextRequest) {
                       include: {
                         webinarPlan: {
                           include: {
-                            consultantProfile: PROFILE_OWNER_SELECT,
+                            expertProfile: PROFILE_OWNER_SELECT,
                             topics: true,
                           },
                         },

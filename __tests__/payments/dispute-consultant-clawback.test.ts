@@ -162,7 +162,7 @@ interface ConsultantEarningRow {
   status: EarningStatus;
   consultantSharePaise: number;
   refundedShareAmount: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   payoutId: string | null;
   /**
    * The relation the handler selects: `status` gates on "the cash actually
@@ -181,13 +181,13 @@ interface ConsultantEarningRow {
 const store: {
   payments: Map<string, PaymentRow>;
   disputes: DisputeRow[];
-  consultantEarnings: ConsultantEarningRow[];
+  expertEarnings: ConsultantEarningRow[];
   /** Org-rail (WALLET / INVOICE_ACCRUAL / LICENSE) legs on the payment. */
   orgRailLegs: number;
 } = {
   payments: new Map(),
   disputes: [],
-  consultantEarnings: [],
+  expertEarnings: [],
   orgRailLegs: 0,
 };
 
@@ -225,7 +225,7 @@ function makeTxStub() {
     },
     expertEarnings: {
       findUnique: async ({ where }: { where: { id: string } }) => {
-        const row = store.consultantEarnings.find((e) => e.id === where.id);
+        const row = store.expertEarnings.find((e) => e.id === where.id);
         return row ? { ...row } : null;
       },
       // W1c — the LOST branch writes through a CAS `updateMany` (source status
@@ -247,7 +247,7 @@ function makeTxStub() {
         };
         data: Record<string, unknown>;
       }) => {
-        const row = store.consultantEarnings.find((e) => e.id === where.id);
+        const row = store.expertEarnings.find((e) => e.id === where.id);
         if (!row) return { count: 0 };
         const wantStatus = where.status
           ? Array.isArray((where.status as { in?: EarningStatus[] }).in)
@@ -269,7 +269,7 @@ function makeTxStub() {
       }: {
         where: { paymentId: string; status?: { in: EarningStatus[] } };
       }) =>
-        store.consultantEarnings
+        store.expertEarnings
           .filter(
             (e) =>
               e.paymentId === where.paymentId &&
@@ -283,7 +283,7 @@ function makeTxStub() {
         where: { id: string };
         data: Record<string, unknown>;
       }) => {
-        const row = store.consultantEarnings.find((e) => e.id === where.id);
+        const row = store.expertEarnings.find((e) => e.id === where.id);
         if (!row) return null;
         for (const [k, v] of Object.entries(data)) {
           const cur = (row as unknown as Record<string, unknown>)[k];
@@ -344,12 +344,12 @@ function seedOpenDispute(amountPaise: number): void {
 function seedEarning(
   over: Partial<ConsultantEarningRow> & Pick<ConsultantEarningRow, "id">,
 ): void {
-  store.consultantEarnings.push({
+  store.expertEarnings.push({
     paymentId: "pay_db_1",
     status: "PAID",
     consultantSharePaise: 6_000,
     refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     payoutId: "cpay_1",
     payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 0 },
     ...over,
@@ -365,7 +365,7 @@ function consultantClawbackCalls() {
           source: {
             kind: string;
             consultantPayoutId: string;
-            consultantProfileId: string;
+            expertProfileId: string;
           };
           amountPaise: number;
           refundId: string;
@@ -378,7 +378,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   store.payments.clear();
   store.disputes.length = 0;
-  store.consultantEarnings.length = 0;
+  store.expertEarnings.length = 0;
   store.orgRailLegs = 0;
   tx = makeTxStub();
   mockedTransaction.mockImplementation(
@@ -448,7 +448,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     await loseWithFigure();
 
     // A partial loss reverses half the share; the row stays PAID, not REFUNDED.
-    expect(store.consultantEarnings[0]).toMatchObject({
+    expect(store.expertEarnings[0]).toMatchObject({
       status: "PAID",
       refundedShareAmount: 3_000, // floor(6000 × 0.5)
     });
@@ -458,7 +458,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(calls[0].source).toEqual({
       kind: "CONSULTANT_CLAWBACK",
       consultantPayoutId: "cpay_1",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
     // GROSS vs NET. The earnings reversal stays GROSS (`refundedShareAmount`
     // measures earnings, not cash). The clawback is the NET actually
@@ -466,7 +466,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     // the two coincide — which is the point: identity is a consequence of the
     // arithmetic, not an assumption. The TDS case is pinned separately below.
     expect(calls[0].amountPaise).toBe(
-      store.consultantEarnings[0].refundedShareAmount,
+      store.expertEarnings[0].refundedShareAmount,
     );
     expect(calls[0].amountPaise).toBe(3_000);
     expect(calls[0].refundId).toBe("dispute:disp_row_1");
@@ -485,7 +485,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     await loseWithFigure();
 
     // Earnings are reversed GROSS: the whole 3_000 share is no longer earned.
-    expect(store.consultantEarnings[0].refundedShareAmount).toBe(3_000);
+    expect(store.expertEarnings[0].refundedShareAmount).toBe(3_000);
 
     // The receivable is NET: 3_000 × (1 − 1_000/10_000) = 2_700. Clawing back
     // the gross would demand 300 paise the platform never sent — and that
@@ -494,7 +494,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].amountPaise).toBe(2_700);
     expect(calls[0].amountPaise).toBeLessThan(
-      store.consultantEarnings[0].refundedShareAmount as number,
+      store.expertEarnings[0].refundedShareAmount as number,
     );
   });
 
@@ -524,7 +524,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     // earnings loop and never re-derives a key.
     await loseWithFigure();
     expect(consultantClawbackCalls()).toHaveLength(1);
-    expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
   });
 
   test("earnings sharing one batch payout become ONE clawback carrying the sum", async () => {
@@ -562,7 +562,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(byPayout.get("cpay_1")).toBe(5_000);
     expect(byPayout.get("cpay_2")).toBe(1_000);
     // …and the clawbacks still sum to the earnings reversals, exactly.
-    const reversed = store.consultantEarnings.reduce(
+    const reversed = store.expertEarnings.reduce(
       (s, e) => s + e.refundedShareAmount,
       0,
     );
@@ -578,7 +578,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     await loseWithFigure();
 
-    expect(store.consultantEarnings[0]).toMatchObject({
+    expect(store.expertEarnings[0]).toMatchObject({
       status: "REFUNDED",
       refundedShareAmount: 6_000,
     });
@@ -596,7 +596,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     await loseWithFigure();
 
-    expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
     // The page is what catches this case — with no journal behind it.
     const pages = recordSystemError.mock.calls
@@ -621,7 +621,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     await loseWithFigure();
 
-    expect(store.consultantEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
   });
 });
@@ -638,7 +638,7 @@ describe("LOST dispute on an org-funded payment", () => {
 
     await loseWithFigure();
 
-    expect(store.consultantEarnings[0].status).toBe("REFUNDED");
+    expect(store.expertEarnings[0].status).toBe("REFUNDED");
     expect(consultantClawbackCalls()).toHaveLength(0);
   });
 

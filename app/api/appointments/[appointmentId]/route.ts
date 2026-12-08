@@ -115,9 +115,9 @@ export async function PATCH(
         });
       }
       const consultantUserId =
-        consultation.consultationPlan.consultantProfile.userId;
+        consultation.consultationPlan.expertProfile.userId;
       const consultantProfileId =
-        consultation.consultationPlan.consultantProfile.id;
+        consultation.consultationPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
@@ -181,7 +181,7 @@ export async function PATCH(
               requestId: `${consultation.id}:notes:${bucket}`,
               consultantUserId,
               consultantName:
-                consultation.consultationPlan.consultantProfile.user?.name ??
+                consultation.consultationPlan.expertProfile.user?.name ??
                 "Consultant",
               consulteeName:
                 consultation.requestedBy.user.name ?? "A consultee",
@@ -215,10 +215,8 @@ export async function PATCH(
           context: { route: DETAIL_ROUTE, action: "patch", appointmentId },
         });
       }
-      const consultantUserId =
-        subscription.mentorshipPlan.consultantProfile.userId;
-      const consultantProfileId =
-        subscription.mentorshipPlan.consultantProfile.id;
+      const consultantUserId = subscription.mentorshipPlan.expertProfile.userId;
+      const consultantProfileId = subscription.mentorshipPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
@@ -282,7 +280,7 @@ export async function PATCH(
               requestId: `${subscription.id}:notes:${bucket}`,
               consultantUserId,
               consultantName:
-                subscription.mentorshipPlan.consultantProfile.user?.name ??
+                subscription.mentorshipPlan.expertProfile.user?.name ??
                 "Consultant",
               consulteeName:
                 subscription.requestedBy.user.name ?? "A consultee",

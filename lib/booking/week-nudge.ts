@@ -168,7 +168,7 @@ const NUDGE_PLAN_SELECT = {
       totalSessions: true,
       sessionsPerWeek: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { id: true, timezone: true } } },
       },
     },
@@ -246,7 +246,7 @@ async function readNudgeablePlans(
     where: {
       AND: [
         plans,
-        { mentorshipPlan: { consultantProfileId: { in: consultantIds } } },
+        { mentorshipPlan: { expertProfileId: { in: consultantIds } } },
       ],
     },
     select: NUDGE_PLAN_SELECT,
@@ -259,13 +259,13 @@ function dueNudgeFor(
   sub: NudgePlan,
   now: Date,
 ): {
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   zone: string;
   plan: DuePlan;
 } | null {
   const plan = sub.mentorshipPlan;
-  const consultant = plan.consultantProfile;
+  const consultant = plan.expertProfile;
   const zone = consultant.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;
   const nudge = weekNudgeFor(
@@ -281,7 +281,7 @@ function dueNudgeFor(
   );
   if (!nudge) return null;
   return {
-    consultantProfileId: consultant.id,
+    expertProfileId: consultant.id,
     userId: consultant.user.id,
     zone,
     plan: {
@@ -350,7 +350,7 @@ async function usersInQuietHours(
 }
 
 interface DueConsultant {
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   zone: string;
   plans: DuePlan[];
@@ -385,11 +385,11 @@ async function sendConsultantNudge(
         ...notificationScope(null),
         consulteeName: weeks[0].consulteeName,
         planTitle: weeks[0].planTitle,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         dashboardUrl:
           weeks.length === 1
             ? weeks[0].url
-            : `${getAppUrl()}/dashboard/consultant/${d.consultantProfileId}/requests?type=subscription`,
+            : `${getAppUrl()}/dashboard/consultant/${d.expertProfileId}/requests?type=subscription`,
         weekSummary: weekSummary(weeks),
       },
       d.dedupeKey,
@@ -398,7 +398,7 @@ async function sendConsultantNudge(
   if (!staged.email) {
     const mailed = await sendUnplacedWeekNudgeEmail(
       {
-        consultantProfileId: d.consultantProfileId,
+        expertProfileId: d.expertProfileId,
         consultantUserId: d.userId,
         localDay: formatInTimeZone(now, d.zone, "yyyy-MM-dd"),
         weeks,
@@ -449,13 +449,13 @@ async function runWeekNudges(
     for (const sub of plans) {
       const due = dueNudgeFor(sub, now);
       if (!due) continue;
-      const entry = byConsultant.get(due.consultantProfileId) ?? {
+      const entry = byConsultant.get(due.expertProfileId) ?? {
         userId: due.userId,
         zone: due.zone,
         plans: [],
       };
       entry.plans.push(due.plan);
-      byConsultant.set(due.consultantProfileId, entry);
+      byConsultant.set(due.expertProfileId, entry);
     }
   } catch (error) {
     errors.push(`Failed to read plan weeks: ${error}`);
@@ -476,7 +476,7 @@ async function runWeekNudges(
       return [
         {
           ...c,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           dedupeKey,
           transactionId: deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
@@ -523,7 +523,7 @@ async function runWeekNudges(
       nudged += 1;
     } catch (error) {
       errors.push(
-        `Week nudge failed for consultant ${d.consultantProfileId}: ${error}`,
+        `Week nudge failed for consultant ${d.expertProfileId}: ${error}`,
       );
     }
   }

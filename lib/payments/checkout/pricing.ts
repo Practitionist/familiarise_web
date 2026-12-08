@@ -120,7 +120,7 @@ export async function calculateAmountAndValidate(
         visibility: OrgPlanVisibility;
         organizationId: string | null;
         status?: OfferingPlanStatus | null;
-        consultantProfile: {
+        expertProfile: {
           verificationStatus: ConsultantVerificationStatus;
           acceptingRequests: boolean;
           bookingMode: BookingMode;
@@ -131,7 +131,7 @@ export async function calculateAmountAndValidate(
       // Webinar and class seats keep selling; approved pay links are minted elsewhere.
       assertExpertTakesDirectCheckout(
         validatedData.appointmentType,
-        p.consultantProfile,
+        p.expertProfile,
       );
       // #1527 Q4 — new sales only. Pay-links minted for approved requests
       // (approval-payment.ts) deliberately skip this, so unpublishing a plan
@@ -142,7 +142,7 @@ export async function calculateAmountAndValidate(
           `${label} isn't available to book right now.`,
         );
       }
-      assertExpertVerified(p.consultantProfile, label);
+      assertExpertVerified(p.expertProfile, label);
       // A non-marketplace plan sells only to its own org's sponsored buyers.
       assertPlanOnSale(p, label, validatedData.organizationId);
     };
@@ -152,7 +152,7 @@ export async function calculateAmountAndValidate(
         plan = await tx.consultationPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: true },
             },
           },
@@ -163,7 +163,7 @@ export async function calculateAmountAndValidate(
         }
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Consultation plan not found");
         }
 
@@ -187,19 +187,19 @@ export async function calculateAmountAndValidate(
           tx,
           validatedData,
           userId,
-          plan.consultantProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
           organizationId,
-          plan.consultantProfile.id,
+          plan.expertProfile.id,
         );
         amount = plan.pricePaise;
         priceCurrency = plan.priceCurrency;
         break;
 
-      case "SUBSCRIPTION":
+      case "MENTORSHIP":
         plan = await tx.mentorshipPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: true },
             },
           },
@@ -210,7 +210,7 @@ export async function calculateAmountAndValidate(
         }
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Subscription plan not found");
         }
 
@@ -221,9 +221,9 @@ export async function calculateAmountAndValidate(
           tx,
           validatedData,
           userId,
-          plan.consultantProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
           organizationId,
-          plan.consultantProfile.id,
+          plan.expertProfile.id,
         );
         subscriptionSchedulingPeriod = await resolveSubscriptionCheckoutPeriod(
           tx,
@@ -233,7 +233,7 @@ export async function calculateAmountAndValidate(
             learnerProfileId: user.learnerProfile.id,
             plan,
             schedulingTimezone: resolveSchedulingTimezone(
-              plan.consultantProfile?.user?.timezone,
+              plan.expertProfile?.user?.timezone,
             ),
           },
         );
@@ -251,7 +251,7 @@ export async function calculateAmountAndValidate(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: true,
+                expertProfile: true,
               },
             },
             appointment: {
@@ -274,13 +274,13 @@ export async function calculateAmountAndValidate(
         plan = webinar.webinarPlan;
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Webinar not found");
         }
 
         assertPlanPurchasable(plan, "This webinar");
 
-        const consultantUserId = plan.consultantProfile?.userId;
+        const consultantUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
           webinar,
           plan: webinar.webinarPlan,
@@ -320,7 +320,7 @@ export async function calculateAmountAndValidate(
           where: { id: validatedData.eventId },
           include: {
             classPlan: {
-              include: { consultantProfile: true },
+              include: { expertProfile: true },
             },
             appointment: {
               include: {
@@ -342,13 +342,13 @@ export async function calculateAmountAndValidate(
         plan = classInstance.classPlan;
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Class not found");
         }
 
         assertPlanPurchasable(plan, "This class");
 
-        const classConsultantUserId = plan.consultantProfile?.userId;
+        const classConsultantUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,
@@ -496,8 +496,8 @@ export async function calculateAmountAndValidate(
     // while a code applies, and the commit needs them to quote the order without its code.
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
-      consultantProfileId: plan.consultantProfile?.id ?? null,
-      consultantUserId: plan.consultantProfile?.userId ?? null,
+      expertProfileId: plan.expertProfile?.id ?? null,
+      consultantUserId: plan.expertProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
       hasDiscountCode: false,

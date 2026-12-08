@@ -468,7 +468,7 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
   const inboxMoney = async (viewer: Viewer, now: Date) => {
     mockInbox = serve([hold]);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,

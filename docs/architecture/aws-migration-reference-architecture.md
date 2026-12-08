@@ -172,7 +172,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │                                                                                          │ │
 │  │  Custom attributes:                     Groups (→ RBAC):                                  │ │
 │  │  • custom:role                          • CONSULTEE                                       │ │
-│  │  • custom:consultantProfileId           • CONSULTANT                                      │ │
+│  │  • custom:expertProfileId           • CONSULTANT                                      │ │
 │  │  • custom:learnerProfileId            • STAFF                                           │ │
 │  │  • custom:organizationId                • ADMIN                                           │ │
 │  │  • custom:orgRole (OrgRole)          • ORG_WORKSPACE                                       │ │

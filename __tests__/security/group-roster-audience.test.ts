@@ -78,7 +78,7 @@ const storedPlan = (
   organisationExpert?: ExpertStanding,
   roles: Record<string, string> = {},
 ) => ({
-  consultantProfileId: "host-profile",
+  expertProfileId: "host-profile",
   organizationId: organisationExpert ? "org-1" : null,
   organization: organisationExpert
     ? {
@@ -86,13 +86,13 @@ const storedPlan = (
         memberships: [
           {
             userId: "host-user",
-            consultantProfileId: "host-profile",
+            expertProfileId: "host-profile",
             status: organisationExpert,
             role: "EXPERT",
           },
           ...Object.entries(roles).map(([userId, role]) => ({
             userId,
-            consultantProfileId: PROFILES[userId] ?? null,
+            expertProfileId: PROFILES[userId] ?? null,
             status: "ACTIVE",
             role,
           })),
@@ -101,8 +101,8 @@ const storedPlan = (
     : null,
   collaborators: Object.entries(TEAM).map(([consultantProfileId, row]) => ({
     ...row,
-    consultantProfileId,
-    consultantProfile: { deletedAt: null },
+    expertProfileId: consultantProfileId,
+    expertProfile: { deletedAt: null },
   })),
 });
 
@@ -149,7 +149,7 @@ function seedWebinar(
     },
   ]);
   mockRosterDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     organizationId: plan.organizationId,
     archivedAt: null,
     organization: plan.organization && { status: plan.organization.status },
@@ -171,15 +171,15 @@ function seedWebinar(
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockRosterDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
 }
 
 async function readAs(id: string) {
   mockRosterAuth.mockResolvedValue({
     session: {
-      user: { id, role: "CONSULTANT", consultantProfileId: PROFILES[id] },
+      user: { id, role: "CONSULTANT", expertProfileId: PROFILES[id] },
     },
   });
   const { GET } =

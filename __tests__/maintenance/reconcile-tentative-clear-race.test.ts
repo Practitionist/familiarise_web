@@ -173,7 +173,7 @@ describe("reconcile-occurrence-availability result semantics (QA #1741)", () => 
       appointment: {
         consultation: {
           consultationPlan: {
-            consultantProfile: {
+            expertProfile: {
               id: "cp-1",
               user: { id: "u-c", name: "Olivia", email: "o@x.test" },
             },

@@ -187,7 +187,7 @@ type RecordingRow = Prisma.RecordingGetPayload<{
 
 const presenters = {
   where: { status: "ACCEPTED" as const, tier: "PRESENTER" as const },
-  select: { consultantProfileId: true },
+  select: { expertProfileId: true },
 } as const;
 
 /** Parties are compared by profile id, so the read stops at the plan. */
@@ -197,7 +197,7 @@ const bookingSelect = {
   consultation: {
     select: {
       requestedById: true,
-      consultationPlan: { select: { title: true, consultantProfileId: true } },
+      consultationPlan: { select: { title: true, expertProfileId: true } },
     },
   },
   mentorship: {
@@ -207,7 +207,7 @@ const bookingSelect = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           mentorshipContents: { select: { order: true, title: true } },
         },
       },
@@ -216,7 +216,7 @@ const bookingSelect = {
   trial: {
     select: {
       learnerProfileId: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       mentorshipPlan: { select: { title: true } },
     },
   },
@@ -229,7 +229,7 @@ const bookingSelect = {
           id: true,
           title: true,
           shareRecordingsWithAllAttendees: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           collaborators: presenters,
         },
@@ -246,7 +246,7 @@ const bookingSelect = {
           id: true,
           title: true,
           lateJoinersGetPastRecordings: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           collaborators: presenters,
           classContents: { select: { order: true, title: true } },
@@ -308,22 +308,22 @@ function titleOf(row: BookingRow): string {
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
-    row.consultation?.consultationPlan.consultantProfileId,
-    row.mentorship?.mentorshipPlan.consultantProfileId,
-    row.trial?.consultantProfileId,
-    plan?.consultantProfileId,
-    ...(plan?.collaborators ?? []).map((c) => c.consultantProfileId),
+    row.consultation?.consultationPlan.expertProfileId,
+    row.mentorship?.mentorshipPlan.expertProfileId,
+    row.trial?.expertProfileId,
+    plan?.expertProfileId,
+    ...(plan?.collaborators ?? []).map((c) => c.expertProfileId),
   ].filter((id): id is string => Boolean(id));
 }
 
 /** The plan owner's consultant profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
-    row.consultation?.consultationPlan.consultantProfileId ??
-    row.mentorship?.mentorshipPlan.consultantProfileId ??
-    row.trial?.consultantProfileId ??
-    row.webinar?.webinarPlan.consultantProfileId ??
-    row.class?.classPlan.consultantProfileId ??
+    row.consultation?.consultationPlan.expertProfileId ??
+    row.mentorship?.mentorshipPlan.expertProfileId ??
+    row.trial?.expertProfileId ??
+    row.webinar?.webinarPlan.expertProfileId ??
+    row.class?.classPlan.expertProfileId ??
     null
   );
 }
@@ -368,7 +368,7 @@ export interface RecordingViewer {
 
 /** The viewer's profiles, which parties are matched on. */
 export interface RecordingIdentity {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   learnerProfileId: string | null;
 }
 
@@ -384,7 +384,7 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { consultantProfileId, learnerProfileId } = identity;
+  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
   if (
     consultantProfileId &&
     hostProfileIds(booking).includes(consultantProfileId)
@@ -1033,7 +1033,7 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  SUBSCRIPTION: "subscription",
+  MENTORSHIP: "subscription",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",
@@ -1184,12 +1184,12 @@ async function readIdentity(userId: string): Promise<RecordingIdentity> {
     relationLoadStrategy: "join",
     where: { id: userId },
     select: {
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   return {
-    consultantProfileId: user?.consultantProfile?.id ?? null,
+    expertProfileId: user?.expertProfile?.id ?? null,
     learnerProfileId: user?.learnerProfile?.id ?? null,
   };
 }
@@ -1215,20 +1215,20 @@ async function readPeople(
     where: {
       OR: [
         { id: { in: declinerIds } },
-        { consultantProfile: { id: { in: experts } } },
+        { expertProfile: { id: { in: experts } } },
         { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
-    for (const profile of [user.consultantProfile, user.learnerProfile]) {
+    for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
   }
@@ -1304,7 +1304,7 @@ export async function loadRecordingViews(
     where: live,
     select: withoutRelations(
       viewerBookingSelect(userId),
-      unusedRelations(kinds, identity.consultantProfileId !== null),
+      unusedRelations(kinds, identity.expertProfileId !== null),
     ),
   });
   const drafts = rows.flatMap((row) => {
@@ -1448,8 +1448,8 @@ export async function recordingWriteFacts(
   ]);
   if (!booking) return { host: false, groupPlanOrgId: null };
   const sessionHost =
-    identity.consultantProfileId !== null &&
-    identity.consultantProfileId === sessionHostProfileId;
+    identity.expertProfileId !== null &&
+    identity.expertProfileId === sessionHostProfileId;
   const planHost = recordingViewerOf(booking, identity, false)?.role === "host";
   const groupPlan = booking.webinar?.webinarPlan ?? booking.class?.classPlan;
   return {

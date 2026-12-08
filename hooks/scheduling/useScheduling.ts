@@ -480,6 +480,7 @@ function generateIdempotencyKey(): string {
   // present, so `"x" in crypto` narrowing collapses the else branch to never.
   const cryptoObj = typeof crypto !== "undefined" ? crypto : undefined;
   if (cryptoObj?.randomUUID) {
+    // Random v4, not newId(): an idempotency key.
     return cryptoObj.randomUUID();
   }
   if (cryptoObj?.getRandomValues) {

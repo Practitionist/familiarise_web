@@ -62,10 +62,10 @@ export async function GET(
         visibility: true,
         organizationId: true,
         archivedAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
         sessionsPerWeek: true,
         sessionDurationInHours: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             ...publicProfileFacts,
             user: { select: { timezone: true } },
@@ -82,11 +82,9 @@ export async function GET(
     const startsAtMs = query.data.startsAt
       ? Date.parse(query.data.startsAt)
       : now;
-    const zone = resolveSchedulingTimezone(
-      plan.consultantProfile?.user?.timezone,
-    );
+    const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
     const report = await assessExpertFeasibility(prisma, {
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       zone,
       sessionMinutes: Math.round(plan.sessionDurationInHours * 60),
       sessionsPerWeek: plan.sessionsPerWeek,
@@ -110,7 +108,7 @@ export async function GET(
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,
-          plan.consultantProfileId,
+          plan.expertProfileId,
           session.user.id,
         ),
         // The zone checkout cuts the first cycle in, so the buyer sees the same dates.

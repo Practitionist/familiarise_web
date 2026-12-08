@@ -68,7 +68,7 @@ describe("field-map", () => {
     const refusal = refusalFromIssues(
       [
         {
-          path: ["consultantProfile", "create", "availabilityWindowsWeekly"],
+          path: ["expertProfile", "create", "availabilityWindowsWeekly"],
           message:
             "Add at least one availability window for the chosen schedule",
         },

@@ -221,7 +221,7 @@ const OPERATOR_USER = "operator-1";
  * cancel route's nested `user.id`, and likewise for the consultant profile.
  */
 function appointmentRow(kind: "consultation" | "subscription") {
-  const consultantProfile = {
+  const expertProfile = {
     userId: CONSULTANT_USER,
     user: { id: CONSULTANT_USER, name: "Dr Who" },
   };
@@ -242,7 +242,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
   if (kind === "subscription") {
     return {
       ...base,
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       consultationId: null,
       mentorshipId: "sub-1",
       consultation: null,
@@ -252,9 +252,9 @@ function appointmentRow(kind: "consultation" | "subscription") {
         requestedBy,
         mentorshipPlan: {
           title: "Monthly plan",
-          consultantProfileId: CONSULTANT_PROFILE,
+          expertProfileId: CONSULTANT_PROFILE,
           organizationId: HOST_ORG,
-          consultantProfile,
+          expertProfile,
         },
       },
     };
@@ -272,9 +272,9 @@ function appointmentRow(kind: "consultation" | "subscription") {
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
+        expertProfileId: CONSULTANT_PROFILE,
         organizationId: HOST_ORG,
-        consultantProfile,
+        expertProfile,
       },
     },
   };
@@ -400,7 +400,7 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
       user: {
         id: OPERATOR_USER,
         name: "Ops",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       },
     };
@@ -411,13 +411,13 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
+            expertProfileId: CONSULTANT_PROFILE,
             learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
+            expertProfileId: null,
             learnerProfileId: CONSULTEE_PROFILE,
           },
   };
@@ -836,7 +836,7 @@ async function staffQuoteThenCancel(c: Case) {
       name: "Ops",
       role: "ADMIN",
       twoFactorEnabled: true,
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: null,
     },
   });

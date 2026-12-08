@@ -18,7 +18,7 @@ export const SELLING_ORGANIZATION_WHERE = {
  * organisation that is ACTIVE and hosts, while hosting organisations are enabled.
  */
 export function sellingOwnerWhere(): Prisma.DigitalProductWhereInput {
-  const consultantOwned = { consultantProfileId: { not: null } };
+  const consultantOwned = { expertProfileId: { not: null } };
   if (!isHostOrgsEnabled()) return consultantOwned;
   return {
     OR: [consultantOwned, { organization: { ...SELLING_ORGANIZATION_WHERE } }],
@@ -72,9 +72,9 @@ export function sellerOpensProductWhere(
     status: { in: ["PUBLISHED", "ARCHIVED"] },
     takenDownAt: null,
     OR: [
-      { consultantProfile: { userId: viewerId } },
+      { expertProfile: { userId: viewerId } },
       {
-        consultantProfileId: null,
+        expertProfileId: null,
         organization: {
           memberships: {
             some: {

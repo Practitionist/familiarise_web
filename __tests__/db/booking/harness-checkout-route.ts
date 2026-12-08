@@ -17,11 +17,11 @@ export async function signedInConsultationBody(
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   const published = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
   return {

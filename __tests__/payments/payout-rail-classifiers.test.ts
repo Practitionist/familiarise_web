@@ -66,7 +66,7 @@ jest.mock("../../lib/prisma", () => ({
             .debitAccountFingerprint(),
           currency: "INR",
           updatedAt: new Date(0),
-          consultantProfile: { user: { name: "Asha", email: "asha@x.com" } },
+          expertProfile: { user: { name: "Asha", email: "asha@x.com" } },
         },
       ]),
     },

@@ -16,7 +16,7 @@ export function isGroupKind(kind: AppointmentKind): boolean {
 
 /** Documents are a 1:1 exchange; a webinar or class has no reviewer pair. */
 export function supportsDocuments(kind: AppointmentKind): boolean {
-  return kind === "CONSULTATION" || kind === "SUBSCRIPTION" || kind === "TRIAL";
+  return kind === "CONSULTATION" || kind === "MENTORSHIP" || kind === "TRIAL";
 }
 
 /** One sitting, ever: the header already says when, so a Sessions card repeats it. */

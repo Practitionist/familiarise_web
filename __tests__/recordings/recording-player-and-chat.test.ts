@@ -137,7 +137,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
             consultation: {
               requestedBy: { user: { id: "u-consultee-1" } },
               consultationPlan: {
-                consultantProfile: { user: { id: "u-consultant-1" } },
+                expertProfile: { user: { id: "u-consultant-1" } },
               },
             },
           },
@@ -199,7 +199,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
             webinar: {
               id: "web-1",
               webinarPlan: {
-                consultantProfile: { user: { id: "u-host-1" } },
+                expertProfile: { user: { id: "u-host-1" } },
               },
             },
           },

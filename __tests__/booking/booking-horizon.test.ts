@@ -64,7 +64,7 @@ describe("the buyer's doors", () => {
 
   it("request-for-approval refuses a start past the horizon", () => {
     const body = (start: Date) => ({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       consultationPlanId: "plan-1",
       availabilityWindowWeeklyId: "w-1",
       ...window(start),
@@ -91,7 +91,7 @@ describe("the buyer's doors", () => {
       checkoutSchema.safeParse(body("CONSULTATION", atHorizon)).success,
     ).toBe(true);
     expect(
-      checkoutSchema.safeParse(body("SUBSCRIPTION", pastHorizon)).success,
+      checkoutSchema.safeParse(body("MENTORSHIP", pastHorizon)).success,
     ).toBe(true);
   });
 
@@ -176,7 +176,7 @@ describe("the allocator's validator", () => {
       },
       { durationInHours: atoms / 2 },
       [],
-      { overrideAvailabilityWindow: true, consultantProfileId: "cp-1" },
+      { overrideAvailabilityWindow: true, expertProfileId: "cp-1" },
     );
 
   it("refuses a consultation time past the horizon with the buyer's sentence", async () => {

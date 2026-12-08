@@ -33,7 +33,7 @@ function row(id: string, hoursFromNow: number, completionStatus = "SCHEDULED") {
 const detail = {
   appointment: {
     id: "appt-sub",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     consultation: null,
     webinar: null,
@@ -44,7 +44,7 @@ const detail = {
       pendingPaymentUrl: null,
       mentorshipPlan: {
         title: "Weekly coaching",
-        consultantProfile: { id: "cp-1", user: { name: "Coach", image: null } },
+        expertProfile: { id: "cp-1", user: { name: "Coach", image: null } },
       },
       requestedBy: { user: { name: "Buyer", image: null } },
     },

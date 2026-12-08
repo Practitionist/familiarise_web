@@ -444,6 +444,7 @@ Prisma operations and migration documentation.
 - [04-baseline-drops.md](./prisma/04-baseline-drops.md) - Per-change specification of every column, model and enum the baseline deletes
 - [05-baseline-adds.md](./prisma/05-baseline-adds.md) - The columns the baseline adds, with the GST invoice requirements
 - [06-baseline-accepted-items.md](./prisma/06-baseline-accepted-items.md) - The accepted type, nullability, key, CHECK, index and naming changes
+- [2026-12-08-uuidv7-row-ids.md](./decisions/2026-12-08-uuidv7-row-ids.md) - Every application row id is a UUIDv7 from `newId()` or SQL `uuidv7()`: the UUID versions, why v7, why secrets, tokens and idempotency keys stay random v4, the PG17 shim, the CI guard and what the cutover baseline still changes
 - [2026-11-07-supabase-mcp-sql-approval-hook.md](./decisions/2026-11-07-supabase-mcp-sql-approval-hook.md) - Supabase MCP reads run freely; a PreToolUse hook stops every write for the owner's approval
 - [2026-11-02-agent-instruction-layout.md](./decisions/2026-11-02-agent-instruction-layout.md) - One shared root `AGENTS.md`, nested per-directory files, and the deterministic checks that replace prose bans
 - [2026-11-11-fable-5-2-advisor-tier.md](./decisions/2026-11-11-fable-5-2-advisor-tier.md) - Fable 5.2 becomes the advisor tier, audit days run at `xhigh` and orchestration at `high`, executor pins stay on Opus and Sonnet, and the Fable 5.2 briefing rules

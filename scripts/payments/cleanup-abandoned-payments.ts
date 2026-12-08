@@ -156,7 +156,7 @@ const LAPSED_LINK_PARTIES = {
 const LAPSED_LINK_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -166,7 +166,7 @@ type LapsedLinkRequest = {
 };
 type LapsedLinkPlan = {
   title: string;
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 } | null;
 
 /**
@@ -229,11 +229,11 @@ function lapsedLinkNotice(
     organizationId: appointment.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: appointment.occurrences[0]?.startsAt ?? null,
     reason: PAY_LINK_LAPSED_REASON,
   };
@@ -1315,7 +1315,7 @@ async function findReminderCandidates(
         ...REMINDER_PARTY_SELECT,
         consultationPlan: {
           select: {
-            consultantProfile: { select: { user: { select: { name: true } } } },
+            expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
         appointment: { select: { payment: paymentSelect } },
@@ -1332,7 +1332,7 @@ async function findReminderCandidates(
         ...REMINDER_PARTY_SELECT,
         mentorshipPlan: {
           select: {
-            consultantProfile: { select: { user: { select: { name: true } } } },
+            expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
         appointment: { select: { payment: paymentSelect } },
@@ -1351,7 +1351,7 @@ async function findReminderCandidates(
       pendingPaymentUrl: row.pendingPaymentUrl,
       consultee: row.requestedBy.user,
       consultantName:
-        row.consultationPlan.consultantProfile.user.name ?? "Consultant",
+        row.consultationPlan.expertProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
@@ -1365,7 +1365,7 @@ async function findReminderCandidates(
       pendingPaymentUrl: row.pendingPaymentUrl,
       consultee: row.requestedBy.user,
       consultantName:
-        row.mentorshipPlan.consultantProfile.user.name ?? "Consultant",
+        row.mentorshipPlan.expertProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }
@@ -1469,7 +1469,7 @@ async function remindApprovalPaymentsDueUnlocked(
               appointmentType:
                 candidate.kind === "consultation"
                   ? "CONSULTATION"
-                  : "SUBSCRIPTION",
+                  : "MENTORSHIP",
               paymentUrl: candidate.pendingPaymentUrl,
               expiresAt: candidate.payment.expiresAt,
               reminder: true,

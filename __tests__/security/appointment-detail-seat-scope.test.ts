@@ -62,7 +62,7 @@ const seats = (where: SeatWhere) =>
 
 function seedWebinar(organizationId: string | null = null) {
   mockSeatScopeDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: "host-profile",
+    expertProfileId: "host-profile",
     organizationId,
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
@@ -72,8 +72,8 @@ function seedWebinar(organizationId: string | null = null) {
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockSeatScopeDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
   mockSeatScopeDb.membership.count.mockResolvedValue(0);
@@ -116,7 +116,7 @@ function seedWebinar(organizationId: string | null = null) {
 
 async function readAs(id: string, role = "CONSULTANT") {
   mockSeatScopeAuth.mockResolvedValue({
-    session: { user: { id, role, consultantProfileId: PROFILES[id] } },
+    session: { user: { id, role, expertProfileId: PROFILES[id] } },
   });
   const { GET } =
     await import("../../app/api/scheduling/appointments/[appointmentId]/route");

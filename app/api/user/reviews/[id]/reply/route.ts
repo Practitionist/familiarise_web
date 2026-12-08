@@ -46,15 +46,15 @@ async function authorizeReply(reviewId: string, userId: string, role?: string) {
       deletedAt: true,
       replyDeletedAt: true,
       replyRemovedBy: true,
-      consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) return { ok: false as const, status: 404 };
   // A review moderation has removed is not answerable. Replying to it would
   // publish nothing and imply the review is still there.
   if (review.deletedAt) return { ok: false as const, status: 404 };
-  const isSubject = review.consultantProfile.userId === userId;
+  const isSubject = review.expertProfile.userId === userId;
   if (!isSubject && !isPrivileged(role)) {
     return { ok: false as const, status: 403 };
   }
@@ -167,7 +167,7 @@ export async function PUT(
 
     // The reply renders inside the review card on the profile and the landing
     // page, both cached — an unpurged reply is invisible for up to an hour.
-    purgeReviewSurfaces(auth.review.consultantProfileId);
+    purgeReviewSurfaces(auth.review.expertProfileId);
 
     return NextResponse.json(
       { data: { replyBody: parsed.data.body, repliedAt } },
@@ -232,7 +232,7 @@ export async function DELETE(
       return result;
     });
     if (removed.count > 0) {
-      purgeReviewSurfaces(auth.review.consultantProfileId);
+      purgeReviewSurfaces(auth.review.expertProfileId);
     }
 
     return NextResponse.json({ data: { removed: removed.count > 0 } });

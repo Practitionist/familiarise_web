@@ -14,7 +14,7 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 
 /** What a public surface purge needs to know about a product. */
 export const PRODUCT_SURFACE_SELECT = {
-  consultantProfileId: true,
+  expertProfileId: true,
   slug: true,
   organization: { select: { slug: true } },
 } as const satisfies Prisma.DigitalProductSelect;
@@ -79,7 +79,7 @@ export async function insertReviewForOpenedPurchaseTx(
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO "DigitalProductReview"
       ("id", "productId", "buyerId", "purchaseId", "rating", "body", "createdAt", "updatedAt")
-    SELECT gen_random_uuid(), p."productId", p."buyerId", p."id",
+    SELECT uuidv7(), p."productId", p."buyerId", p."id",
       ${input.rating}::smallint, ${input.body}::text, now(), now()
     FROM "DigitalProductPurchase" p
     WHERE p."productId" = ${input.productId}

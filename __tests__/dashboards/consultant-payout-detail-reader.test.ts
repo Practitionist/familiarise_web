@@ -7,12 +7,12 @@
  * profile in the WHERE: another consultant's payout never comes back.
  */
 
-type Where = { id: string; consultantProfileId: string };
+type Where = { id: string; expertProfileId: string };
 const T = new Date("2026-10-01T00:00:00Z");
 const ROWS = [
   {
     id: "po-1",
-    consultantProfileId: "cp-owner",
+    expertProfileId: "cp-owner",
     status: "COMPLETED",
     method: "BANK_TRANSFER",
     currency: "INR",
@@ -48,9 +48,7 @@ const ROWS = [
 const findFirst = jest.fn(async ({ where }: { where: Where }) => {
   return (
     ROWS.find(
-      (r) =>
-        r.id === where.id &&
-        r.consultantProfileId === where.consultantProfileId,
+      (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
     ) ?? null
   );
 });
@@ -68,7 +66,7 @@ import { readConsultantPayoutDetail } from "@/lib/data/consultant-payout-detail"
 it("returns the owner's payout with its UTR and linked earnings", async () => {
   const out = await readConsultantPayoutDetail({
     payoutId: "po-1",
-    consultantProfileId: "cp-owner",
+    expertProfileId: "cp-owner",
   });
   expect(out).toMatchObject({
     netPaise: 9900,
@@ -81,13 +79,13 @@ it("returns the owner's payout with its UTR and linked earnings", async () => {
 it("never returns another consultant's payout", async () => {
   const out = await readConsultantPayoutDetail({
     payoutId: "po-1",
-    consultantProfileId: "cp-intruder",
+    expertProfileId: "cp-intruder",
   });
   expect(out).toBeNull();
   const call = findFirst.mock.calls.at(-1)?.[0] as unknown as {
     where: Where;
-    select: { earnings: { where: { consultantProfileId: string } } };
+    select: { earnings: { where: { expertProfileId: string } } };
   };
-  expect(call.where.consultantProfileId).toBe("cp-intruder");
-  expect(call.select.earnings.where.consultantProfileId).toBe("cp-intruder");
+  expect(call.where.expertProfileId).toBe("cp-intruder");
+  expect(call.select.earnings.where.expertProfileId).toBe("cp-intruder");
 });

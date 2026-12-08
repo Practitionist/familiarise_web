@@ -143,7 +143,7 @@ it("a booked payment keeps the fee, GST and payable reversal and never reads the
     cardPayment([
       {
         id: "earn-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantSharePaise: 80_000,
         refundedShareAmount: 0,
         status: "PENDING",
@@ -179,7 +179,7 @@ it("createEarningsFromPayment refuses a parked capture before writing anything",
     appointmentId: null,
     userId: "user-1",
     createdAt: new Date(),
-    appointment: { consultantProfile: { id: "cp-1" } },
+    appointment: { expertProfile: { id: "cp-1" } },
   } as unknown as CreateEarningsParams["payment"];
 
   await expect(

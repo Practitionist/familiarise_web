@@ -175,6 +175,23 @@ describe("sidecar-owned unique indexes", () => {
     expect(parsed.has("payment_legs_sum_to_amount")).toBe(true);
   });
 
+  it("records each sidecar function's argument types and return type, so the guard checks its exact signature", () => {
+    const functions = parseSidecarDirectory(
+      path.join(process.cwd(), "prisma/sql"),
+    ).filter((o) => o.kind === "function");
+    expect(functions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "uuidv7", args: [], returns: "uuid" }),
+        expect.objectContaining({
+          name: "assert_payment_legs_ok",
+          args: ["text"],
+          returns: "void",
+        }),
+      ]),
+    );
+    expect(functions.filter((f) => !f.returns)).toEqual([]);
+  });
+
   it("#1766 — the earnings unique carries the cycle ordinal and keeps NULLS NOT DISTINCT", () => {
     // A subscription mints one row per cycle on the same (payment, consultant,
     // role, NULL occurrence) key, so the widened unique is what lets the

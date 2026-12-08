@@ -47,7 +47,7 @@ describe("recomputeEarningsHold", () => {
       id: string;
       createdAt: Date;
       holdUntil: Date;
-      consultantProfileId?: string;
+      expertProfileId?: string;
     }[];
     orgEarnings?: { id: string; createdAt: Date; holdUntil: Date }[];
     firstPaidAt?: Date;
@@ -57,7 +57,7 @@ describe("recomputeEarningsHold", () => {
     const client = {
       appointment: {
         findUnique: jest.fn(async () => ({
-          appointmentType: "SUBSCRIPTION",
+          appointmentType: "MENTORSHIP",
           payment: [{ id: "pay-1" }],
         })),
       },
@@ -146,7 +146,7 @@ describe("recomputeEarningsHold", () => {
       };
       const { client, update, orgUpdate } = db({
         lastEnd: at("2026-09-20T11:00:00Z"),
-        earnings: [{ id: "earn-1", consultantProfileId: "cp-1", ...row }],
+        earnings: [{ id: "earn-1", expertProfileId: "cp-1", ...row }],
         orgEarnings: [{ id: "org-earn-1", ...row }],
         firstPaidAt,
       });

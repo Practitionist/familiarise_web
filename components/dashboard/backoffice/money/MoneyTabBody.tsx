@@ -71,7 +71,7 @@ export async function MoneyTabBody({
       return (
         <EarningsTab
           initialConsultantProfileId={earningsExpertParam.parse(
-            searchParams.consultantProfileId,
+            searchParams.expertProfileId,
           )}
         />
       );

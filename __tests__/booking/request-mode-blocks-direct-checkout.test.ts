@@ -35,8 +35,8 @@ function planFor(bookingMode: "REQUEST" | "INSTANT", price = 100_000) {
     visibility: "PUBLIC",
     status: "PUBLISHED",
     organizationId: null,
-    consultantProfileId: "cons-profile",
-    consultantProfile: {
+    expertProfileId: "cons-profile",
+    expertProfile: {
       id: "cons-profile",
       userId: "cons-user",
       deletedAt: null,
@@ -101,7 +101,7 @@ it.each([
 
 it.each<[CheckoutInput["appointmentType"], "REQUEST" | "INSTANT", object]>([
   ["CONSULTATION", "INSTANT", slot],
-  ["SUBSCRIPTION", "REQUEST", {}],
+  ["MENTORSHIP", "REQUEST", {}],
   ["WEBINAR", "REQUEST", { eventId: "event-1" }],
   ["CLASS", "REQUEST", { eventId: "event-1" }],
 ])(
@@ -124,11 +124,11 @@ describe.each([
     const plan = planFor("INSTANT");
     let flipped = false;
     const read = (args: unknown) => {
-      const lockRead = (args as { select?: { consultantProfile?: unknown } })
-        .select?.consultantProfile;
+      const lockRead = (args as { select?: { expertProfile?: unknown } }).select
+        ?.expertProfile;
       if (when === "lock" && lockRead) flipped = true;
       return flipped
-        ? { ...plan, consultantProfile: { ...plan.consultantProfile, ...flip } }
+        ? { ...plan, expertProfile: { ...plan.expertProfile, ...flip } }
         : plan;
     };
     const end = new Date(START.getTime() + 3600_000);
@@ -137,7 +137,7 @@ describe.each([
       "consultationPlan.findUnique": read,
       "cancellationPolicy.findUnique": () => ({ id: "platform-policy" }),
       "availabilityWindowCustom.findUnique": () => ({
-        consultantProfile: plan.consultantProfile,
+        expertProfile: plan.expertProfile,
       }),
       "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
@@ -198,7 +198,7 @@ describe("a 1:1 checkout that meets a held time in the database", () => {
       "consultationPlan.findUnique": () => plan,
       "cancellationPolicy.findUnique": () => ({ id: "platform-policy" }),
       "availabilityWindowCustom.findUnique": () => ({
-        consultantProfile: plan.consultantProfile,
+        expertProfile: plan.expertProfile,
       }),
       "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
@@ -227,12 +227,12 @@ describe("a 1:1 checkout that meets a held time in the database", () => {
   it.each([
     [
       "the buyer's own time",
-      { learnerUserId: "buyer", consultantProfileId: null },
+      { learnerUserId: "buyer", expertProfileId: null },
       /already have a session booked/i,
     ],
     [
       "the expert's time",
-      { learnerUserId: null, consultantProfileId: "cons-profile" },
+      { learnerUserId: null, expertProfileId: "cons-profile" },
       /already booked/i,
     ],
   ])(

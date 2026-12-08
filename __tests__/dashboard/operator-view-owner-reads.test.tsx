@@ -13,7 +13,7 @@ const mockSessionUser: Record<string, unknown> = {
   role: "STAFF",
   timezone: "Pacific/Tarawa",
   learnerProfileId: null,
-  consultantProfileId: null,
+  expertProfileId: null,
   organizationMemberships: [],
 };
 jest.mock("next/navigation", () => ({
@@ -76,7 +76,7 @@ describe("learner Home in operator view", () => {
       [
         {
           appointmentId: "a_own",
-          consultantProfileId: "cp_x",
+          expertProfileId: "cp_x",
           consultantName: "Grace Anderson",
           existingReview: null,
         },
@@ -126,7 +126,7 @@ const lowSessionSubscription = {
     id: "plan_1",
     title: "Basic Subscription",
     totalSessions: 1,
-    consultantProfile: { user: { name: "Michael Anderson", image: null } },
+    expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
   appointment: { id: "appt_sub", occurrences: [], payment: [] },
 } as unknown as TConsulteeEventsResponse["subscriptions"][number];

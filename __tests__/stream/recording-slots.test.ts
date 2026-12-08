@@ -15,14 +15,14 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async () => ({
-        consultantProfile: null,
+        expertProfile: null,
         learnerProfile: { id: "cp-l" },
       })),
       findMany: jest.fn(async () => [
         {
           id: "u-host",
           name: "Ananya Anderson",
-          consultantProfile: { id: "host" },
+          expertProfile: { id: "host" },
           learnerProfile: null,
         },
       ]),
@@ -54,7 +54,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-12T12:00:00Z");
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
 const LEARNER = {
-  consultantProfileId: null,
+  expertProfileId: null,
   learnerProfileId: "cp-l",
 };
 
@@ -74,7 +74,7 @@ function classBooking(id: string, planId = "plan-1"): BookingRow {
         id: planId,
         title: "Beginner Class",
         lateJoinersGetPastRecordings: false,
-        consultantProfileId: "host",
+        expertProfileId: "host",
         organizationId: null,
         collaborators: [],
         classContents: [{ order: 2, title: "Conditions" }],
@@ -89,7 +89,7 @@ function oneToOneBooking(id = "b1"): BookingRow {
     appointmentType: "CONSULTATION",
     consultation: {
       requestedById: "cp-l",
-      consultationPlan: { title: "1:1", consultantProfileId: "host" },
+      consultationPlan: { title: "1:1", expertProfileId: "host" },
     },
     mentorship: null,
     trial: null,
@@ -169,7 +169,7 @@ function view(
 
 describe("the slot rule", () => {
   it("matches hosts by consultant profile and group learners by an entitled seat", () => {
-    const host = { ...LEARNER, consultantProfileId: "host" };
+    const host = { ...LEARNER, expertProfileId: "host" };
     expect(recordingViewerOf(classBooking("b2"), host, false)?.role).toBe(
       "host",
     );
@@ -177,7 +177,7 @@ describe("the slot rule", () => {
   });
 
   it("revokes a 1:1 learner after a full refund but keeps the host and a partial refund", () => {
-    const host = { consultantProfileId: "host", learnerProfileId: null };
+    const host = { expertProfileId: "host", learnerProfileId: null };
     const booking = oneToOneBooking();
     expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
     expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
@@ -185,7 +185,7 @@ describe("the slot rule", () => {
   });
 
   it("revokes a group learner after a full refund whatever the seat, but keeps the host", () => {
-    const host = { consultantProfileId: "host", learnerProfileId: null };
+    const host = { expertProfileId: "host", learnerProfileId: null };
     const booking = classBooking("b2");
     expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
     expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
@@ -475,7 +475,7 @@ describe("co-host playback scope", () => {
       .mockReset()
       .mockResolvedValue([]);
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-      consultantProfile: { id: "host" },
+      expertProfile: { id: "host" },
       learnerProfile: { id: "cp-l" },
     });
 
@@ -493,7 +493,7 @@ describe("co-host playback scope", () => {
           id: "plan-web",
           title: "Webinar",
           shareRecordingsWithAllAttendees: true,
-          consultantProfileId: "host",
+          expertProfileId: "host",
           organizationId: null,
           collaborators: [],
         },
@@ -518,19 +518,19 @@ describe("co-host playback scope", () => {
     // A removed or withdrawn collaborator must never be treated as a host.
     expect(select.webinar.select.webinarPlan.select.collaborators).toEqual({
       where: { status: "ACCEPTED", tier: "PRESENTER" },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     });
   });
 
   it("treats an accepted co-host as a host", () => {
     const booking = classBooking("b-cohost");
     if (!booking.class) throw new Error("classBooking must include a class");
-    booking.class.classPlan.collaborators = [{ consultantProfileId: "cohost" }];
+    booking.class.classPlan.collaborators = [{ expertProfileId: "cohost" }];
 
     expect(
       recordingViewerOf(
         booking,
-        { consultantProfileId: "cohost", learnerProfileId: null },
+        { expertProfileId: "cohost", learnerProfileId: null },
         false,
       )?.role,
     ).toBe("host");
@@ -555,7 +555,7 @@ describe("the recordings list's 1:1 previews", () => {
     (prisma.appointment.findMany as jest.Mock).mockReset();
     (prisma.appointment.findFirst as jest.Mock).mockReset();
     (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-      consultantProfile: null,
+      expertProfile: null,
       learnerProfile: { id: "cp-l" },
     });
     (prisma.appointment.findMany as jest.Mock).mockImplementation(

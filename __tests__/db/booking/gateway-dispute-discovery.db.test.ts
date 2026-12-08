@@ -25,7 +25,7 @@ async function paidConsultation() {
   const { host, payment, gatewayPaymentId } = await seedCapturedConsultation();
   const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
       grossAmount: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(10_000),
@@ -242,7 +242,7 @@ it("defers a dispute first listed as lost while its payment has no booking journ
   expect(await disputesOf(payment.id)).toHaveLength(0);
   expect(
     await prisma.earningsHold.count({
-      where: { consultantEarningsId: earningId },
+      where: { expertEarningsId: earningId },
     }),
   ).toBe(0);
   expect(await earningStatus(earningId)).toBe("PENDING");

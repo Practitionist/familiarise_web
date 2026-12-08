@@ -83,7 +83,7 @@ export async function deleteCollaborator(
           where: {
             ...planWhere(ref),
             id,
-            consultantProfileId: access.callerProfileId,
+            expertProfileId: access.callerProfileId,
             status: { notIn: ["PENDING", "ACCEPTED"] },
           },
           select: { id: true },
@@ -102,7 +102,7 @@ export async function deleteCollaborator(
     const data = await leaveCollaboration({
       ref,
       collaboratorId: id,
-      consultantProfileId: access.callerProfileId,
+      expertProfileId: access.callerProfileId,
       userId,
     });
     return NextResponse.json({ data });

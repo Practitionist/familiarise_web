@@ -86,7 +86,7 @@ export async function readReviewReportContext(
         take: 1,
         select: { completionStatus: true },
       },
-      consultantReviews: {
+      expertReviews: {
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { createdAt: true },
@@ -123,7 +123,7 @@ export async function readReviewReportContext(
   const openSupportCount = appointment.supportCases.length;
   const signals: string[] = [];
 
-  const latestReview = appointment.consultantReviews[0];
+  const latestReview = appointment.expertReviews[0];
   if (latestReview && latestRefund) {
     const elapsedDays = Math.max(
       0,
@@ -162,12 +162,12 @@ export async function readExclusionDropsBelowGate(
 ): Promise<boolean> {
   const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
   if (!review) return false;
   const counted = await prisma.expertReview.findMany({
     where: {
-      consultantProfileId: review.consultantProfileId,
+      expertProfileId: review.expertProfileId,
       deletedAt: null,
       excludedFromAggregateAt: null,
     },

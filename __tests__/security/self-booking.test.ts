@@ -59,14 +59,14 @@ import type { Overrides } from "../booking/repro/checkout-harness/setup";
 /** The buyer, who may also hold a consultant profile of their own. */
 const buyer = (consultantProfileId: string | null) => ({
   ...buyerRow(),
-  consultantProfile: consultantProfileId ? { id: consultantProfileId } : null,
+  expertProfile: consultantProfileId ? { id: consultantProfileId } : null,
 });
 /** The in-lock plan lookup: its owner and its PENDING/ACCEPTED collaborators. */
 const lookup = (owner: string | null, collaborators: string[] = []) => ({
-  consultantProfileId: owner,
+  expertProfileId: owner,
   organizationId: null,
   collaborators: collaborators.map((consultantProfileId) => ({
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   })),
 });
 function setup(
@@ -131,7 +131,7 @@ describe("a user cannot book their own plan", () => {
     // The in-lock read loads the profile it compares, or the guard reads undefined.
     const userReads = calls.filter((call) => call.path === "user.findUnique");
     expect(userReads.at(-1)?.args).toMatchObject({
-      include: { consultantProfile: { select: { id: true } } },
+      include: { expertProfile: { select: { id: true } } },
     });
   });
 
@@ -153,14 +153,14 @@ describe("a user cannot book their own plan", () => {
   it("runs before the ADR-18 panel and exclusivity checks, on every paid path", async () => {
     setup("cons-profile", lookup("cons-profile"), orgMember());
     expect(await checkout("org-1")).toMatchObject({ code: "SELF_BOOKING" });
-    expect(called("programConsultantAllowlist.findMany")).toBe(false);
+    expect(called("programExpertAllowlist.findMany")).toBe(false);
     expect(called("membership.findFirst")).toBe(false);
   });
 
   it("still allows a plan owned by someone else, through the panel check", async () => {
     setup("other-cp", lookup("cons-profile"), orgMember());
     expect(await checkout("org-1")).toBeNull();
-    expect(called("programConsultantAllowlist.findMany")).toBe(true);
+    expect(called("programExpertAllowlist.findMany")).toBe(true);
     expect(createPaymentIntent).toHaveBeenCalledTimes(1);
   });
 });

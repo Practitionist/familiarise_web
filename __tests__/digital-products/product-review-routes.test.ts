@@ -10,13 +10,13 @@
  * proof of an opened purchase is pinned on the database tier.
  */
 
-type Actor = { id: string; role: "USER"; consultantProfileId: string | null };
+type Actor = { id: string; role: "USER"; expertProfileId: string | null };
 const ACTORS: Record<string, Actor> = {
-  buyer: { id: "u_buyer", role: "USER", consultantProfileId: null },
-  owner: { id: "u_owner", role: "USER", consultantProfileId: "cp_owner" },
-  otherOwner: { id: "u_other", role: "USER", consultantProfileId: "cp_other" },
-  manager: { id: "u_mgr", role: "USER", consultantProfileId: null },
-  member: { id: "u_member", role: "USER", consultantProfileId: null },
+  buyer: { id: "u_buyer", role: "USER", expertProfileId: null },
+  owner: { id: "u_owner", role: "USER", expertProfileId: "cp_owner" },
+  otherOwner: { id: "u_other", role: "USER", expertProfileId: "cp_other" },
+  manager: { id: "u_mgr", role: "USER", expertProfileId: null },
+  member: { id: "u_member", role: "USER", expertProfileId: null },
 };
 let mockActor: Actor | null = ACTORS.buyer;
 const mockEvents: string[] = [];
@@ -66,7 +66,7 @@ const memberships: Record<string, { status: string; role: string }> = {
 const PRODUCTS: Record<string, Record<string, unknown>> = {
   dp_cp: {
     id: "dp_cp",
-    consultantProfileId: "cp_owner",
+    expertProfileId: "cp_owner",
     organizationId: null,
     organization: null,
     slug: "cp-guide",
@@ -76,7 +76,7 @@ const PRODUCTS: Record<string, Record<string, unknown>> = {
   },
   dp_org: {
     id: "dp_org",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_a",
     organization: { slug: "org-a" },
     slug: "org-guide",

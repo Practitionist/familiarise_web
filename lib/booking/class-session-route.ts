@@ -42,7 +42,7 @@ export async function classSessionRoute(
   const { appointmentId, occurrenceId } = await params;
   const actor: ClassActor = {
     userId: session.user.id,
-    consultantProfileId: session.user.consultantProfileId ?? null,
+    expertProfileId: session.user.expertProfileId ?? null,
   };
   try {
     const hosted = await readHostedClass(appointmentId);

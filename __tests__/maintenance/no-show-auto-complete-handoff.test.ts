@@ -163,7 +163,7 @@ function consultation(
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
+      expertProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
     },
     requestedBy: { userId: LEARNER, user: { name: "Consultee" } },
     appointment: {
@@ -323,7 +323,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
-          consultantProfile: { userId: CONSULTANT, user: { name: "C" } },
+          expertProfile: { userId: CONSULTANT, user: { name: "C" } },
         },
         requestedBy: { userId: LEARNER, user: { name: "B" } },
         appointment: {

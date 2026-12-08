@@ -19,15 +19,15 @@ export async function scrubDigitalProductsTx(
   now: Date,
 ): Promise<
   {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     slug: string;
     organization?: { slug: string } | null;
   }[]
 > {
-  const ownProducts = { consultantProfile: { userId } };
+  const ownProducts = { expertProfile: { userId } };
   const onSale = await tx.digitalProduct.findMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },
-    select: { consultantProfileId: true, slug: true },
+    select: { expertProfileId: true, slug: true },
   });
   await tx.digitalProduct.updateMany({
     where: { ...ownProducts, status: { not: "ARCHIVED" } },
@@ -56,7 +56,7 @@ export async function scrubDigitalProductsTx(
     select: {
       product: {
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           slug: true,
           organization: { select: { slug: true } },
         },
@@ -76,7 +76,7 @@ export async function purgeErasedCreatorFiles(
   now: Date,
 ): Promise<string[]> {
   const assets = await prisma.digitalProductAsset.findMany({
-    where: { product: { consultantProfile: { userId } }, purgedAt: null },
+    where: { product: { expertProfile: { userId } }, purgedAt: null },
     take: ERASURE_PURGE_BATCH,
     select: { id: true, storageKey: true },
   });

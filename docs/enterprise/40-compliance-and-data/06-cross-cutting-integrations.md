@@ -146,7 +146,7 @@ Each section also lists:
 - **Schema:** `Appointment.organizationId` (denorm, `#674` scope split). Stamped at checkout when the booker is an org-funded membership.
 - **Code paths:** [`lib/payments/checkout/org-funding.ts`](../../../lib/payments/checkout/org-funding.ts) (`resolveOrgFunding` derives org context); [`app/api/organizations/[orgId]/appointments`](../../../app/api/organizations/[orgId]/appointments) (org-scoped read); [`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`](../../../app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts) (operator slot allocation on the expert's behalf).
 - **Org dashboard surface:** `/dashboard/organization/[orgId]/appointments` and `/dashboard/organization/[orgId]/requests`
-- **Why:** Appointment is the lowest-cardinality booking artifact. Tagging it directly (rather than back-deriving from `Payment.organizationId`) keeps org-scoped queries on a single composite index and unblocks per-org appointment audit dashboards. **Operator Slot Allocation (`#1843`, amending ADR 20):** Org operators holding `OWNER`, `MAINTAINER`, or `MANAGER` roles (as well as platform backoffice staff) can allocate time slots on the expert's behalf for org-funded 1:1 bookings (`CONSULTATION`, `SUBSCRIPTION`) belonging to their own organization's members, recording the human operator in `OrgAuditLog` (`APPOINTMENT_ALLOCATED_BY_ORG_STAFF`).
+- **Why:** Appointment is the lowest-cardinality booking artifact. Tagging it directly (rather than back-deriving from `Payment.organizationId`) keeps org-scoped queries on a single composite index and unblocks per-org appointment audit dashboards. **Operator Slot Allocation (`#1843`, amending ADR 20):** Org operators holding `OWNER`, `MAINTAINER`, or `MANAGER` roles (as well as platform backoffice staff) can allocate time slots on the expert's behalf for org-funded 1:1 bookings (`CONSULTATION`, `MENTORSHIP`) belonging to their own organization's members, recording the human operator in `OrgAuditLog` (`APPOINTMENT_ALLOCATED_BY_ORG_STAFF`).
 - **Future work:** none open.
 
 ### A.2 Bookings (checkout flow & Cross-Org Settlement) — ✅ Wired
@@ -194,7 +194,7 @@ Each section also lists:
 
 ### B.3 Payouts — ✅ Wired (HOST orgs)
 
-- **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
+- **Schema:** `OrganizationPayout`, `OrganizationEarnings` (`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])`), `OrganizationPayoutAccount` (encrypted account number, `onDelete: Restrict`). TDS columns on the payout row.
 - **Code paths:** [`jobs/payouts/create-payout-batch.ts`](../../../jobs/payouts/create-payout-batch.ts) loops per canHost org; [`lib/payments/payouts/org-payout-service.ts:markOrgPayoutCompleted`](../../../lib/payments/payouts/org-payout-service.ts) does the idempotent PROCESSING → COMPLETED transition and fires the Novu notify (`#718`).
 - **Org dashboard surface:** `/payouts` (and `/billing`)
 - **Why:** Payouts run as a weekly batch; per-org idempotency keys ensure re-running the cron in the same window is a no-op. The Novu fan-out is co-located with the status transition so a future status-change call site cannot silently forget to notify.

@@ -31,7 +31,7 @@ export interface ExpiredRequestRow {
   type: "consultation" | "subscription";
   title: string;
   consultantName: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   /** False when the expert's public page would 404 (not VERIFIED, or deleted). */
   expertPublic: boolean;
   history: {
@@ -71,7 +71,7 @@ export function toLapsedPayLinks(
         title: row.title,
         consultantName: row.consultantName,
         expiredAt: edge.createdAt.toISOString(),
-        requestAgainHref: `/explore/experts/${row.consultantProfileId}`,
+        requestAgainHref: `/explore/experts/${row.expertProfileId}`,
       },
     });
   }

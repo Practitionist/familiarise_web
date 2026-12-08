@@ -22,17 +22,17 @@ export async function POST() {
     // Every start mints a validation at RazorpayX; throttle per user first.
     const rateLimited = await applyRateLimit(moneyOpsLimiter, session.user.id);
     if (rateLimited) return rateLimited;
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
       );
     }
-    const started = await startReversePennyDrop(consultantProfile.id);
+    const started = await startReversePennyDrop(expertProfile.id);
     return NextResponse.json(started);
   } catch (error) {
     return apiError({

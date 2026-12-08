@@ -144,7 +144,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -168,7 +168,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: originalTimestamp,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -185,7 +185,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OTHER_USER_ID },
+        expertProfile: { userId: OTHER_USER_ID },
       });
 
       const res = await callRoute({ archived: true });
@@ -199,7 +199,7 @@ describe.each(families)(
         id: "plan-1",
         archivedAt: null,
         organizationId: "org-1",
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
 
       const res = await callRoute({ archived: true });
@@ -214,7 +214,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: new Date(),
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
       delegate.update.mockImplementation(({ data }) =>
         Promise.resolve({ id: "plan-1", archivedAt: data.archivedAt }),
@@ -234,7 +234,7 @@ describe.each(families)(
       delegate.findUnique.mockResolvedValue({
         id: "plan-1",
         archivedAt: null,
-        consultantProfile: { userId: OWNER_USER_ID },
+        expertProfile: { userId: OWNER_USER_ID },
       });
 
       const res = await callRoute({ archived: "yes" });
@@ -291,7 +291,7 @@ describe.each([
     jest.clearAllMocks();
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,
@@ -314,7 +314,7 @@ describe.each([
 
   it("is visible to its owner", async () => {
     mockedGetSession.mockResolvedValue({
-      user: { id: OWNER_USER_ID, consultantProfileId: "cp-owner" },
+      user: { id: OWNER_USER_ID, expertProfileId: "cp-owner" },
     });
     expect((await read()).status).toBe(200);
   });
@@ -323,7 +323,7 @@ describe.each([
     mockedGetSession.mockResolvedValue(null);
     find.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-owner",
+      expertProfileId: "cp-owner",
       status: "PUBLISHED",
       visibility: "PUBLIC",
       organizationId: null,

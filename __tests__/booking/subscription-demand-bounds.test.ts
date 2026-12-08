@@ -137,7 +137,7 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     const placedMonday = MONDAY + 10 * HOUR;
     const { db, findMany } = fakeDb([plan(), plan([placedMonday])]);
     const owed = await readUnplacedPlanSessions(db, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       weekStarts: [MONDAY, MONDAY + 7 * DAY],
       excludeSubscriptionIds: ["own-renewed-plan"],
       now: NOW,
@@ -173,7 +173,7 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     ids.map((requestedById) => ({ requestedById }));
   const check = (rows: unknown[], limit: number | null, buyer: string) =>
     assertPlanClientRoom(fakeDb(rows, limit).db, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       learnerProfileId: buyer,
       now: NOW,
     });

@@ -106,7 +106,7 @@ const retainableWhere = {
 type RetentionSession =
   | { kind: "CONSULTATION"; sessionEndedAt: Date }
   | { kind: "TRIAL"; sessionEndedAt: Date }
-  | { kind: "SUBSCRIPTION"; subscriptionEndsAt: Date }
+  | { kind: "MENTORSHIP"; subscriptionEndsAt: Date }
   | { kind: "WEBINAR"; sessionEndedAt: Date }
   | { kind: "CLASS"; lastSessionEndsAt: Date };
 
@@ -129,7 +129,7 @@ function platformDeadline(input: RetentionInput): Date | null {
     case "CONSULTATION":
     case "TRIAL":
       return addDays(session.sessionEndedAt, ONE_TO_ONE_RETENTION_DAYS);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return session.subscriptionEndsAt > now
         ? null
         : addDays(session.subscriptionEndsAt, SUBSCRIPTION_RETENTION_DAYS);
@@ -269,7 +269,7 @@ async function resolveSession(
   }
   if (appointment.mentorship) {
     return {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       subscriptionEndsAt: await cachedChainEnd(
         appointment.mentorship,
         chainEnds,

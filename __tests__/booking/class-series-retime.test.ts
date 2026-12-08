@@ -52,8 +52,8 @@ const hosted = {
     classPlan: {
       id: "plan-1",
       title: "Spanish B1",
-      consultantProfileId: "profile-1",
-      consultantProfile: { user: { id: "host", name: "Priya" } },
+      expertProfileId: "profile-1",
+      expertProfile: { user: { id: "host", name: "Priya" } },
     },
   },
 } as unknown as HostedClass;
@@ -70,13 +70,13 @@ beforeEach(() => {
       id: "occ-1",
       startsAt: onGrid(72),
       endsAt: new Date(onGrid(72).getTime() + HOUR),
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
     },
     {
       id: "occ-2",
       startsAt: onGrid(120),
       endsAt: new Date(onGrid(120).getTime() + HOUR),
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
     },
   ]);
 });

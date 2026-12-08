@@ -20,7 +20,6 @@
  *     preference on — not the appointment the row is filed against.
  */
 
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -30,23 +29,6 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  renewAppointmentLock: jest.fn(async () => undefined),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
 jest.mock("../../lib/novu/service", () => ({
   notifyAppointmentRescheduled: jest.fn().mockResolvedValue(undefined),
 }));
@@ -54,6 +36,7 @@ jest.mock("../../lib/booking/reschedule-auto-confirm", () => ({
   tryAutoConfirmProposal: jest.fn().mockResolvedValue({ confirmed: false }),
 }));
 
+import "../fixtures/appointment-route-edges";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { tryAutoConfirmProposal } from "@/lib/booking/reschedule-auto-confirm";
@@ -68,7 +51,7 @@ function consulteeSession() {
       id: "consultee-user",
       name: "John Doe",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "ce-001",
     },
   };
@@ -100,7 +83,7 @@ const SESSION_ROWS = [
 function subscriptionAppointment() {
   return {
     id: APPOINTMENT_ID,
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
     occurrences: SESSION_ROWS,
     consultation: null,
@@ -109,8 +92,8 @@ function subscriptionAppointment() {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfileId: "cp-001",
+        expertProfile: {
           id: "cp-001",
           user: { id: "consultant-user", name: "Dr. Smith" },
         },
@@ -174,7 +157,7 @@ function makeMockTx() {
 
 function post(body: Record<string, unknown>) {
   return new Request(
-    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=SUBSCRIPTION`,
+    `http://localhost/api/appointments/${APPOINTMENT_ID}/reschedule?type=MENTORSHIP`,
     {
       method: "POST",
       body: JSON.stringify(body),

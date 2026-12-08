@@ -103,7 +103,7 @@ function payment(originalAmount: number) {
     organizationId: null,
     billingAccountId: null,
     createdAt: new Date("2026-09-01T00:00:00Z"),
-    appointment: { consultantProfile: { id: PROFILE_ID } },
+    appointment: { expertProfile: { id: PROFILE_ID } },
   } as unknown as Parameters<typeof createEarningsFromPayment>[0]["payment"];
 }
 
@@ -129,7 +129,7 @@ it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the 
 
   const ownerId = await createEarningsFromPayment({
     payment: payment(gross),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     teamAt: new Date("2026-10-09T10:00:00Z"),
   });
 

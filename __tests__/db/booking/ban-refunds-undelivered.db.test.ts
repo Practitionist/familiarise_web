@@ -16,12 +16,11 @@ import {
   seedOneToOne,
 } from "./harness";
 import { seedCardPayment } from "./harness-plans";
+import { banLearner } from "./harness-ban";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 
 const DAY_MS = 24 * HOUR_MS;
 /** ₹36,000 for 24 sessions at 2 a week: ₹1,500 a session, 12 tranches of ₹2,400 share. */
@@ -48,7 +47,7 @@ async function seedPlan(shape: {
       totalSessions: SESSIONS,
       sessionsPerWeek: 2,
       durationInMonths: 3,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const subscription = await prisma.mentorship.create({
@@ -68,7 +67,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;
@@ -83,7 +82,7 @@ async function seedPlan(shape: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
         ...(held ? { completedAt: startsAt } : {}),
       },
@@ -110,7 +109,7 @@ async function seedPlan(shape: {
   for (let cycleOrdinal = 0; cycleOrdinal < 12; cycleOrdinal += 1) {
     await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
         grossAmount: BigInt(PRICE / 12),
         platformFeePaise: BigInt(60_000),
@@ -144,32 +143,7 @@ async function seedPlan(shape: {
   };
 }
 
-/** The ban reads the profile ids off the user row, where sign-up writes them. */
-async function linkProfiles(userId: string) {
-  const consultant = await prisma.expertProfile.findFirst({
-    where: { userId },
-    select: { id: true },
-  });
-  const consultee = await prisma.learnerProfile.findFirst({
-    where: { userId },
-    select: { id: true },
-  });
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      consultantProfileId: consultant?.id ?? null,
-      learnerProfileId: consultee?.id ?? null,
-    },
-  });
-}
-
-const ban = async (userId: string) => {
-  await linkProfiles(userId);
-  const admin = await seedHost();
-  return cancelFutureEngagementsForUser(userId, {
-    initiatedByUserId: admin.userId,
-  });
-};
+const ban = banLearner;
 
 async function expectPlanEnded(plan: {
   mentorshipId: string;

@@ -662,7 +662,7 @@ export function HomeTab({
                     </p>
                   )}
                 <div className="max-h-[300px] overflow-y-auto -mx-5 px-5">
-                  <RequestsInboxPreview consultantProfileId={consultantId} />
+                  <RequestsInboxPreview expertProfileId={consultantId} />
                 </div>
               </DataCard>
 

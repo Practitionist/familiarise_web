@@ -57,15 +57,15 @@ export async function GET(req: NextRequest) {
     andConditions.push({
       OR: [
         ...(qId
-          ? [{ id: qId }, { consultantProfileId: qId }, { referralId: qId }]
+          ? [{ id: qId }, { expertProfileId: qId }, { referralId: qId }]
           : []),
         {
-          consultantProfile: {
+          expertProfile: {
             user: { email: { contains: q, mode: "insensitive" } },
           },
         },
         {
-          consultantProfile: {
+          expertProfile: {
             user: { name: { contains: q, mode: "insensitive" } },
           },
         },
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
     prisma.expertFeeWaiver.findMany({
       where,
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -378,18 +378,18 @@ export const POST = withOpsAction(
 
       const priorWaiver = await tx.expertFeeWaiver.findUnique({
         where: {
-          referralId_consultantProfileId: {
+          referralId_expertProfileId: {
             referralId,
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
           },
         },
       });
 
       const waiver = await tx.expertFeeWaiver.upsert({
         where: {
-          referralId_consultantProfileId: {
+          referralId_expertProfileId: {
             referralId,
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
           },
         },
         update: {
@@ -398,7 +398,7 @@ export const POST = withOpsAction(
           reason: body.waiverReason,
         },
         create: {
-          consultantProfileId: profile.id,
+          expertProfileId: profile.id,
           referralId,
           reason: body.waiverReason,
           sessionsRemaining: sessionsToGrant,
@@ -412,7 +412,7 @@ export const POST = withOpsAction(
         response: { waiver },
         before: priorWaiver
           ? {
-              consultantProfileId: priorWaiver.consultantProfileId,
+              expertProfileId: priorWaiver.expertProfileId,
               referralId: priorWaiver.referralId,
               reason: priorWaiver.reason,
               sessionsRemaining: priorWaiver.sessionsRemaining,
@@ -420,7 +420,7 @@ export const POST = withOpsAction(
             }
           : undefined,
         after: {
-          consultantProfileId: waiver.consultantProfileId,
+          expertProfileId: waiver.expertProfileId,
           referralId: waiver.referralId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,

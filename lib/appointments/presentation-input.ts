@@ -60,7 +60,7 @@ export function detailEntitlement(
   const sub = a.mentorship;
   const plan = sub?.mentorshipPlan;
   if (
-    a.appointmentType !== "SUBSCRIPTION" ||
+    a.appointmentType !== "MENTORSHIP" ||
     !sub ||
     !plan ||
     typeof plan.sessionsPerWeek !== "number" ||
@@ -133,7 +133,7 @@ export function lifecycleOf(
   if (request) {
     return {
       status: request.status,
-      kind: a.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+      kind: a.consultation ? "CONSULTATION" : "MENTORSHIP",
       requestedAt: request.requestedAt,
       bookedAt: request.createdAt,
     };
@@ -341,7 +341,7 @@ export function presentationNames(
     a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.consultantProfile?.user?.name ?? "The consultant";
+  const consultant = plan?.expertProfile?.user?.name ?? "The consultant";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.mentorship?.requestedBy?.user?.name ??

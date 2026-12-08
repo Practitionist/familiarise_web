@@ -38,7 +38,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   parseSlotKey: (key: string) => {
     const [, consultantProfileId, ...iso] = key.split(":");
     const startsAt = new Date(iso.join(":"));
-    return { consultantProfileId, startsAt, endsAt: startsAt };
+    return { expertProfileId: consultantProfileId, startsAt, endsAt: startsAt };
   },
 }));
 
@@ -143,9 +143,9 @@ it("takes the atoms of the chosen times after the search and the consultee lock"
   expect(result.success).toBe(true);
   const [entries] = tryLock.mock.calls[0];
   expect(entries).toEqual([
-    expect.objectContaining({ consultantProfileId: "cp-host", startsAt: T1 }),
+    expect.objectContaining({ expertProfileId: "cp-host", startsAt: T1 }),
     expect.objectContaining({
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       startsAt: halfHour(T1),
     }),
   ]);

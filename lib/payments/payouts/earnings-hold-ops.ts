@@ -151,7 +151,7 @@ export async function releaseHeldEarnings(
     const topUp = await db.earningsHold.findMany({
       where: {
         ...(row.side === "consultant"
-          ? { consultantEarningsId: id }
+          ? { expertEarningsId: id }
           : { organizationEarningsId: id }),
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: { startsWith: OWED_ALREADY_HELD_PREFIX },

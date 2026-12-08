@@ -329,9 +329,9 @@ function roleWhere(
 ): Prisma.NewsletterMailingListMemberWhereInput {
   switch (role) {
     case "EXPERT":
-      return { user: { is: { consultantProfile: { isNot: null } } } };
+      return { user: { is: { expertProfile: { isNot: null } } } };
     case "LEARNER":
-      return { user: { is: { consultantProfile: { is: null } } } };
+      return { user: { is: { expertProfile: { is: null } } } };
     case "NO_ACCOUNT":
       return { userId: null };
     default:

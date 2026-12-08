@@ -121,7 +121,7 @@ const withProduct = (rows: unknown) =>
                 id: "p",
                 title: "Course",
                 organizationId: null,
-                consultantProfile: { userId: "expert_1" },
+                expertProfile: { userId: "expert_1" },
               },
               ...r,
             }

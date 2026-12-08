@@ -73,7 +73,7 @@ const consultantAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, PERSONAL_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
           mentorshipPlan: PERSONAL_PLAN_HOST,
         },
@@ -88,7 +88,7 @@ const consultantOrgAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, READABLE_ORG_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
           mentorshipPlan: READABLE_ORG_PLAN_HOST,
         },
@@ -135,7 +135,7 @@ const HOME_CLIENT_BOOKINGS_TAKE = 5;
 
 const EXPERT_NAME = {
   select: {
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 const CLIENT_EXPERT_SELECT = {
@@ -146,7 +146,7 @@ const CLIENT_EXPERT_SELECT = {
 } satisfies Prisma.AppointmentSelect;
 
 type PlanExpert = {
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 };
 function expertNameOf(a: {
   consultation: { consultationPlan: PlanExpert } | null;
@@ -159,7 +159,7 @@ function expertNameOf(a: {
     a.mentorship?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  return plan?.consultantProfile?.user.name ?? null;
+  return plan?.expertProfile?.user.name ?? null;
 }
 
 /** A webinar or class still to deliver, as the other live-event readers count it. */
@@ -171,19 +171,19 @@ const consultantDeliveryArms = (
 ): Prisma.AppointmentWhereInput[] => [
   {
     consultation: {
-      consultationPlan: { consultantProfileId, ...planHost },
+      consultationPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
     mentorship: {
-      mentorshipPlan: { consultantProfileId, ...planHost },
+      mentorshipPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
     webinar: {
-      webinarPlan: { consultantProfileId, ...planHost },
+      webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -193,7 +193,10 @@ const consultantDeliveryArms = (
       webinarPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -201,7 +204,7 @@ const consultantDeliveryArms = (
   },
   {
     class: {
-      classPlan: { consultantProfileId, ...planHost },
+      classPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -211,7 +214,10 @@ const consultantDeliveryArms = (
       classPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -221,8 +227,8 @@ const consultantDeliveryArms = (
 
 /** A plan owner as Home renders them: avatar and name. */
 const planOwnerSelect = {
-  consultantProfileId: true,
-  consultantProfile: {
+  expertProfileId: true,
+  expertProfile: {
     select: {
       id: true,
       user: { select: { id: true, name: true, image: true } },
@@ -236,8 +242,8 @@ const acceptedCollaboratorsSelect = {
   select: {
     id: true,
     role: true,
-    consultantProfileId: true,
-    consultantProfile: {
+    expertProfileId: true,
+    expertProfile: {
       select: {
         id: true,
         user: { select: { id: true, name: true, image: true } },
@@ -479,7 +485,10 @@ export async function getConsultantDashboard(
       () =>
         prisma.expertEarnings.groupBy({
           by: ["status"],
-          where: { consultantProfileId, status: { in: ["READY", "BATCHED"] } },
+          where: {
+            expertProfileId: consultantProfileId,
+            status: { in: ["READY", "BATCHED"] },
+          },
           _sum: { consultantSharePaise: true, refundedShareAmount: true },
         }),
       // Sessions this consultant booked as a client with another expert: the
@@ -585,8 +594,8 @@ export async function getConsultantDashboard(
             id: appointment.consultation.id,
             consultationPlan: {
               ...appointment.consultation.consultationPlan,
-              consultantProfile:
-                appointment.consultation.consultationPlan.consultantProfile,
+              expertProfile:
+                appointment.consultation.consultationPlan.expertProfile,
             },
             status: appointment.consultation.status,
             requestedBy: {
@@ -604,8 +613,8 @@ export async function getConsultantDashboard(
             id: appointment.mentorship.id,
             mentorshipPlan: {
               ...appointment.mentorship.mentorshipPlan,
-              consultantProfile:
-                appointment.mentorship.mentorshipPlan.consultantProfile,
+              expertProfile:
+                appointment.mentorship.mentorshipPlan.expertProfile,
             },
             status: appointment.mentorship.status,
             requestedBy: {
@@ -633,8 +642,7 @@ export async function getConsultantDashboard(
             id: appointment.webinar.id,
             webinarPlan: {
               ...appointment.webinar.webinarPlan,
-              consultantProfile:
-                appointment.webinar.webinarPlan.consultantProfile,
+              expertProfile: appointment.webinar.webinarPlan.expertProfile,
               collaborators:
                 appointment.webinar.webinarPlan.collaborators ?? [],
             },
@@ -646,7 +654,7 @@ export async function getConsultantDashboard(
             id: appointment.class.id,
             classPlan: {
               ...appointment.class.classPlan,
-              consultantProfile: appointment.class.classPlan.consultantProfile,
+              expertProfile: appointment.class.classPlan.expertProfile,
               collaborators: appointment.class.classPlan.collaborators ?? [],
             },
             status: appointment.class.status,

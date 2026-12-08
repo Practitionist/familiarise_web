@@ -218,7 +218,7 @@ const withdrawBy = (seeded: Seeded) =>
     id: seeded.request.consultationId!,
     actor: {
       userId: seeded.host.userId,
-      consultantProfileId: seeded.host.consultantProfileId,
+      expertProfileId: seeded.host.expertProfileId,
       privileged: false,
     },
     lock: passthroughLock,

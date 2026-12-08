@@ -16,14 +16,14 @@ import type { CollaboratorRole } from "@prisma/client";
 import { PRESENTER_ROLES } from "@/lib/collaborators/roles";
 
 interface PlanOwner {
-  consultantProfile?: { id: string } | null;
+  expertProfile?: { id: string } | null;
 }
 
 interface PlanCollaboratorEntry {
   status?: string;
   role?: string;
   tier?: string;
-  consultantProfile?: { id: string } | null;
+  expertProfile?: { id: string } | null;
 }
 
 interface PlanWithCollaborators extends PlanOwner {
@@ -42,11 +42,11 @@ export function resolvePrimaryPlanOwnerIds(
   appointment: AppointmentPlanOwnership,
 ): string[] {
   return [
-    appointment.consultation?.consultationPlan?.consultantProfile?.id,
-    appointment.mentorship?.mentorshipPlan?.consultantProfile?.id,
-    appointment.webinar?.webinarPlan?.consultantProfile?.id,
-    appointment.class?.classPlan?.consultantProfile?.id,
-    appointment.trial?.mentorshipPlan?.consultantProfile?.id,
+    appointment.consultation?.consultationPlan?.expertProfile?.id,
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.id,
+    appointment.webinar?.webinarPlan?.expertProfile?.id,
+    appointment.class?.classPlan?.expertProfile?.id,
+    appointment.trial?.mentorshipPlan?.expertProfile?.id,
   ].filter((id): id is string => Boolean(id));
 }
 
@@ -63,10 +63,10 @@ export function resolvePlanOwnerIds(
     ...resolvePrimaryPlanOwnerIds(appointment),
     ...(appointment.webinar?.webinarPlan?.collaborators ?? [])
       .filter(isAcceptedCollaborator)
-      .map((collaborator) => collaborator.consultantProfile?.id),
+      .map((collaborator) => collaborator.expertProfile?.id),
     ...(appointment.class?.classPlan?.collaborators ?? [])
       .filter(isAcceptedCollaborator)
-      .map((collaborator) => collaborator.consultantProfile?.id),
+      .map((collaborator) => collaborator.expertProfile?.id),
   ].filter((id): id is string => Boolean(id));
 }
 
@@ -86,9 +86,9 @@ export function resolvePlanPresenterIds(
     ...resolvePrimaryPlanOwnerIds(appointment),
     ...(appointment.webinar?.webinarPlan?.collaborators ?? [])
       .filter(isPresenterCollaborator)
-      .map((collaborator) => collaborator.consultantProfile?.id),
+      .map((collaborator) => collaborator.expertProfile?.id),
     ...(appointment.class?.classPlan?.collaborators ?? [])
       .filter(isPresenterCollaborator)
-      .map((collaborator) => collaborator.consultantProfile?.id),
+      .map((collaborator) => collaborator.expertProfile?.id),
   ].filter((id): id is string => Boolean(id));
 }

@@ -80,12 +80,12 @@ const SEGMENTS = [
     param: "consultantId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, role: "CONSULTANT", consultantProfileId: "real" },
+        user: { ...OWNER, role: "CONSULTANT", expertProfileId: "real" },
       });
     },
     arrangeForeign: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consultantProfileId: "mine" },
+        user: { ...OWNER, expertProfileId: "mine" },
       });
     },
   },
@@ -207,7 +207,7 @@ describe("dashboard role roots 404 from their layout", () => {
     ["app/dashboard/consultee/[consulteeId]", "consulteeId"],
   ])("%s answers an owner from the session alone", async (dir, param) => {
     mockRequireOnboarded.mockResolvedValue({
-      user: { ...OWNER, consultantProfileId: "c1", learnerProfileId: "e1" },
+      user: { ...OWNER, expertProfileId: "c1", learnerProfileId: "e1" },
     });
     const Layout = await load(dir);
     await expect(

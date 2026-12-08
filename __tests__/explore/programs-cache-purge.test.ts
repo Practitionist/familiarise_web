@@ -70,7 +70,7 @@ jest.mock("next/cache", () => ({
 jest.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: jest.fn().mockResolvedValue({
-    user: { id: "user-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
+    user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
   }),
 }));
 
@@ -79,7 +79,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../lib/auth-helpers"),
   requireApiAuth: async () => ({
     session: {
-      user: { id: "user-1", role: "CONSULTANT", consultantProfileId: "cp-1" },
+      user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
     },
   }),
   requireOrgAccess: async () => ({ member: { id: "member-1" } }),
@@ -155,8 +155,8 @@ const json = (method: string, body: unknown) =>
 
 const PLAN_ROW = {
   id: "plan-1",
-  consultantProfileId: "cp-1",
-  consultantProfile: { id: "cp-1", userId: "user-1" },
+  expertProfileId: "cp-1",
+  expertProfile: { id: "cp-1", userId: "user-1" },
   organizationId: null,
   archivedAt: null,
   topics: [],
@@ -170,7 +170,7 @@ const PLAN_ROW = {
 };
 
 const CLASS_POST_BODY = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   title: "Advanced Pottery",
   description: "A long enough description to satisfy the plan schema rules.",
   durationInMonths: 1,
@@ -221,20 +221,20 @@ beforeEach(() => {
   });
   db.class.update.mockResolvedValue({
     id: "class-1",
-    classPlan: { consultantProfileId: "cp-1", organizationId: "org-1" },
+    classPlan: { expertProfileId: "cp-1", organizationId: "org-1" },
   });
   db.organization.findMany.mockResolvedValue([{ slug: "acme" }]);
   mockTx.webinarPlan.findMany.mockResolvedValue([
-    { consultantProfileId: "cp-1", organizationId: "org-1" },
+    { expertProfileId: "cp-1", organizationId: "org-1" },
   ]);
   mockTx.classPlan.create.mockResolvedValue({
     id: "plan-1",
     title: "Advanced Pottery",
     topics: [],
     classContents: [],
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     organizationId: "org-1",
-    consultantProfile: { id: "cp-1" },
+    expertProfile: { id: "cp-1" },
     faqs: [],
   });
   mockTx.class.create.mockResolvedValue({
@@ -353,7 +353,7 @@ describe("a successful plan write clears the programs tag", () => {
   it("a refused write leaves the tag alone", async () => {
     db.classPlan.findUnique.mockResolvedValue({
       ...PLAN_ROW,
-      consultantProfile: { id: "cp-9", userId: "someone-else" },
+      expertProfile: { id: "cp-9", userId: "someone-else" },
     });
 
     const response = await classArchive(json("PATCH", { archived: true }), {

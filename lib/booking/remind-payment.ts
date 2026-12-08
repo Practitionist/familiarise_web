@@ -26,7 +26,7 @@ export const PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE =
 
 export interface RemindActor {
   userId: string;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
   privileged: boolean;
 }
 
@@ -62,8 +62,8 @@ const REMIND_SELECT = {
 const REMIND_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfileId: true,
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -109,8 +109,8 @@ export async function remindApprovedPayment(args: {
     });
   const plan = row.consultationPlan;
   const owns =
-    !!args.actor.consultantProfileId &&
-    plan?.consultantProfileId === args.actor.consultantProfileId;
+    !!args.actor.expertProfileId &&
+    plan?.expertProfileId === args.actor.expertProfileId;
   if (!owns && !args.actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",
@@ -160,7 +160,7 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.consultantProfile?.user?.name ?? "Consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(

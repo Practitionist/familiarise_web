@@ -108,7 +108,7 @@ export async function validateSlotAvailability(
     // Both row kinds are read for the same three facts, so they share one
     // include; a checkout names at most one of them.
     const namedRowInclude = {
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, userId: true, deletedAt: true },
       },
     } as const;
@@ -130,20 +130,17 @@ export async function validateSlotAvailability(
     // union check below is the authority, so a missing row is not fatal
     // unless we cannot resolve the consultant at all.
     if (named) {
-      if (named.consultantProfile.deletedAt) {
+      if (named.expertProfile.deletedAt) {
         throw new Error("This expert is no longer accepting bookings");
       }
-      if (
-        consultantUserId &&
-        named.consultantProfile.userId !== consultantUserId
-      ) {
+      if (consultantUserId && named.expertProfile.userId !== consultantUserId) {
         throw new Error(
           "Availability slot does not belong to the specified consultant",
         );
       }
     }
     const profileId =
-      named?.consultantProfile.id ??
+      named?.expertProfile.id ??
       resolvedProfileId ??
       (consultantUserId
         ? (

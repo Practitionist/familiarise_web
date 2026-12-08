@@ -58,7 +58,7 @@ export async function assertExpertStandsInTx(
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
-  SUBSCRIPTION: "This subscription",
+  MENTORSHIP: "This subscription",
   WEBINAR: "This webinar",
   CLASS: "This class",
 };
@@ -72,15 +72,15 @@ function readPlanOwner(
   tx: PlanOwnerTx,
   appointmentType: string,
   planId: string,
-): Promise<{ consultantProfileId: string | null } | null> {
+): Promise<{ expertProfileId: string | null } | null> {
   const where = {
     where: { id: planId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   } as const;
   switch (appointmentType) {
     case "CONSULTATION":
       return tx.consultationPlan.findUnique(where);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return tx.mentorshipPlan.findUnique(where);
     case "WEBINAR":
       return tx.webinarPlan.findUnique(where);
@@ -105,10 +105,10 @@ export async function assertPlanExpertStandsInTx(
   planId: string,
 ): Promise<void> {
   const plan = await readPlanOwner(tx, appointmentType, planId);
-  if (!plan?.consultantProfileId) return;
+  if (!plan?.expertProfileId) return;
   await assertExpertStandsInTx(
     tx,
-    plan.consultantProfileId,
+    plan.expertProfileId,
     CHECKOUT_LABEL[appointmentType] ?? "This booking",
   );
 }

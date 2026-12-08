@@ -23,12 +23,12 @@ import { isRefusal } from "@/lib/errors/refusal";
  */
 
 const RegisterSchema = z.object({
-  consultantProfileId: z.string().min(1).max(64),
+  expertProfileId: z.string().min(1).max(64),
   windowStart: z.string().datetime(),
   windowEnd: z.string().datetime(),
   planKind: z.enum([
     AppointmentsType.CONSULTATION,
-    AppointmentsType.SUBSCRIPTION,
+    AppointmentsType.MENTORSHIP,
   ]),
   planId: z.string().min(1).max(64).nullable().optional(),
 });
@@ -48,7 +48,7 @@ async function consultee() {
   }
   return {
     userId: auth.session.user.id,
-    consultantProfileId: auth.session.user.consultantProfileId,
+    expertProfileId: auth.session.user.expertProfileId,
   };
 }
 
@@ -75,12 +75,12 @@ export async function POST(request: Request) {
     );
   }
   try {
-    assertNotSelfBooking(who.consultantProfileId, {
-      consultantProfileId: body.data.consultantProfileId,
+    assertNotSelfBooking(who.expertProfileId, {
+      expertProfileId: body.data.expertProfileId,
     });
     const row = await registerBackupInterest({
       userId: who.userId,
-      consultantProfileId: body.data.consultantProfileId,
+      expertProfileId: body.data.expertProfileId,
       windowStart: new Date(body.data.windowStart),
       windowEnd: new Date(body.data.windowEnd),
       planKind: body.data.planKind,

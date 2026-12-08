@@ -139,8 +139,8 @@ const CLAIM_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { userId: true, user: { select: { name: true } } },
       },
     },
@@ -190,7 +190,7 @@ export interface NoShowClaim {
   occurrenceIds: string[];
   /** Their booked times, which an outage declared since the verdict must not overlap. */
   windows: { startsAt: Date; endsAt: Date }[];
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consulteeUserId: string;
   consultantName: string;
@@ -250,7 +250,7 @@ export function judgeNoShowClaim(
   strikeOccurrenceId: string,
   by: "evidence" | "operator",
 ): NoShowJudgement {
-  const consultantUserId = row.consultationPlan?.consultantProfile?.userId;
+  const consultantUserId = row.consultationPlan?.expertProfile?.userId;
   const consulteeUserId = row.requestedBy?.userId;
   const appointment = row.appointment;
   if (!consultantUserId || !consulteeUserId || !appointment) {
@@ -321,11 +321,11 @@ export function judgeNoShowClaim(
         startsAt: o.startsAt,
         endsAt: o.endsAt,
       })),
-      consultantProfileId: row.consultationPlan.consultantProfileId,
+      expertProfileId: row.consultationPlan.expertProfileId,
       consultantUserId,
       consulteeUserId,
       consultantName:
-        row.consultationPlan.consultantProfile.user?.name ?? "Consultant",
+        row.consultationPlan.expertProfile.user?.name ?? "Consultant",
       consulteeName: row.requestedBy.user?.name ?? "Consultee",
       planTitle: row.consultationPlan.title ?? "Consultation",
       startsAt: proposal[0].startsAt,
@@ -415,7 +415,7 @@ export async function readSessionNoShow(
           organizationId: appointment.organizationId,
           consulteeUserId,
           consultantName:
-            row.consultationPlan?.consultantProfile?.user?.name ?? "Consultant",
+            row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
           planTitle: row.consultationPlan?.title ?? "Consultation",
           payment,
         }
@@ -564,7 +564,7 @@ export async function claimNoShowTx(
   // One another door already owes is reported instead (first writer wins).
   const held = await stampOwedOrHeld(tx, noShowRefundOwed(claim.payment.id));
   await recordExpertStrike(tx, {
-    consultantProfileId: claim.consultantProfileId,
+    expertProfileId: claim.expertProfileId,
     organizationId: claim.organizationId,
     cause: "CONSULTANT_NO_SHOW",
     appointmentId: claim.appointmentId,

@@ -60,7 +60,7 @@ type MovableSession = {
   id: string;
   startsAt: Date;
   endsAt: Date;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
 };
 type SeriesWindow = { session: MovableSession; startsAt: Date; endsAt: Date };
 
@@ -247,7 +247,7 @@ export async function retimeClassSeries(args: {
         id: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
     },
   );
@@ -280,8 +280,7 @@ export async function retimeClassSeries(args: {
     }
   }
 
-  const hostProfileId =
-    movable[0].consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = movable[0].expertProfileId ?? plan.expertProfileId;
   const cohostProfileIds = await acceptedCohostProfileIds("CLASS", plan.id);
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
@@ -333,8 +332,8 @@ export async function retimeClassSeries(args: {
                 );
                 if (hostProfileId) {
                   await verifyHostFreeForMove(tx, {
-                    consultantProfileId: hostProfileId,
-                    consultantUserId: plan.consultantProfile?.user.id ?? "",
+                    expertProfileId: hostProfileId,
+                    consultantUserId: plan.expertProfile?.user.id ?? "",
                     startsAt,
                     endsAt,
                     appointmentId,
@@ -387,8 +386,7 @@ export async function retimeClassSeries(args: {
                 oldDateTime: firstOld.toISOString(),
                 newDateTime: firstNew.toISOString(),
                 appointmentType: "class" as const,
-                consultantName:
-                  plan.consultantProfile?.user.name ?? "Your host",
+                consultantName: plan.expertProfile?.user.name ?? "Your host",
                 consulteeName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "class"),
                 dashboardUrl,
@@ -420,7 +418,7 @@ export async function retimeClassSeries(args: {
               }
               // The host and the plan's team hear of a move someone else made.
               const hostSide = [
-                plan.consultantProfile?.user.id,
+                plan.expertProfile?.user.id,
                 ...(await collaboratorUserIds("class", plan.id, tx)),
               ].filter(
                 (id): id is string =>
@@ -457,7 +455,7 @@ export async function retimeClassSeries(args: {
         moves,
         leaveBy: result.retimeBy,
         clash: group.clash,
-        proposedBy: plan.consultantProfile?.user.name ?? undefined,
+        proposedBy: plan.expertProfile?.user.name ?? undefined,
         requiredFor: group.userIds,
         dashboardUrl: bookingUrl,
       }).catch(() => []),

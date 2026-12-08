@@ -20,7 +20,7 @@ const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 const NAMED_PLAN = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -104,7 +104,7 @@ export async function stageHostLiveBell(
           plan?.title,
           appointment.appointmentType,
         ),
-        consultantName: plan?.consultantProfile?.user?.name || "Your host",
+        consultantName: plan?.expertProfile?.user?.name || "Your host",
         dashboardUrl: appointmentDashboardUrl(appointment.id),
       },
       dedupeKey: `host-live:${occurrenceId}`,

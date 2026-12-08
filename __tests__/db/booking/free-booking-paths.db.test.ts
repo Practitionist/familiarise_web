@@ -102,8 +102,8 @@ it("a free webinar seat is confirmed on the no-gateway rail with no invoice", as
     });
   const joined = toPlain(await earningsRead("join"));
   expect(joined).toEqual(toPlain(await earningsRead("query")));
-  expect(joined.appointment?.webinar?.webinarPlan.consultantProfile?.id).toBe(
-    webinar.host.consultantProfileId,
+  expect(joined.appointment?.webinar?.webinarPlan.expertProfile?.id).toBe(
+    webinar.host.expertProfileId,
   );
 });
 
@@ -162,7 +162,7 @@ it("a moved webinar sells against its live session, not the replaced one", async
       startsAt: webinar.startsAt,
       endsAt: webinar.endsAt,
       isTentative: false,
-      consultantProfileId: webinar.host.consultantProfileId,
+      expertProfileId: webinar.host.expertProfileId,
     },
   });
   const buyer = await seedSeatBuyer();
@@ -186,7 +186,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
     data: {
       title: "Free trial plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -201,7 +201,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   const startsAt = futureAt(3, 10);
@@ -212,7 +212,7 @@ it("a free trial request commits its trial with both bells and both emails", asy
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         learnerProfileId: buyer.learnerProfileId,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         mentorshipPlanId: plan.id,
         slot: {
           startsAt: startsAt.toISOString(),

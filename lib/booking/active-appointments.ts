@@ -111,21 +111,21 @@ export async function checkActiveAppointments(
   ] = await Promise.all([
     db.consultation.count({
       where: {
-        consultationPlan: { consultantProfileId: consultantId },
+        consultationPlan: { expertProfileId: consultantId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.ConsultationWhereInput,
     }),
     db.mentorship.count({
       where: {
-        mentorshipPlan: { consultantProfileId: consultantId },
+        mentorshipPlan: { expertProfileId: consultantId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.MentorshipWhereInput,
     }),
     db.webinar.count({
       where: {
-        webinarPlan: { consultantProfileId: consultantId },
+        webinarPlan: { expertProfileId: consultantId },
         status: "SCHEDULED",
         appointment: {
           occurrences: {
@@ -136,14 +136,14 @@ export async function checkActiveAppointments(
     }),
     db.class.count({
       where: {
-        classPlan: { consultantProfileId: consultantId },
+        classPlan: { expertProfileId: consultantId },
         status: "SCHEDULED",
         ...(needsHours ? classNeedsHours : {}),
       } satisfies Prisma.ClassWhereInput,
     }),
     db.trial.count({
       where: {
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
       },
     }),
@@ -152,14 +152,14 @@ export async function checkActiveAppointments(
         status: { in: RESCHEDULE_OPEN_STATUSES },
         appointment: {
           deletedAt: null,
-          occurrences: { some: { consultantProfileId: consultantId } },
+          occurrences: { some: { expertProfileId: consultantId } },
         },
       },
     }),
     db.collaborator?.count
       ? db.collaborator.count({
           where: {
-            consultantProfileId: consultantId,
+            expertProfileId: consultantId,
             status: "ACCEPTED",
             OR: [
               {

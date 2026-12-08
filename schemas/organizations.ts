@@ -149,7 +149,7 @@ export const MemberRowSchema = z.object({
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   createdAt: z.string(),
   // #1527 — the EXPERT row's secondary line.
-  consultantProfile: z
+  expertProfile: z
     .object({
       headline: z.string().nullable(),
       publishedRatingOneToOne: z.number().nullable(),
@@ -398,7 +398,7 @@ export const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 export const BillingCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);

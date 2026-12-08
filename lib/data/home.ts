@@ -116,7 +116,7 @@ export const getHomeReviews = unstable_cache(
       where: {
         rating: { gte: 4 },
         deletedAt: null,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
@@ -139,7 +139,7 @@ export const getFeaturedReviews = unstable_cache(
       where: {
         rating: { gte: 4 },
         deletedAt: null,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
         AND: [
           { reviewDescription: { not: null } },
           { reviewDescription: { not: "" } },
@@ -211,7 +211,7 @@ export const getHomeStats = unstable_cache(
               name: true,
               _count: {
                 select: {
-                  consultantProfiles: {
+                  expertProfiles: {
                     where: { verificationStatus: "VERIFIED", deletedAt: null },
                   },
                 },
@@ -232,10 +232,7 @@ export const getHomeStats = unstable_cache(
       // Keyed lowercase so the hardcoded category labels can look themselves up
       // without depending on how a domain happens to be capitalised.
       consultantsByDomain: Object.fromEntries(
-        byDomain.map((d) => [
-          d.name.toLowerCase(),
-          d._count.consultantProfiles,
-        ]),
+        byDomain.map((d) => [d.name.toLowerCase(), d._count.expertProfiles]),
       ) as Record<string, number>,
     };
   },

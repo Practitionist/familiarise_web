@@ -8,7 +8,7 @@ import type { ConsultantPublicScalars } from "@/lib/data/consultant-public";
 export type TWebinarPlanData = Omit<
   Prisma.WebinarPlanGetPayload<{
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: ConsultantPublicScalars & {
           user: {
             select: { id: true; name: true; image: true };

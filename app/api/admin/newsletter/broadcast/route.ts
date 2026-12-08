@@ -221,6 +221,7 @@ const sendDoor = withOpsAction(
         const outcome = await sendBatch(
           resend,
           emails,
+          // Random v4, not newId(): a nonce that gives each test send its own idempotency key.
           input.mode === "test" ? randomUUID() : "",
         );
         if (outcome.ok) {

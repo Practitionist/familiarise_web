@@ -13,9 +13,6 @@
  * - Response shape correctness: success, rescheduleType, slotsAffected, message
  */
 
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -28,32 +25,14 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  renewAppointmentLock: jest.fn(async () => undefined),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
-}));
+// ─── Imports ────────────────────────────────────────────────────────────────
+
+import "../fixtures/appointment-route-edges";
+import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
 }));
-
-// ─── Imports ────────────────────────────────────────────────────────────────
-
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -114,8 +93,8 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       status: "APPROVED",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfileId: "cp-001",
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -129,7 +108,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
 function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
     mentorship: {
@@ -137,8 +116,8 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
       status: "APPROVED",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfileId: "cp-001",
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -158,70 +137,14 @@ function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-001" },
+      webinarPlan: { expertProfileId: "cp-001" },
     },
     class: null,
   };
 }
 
 function makeMockTx(appointmentData: unknown) {
-  return {
-    appointment: {
-      findUnique: jest.fn().mockResolvedValue(appointmentData),
-      findMany: jest.fn().mockResolvedValue([]),
-      delete: jest.fn(),
-    },
-    consultation: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    mentorship: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // #448 — a PARTIAL (slotIds) subscription reschedule only terminal-guards
-      // via count (no status write); positive count keeps the route on the
-      // happy path without flipping the whole subscription to PENDING.
-      count: jest.fn().mockResolvedValue(1),
-    },
-    webinar: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    class: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // transitionOccurrenceCompletion reads the from-status, then moves the cohort
-    // with updateManyAndReturn so each moved id gets its history row.
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
-      deleteMany: jest.fn(),
-    },
-    bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
-    },
-    rescheduleRequest: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "reschedule-request-1" }),
-    },
-    payment: { count: jest.fn().mockResolvedValue(0) },
-  };
+  return cancelRescheduleTx(appointmentData);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -238,7 +161,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce-stranger",
         role: "LEARNER",
       },
@@ -266,7 +189,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce-stranger",
         role: "LEARNER",
       },
@@ -298,7 +221,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -361,7 +284,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -418,7 +341,7 @@ describe("Reschedule — 24-hour policy", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "user-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -467,7 +390,7 @@ describe("Reschedule — 24-hour policy", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -505,7 +428,7 @@ describe("Reschedule — Response shape", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
+        expertProfileId: "cp-001",
         learnerProfileId: null,
         role: "CONSULTANT",
       },
@@ -539,7 +462,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -559,7 +482,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -583,7 +506,7 @@ describe("Reschedule — Response shape", () => {
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));

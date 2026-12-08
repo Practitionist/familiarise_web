@@ -20,8 +20,8 @@ import {
 const PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
-    consultantProfile: {
+    expertProfileId: true,
+    expertProfile: {
       select: { ...publicProfileFacts, user: { select: { name: true } } },
     },
   },
@@ -63,7 +63,7 @@ export async function readLapsedPayLinks(
       entity: {
         in: [
           BookingHistoryEntity.CONSULTATION,
-          BookingHistoryEntity.SUBSCRIPTION,
+          BookingHistoryEntity.MENTORSHIP,
         ],
       },
       entityId: { in: [...consultations, ...subscriptions].map((r) => r.id) },
@@ -90,19 +90,18 @@ export async function readLapsedPayLinks(
       type: "consultation" as const,
       title: c.consultationPlan.title,
       consultantName:
-        c.consultationPlan.consultantProfile.user.name ?? "your expert",
-      consultantProfileId: c.consultationPlan.consultantProfileId,
-      expertPublic: isPublicExpertProfile(c.consultationPlan.consultantProfile),
+        c.consultationPlan.expertProfile.user.name ?? "your expert",
+      expertProfileId: c.consultationPlan.expertProfileId,
+      expertPublic: isPublicExpertProfile(c.consultationPlan.expertProfile),
       history: historyById.get(c.id) ?? [],
     })),
     ...subscriptions.map((s) => ({
       id: s.id,
       type: "subscription" as const,
       title: s.mentorshipPlan.title,
-      consultantName:
-        s.mentorshipPlan.consultantProfile.user.name ?? "your expert",
-      consultantProfileId: s.mentorshipPlan.consultantProfileId,
-      expertPublic: isPublicExpertProfile(s.mentorshipPlan.consultantProfile),
+      consultantName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
+      expertProfileId: s.mentorshipPlan.expertProfileId,
+      expertPublic: isPublicExpertProfile(s.mentorshipPlan.expertProfile),
       history: historyById.get(s.id) ?? [],
     })),
   ];

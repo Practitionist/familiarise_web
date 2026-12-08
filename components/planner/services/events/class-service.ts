@@ -25,7 +25,7 @@ export class ClassService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -60,7 +60,7 @@ export class ClassService {
   ): Promise<ClassEvent[]> {
     try {
       const params = new URLSearchParams({
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
 
       if (startDate && endDate) {
@@ -238,7 +238,7 @@ export class ClassService {
         order: content.order,
         hoursAllotted: content.hoursAllotted,
       })),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       startDate: startDate,
       lateJoinUntilSession: plan?.lateJoinUntilSession ?? null,
       lateJoinersGetPastRecordings: plan?.lateJoinersGetPastRecordings ?? false,

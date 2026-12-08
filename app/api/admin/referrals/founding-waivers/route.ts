@@ -25,7 +25,7 @@ export async function GET() {
     prisma.expertFeeWaiver.findMany({
       where: { reason: "FOUNDING_EXPERT" },
       include: {
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -52,7 +52,7 @@ export async function GET() {
 export const POST = withOpsAction(
   "referrals.manage",
   "referrals.founding-waiver.grant",
-  { consultantProfileId: z.string().trim().min(1).max(64) },
+  { expertProfileId: z.string().trim().min(1).max(64) },
   {
     mode: "tx",
     run: async (tx, { body }) => {
@@ -75,7 +75,7 @@ export const POST = withOpsAction(
       }
 
       const profile = await tx.expertProfile.findUnique({
-        where: { id: body.consultantProfileId },
+        where: { id: body.expertProfileId },
         select: { id: true, verificationStatus: true },
       });
       if (!profile) {
@@ -109,7 +109,7 @@ export const POST = withOpsAction(
       const waiver = await tx.expertFeeWaiver
         .create({
           data: {
-            consultantProfileId: profile.id,
+            expertProfileId: profile.id,
             reason: "FOUNDING_EXPERT",
             sessionsRemaining: cfg.foundingWaiverSessions,
             expiresAt,
@@ -132,7 +132,7 @@ export const POST = withOpsAction(
         status: 201,
         response: { waiver, granted: granted + 1, cap: cfg.foundingExpertCap },
         after: {
-          consultantProfileId: waiver.consultantProfileId,
+          expertProfileId: waiver.expertProfileId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,
           expiresAt: waiver.expiresAt.toISOString(),

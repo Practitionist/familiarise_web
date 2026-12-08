@@ -2,6 +2,7 @@ import { faker } from "@faker-js/faker";
 import prisma from "../../lib/prisma";
 import { UserWithProfiles } from "./1a-create-users";
 import {
+  calendarDay,
   generateCertificationName,
   generateIssuingOrganization,
 } from "./utils";
@@ -18,12 +19,12 @@ export async function createCertifications(
   );
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
     try {
       // Get domain for this consultant
       const profile = await prisma.expertProfile.findUnique({
-        where: { id: consultant.consultantProfile.id },
+        where: { id: consultant.expertProfile.id },
         include: { domain: true },
       });
 
@@ -34,13 +35,16 @@ export async function createCertifications(
 
       for (let j = 0; j < numCerts; j++) {
         const certName = generateCertificationName(domainName);
-        const issueDate = faker.date.past({ years: 5 });
+        const issueDate = calendarDay(faker.date.past({ years: 5 }));
         const hasExpiry = faker.datatype.boolean({ probability: 0.4 });
         const expiryDate = hasExpiry
           ? new Date(
-              issueDate.getFullYear() + faker.number.int({ min: 2, max: 5 }),
-              issueDate.getMonth(),
-              issueDate.getDate(),
+              Date.UTC(
+                issueDate.getUTCFullYear() +
+                  faker.number.int({ min: 2, max: 5 }),
+                issueDate.getUTCMonth(),
+                issueDate.getUTCDate(),
+              ),
             )
           : null;
 

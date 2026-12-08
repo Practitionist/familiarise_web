@@ -671,6 +671,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.PENDING,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
               ...(input.supportRecommendationId
@@ -1668,7 +1669,7 @@ export async function applyRefundCascade(
     if (earnings.payoutId && reversal.reversedPaise > 0) {
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: input.amountPaise,
         paymentAmountPaise: payment.amountPaise,
@@ -1700,7 +1701,7 @@ export async function applyRefundCascade(
             paymentId: payment.id,
             refundId: input.refundId,
             consultantPayoutId,
-            consultantProfileId: claw.consultantProfileId,
+            consultantProfileId: claw.expertProfileId,
             clawbackPaise: claw.netAmountPaise,
           },
         });
@@ -2086,7 +2087,7 @@ export async function applyRefundCascade(
           debits.push({
             account: {
               kind: "CONSULTANT_PAYABLE",
-              consultantProfileId: earning.consultantProfileId,
+              expertProfileId: earning.expertProfileId,
             },
             direction: "DEBIT",
             amountPaise: earningRev,

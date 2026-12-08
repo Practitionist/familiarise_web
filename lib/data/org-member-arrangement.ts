@@ -57,7 +57,7 @@ async function scopedPlanTitles(
       }),
     );
   }
-  const subscription = idsOf("SUBSCRIPTION");
+  const subscription = idsOf("MENTORSHIP");
   if (subscription.length > 0) {
     add(
       await prisma.mentorshipPlan.findMany({
@@ -80,11 +80,15 @@ async function scopedPlanTitles(
 export async function getMyArrangementData(params: {
   orgId: string;
   payoutRecipient: PayoutRecipient;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   rateCardOverrideId: string | null;
 }) {
-  const { orgId, payoutRecipient, consultantProfileId, rateCardOverrideId } =
-    params;
+  const {
+    orgId,
+    payoutRecipient,
+    expertProfileId: consultantProfileId,
+    rateCardOverrideId,
+  } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -205,7 +209,7 @@ export async function getMyArrangementData(params: {
             organizationId: orgId,
             payment: {
               earnings: {
-                some: { consultantProfileId },
+                some: { expertProfileId: consultantProfileId },
               },
             },
           },
@@ -220,7 +224,7 @@ export async function getMyArrangementData(params: {
     orgEarningPaymentIds.length > 0
       ? await prisma.expertEarnings.findMany({
           where: {
-            consultantProfileId: consultantProfileId!,
+            expertProfileId: consultantProfileId!,
             paymentId: { in: orgEarningPaymentIds },
           },
           orderBy: { id: "desc" },
@@ -267,17 +271,21 @@ export async function getMyArrangementData(params: {
           OR: [
             {
               consultation: {
-                consultationPlan: { consultantProfileId },
+                consultationPlan: { expertProfileId: consultantProfileId },
               },
             },
             {
               mentorship: {
-                mentorshipPlan: { consultantProfileId },
+                mentorshipPlan: { expertProfileId: consultantProfileId },
               },
             },
-            { webinar: { webinarPlan: { consultantProfileId } } },
-            { class: { classPlan: { consultantProfileId } } },
-            { trial: { consultantProfileId } },
+            {
+              webinar: {
+                webinarPlan: { expertProfileId: consultantProfileId },
+              },
+            },
+            { class: { classPlan: { expertProfileId: consultantProfileId } } },
+            { trial: { expertProfileId: consultantProfileId } },
           ],
         },
         select: {

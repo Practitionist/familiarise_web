@@ -90,7 +90,7 @@ it.each([
       webinar: {
         id: "w-1",
         webinarPlanId: "wp-1",
-        webinarPlan: { title: "Systems", consultantProfile: { user: host } },
+        webinarPlan: { title: "Systems", expertProfile: { user: host } },
       },
     }),
   ],
@@ -101,7 +101,7 @@ it.each([
       class: {
         id: "c-1",
         classPlanId: "cp-1",
-        classPlan: { title: "Systems", consultantProfile: { user: host } },
+        classPlan: { title: "Systems", expertProfile: { user: host } },
       },
     }),
   ],
@@ -142,7 +142,7 @@ it("a plan with no team gets no second bell", async () => {
     webinar: {
       id: "w-1",
       webinarPlanId: "wp-1",
-      webinarPlan: { title: "Systems", consultantProfile: { user: host } },
+      webinarPlan: { title: "Systems", expertProfile: { user: host } },
     },
   });
   await freezeAppointments(START, END, "apt-1");

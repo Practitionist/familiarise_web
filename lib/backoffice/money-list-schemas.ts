@@ -147,7 +147,7 @@ export const disputeListPageSchema = z.object({
 /** One expert payout as `getOperatorPayouts` returns it. */
 export const payoutListItemSchema = z.object({
   id: z.string(),
-  consultantProfileId: z.string(),
+  expertProfileId: z.string(),
   consultantUserId: z.string(),
   consultantName: z.string(),
   consultantEmail: z.string().nullable(),
@@ -224,7 +224,7 @@ export const HOME_TILE_LIST_QUERY = {
   disputes: `?status=${OPEN_DISPUTES_FILTER}`,
 } as const;
 
-/** The expert an Earnings link opens on (`?consultantProfileId=`); anything else is no filter. */
+/** The expert an Earnings link opens on (`?expertProfileId=`); anything else is no filter. */
 export const earningsExpertParam = z
   .string()
   .trim()
@@ -237,12 +237,12 @@ export const earningsExpertParam = z
 export const earningListItemSchema = z.object({
   id: z.string(),
   paymentId: z.string(),
-  consultantProfileId: z.string(),
+  expertProfileId: z.string(),
   /** Paise. */
   consultantSharePaise: z.number(),
   status: z.nativeEnum(EarningStatus),
   holdUntil: z.string().nullable(),
-  consultantProfile: z.object({
+  expertProfile: z.object({
     userId: z.string(),
     user: z.object({
       name: z.string().nullable(),

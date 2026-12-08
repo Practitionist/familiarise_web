@@ -338,7 +338,7 @@ beforeEach(() => {
   // ₹12,000 batched on Monday and staged with ₹100 withheld; the first send's reply was lost.
   mockPayout = {
     id: "po_1",
-    consultantProfileId: "cprof_1",
+    expertProfileId: "cprof_1",
     provider: "RAZORPAY",
     providerPayoutId: null,
     amount: 1_200_000,
@@ -364,7 +364,7 @@ beforeEach(() => {
       payoutsFrozenAt: null,
       updatedAt: new Date(SUBMITTED_AT.getTime() - 86_400_000),
     },
-    consultantProfile: { payoutAccounts: [], user: { name: "Asha" } },
+    expertProfile: { payoutAccounts: [], user: { name: "Asha" } },
   };
   mockEarnings = ["ce_1", "ce_2"].map((id) => ({
     id,

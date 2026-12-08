@@ -34,8 +34,8 @@ const plan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
-  consultantProfile: pausedProfile,
+  expertProfileId: "cons-profile",
+  expertProfile: pausedProfile,
 };
 const event = { id: "event-1", status: "SCHEDULED", appointment: null };
 const START = new Date(Date.now() + 72 * 3600_000);
@@ -51,7 +51,7 @@ const oneToOne: Array<
       endsAt: new Date(START.getTime() + 3600_000).toISOString(),
     },
   ],
-  ["SUBSCRIPTION", {}],
+  ["MENTORSHIP", {}],
 ];
 const groupEvents: Array<
   [CheckoutInput["appointmentType"], Partial<CheckoutInput>]

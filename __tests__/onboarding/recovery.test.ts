@@ -67,7 +67,7 @@ function storedUser(overrides: Record<string, unknown> = {}) {
     id: USER_ID,
     role: "LEARNER",
     onboardingCompleted: true,
-    consultantProfileId: null,
+    expertProfileId: null,
     learnerProfileId: "cee_1",
     staffProfileId: null,
     ...overrides,
@@ -174,7 +174,7 @@ describe("processOnboardingData claim-first CAS", () => {
     mockFindUnique.mockImplementation(async (args: { select?: unknown }) =>
       args.select
         ? { id: USER_ID }
-        : storedUser({ role: "CONSULTANT", consultantProfileId: "cp_1" }),
+        : storedUser({ role: "CONSULTANT", expertProfileId: "cp_1" }),
     );
 
     const result = await processOnboardingData(
@@ -192,7 +192,7 @@ describe("processOnboardingData claim-first CAS", () => {
     mockFindUnique.mockImplementation(async (args: { select?: unknown }) =>
       args.select
         ? { id: USER_ID }
-        : storedUser({ role: "CONSULTANT", consultantProfileId: null }),
+        : storedUser({ role: "CONSULTANT", expertProfileId: null }),
     );
     const result = await processOnboardingData(
       USER_ID,
@@ -258,7 +258,7 @@ describe("processOnboardingData result handed to the browser", () => {
       storedUser({
         email: "ada@example.com",
         phone: "+910000000000",
-        consultantProfileId: "cp_1",
+        expertProfileId: "cp_1",
       }),
     );
     const result = await processOnboardingData(
@@ -269,14 +269,14 @@ describe("processOnboardingData result handed to the browser", () => {
     expect(result.success).toBe(true);
     expect(result.user).toEqual({
       id: USER_ID,
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       learnerProfileId: "cee_1",
     });
   });
 
   it("reads the consultant profile through an id-only select", async () => {
     await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
-    expect(tx.user.update.mock.calls[0][0].include.consultantProfile).toEqual({
+    expect(tx.user.update.mock.calls[0][0].include.expertProfile).toEqual({
       select: { id: true },
     });
   });

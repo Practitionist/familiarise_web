@@ -52,7 +52,7 @@ export type LibraryOwner =
 
 const FILES_PER_SESSION = 50;
 const PEOPLE_FACET_CAP = 100;
-const DOCUMENT_KINDS = ["CONSULTATION", "SUBSCRIPTION", "TRIAL"] as const;
+const DOCUMENT_KINDS = ["CONSULTATION", "MENTORSHIP", "TRIAL"] as const;
 
 const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 
@@ -66,9 +66,9 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
 
 function expertArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
-    { consultation: { consultationPlan: { consultantProfile: { userId } } } },
-    { mentorship: { mentorshipPlan: { consultantProfile: { userId } } } },
-    { trial: { consultantProfile: { userId } } },
+    { consultation: { consultationPlan: { expertProfile: { userId } } } },
+    { mentorship: { mentorshipPlan: { expertProfile: { userId } } } },
+    { trial: { expertProfile: { userId } } },
   ];
 }
 
@@ -235,7 +235,7 @@ function counterpartWhere(
   const on = { appointment: { is: bookings } };
   return side === "expert"
     ? {
-        consultantProfile: {
+        expertProfile: {
           OR: [
             { consultationPlans: { some: { consultations: { some: on } } } },
             { mentorshipPlans: { some: { mentorships: { some: on } } } },
@@ -298,7 +298,7 @@ const libraryBookingSelect = {
       updatedAt: true,
       requestedById: true,
       consultationPlanId: true,
-      consultationPlan: { select: { title: true, consultantProfileId: true } },
+      consultationPlan: { select: { title: true, expertProfileId: true } },
     },
   },
   mentorship: {
@@ -314,7 +314,7 @@ const libraryBookingSelect = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           durationInMonths: true,
         },
       },
@@ -325,7 +325,7 @@ const libraryBookingSelect = {
       status: true,
       updatedAt: true,
       learnerProfileId: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       mentorshipPlan: { select: { title: true } },
     },
   },
@@ -351,9 +351,9 @@ async function partiesOf(
 ): Promise<Map<string, ProfileRow>> {
   const experts = rows
     .flatMap((r) => [
-      r.consultation?.consultationPlan.consultantProfileId ?? [],
-      r.mentorship?.mentorshipPlan.consultantProfileId ?? [],
-      r.trial?.consultantProfileId ?? [],
+      r.consultation?.consultationPlan.expertProfileId ?? [],
+      r.mentorship?.mentorshipPlan.expertProfileId ?? [],
+      r.trial?.expertProfileId ?? [],
     ])
     .flat();
   const learners = rows
@@ -369,19 +369,19 @@ async function partiesOf(
     relationLoadStrategy: "join",
     where: {
       OR: [
-        { consultantProfile: { id: { in: experts } } },
+        { expertProfile: { id: { in: experts } } },
         { learnerProfile: { id: { in: learners } } },
       ],
     },
     select: {
       id: true,
       name: true,
-      consultantProfile: { select: { id: true } },
+      expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
-    for (const profile of [user.consultantProfile, user.learnerProfile]) {
+    for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) {
         parties.set(profile.id, {
           id: profile.id,
@@ -411,7 +411,7 @@ function toBookingRow(
   };
   if (c) {
     const requestedBy = party(c.requestedById);
-    const expert = party(c.consultationPlan.consultantProfileId);
+    const expert = party(c.consultationPlan.expertProfileId);
     if (!requestedBy || !expert) return null;
     return {
       ...base,
@@ -424,14 +424,14 @@ function toBookingRow(
         requestedBy,
         consultationPlan: {
           title: c.consultationPlan.title,
-          consultantProfile: expert,
+          expertProfile: expert,
         },
       },
     };
   }
   if (s) {
     const requestedBy = party(s.requestedById);
-    const expert = party(s.mentorshipPlan.consultantProfileId);
+    const expert = party(s.mentorshipPlan.expertProfileId);
     if (!requestedBy || !expert) return null;
     return {
       ...base,
@@ -448,15 +448,15 @@ function toBookingRow(
         mentorshipPlan: {
           title: s.mentorshipPlan.title,
           durationInMonths: s.mentorshipPlan.durationInMonths,
-          consultantProfile: expert,
+          expertProfile: expert,
         },
       },
     };
   }
   if (t) {
     const learnerProfile = party(t.learnerProfileId);
-    const consultantProfile = party(t.consultantProfileId);
-    if (!learnerProfile || !consultantProfile) return null;
+    const expertProfile = party(t.expertProfileId);
+    if (!learnerProfile || !expertProfile) return null;
     return {
       ...base,
       consultation: null,
@@ -465,7 +465,7 @@ function toBookingRow(
         status: t.status,
         updatedAt: t.updatedAt,
         learnerProfile,
-        consultantProfile,
+        expertProfile,
         mentorshipPlan: t.mentorshipPlan,
       },
     };

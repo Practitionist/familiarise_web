@@ -30,7 +30,7 @@ function duePurchases(now: Date, take: number) {
   );
   return prisma.$queryRaw<DueReviewReminder[]>`
     SELECT p."id" AS "purchaseId", p."productId", p."buyerId", d."title", d."slug",
-      u."consulteeProfileId" AS "learnerProfileId", u."consultantProfileId"
+      u."consulteeProfileId" AS "learnerProfileId", u."consultantProfileId" AS "expertProfileId"
     FROM "DigitalProductPurchase" p
     JOIN "DigitalProduct" d ON d."id" = p."productId"
     JOIN "users" u ON u."id" = p."buyerId"

@@ -231,7 +231,7 @@ async function requestSession(
   startsAt: Date,
 ) {
   const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
   sessionUser.current = user;
@@ -243,7 +243,7 @@ async function requestSession(
         "Idempotency-Key": randomUUID(),
       },
       body: JSON.stringify({
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         consultationPlanId: planId,
         availabilityWindowCustomId: row.id,
         startsAt: startsAt.toISOString(),
@@ -257,7 +257,7 @@ async function requestSession(
 function occupyingAt(host: SeededHost, startsAt: Date) {
   return prisma.appointmentOccurrence.count({
     where: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       deletedAt: null,
       completionStatus: "SCHEDULED",
       startsAt: { lt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -282,7 +282,7 @@ describe("checkout × request-for-approval on an expert who hosts one and reques
     const other = await seedHost();
     await publishEveryHour(other);
     await prisma.expertProfile.update({
-      where: { id: other.consultantProfileId },
+      where: { id: other.expertProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });
     const otherPlan = await seedConsultationPlan(other, "Arbiter request");
@@ -296,7 +296,7 @@ describe("checkout × request-for-approval on an expert who hosts one and reques
     startsAt: Date,
   ) =>
     requestSession(
-      { id: expert.userId, consultantProfileId: expert.consultantProfileId },
+      { id: expert.userId, expertProfileId: expert.expertProfileId },
       other,
       planId,
       startsAt,
@@ -417,7 +417,7 @@ describe("checkout × reschedule acceptance on one host", () => {
     expect(String(!bought.ok && bought.error)).toMatch(/already booked/i);
     expect(await proposalStatus(move.proposalId)).toBe("ACCEPTED");
     expect(await occupyingAt(host, newStart)).toBe(1);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 
   it("the checkout holding the time first: the acceptance answers TIMES_TAKEN and stays open", async () => {
@@ -449,7 +449,7 @@ describe("allocator × class creation on one host", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           title: `Arbiter class ${randomUUID().slice(0, 8)}`,
           description:
             "A weekly class whose first session races an allocation for the host's time.",
@@ -488,7 +488,7 @@ describe("allocator × class creation on one host", () => {
     prisma.class.count({
       where: {
         status: "SCHEDULED",
-        classPlan: { consultantProfileId: host.consultantProfileId },
+        classPlan: { expertProfileId: host.expertProfileId },
       },
     });
 
@@ -509,7 +509,7 @@ describe("allocator × class creation on one host", () => {
     // The held atom's own answer, not a standing calendar conflict.
     expect((await created.json()).error).toMatch(/being booked right now/i);
     expect(await scheduledClasses(host)).toBe(0);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 
   it("the class creation holding the time first: the allocator answers TIMES_TAKEN", async () => {
@@ -531,7 +531,7 @@ describe("allocator × class creation on one host", () => {
       httpStatus: 409,
     });
     expect(await scheduledClasses(host)).toBe(1);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 });
 
@@ -545,7 +545,7 @@ describe("an atom after the first", () => {
     const holder = prisma.$transaction(async (tx) => {
       await lockHostTimeInTx(
         tx,
-        [{ consultantProfileId, startsAt: half, endsAt }],
+        [{ expertProfileId: consultantProfileId, startsAt: half, endsAt }],
         () => new Error("the holder was refused"),
       );
       await holding.park();
@@ -557,7 +557,7 @@ describe("an atom after the first", () => {
         let refusedOn: HeldHostTime | null = null;
         await lockHostTimeInTx(
           tx,
-          [{ consultantProfileId, startsAt, endsAt }],
+          [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
           (atom) => {
             refusedOn = atom;
             return new Error("held");
@@ -565,7 +565,7 @@ describe("an atom after the first", () => {
         ).catch(() => undefined);
         return refusedOn as HeldHostTime | null;
       });
-      expect(held?.consultantProfileId).toBe(consultantProfileId);
+      expect(held?.expertProfileId).toBe(consultantProfileId);
       expect(held?.startsAt.toISOString()).toBe(half.toISOString());
     } finally {
       holding.open();
@@ -582,7 +582,7 @@ describe("one learner × two experts at one time", () => {
     const hostB = await seedHost();
     await publishEveryHour(hostB);
     await prisma.expertProfile.update({
-      where: { id: hostB.consultantProfileId },
+      where: { id: hostB.expertProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });
     const planB = await seedConsultationPlan(hostB, "Arbiter learner request");

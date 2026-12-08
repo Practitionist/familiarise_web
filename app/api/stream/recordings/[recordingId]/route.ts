@@ -255,7 +255,7 @@ function writeTarget(
 ) {
   return {
     appointmentId: recording.meeting.occurrence.appointmentId,
-    sessionHostProfileId: recording.meeting.occurrence.consultantProfileId,
+    sessionHostProfileId: recording.meeting.occurrence.expertProfileId,
   };
 }
 

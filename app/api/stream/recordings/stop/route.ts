@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     // (incl. an org EXPERT whose marketplace identity is LEARNER) may control
     // their own recordings — the per-appointment ownership check below is the
     // real authz. ADMIN/STAFF are handled by that check too.
-    if (!session.user.consultantProfileId) return fileApiError("FORBIDDEN");
+    if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");
 
     const { meetingId } = await parseJsonBody(req, stopRecordingSchema);
 
@@ -47,14 +47,14 @@ export async function POST(req: NextRequest) {
                   include: {
                     webinarPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter may stop too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -64,14 +64,14 @@ export async function POST(req: NextRequest) {
                   include: {
                     classPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter may stop too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     consultationPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.expertProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
     // Verify the consultant owns this appointment using helper function
     const { isOwner } = getMeetingOwnershipInfo(
       normalizedMeeting,
-      consultantProfile?.id,
+      expertProfile?.id,
     );
 
     if (!isOwner) return fileApiError("FORBIDDEN");

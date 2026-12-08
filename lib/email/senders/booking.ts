@@ -4,6 +4,7 @@
  * seat opened.
  */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
@@ -91,7 +92,7 @@ export function refundOnItsWay(amountPaise: number, currency: string): string {
 }
 
 function humanType(appointmentType: string): string {
-  return appointmentType.toLowerCase();
+  return planTypeWord(appointmentType);
 }
 
 // ── Booked ──────────────────────────────────────────────────────────────────
@@ -660,7 +661,7 @@ export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
 }
 
 export interface UnplacedWeekNudgeEmailArgs {
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   /** The consultant's local day: one reminder per consultant per day. */
   localDay: string;
@@ -691,7 +692,7 @@ export const sendUnplacedWeekNudgeEmail =
       emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
       category: "appointments",
       entityRef: unplacedWeekNudgeEntityRef(
-        args.consultantProfileId,
+        args.expertProfileId,
         args.localDay,
       ),
       subject: () =>

@@ -29,7 +29,7 @@ const UNSCHEDULED_WEBINAR_PREFIX = "unscheduled-webinar-";
 
 const collaboratorsInclude = {
   where: { status: "ACCEPTED" as const },
-  select: { consultantProfileId: true },
+  select: { expertProfileId: true },
 } as const;
 
 export interface ManageTimingsTarget {
@@ -50,7 +50,7 @@ function groupTotalSessionsOf(appointment: {
   } | null;
   class: { classPlan: { totalSessions: number } | null } | null;
 }): number | undefined {
-  if (appointment.appointmentType === "SUBSCRIPTION" && appointment.mentorship)
+  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorship)
     return (
       sessionsTotalOf(appointment.mentorship) -
       appointment.mentorship.sessionsRefunded
@@ -87,7 +87,7 @@ export async function readManageTimingsTarget(
           classPlan: classRow.classPlan,
         },
       },
-      planOwnerIds: ownerIds(classRow.classPlan.consultantProfileId),
+      planOwnerIds: ownerIds(classRow.classPlan.expertProfileId),
     });
   }
 
@@ -106,7 +106,7 @@ export async function readManageTimingsTarget(
         appointmentType: "WEBINAR",
         webinar: { id: webinarRow.id, webinarPlan: webinarRow.webinarPlan },
       },
-      planOwnerIds: ownerIds(webinarRow.webinarPlan.consultantProfileId),
+      planOwnerIds: ownerIds(webinarRow.webinarPlan.expertProfileId),
     });
   }
 
@@ -117,7 +117,7 @@ export async function readManageTimingsTarget(
 
   if (
     appointment.appointmentType !== "CONSULTATION" &&
-    appointment.appointmentType !== "SUBSCRIPTION" &&
+    appointment.appointmentType !== "MENTORSHIP" &&
     appointment.appointmentType !== "WEBINAR" &&
     appointment.appointmentType !== "CLASS"
   ) {
@@ -130,7 +130,7 @@ export async function readManageTimingsTarget(
   // its sessions; progress is counted over those rows, same as the consultant
   // appointments list's group card (map-consultant.ts's mapGroup).
   const program =
-    appointment.appointmentType === "SUBSCRIPTION" ||
+    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS"
       ? liveOccurrences(occurrencesOfAppointment(appointment))
       : null;
@@ -148,7 +148,7 @@ export async function readManageTimingsTarget(
     // never reads.
     appointment: {
       appointmentType: appointment.appointmentType as
-        "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS",
+        "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS",
       // Program-wide, past sessions included: the picker opens on the earliest
       // session still awaiting a time, and falls back to the last one that
       // ran when everything is over (#1073).

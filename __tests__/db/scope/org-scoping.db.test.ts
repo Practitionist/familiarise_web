@@ -54,7 +54,7 @@ async function seedRequest(
     data: {
       title: `Scope ${randomUUID().slice(0, 6)}`,
       pricePaise: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       organizationId: args.hostOrgId,
       durationInHours: 1,
     },
@@ -84,7 +84,7 @@ async function seedRequest(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: (args.status ?? "PENDING") === "PENDING",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   if (args.payment) {
@@ -151,7 +151,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       hostOrgId: hostOrg.id,
       tagOrgId: hostOrg.id,
     });
-    const cp = expert.consultantProfileId;
+    const cp = expert.expertProfileId;
 
     expect(await consultationIds(cp, { kind: "personal" })).toEqual(
       sorted(sponsored.consultationId, plain.consultationId),
@@ -238,7 +238,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         },
       });
     }
-    const needsYou = await readConsultantNeedsYou(expert.consultantProfileId);
+    const needsYou = await readConsultantNeedsYou(expert.expertProfileId);
     expect(needsYou.rescheduleReplies.map((r) => r.appointmentId)).toEqual([
       sponsored.appointmentId,
     ]);
@@ -253,7 +253,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         data: {
           title: `Trial ${randomUUID().slice(0, 6)}`,
           pricePaise: BigInt(100_000),
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           organizationId: hostOrgId,
         },
       });
@@ -263,7 +263,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       await prisma.trial.create({
         data: {
           learnerProfileId: learner.learnerProfileId,
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
@@ -279,7 +279,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         data: {
           title: "Hosted trial",
           pricePaise: BigInt(100_000),
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           organizationId: hostOrg.id,
         },
       });
@@ -289,7 +289,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       await prisma.trial.create({
         data: {
           learnerProfileId: other.learnerProfileId,
-          consultantProfileId: expert.consultantProfileId,
+          expertProfileId: expert.expertProfileId,
           mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,

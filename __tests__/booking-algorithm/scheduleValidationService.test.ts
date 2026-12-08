@@ -232,7 +232,7 @@ describe("checkSlotAvailability", () => {
           {
             startsAt: slots[0],
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
-            consultantProfileId: "cp-other",
+            expertProfileId: "cp-other",
           },
         ],
         consultation: null,
@@ -361,7 +361,7 @@ describe("checkSlotAvailability", () => {
             webinarPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -373,7 +373,7 @@ describe("checkSlotAvailability", () => {
             classPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                   status: "ACCEPTED",
                 },
               },

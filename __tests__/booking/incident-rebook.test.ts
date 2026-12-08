@@ -168,7 +168,7 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
       ordinal: 1,
       startsAt: voidedStart,
       endsAt: new Date(voidedStart.getTime() + HOUR),
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       appointment: {
         organizationId: null,
         consultation:
@@ -179,8 +179,8 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 requestedBy: person("learner", "Ravi"),
                 consultationPlan: {
                   title: "Career chat",
-                  consultantProfileId: "cp-1",
-                  consultantProfile: person("expert-user", "Asha"),
+                  expertProfileId: "cp-1",
+                  expertProfile: person("expert-user", "Asha"),
                 },
               }
             : null,
@@ -190,9 +190,9 @@ function seed(parent: Parent, overrides: Record<string, unknown> = {}) {
                 id: "trial-1",
                 status: "SCHEDULED",
                 paymentId: "pay-1",
-                consultantProfileId: "cp-1",
+                expertProfileId: "cp-1",
                 learnerProfile: person("learner", "Ravi"),
-                consultantProfile: person("expert-user", "Asha"),
+                expertProfile: person("expert-user", "Asha"),
                 mentorshipPlan: { title: "Trial" },
               }
             : null,
@@ -257,7 +257,7 @@ describe("the rebook door", () => {
       }),
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "learner", consultantProfileId: "cp-1" },
+      { consulteeUserId: "learner", expertProfileId: "cp-1" },
     );
     seed("consultation");
     await expect(
@@ -333,7 +333,7 @@ describe("a committed rebook", () => {
           appointmentId: "appt-1",
           ordinal: 1,
           isTentative: false,
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
         }),
       }),
     );
@@ -373,8 +373,8 @@ describe("a committed rebook", () => {
     await rebook();
     expect(lockSlotBatch).toHaveBeenCalledTimes(1);
     expect(lockSlotBatch.mock.calls[0][0]).toEqual([
-      expect.objectContaining({ consultantProfileId: "cp-1" }),
-      expect.objectContaining({ consultantProfileId: "cp-buyer" }),
+      expect.objectContaining({ expertProfileId: "cp-1" }),
+      expect.objectContaining({ expertProfileId: "cp-buyer" }),
     ]);
   });
 

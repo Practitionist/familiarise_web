@@ -12,68 +12,18 @@
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
+import "../fixtures/allocator-world";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 import fs from "fs";
 import { errorSentence } from "../../components/dashboard/shared/requests/labels";
 import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages";
 
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    mentorship: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: {
-      findMany: jest.fn(),
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-    },
-    appointmentOccurrence: { count: jest.fn(), findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
 // Mock ScheduleValidationService so the race-window test can reach the write
 // transaction without a full availability fixture (same pattern as
 // schedulingService.test.ts).
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
-// Mock appointmentlock to avoid @upstash/redis ESM import issues in Jest
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  // allocate() takes an existing booking's appointment lock first.
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
 const reportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
@@ -102,8 +52,8 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 // The fixture therefore carries enough for fetchEventData to run.
 const SUBSCRIPTION_ROW = {
   mentorshipPlan: {
-    consultantProfileId: "cp-1",
-    consultantProfile: {
+    expertProfileId: "cp-1",
+    expertProfile: {
       user: { id: "consultant-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
@@ -200,7 +150,7 @@ describe("a consultation that already has a time (server-derived)", () => {
       (
         prisma as unknown as { consultation: { findUnique: jest.Mock } }
       ).consultation.findUnique.mockResolvedValue({
-        consultationPlan: { consultantProfileId: "cp-1" },
+        consultationPlan: { expertProfileId: "cp-1" },
         requestedBy: { user: { id: "user-1" } },
       });
       mockPrisma.appointmentOccurrence.count.mockResolvedValue(1);
@@ -314,8 +264,8 @@ const REQUESTED_ROW = {
 function wireRequestedSubscription() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
     mentorshipPlan: {
-      consultantProfileId: "cp-1",
-      consultantProfile: {
+      expertProfileId: "cp-1",
+      expertProfile: {
         user: { id: "consultant-user-1" },
         scheduleType: "WEEKLY",
         availabilityWindowsWeekly: [],
@@ -428,8 +378,8 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
     };
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
-        consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfileId: "cp-1",
+        expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
@@ -527,7 +477,7 @@ describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
     const where =
       mockPrisma.appointmentOccurrence.findFirst.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       isTentative: false,
       deletedAt: null,
       appointment: {
@@ -546,8 +496,8 @@ describe("expected refusals report as expected", () => {
     mockPrisma.appointmentOccurrence.findFirst.mockResolvedValue(null);
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
-        consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfileId: "cp-1",
+        expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],

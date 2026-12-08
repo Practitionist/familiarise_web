@@ -82,7 +82,7 @@ function vm(
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Priya", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -98,7 +98,7 @@ function vm(
       rawOccurrences: rows,
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
     ...overrides,
@@ -212,7 +212,7 @@ describe("consultant overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
   });
 

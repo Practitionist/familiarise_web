@@ -37,6 +37,7 @@ import {
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withRunContext } from "@/lib/cron/run-context";
 import { isWindowedTarget, latestWindowStart } from "@/lib/cron/schedule";
+import { newId } from "@/lib/ids/new-id";
 
 const runJobSchema = z.object({
   jobId: z.string().min(1, "Missing or invalid jobId"),
@@ -65,7 +66,7 @@ async function admitRunRequest(input: {
   reason: string;
   windowStart: Date | null;
 }): Promise<{ request: AdminRunRequest; created: boolean }> {
-  const id = randomUUID();
+  const id = newId();
   try {
     const request = await prisma.$transaction(async (tx) => {
       const row = await tx.adminRunRequest.create({
@@ -137,6 +138,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       );
     }
     const { jobId, reason } = parsed.data;
+    // Random v4, not newId(): an idempotency key.
     const idempotencyKey = parsed.data.idempotencyKey ?? randomUUID();
 
     const entry = Object.hasOwn(CLEANUP_JOB_BUILDERS, jobId)
@@ -235,7 +237,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     // The audit row's id is fixed up front so the run's execution row can point at it.
-    const opsActionLogId = randomUUID();
+    const opsActionLogId = newId();
     const logRun = (status: AdminRunAuditStatus, httpStatus?: number) =>
       recordOpsAction(prisma, {
         id: opsActionLogId,

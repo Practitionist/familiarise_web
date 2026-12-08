@@ -16,10 +16,6 @@
  * which requires the Web API Request/Response globals.
  */
 
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-// Mock prisma (relative path required — @/ aliases fail in jest.mock)
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -108,38 +104,6 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-// Mock auth-server (better-auth)
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  renewAppointmentLock: jest.fn(async () => undefined),
-  withEventCheckoutLock: jest.fn(
-    async (
-      _key: unknown,
-      fn: (renew: () => Promise<void>) => Promise<unknown>,
-    ) => fn(async () => undefined),
-  ),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
-}));
-
-// Mock novu notifications
-jest.mock("../../lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
-}));
-
 // #776 §C — whole-event (class/webinar) cancel refunds are exercised in their
 // own suite; here the cancel route just needs a benign summary back.
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
@@ -163,6 +127,12 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 
 // ─── Imports ────────────────────────────────────────────────────────────────
 
+import "../fixtures/appointment-route-edges";
+import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
+
+jest.mock("../../lib/novu", () => ({
+  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
+}));
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -264,8 +234,8 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfileId: "cp-1",
+        expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
       },
@@ -283,7 +253,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
 function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [
       makeSlot("slot-1", FUTURE_DATE),
       makeSlot("slot-2", new Date(FUTURE_DATE.getTime() + 30 * 60 * 1000)),
@@ -295,8 +265,8 @@ function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
       requestedById: "ce-1",
       mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-1",
-        consultantProfile: {
+        expertProfileId: "cp-1",
+        expertProfile: {
           user: { id: "consultant-1", name: "Dr. Smith" },
         },
       },
@@ -320,7 +290,7 @@ function makeWebinarAppointment(overrides: Record<string, unknown> = {}) {
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-1" },
+      webinarPlan: { expertProfileId: "cp-1" },
     },
     class: null,
     ...overrides,
@@ -338,7 +308,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
     class: {
       id: "cls-1",
       status: "SCHEDULED",
-      classPlan: { consultantProfileId: "cp-1" },
+      classPlan: { expertProfileId: "cp-1" },
     },
     ...overrides,
   };
@@ -347,84 +317,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
 // ─── Mock Transaction Factory ───────────────────────────────────────────────
 
 function makeMockTx() {
-  return {
-    appointment: {
-      findUnique: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
-      // #1695 — the refund context is read on the tx client, under the lock.
-      findFirst: jest.fn().mockResolvedValue(null),
-      delete: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-    consultation: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // Paid unless a case says otherwise (the proposal lead reads it).
-      count: jest.fn().mockResolvedValue(1),
-    },
-    mentorship: {
-      update: jest.fn(),
-      count: jest.fn().mockResolvedValue(1),
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // #448 / #1583 A-P0-03 — a PARTIAL (slotIds) subscription reschedule
-      // terminal-guards through a locking updateMany touch (no status write);
-      // the shared updateMany mock above answers count: 1 for it.
-    },
-    webinar: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    class: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // transitionOccurrenceCompletion reads the from-status, then moves the cohort
-    // with updateManyAndReturn so each moved id gets its history row.
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
-      deleteMany: jest.fn(),
-    },
-    // The cancel expires the booking's live payments in its own commit.
-    payment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    appointmentParticipant: {
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // An event cancel reads the seats it records history for, then reads back what its sweep released.
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
-    },
-    bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
-    },
-    // An expert's cancel of a confirmed booking records a reliability strike.
-    systemEvent: { create: jest.fn().mockResolvedValue({}) },
-    // Cancel closes any live reschedule proposal so the appointment's
-    // openForAppointmentId reservation is released and the expiry cron cannot
-    // act on a cancelled booking. Reschedule creates one when times are proposed.
-    rescheduleRequest: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      // The cancel route reads the open proposals, then CASes each by id.
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      create: jest.fn().mockResolvedValue({ id: "reschedule-request-1" }),
-    },
-  };
+  return cancelRescheduleTx();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -597,7 +490,7 @@ describe("Reschedule Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -700,7 +593,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -709,7 +602,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it.each([
-    ["learner", { consultantProfileId: undefined }],
+    ["learner", { expertProfileId: undefined }],
     ["expert", { learnerProfileId: undefined }],
   ])(
     "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
@@ -718,7 +611,7 @@ describe("Reschedule Route Handler - POST", () => {
         user: {
           id: "user-1",
           learnerProfileId: "ce-1",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           ...profile,
         },
       });
@@ -890,7 +783,7 @@ describe("Reschedule Route Handler - POST", () => {
 
     it("refuses an expert's third reschedule, proposal or not", async () => {
       (getSession as jest.Mock).mockResolvedValue({
-        user: { id: "consultant-1", consultantProfileId: "cp-1" },
+        user: { id: "consultant-1", expertProfileId: "cp-1" },
       });
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment(),
@@ -955,15 +848,15 @@ describe("Reschedule Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Reschedule ────────────────────────────────────────────
+  // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should mark ALL subscription slots tentative when no slotIds provided", async () => {
       // #1554 — the subscription is ONE wrapper; every session is a row on it.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION");
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
       const res = await rescheduleHandler(req, makeParams("apt-1"));
       const body = await res.json();
 
@@ -1004,7 +897,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1037,7 +930,7 @@ describe("Reschedule Route Handler - POST", () => {
 
       // #448 / #1554 — multiple_sessions means several occurrence rows: each
       // row is one session of the one wrapper.
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "slot-2"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1056,7 +949,7 @@ describe("Reschedule Route Handler - POST", () => {
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1072,7 +965,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "nonexistent-slot"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1086,7 +979,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotId: "slot-1", // legacy single slotId (not array)
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1148,7 +1041,7 @@ describe("Reschedule Route Handler - POST", () => {
     const appointment = makeSubscriptionAppointment();
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1196,7 +1089,7 @@ describe("Reschedule Route Handler - POST", () => {
       makeSubscriptionAppointment(),
     );
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: [42],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1322,7 +1215,7 @@ describe("Cancel Route Handler - POST", () => {
         id: "user-1",
         name: "John Doe",
         learnerProfileId: "ce-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
 
@@ -1452,9 +1345,9 @@ describe("Cancel Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Cancellation ──────────────────────────────────────────
+  // ─── MENTORSHIP Cancellation ──────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should update subscription with cancellation data", async () => {
       const appointment = makeSubscriptionAppointment();
       (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
@@ -1645,8 +1538,8 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           webinarPlan: {
             title: "Intro to X",
-            consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfileId: "cp-1",
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1690,8 +1583,8 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfileId: "cp-1",
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1723,8 +1616,8 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfileId: "cp-1",
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1813,8 +1706,8 @@ describe("Cancel Route Handler - POST", () => {
           status: "SCHEDULED",
           classPlan: {
             title: "Weekly Cohort",
-            consultantProfileId: "cp-1",
-            consultantProfile: {
+            expertProfileId: "cp-1",
+            expertProfile: {
               user: { id: "consultant-1", name: "Dr Who" },
             },
           },
@@ -1872,7 +1765,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "consultant-1",
         name: "Dr. Smith",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       },
     });
     (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(

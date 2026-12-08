@@ -54,7 +54,7 @@ function eventOf(appointment: TDetailAppointment): {
   title: string;
   status: string;
   consultant: PersonVM;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultee: PersonVM | null;
   pendingPaymentUrl: string | null;
   collaborators: AppointmentVM["collaborators"];
@@ -70,10 +70,10 @@ function eventOf(appointment: TDetailAppointment): {
       title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
       consultant: person(
-        trial.mentorshipPlan?.consultantProfile?.user,
+        trial.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId: trial.mentorshipPlan?.consultantProfile?.id ?? null,
+      expertProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
@@ -84,11 +84,10 @@ function eventOf(appointment: TDetailAppointment): {
       title: consultation.consultationPlan?.title ?? "Consultation",
       status: normalizeStatus(consultation.status?.toString()),
       consultant: person(
-        consultation.consultationPlan?.consultantProfile?.user,
+        consultation.consultationPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        consultation.consultationPlan?.consultantProfile?.id ?? null,
+      expertProfileId: consultation.consultationPlan?.expertProfile?.id ?? null,
       consultee: person(consultation.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: consultation.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -99,11 +98,10 @@ function eventOf(appointment: TDetailAppointment): {
       title: subscription.mentorshipPlan?.title ?? "Subscription",
       status: normalizeStatus(subscription.status?.toString()),
       consultant: person(
-        subscription.mentorshipPlan?.consultantProfile?.user,
+        subscription.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        subscription.mentorshipPlan?.consultantProfile?.id ?? null,
+      expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(subscription.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -113,14 +111,13 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.consultantProfile?.user, "Unknown Consultant"),
-    consultantProfileId:
-      plan?.consultantProfile?.id ?? plan?.consultantProfileId ?? null,
+    consultant: person(plan?.expertProfile?.user, "Unknown Consultant"),
+    expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
     consultee: null,
     pendingPaymentUrl: null,
     collaborators: (plan?.collaborators ?? []).map((c) => ({
-      name: c.consultantProfile?.user?.name ?? "Collaborator",
-      image: c.consultantProfile?.user?.image ?? null,
+      name: c.expertProfile?.user?.name ?? "Collaborator",
+      image: c.expertProfile?.user?.image ?? null,
       role: c.role ?? "",
     })),
   };
@@ -142,7 +139,7 @@ export function mapAppointmentDetail(
   const occurrences = sortOccurrences(occurrencesOfAppointment(appointment));
 
   const isGroup =
-    appointment.appointmentType === "SUBSCRIPTION" ||
+    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
   // #1554 — progress counts LIVE rows, exactly as map-consultee's
   // groupProgress does, so "2 of 10" reads the same on the list and here.
@@ -162,8 +159,8 @@ export function mapAppointmentDetail(
     role === "consultant" &&
     Boolean(
       viewerConsultantId &&
-      facts.consultantProfileId &&
-      facts.consultantProfileId !== viewerConsultantId,
+      facts.expertProfileId &&
+      facts.expertProfileId !== viewerConsultantId,
     );
 
   const counterpart =
@@ -241,7 +238,7 @@ export function mapAppointmentDetail(
     kind: appointment.appointmentType as AppointmentVM["kind"],
     title: facts.title,
     counterpart,
-    consultantProfileId: facts.consultantProfileId,
+    expertProfileId: facts.expertProfileId,
     expertProfileIsPublic: detail.expertProfileIsPublic,
     status: facts.status,
     ...deriveBucket(

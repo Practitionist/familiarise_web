@@ -27,91 +27,20 @@
  */
 
 import "./setup";
-
-jest.mock("../../lib/prisma", () => {
-  const db: Record<string, unknown> = {
-    consultation: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    mentorship: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    appointment: { findFirst: jest.fn().mockResolvedValue(null) },
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
-    },
-    payment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-  };
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  return { __esModule: true, default: db };
-});
-
-const lockCalls: string[] = [];
-const lockRenewals: unknown[] = [];
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: async (id: string, fn: (lock?: unknown) => unknown) => {
-    lockCalls.push(id);
-    return fn({ key: `appointment-lock:${id}` });
-  },
-  // #1319 — the withdraw's retry loop re-grants the appointment lock per
-  // attempt; the route passes this in beside the lock itself.
-  renewAppointmentLock: jest.fn(async (lock: unknown) => {
-    lockRenewals.push(lock);
-    return true;
-  }),
-  AppointmentBusyError: class extends Error {},
-  BookingLockUnavailableError: class extends Error {},
-}));
-
-const notifyConsulteeRequestExpired = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
-    notifyConsulteeRequestExpired(...(a as [never])),
-}));
-
-const session: {
-  user: {
-    id: string;
-    role: string;
-    consultantProfileId: string | null;
-    learnerProfileId: string | null;
-  };
-} = {
-  user: {
-    id: "u-consultant",
-    role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    learnerProfileId: null,
-  },
-};
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: async () => ({ session }),
-  isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: (message: string) =>
-    new (jest.requireActual("next/server").NextResponse)(
-      JSON.stringify({ error: message }),
-      { status: 403 },
-    ),
-}));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: async () => null,
-  eventMutationLimiter: {},
-}));
+import {
+  C_ID,
+  consultationRow,
+  mockLockCalls,
+  mockLockRenewals,
+  mockNotifyExpired,
+  mockSession as session,
+  resetWithdrawWorld,
+} from "../fixtures/withdraw-approval-world";
 
 import prisma from "../../lib/prisma";
 import { lapseApprovedRequest } from "../../lib/booking/lapse-approved-request";
 import { POST as withdrawConsultation } from "../../app/api/bookings/consultations/[consultationId]/withdraw-approval/route";
 import { NextRequest } from "next/server";
-
-// CUID-shaped, so `refuseMalformedEventId` lets the routes past the id gate.
-const C_ID = "clzzzzzzz000consultation1";
 
 const db = prisma as unknown as Record<
   string,
@@ -125,29 +54,9 @@ const post = <P extends Record<string, string>>(
     params: Promise.resolve(params),
   });
 
-const consultationRow = (status: string) => ({
-  id: C_ID,
-  status,
-  consultationPlan: { consultantProfileId: "cp-1" },
-  requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-  appointment: {
-    id: "a-1",
-    organizationId: null,
-    occurrences: [{ startsAt: new Date("2026-09-24T09:00:00Z") }],
-  },
-});
-
 beforeEach(() => {
   jest.clearAllMocks();
-  lockCalls.length = 0;
-  lockRenewals.length = 0;
-  session.user = {
-    id: "u-consultant",
-    role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    learnerProfileId: null,
-  };
-  db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
+  resetWithdrawWorld(db.appointment.findFirst);
 });
 
 describe("lapseApprovedRequest (B-1)", () => {
@@ -219,7 +128,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
       code: "REQUEST_CHANGED_ELSEWHERE",
     });
     expect(db.payment.findMany).not.toHaveBeenCalled();
-    expect(notifyConsulteeRequestExpired).not.toHaveBeenCalled();
+    expect(mockNotifyExpired).not.toHaveBeenCalled();
   });
 
   it("withdraw-then-capture: the request is CANCELLED and its open order EXPIRED under the appointment lock, the consultee is told", async () => {
@@ -232,9 +141,9 @@ describe("POST …/withdraw-approval (B-2)", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     // The route answers the word it wrote, not the word the sweeps use.
     expect(await res.json()).toEqual({ status: "CANCELLED" });
-    expect(lockCalls).toEqual(["a-1"]);
+    expect(mockLockCalls).toEqual(["a-1"]);
     // #1319 — one renewal per attempt, with the grant the lock handed over.
-    expect(lockRenewals).toEqual([{ key: "appointment-lock:a-1" }]);
+    expect(mockLockRenewals).toEqual([{ key: "appointment-lock:a-1" }]);
     expect(db.consultation.updateMany.mock.calls[0][0].data.status).toBe(
       "CANCELLED",
     );
@@ -247,7 +156,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
         where: { appointmentId: "a-1", paymentStatus: "PENDING" },
       }),
     );
-    expect(notifyConsulteeRequestExpired).toHaveBeenCalledWith(
+    expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
         consulteeUserId: "u-buyer",
@@ -260,7 +169,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
     session.user = {
       id: "u-buyer",
       role: "LEARNER",
-      consultantProfileId: null,
+      expertProfileId: null,
       learnerProfileId: "cee-1",
     };
     db.consultation.findUnique.mockResolvedValue(
@@ -269,6 +178,6 @@ describe("POST …/withdraw-approval (B-2)", () => {
     const res = await post(withdrawConsultation, { consultationId: C_ID });
     expect(res.status).toBe(403);
     expect(db.consultation.updateMany).not.toHaveBeenCalled();
-    expect(lockCalls).toEqual([]);
+    expect(mockLockCalls).toEqual([]);
   });
 });

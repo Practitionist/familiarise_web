@@ -267,7 +267,7 @@ export async function updateEventStatus(
 
     case "class": {
       // Class model HAS schedulingPeriod fields
-      // FIX: Only set schedulingPeriod if not already configured — same guard as SUBSCRIPTION.
+      // FIX: Only set schedulingPeriod if not already configured — same guard as MENTORSHIP.
       // Overwriting an explicitly-set period on re-allocation shifts the window, allowing
       // slots outside the original range to pass the scheduling-period validation check.
       const periodData =
@@ -358,7 +358,7 @@ export async function fetchEventData(
     select: { user: { select: { id: true } } },
   } as const;
 
-  let consultantProfile:
+  let expertProfile:
     | {
         user: { id: string; timezone?: string | null };
         scheduleType: "WEEKLY" | "CUSTOM";
@@ -388,7 +388,7 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               pricePaise: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -418,7 +418,7 @@ export async function fetchEventData(
         },
       });
       if (!event) return null;
-      consultantProfile = event.consultationPlan?.consultantProfile;
+      expertProfile = event.consultationPlan?.expertProfile;
       const payments = event.appointment?.payment ?? [];
       // The same money predicate the approval CAS rides (SETTLED_CONSULTATION).
       settled =
@@ -469,7 +469,7 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               durationInMonths: true,
               sessionDurationInHours: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -499,7 +499,7 @@ export async function fetchEventData(
         },
       });
       if (!event) return null;
-      consultantProfile = event.mentorshipPlan?.consultantProfile;
+      expertProfile = event.mentorshipPlan?.expertProfile;
       checkoutInProgress = isLiveCheckoutHold(
         event.bookingSource,
         (event.appointment?.payment ?? []).filter((p) => !p.deletedAt),
@@ -558,13 +558,13 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               organizationId: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
         },
       });
       if (!event) return null;
-      consultantProfile = event.webinarPlan?.consultantProfile;
+      expertProfile = event.webinarPlan?.expertProfile;
       config = {
         durationInHours: event.webinarPlan?.durationInHours,
       };
@@ -590,13 +590,13 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               totalSessions: true,
               organizationId: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
         },
       });
       if (!event) return null;
-      consultantProfile = event.classPlan?.consultantProfile;
+      expertProfile = event.classPlan?.expertProfile;
       // The plan's sessionDurationInHours is the ONE source of truth for a
       // class session's slot count: crud-with-plan writes tentative slots at
       // this duration, /validate validates against it, and the client picks
@@ -625,7 +625,7 @@ export async function fetchEventData(
     }
   }
 
-  if (!consultantProfile) {
+  if (!expertProfile) {
     throw new AllocationNotFoundError("Consultant profile not found");
   }
 
@@ -647,14 +647,14 @@ export async function fetchEventData(
 
   return {
     consultant: {
-      userId: consultantProfile.user.id,
-      scheduleType: consultantProfile.scheduleType,
-      availabilityWindowsWeekly: consultantProfile.availabilityWindowsWeekly,
-      availabilityWindowsCustom: consultantProfile.availabilityWindowsCustom,
-      hasCustomRows: consultantProfile._count
-        ? consultantProfile._count.availabilityWindowsCustom > 0
+      userId: expertProfile.user.id,
+      scheduleType: expertProfile.scheduleType,
+      availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+      availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+      hasCustomRows: expertProfile._count
+        ? expertProfile._count.availabilityWindowsCustom > 0
         : undefined,
-      timezone: consultantProfile.user.timezone ?? undefined,
+      timezone: expertProfile.user.timezone ?? undefined,
     },
     config,
     consulteeUserId,

@@ -82,7 +82,7 @@ function resolveReturnPeriod(requested: {
  * union keeps this compiling against either client typing.
  */
 export type QuarterRecord = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   payoutId?: string | null;
   orgPayoutId?: string | null;
@@ -136,8 +136,8 @@ type Identity = {
 function deducteeOf(
   record: QuarterRecord,
 ): { type: TdsDeducteeType; id: string } | null {
-  if (record.consultantProfileId) {
-    return { type: "CONSULTANT", id: record.consultantProfileId };
+  if (record.expertProfileId) {
+    return { type: "CONSULTANT", id: record.expertProfileId };
   }
   if (record.organizationId) {
     return { type: "ORGANIZATION", id: record.organizationId };
@@ -285,18 +285,18 @@ async function loadQuarterBaselines(
   const baselineByDeductee = new Map<string, number>();
   if (consultantIds.length > 0) {
     const rows = await prisma.tDSRecord.groupBy({
-      by: ["consultantProfileId"],
+      by: ["expertProfileId"],
       where: {
         financialYear,
         quarter: { lt: quarter },
-        consultantProfileId: { in: consultantIds },
+        expertProfileId: { in: consultantIds },
       },
       _max: { cumulativeAmountCredited: true },
     });
     for (const b of rows) {
-      if (!b.consultantProfileId) continue;
+      if (!b.expertProfileId) continue;
       baselineByDeductee.set(
-        tdsDeducteeKey("CONSULTANT", b.consultantProfileId),
+        tdsDeducteeKey("CONSULTANT", b.expertProfileId),
         Number(b._max.cumulativeAmountCredited ?? 0),
       );
     }
@@ -538,7 +538,7 @@ export async function runTdsReturnDraftExport(
           { id: "asc" },
         ],
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           organizationId: true,
           payoutId: true,
           orgPayoutId: true,

@@ -41,7 +41,7 @@ const released = {
 };
 const plan = {
   title: "Strategy call",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     user: { id: EXPERT, name: "Hannah", image: null },
   },
@@ -162,7 +162,7 @@ describe("a per-session move on a subscription", () => {
         deriveBucket(
           {
             status: "APPROVED",
-            kind: "SUBSCRIPTION",
+            kind: "MENTORSHIP",
             occurrences,
             moving: true,
             moveMine,

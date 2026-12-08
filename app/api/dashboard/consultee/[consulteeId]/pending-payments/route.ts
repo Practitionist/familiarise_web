@@ -82,7 +82,7 @@ export async function GET(
     const planInclude = {
       select: {
         title: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             user: { select: { name: true } },
           },
@@ -126,7 +126,7 @@ export async function GET(
               title: true,
               pricePaise: true,
               priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           // Cancel affordance keys on the Appointment record id
@@ -154,7 +154,7 @@ export async function GET(
               title: true,
               pricePaise: true,
               priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           // Any one appointment id suffices — the cancel route resolves
@@ -244,7 +244,7 @@ export async function GET(
               title: true,
               trialPricePaise: true,
               priceCurrency: true,
-              consultantProfile: PROFILE_WITH_USER_SELECT,
+              expertProfile: PROFILE_WITH_USER_SELECT,
             },
           },
           appointment: { select: { id: true } },
@@ -295,7 +295,7 @@ export async function GET(
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
           consultantName:
-            consultation.consultationPlan?.consultantProfile?.user?.name ||
+            consultation.consultationPlan?.expertProfile?.user?.name ||
             "Consultant",
           amountPaise:
             frozen?.amountPaise ??
@@ -333,7 +333,7 @@ export async function GET(
           type: "subscription" as const,
           title: subscription.mentorshipPlan?.title || "Subscription",
           consultantName:
-            subscription.mentorshipPlan?.consultantProfile?.user?.name ||
+            subscription.mentorshipPlan?.expertProfile?.user?.name ||
             "Consultant",
           amountPaise:
             frozen?.amountPaise ??
@@ -369,7 +369,7 @@ export async function GET(
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
           consultantName:
-            trial.mentorshipPlan?.consultantProfile?.user?.name || "Consultant",
+            trial.mentorshipPlan?.expertProfile?.user?.name || "Consultant",
           amountPaise:
             frozen?.amountPaise ??
             Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
@@ -395,15 +395,18 @@ export async function GET(
         apt?.class?.classPlan?.title ??
         "Payment";
       const consultantName =
-        apt?.consultation?.consultationPlan?.consultantProfile?.user?.name ??
-        apt?.mentorship?.mentorshipPlan?.consultantProfile?.user?.name ??
-        apt?.webinar?.webinarPlan?.consultantProfile?.user?.name ??
-        apt?.class?.classPlan?.consultantProfile?.user?.name ??
+        apt?.consultation?.consultationPlan?.expertProfile?.user?.name ??
+        apt?.mentorship?.mentorshipPlan?.expertProfile?.user?.name ??
+        apt?.webinar?.webinarPlan?.expertProfile?.user?.name ??
+        apt?.class?.classPlan?.expertProfile?.user?.name ??
         "Consultant";
+      // The wire label keeps "subscription" for a MENTORSHIP booking.
       const type =
-        (apt?.appointmentType?.toLowerCase() as
-          "consultation" | "subscription" | "webinar" | "class") ||
-        "consultation";
+        apt?.appointmentType === "MENTORSHIP"
+          ? ("subscription" as const)
+          : (apt?.appointmentType?.toLowerCase() as
+              "consultation" | "webinar" | "class" | undefined) ||
+            "consultation";
 
       // Gateway-pending payments expire based on expiresAt or default to 30 min from creation
       const expiresAt =

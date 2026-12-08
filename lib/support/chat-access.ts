@@ -106,7 +106,7 @@ const APPOINTMENT_CHAT_SELECT = {
       consultationPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -116,7 +116,7 @@ const APPOINTMENT_CHAT_SELECT = {
       mentorshipPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },

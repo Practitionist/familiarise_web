@@ -52,12 +52,12 @@ function buildOrgWebinarSurfaceWhere(
                     participants: { some: liveParticipant(userId) },
                   },
                 },
-                { webinarPlan: { consultantProfile: { userId } } },
+                { webinarPlan: { expertProfile: { userId } } },
                 {
                   webinarPlan: {
                     collaborators: {
                       some: {
-                        consultantProfile: { userId },
+                        expertProfile: { userId },
                         status: "ACCEPTED" as const,
                       },
                     },
@@ -96,12 +96,12 @@ function buildOrgClassSurfaceWhere(
                     participants: { some: liveParticipant(userId) },
                   },
                 },
-                { classPlan: { consultantProfile: { userId } } },
+                { classPlan: { expertProfile: { userId } } },
                 {
                   classPlan: {
                     collaborators: {
                       some: {
-                        consultantProfile: { userId },
+                        expertProfile: { userId },
                         status: "ACCEPTED" as const,
                       },
                     },
@@ -121,14 +121,14 @@ function addOneToOneOrgDmChannels(
   rows: {
     plan: {
       organizationId: string | null;
-      consultantProfile: { userId: string } | null;
+      expertProfile: { userId: string } | null;
     };
     requestedBy: { userId: string } | null;
     appointment: { organizationId: string | null } | null;
   }[],
 ): void {
   for (const row of rows) {
-    const a = row.plan.consultantProfile?.userId;
+    const a = row.plan.expertProfile?.userId;
     const b = row.requestedBy?.userId;
     if (!a || !b || a === b) continue;
     const resolvedOrgId = bookingOrgId({
@@ -164,7 +164,7 @@ export async function loadOrgStreamSurfaces(
       ...(userId
         ? {
             OR: [
-              { consultationPlan: { consultantProfile: { userId } } },
+              { consultationPlan: { expertProfile: { userId } } },
               { requestedBy: { userId } },
             ],
           }
@@ -183,7 +183,7 @@ export async function loadOrgStreamSurfaces(
       consultationPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
       requestedBy: { select: { userId: true } },
@@ -197,7 +197,7 @@ export async function loadOrgStreamSurfaces(
       ...(userId
         ? {
             OR: [
-              { mentorshipPlan: { consultantProfile: { userId } } },
+              { mentorshipPlan: { expertProfile: { userId } } },
               { requestedBy: { userId } },
             ],
           }
@@ -216,7 +216,7 @@ export async function loadOrgStreamSurfaces(
       mentorshipPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
       requestedBy: { select: { userId: true } },

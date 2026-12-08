@@ -112,12 +112,12 @@ jest.mock("../../lib/prisma", () => ({
     // The host side of a consultee-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
-        consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
+        consultationPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     mentorship: {
       findUnique: async () => ({
-        mentorshipPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -232,7 +232,7 @@ const HOUR = 3_600_000;
 const APPT = "appt-1";
 /** What the allocator hands its in-transaction hook when no window frees. */
 const NOTHING_MOVED = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   freedWindows: [],
   placed: [],
 };
@@ -286,7 +286,7 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
       mentorshipId: null,
       consultation: {
         requestedBy: { userId: CONSULTEE_USER },
-        consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
       },
       mentorship: null,
     },
@@ -317,7 +317,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
         requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
         consultationPlan: {
           title: "Plan",
-          consultantProfile: {
+          expertProfile: {
             user: { id: CONSULTANT_USER, name: "Consultant" },
           },
         },
@@ -332,7 +332,7 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      consultantProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
     },
   };
 }
@@ -1120,7 +1120,7 @@ describe("the respond route drives the loop for the counterparty", () => {
           mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
             mentorshipPlan: {
-              consultantProfile: { userId: CONSULTANT_USER },
+              expertProfile: { userId: CONSULTANT_USER },
             },
           },
         },
@@ -1202,7 +1202,7 @@ describe("who counts as the counterparty", () => {
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: CONSULTEE_USER },
-          consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
         },
         mentorship: null,
       },

@@ -87,7 +87,7 @@ async function pausedSince(
 ): Promise<Date | null> {
   const last = await tx.bookingStatusHistory.findFirst({
     where: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: subscriptionId,
       reason: { in: Object.values(PLAN_FREEZE_MARK) },
     },
@@ -105,7 +105,7 @@ async function markPlan(
 ): Promise<void> {
   await tx.bookingStatusHistory.create({
     data: {
-      entity: "SUBSCRIPTION",
+      entity: "MENTORSHIP",
       entityId: plan.id,
       appointmentId: plan.appointmentId,
       organizationId: plan.organizationId,
@@ -128,7 +128,7 @@ const FROZEN_PLAN_SELECT = {
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -205,7 +205,7 @@ async function returnPlacedSessions(
       id: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
     },
   });
   if (released.length > 0) {
@@ -231,9 +231,9 @@ async function returnPlacedSessions(
   const waiters: StagedBackupInterestNotices = { bells: [], emails: [] };
   const byHost = new Map<string, typeof released>();
   for (const row of released) {
-    if (!row.consultantProfileId) continue;
-    byHost.set(row.consultantProfileId, [
-      ...(byHost.get(row.consultantProfileId) ?? []),
+    if (!row.expertProfileId) continue;
+    byHost.set(row.expertProfileId, [
+      ...(byHost.get(row.expertProfileId) ?? []),
       row,
     ]);
   }
@@ -300,7 +300,7 @@ export async function freezePlanForDispute(
     args.now,
   );
 
-  const expert = sub.mentorshipPlan.consultantProfile?.user;
+  const expert = sub.mentorshipPlan.expertProfile?.user;
   const learner = sub.requestedBy?.user;
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
@@ -416,7 +416,7 @@ const VERDICT_SELECT = {
             select: {
               durationInMonths: true,
               title: true,
-              consultantProfile: { select: { user: { select: { id: true } } } },
+              expertProfile: { select: { user: { select: { id: true } } } },
             },
           },
         },
@@ -549,7 +549,7 @@ async function applyVerdictToPlan(
 
   // Staged with the verdict; the outbox relay delivers it.
   const userIds = [
-    sub.mentorshipPlan.consultantProfile?.user.id,
+    sub.mentorshipPlan.expertProfile?.user.id,
     sub.requestedBy?.user.id,
   ].filter((id): id is string => typeof id === "string");
   const zones = await resolveRecipientTimezones(userIds, tx);
