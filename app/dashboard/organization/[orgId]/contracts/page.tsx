@@ -968,9 +968,17 @@ function SupersedeContractDialog({
       return;
     }
 
+    // An amendment that keeps the old end sends none, so the route keeps the
+    // stored instant instead of moving a UTC-midnight end to 00:00 IST.
+    const { effectiveTo: sentTo, ...terms } = built.payload;
+    const keepsOldEnd =
+      reason === "AMENDMENT" &&
+      effectiveTo ===
+        (contract.effectiveTo ? termDay(contract.effectiveTo) : "");
     supersedeMutation.mutate({
       reason,
-      ...built.payload,
+      ...terms,
+      ...(keepsOldEnd ? {} : { effectiveTo: sentTo }),
     });
   };
 
@@ -1304,23 +1312,32 @@ function EditContractDialog({
     // when unlocked — the server is the final authority either way.
     const body: Parameters<typeof editContract>[2] = { autoRenew };
     if (!locked) {
-      // A cleared or garbled date input reads as null: validate before use.
-      const fromDate = istDayStartOfKey(effectiveFrom);
+      // Only a day the operator changed is sent, as 00:00 IST; an untouched
+      // boundary keeps its stored instant, even a UTC-midnight one.
+      const fromChanged = effectiveFrom !== termDay(c.effectiveFrom);
+      const toChanged =
+        effectiveTo !== (c.effectiveTo ? termDay(c.effectiveTo) : "");
+      const fromDate = fromChanged
+        ? istDayStartOfKey(effectiveFrom)
+        : new Date(c.effectiveFrom);
       if (!fromDate) {
         setError("Start date is required.");
         return;
       }
-      const toDate = effectiveTo ? istDayStartOfKey(effectiveTo) : null;
-      if (effectiveTo && !toDate) {
-        setError("End date is invalid.");
-        return;
+      let toDate: Date | null = c.effectiveTo ? new Date(c.effectiveTo) : null;
+      if (toChanged) {
+        toDate = effectiveTo ? istDayStartOfKey(effectiveTo) : null;
+        if (effectiveTo && !toDate) {
+          setError("End date is invalid.");
+          return;
+        }
       }
       if (toDate && toDate <= fromDate) {
         setError("End date must be after the start date.");
         return;
       }
-      body.effectiveFrom = fromDate.toISOString();
-      body.effectiveTo = toDate ? toDate.toISOString() : null;
+      if (fromChanged) body.effectiveFrom = fromDate.toISOString();
+      if (toChanged) body.effectiveTo = toDate ? toDate.toISOString() : null;
       // Prepaid funding carries no NET terms, so none are sent.
       if (termsApply) {
         const parsed = Number.parseInt(paymentTermsDays, 10);

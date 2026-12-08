@@ -129,7 +129,24 @@ it("supersedes at 01:30 IST with a successor that has already started", async ()
   );
 });
 
-it("reads a stored term back as its IST days and saves the same instants", async () => {
+/** Opens Edit on the first contract and waits for its stored days to load. */
+async function openEdit(days: [string, string]) {
+  fireEvent.click((await screen.findAllByRole("button", { name: /Edit/ }))[0]);
+  const from = (await screen.findByLabelText(
+    /Effective from/,
+  )) as HTMLInputElement;
+  const to = screen.getByLabelText(/Effective to/) as HTMLInputElement;
+  await waitFor(() => expect([from.value, to.value]).toEqual(days));
+  return { from, to };
+}
+
+async function save() {
+  fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  await waitFor(() => expect(posted).toHaveLength(1));
+  return posted[0].body as Record<string, unknown>;
+}
+
+it("reads a stored term back as its IST days", async () => {
   contracts = [
     contract({
       status: "DRAFT",
@@ -139,20 +156,59 @@ it("reads a stored term back as its IST days and saves the same instants", async
   ];
   await renderPage();
   expect(await screen.findAllByText(/08 Dec 2026/)).not.toHaveLength(0);
+  await openEdit(["2026-12-08", "2027-12-08"]);
+});
 
-  fireEvent.click(screen.getAllByRole("button", { name: /Edit/ })[0]);
-  const from = (await screen.findByLabelText(
-    /Effective from/,
-  )) as HTMLInputElement;
-  const to = screen.getByLabelText(/Effective to/) as HTMLInputElement;
-  await waitFor(() =>
-    expect([from.value, to.value]).toEqual(["2026-12-08", "2027-12-08"]),
+it("leaves a legacy UTC-midnight term alone when only the payment terms change", async () => {
+  contracts = [
+    contract({
+      status: "DRAFT",
+      effectiveFrom: "2026-01-01T00:00:00.000Z",
+      effectiveTo: "2027-12-08T00:00:00.000Z",
+    }),
+  ];
+  await renderPage();
+  await openEdit(["2026-01-01", "2027-12-08"]);
+  fireEvent.change(document.getElementById("edit-payment-terms")!, {
+    target: { value: "45" },
+  });
+
+  const body = await save();
+  expect(body.paymentTermsDays).toBe(45);
+  expect(body).not.toHaveProperty("effectiveFrom");
+  expect(body).not.toHaveProperty("effectiveTo");
+});
+
+it("sends only the day the operator changed, as 00:00 IST", async () => {
+  contracts = [
+    contract({
+      status: "DRAFT",
+      effectiveFrom: "2026-01-01T00:00:00.000Z",
+      effectiveTo: "2027-12-08T00:00:00.000Z",
+    }),
+  ];
+  await renderPage();
+  const { to } = await openEdit(["2026-01-01", "2027-12-08"]);
+  fireEvent.change(to, { target: { value: "2027-12-31" } });
+
+  const body = await save();
+  expect(body).not.toHaveProperty("effectiveFrom");
+  expect(body.effectiveTo).toBe("2027-12-30T18:30:00.000Z");
+});
+
+it("keeps a legacy end when an amendment leaves it unchanged", async () => {
+  contracts = [contract({ effectiveTo: "2027-12-08T00:00:00.000Z" })];
+  await renderPage();
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: /Amend \/ Renew/ }))[0],
   );
-
-  fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Supersede contract" }),
+  );
   await waitFor(() => expect(posted).toHaveLength(1));
+  // The route keeps the old end when an amendment sends none.
+  expect(posted[0].body).not.toHaveProperty("effectiveTo");
   expect(posted[0].body).toMatchObject({
     effectiveFrom: IST_MIDNIGHT_DEC_8.toISOString(),
-    effectiveTo: "2027-12-07T18:30:00.000Z",
   });
 });
