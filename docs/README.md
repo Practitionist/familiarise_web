@@ -382,6 +382,7 @@ How scheduled jobs run, what they record, how a failure is traced, and how the p
 - [jobs/experiments/2026-10-31-job-runtime/README.md](./jobs/experiments/2026-10-31-job-runtime/README.md) - Index of the raw experiment reports, the method, the honesty labels, the dashboards to browse and the cleanup log
 - [maintenance/README.md](./maintenance/README.md) - The index of the maintenance-window runbooks and the DEGRADED and OFFLINE policy
 - [maintenance/09-secret-rotation-runbook.md](./maintenance/09-secret-rotation-runbook.md) - Secret inventory, the pre-launch rotation plan and ordered rotation procedures for the database password, API keys, `CRON_SECRET` and the seeded operators
+- [2026-12-08-maintenance-phase-convergence.md](./decisions/2026-12-08-maintenance-phase-convergence.md) - Every instance enforces a published maintenance phase within one 15-second period: the cache layers measured, the worked timelines, the Postgres-decides job reader that rewrites a stale Redis mirror, and the options not chosen
 
 ---
 

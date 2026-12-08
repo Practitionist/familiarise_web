@@ -1,4 +1,4 @@
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
 import {
   hasBackofficePermission,
@@ -15,7 +15,7 @@ import {
 
 export const BACKOFFICE_TREES = ["admin", "staff"] as const;
 export type BackofficeTree = (typeof BACKOFFICE_TREES)[number];
-export type BackofficeRole = Extract<UserRole, "ADMIN" | "STAFF">;
+export type BackofficeRole = Extract<PlatformRole, "ADMIN" | "STAFF">;
 
 export interface BackofficeCapability {
   tree: BackofficeTree;

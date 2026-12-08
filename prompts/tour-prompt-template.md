@@ -298,7 +298,7 @@ Placeholders:
   KEY_ROUTES = [/api/auth/signup, /api/auth/onboarding/*, /api/users/me/role]
   KEY_DASHBOARD_PAGES = [/onboarding, /dashboard]
   ROLE_LIST = [CONSULTEE, CONSULTANT, ADMIN, STAFF]
-  ENUM_MATRIX = "OnboardingStep × UserRole" — 6×4 grid in the tour body
+  ENUM_MATRIX = "OnboardingStep × PlatformRole" — 6×4 grid in the tour body
   CROSS_CUTTING_INTEGRATIONS = [BetterAuth session, Email verification, Stream user upsert, Razorpay customer create, Novu subscriber create]
   MOCK_SLUG_PREFIX = "tour-onboarding-2026-04-25-"
   SUPABASE_PROJECT_ID = pzmbxqdgibfkhjwzeprf

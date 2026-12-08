@@ -3,7 +3,7 @@
 import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import type { FundingSource, MemberRole } from "@prisma/client";
+import type { FundingSource, OrgRole } from "@prisma/client";
 import {
   fetchOrgDetails,
   orgDetailsQueryKey,
@@ -44,7 +44,7 @@ export function useOrgRole(orgId: string) {
     staleTime: 60_000,
   });
 
-  const role: MemberRole = data?.membership.role ?? "LEARNER";
+  const role: OrgRole = data?.membership.role ?? "LEARNER";
   // #1527 decision 6 — a SUSPENDED member holds no grant; the shell renders
   // only so they can reach their booked sessions.
   const suspended = data?.membership.status === "SUSPENDED";

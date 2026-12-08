@@ -486,7 +486,7 @@ erDiagram
         string       id                 PK
         string       organizationId     FK
         string       userId             FK
-        MemberRole   role
+        OrgRole   role
         MemberStatus status
         string       learnerProfileId FK
         string       consultantProfileId FK
@@ -779,7 +779,7 @@ The customSession hook flattens each active membership into:
   organizationName,
   organizationSlug,
   organizationLogo,
-  role,                // MemberRole
+  role,                // OrgRole
   departmentLabel,
   canSponsor,
   canHost,
@@ -817,7 +817,7 @@ across `prisma migrate reset`). Source: `prisma/seedFiles/14a-create-organizatio
 
 **Tour owner:** `tour-owner@familiarise.dev`, password from
 `SEED_PASSWORD` (default: the seed default in `prisma/seedFiles/1a-create-users.ts`). Created with
-`UserRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
+`PlatformRole = ORG_WORKSPACE` and `OrgWorkspaceProfile`; OWNER of `wipro` so
 the operator portfolio (`/dashboard/org-workspace/<id>/home`) renders
 populated on first sign-in.
 

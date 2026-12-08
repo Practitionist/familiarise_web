@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import {
   BarChart3,
   Briefcase,
@@ -32,7 +32,7 @@ import {
 
 export interface OrganizationNavInput {
   orgId: string;
-  role: MemberRole;
+  role: OrgRole;
   canSponsor: boolean;
   canHost: boolean;
   /** Set when this member also delivers sessions (gates Requests). */
@@ -240,10 +240,7 @@ export function buildOrganizationNav(
  * Operators get Overview · Appointments · Members · Billing|Payouts; members
  * get their own landing · Appointments · Messages (#1527 §7.3).
  */
-function organizationMobileTabs(
-  groups: NavGroup[],
-  role: MemberRole,
-): string[] {
+function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
   const paths = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
   const has = (p: string) => paths.has(p);
   let money: string | null = null;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import {
   DashboardHeader,
@@ -23,7 +23,7 @@ function MemberHome({
   canHost,
 }: Readonly<{
   orgId: string;
-  role: MemberRole;
+  role: OrgRole;
   canSponsor: boolean;
   canHost: boolean;
 }>) {

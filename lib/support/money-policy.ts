@@ -7,7 +7,7 @@
  * executes above those limits; the door's second-admin rule still applies.
  */
 
-import type { Prisma, UserRole } from "@prisma/client";
+import type { Prisma, PlatformRole } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
@@ -121,7 +121,7 @@ export interface RefundCharge {
 
 export interface MoneyActor {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
 }
 
 /** Refuses a STAFF refund above the per-payment or rolling limit; ADMIN passes. */

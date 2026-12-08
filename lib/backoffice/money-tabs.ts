@@ -1,4 +1,4 @@
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
 import {
   hasBackofficePermission,
@@ -113,7 +113,7 @@ export const AUDIT_TAB: MoneyTab = {
   surface: "opsLog.read",
 };
 
-export function moneyTabsFor(audience: UserRole): MoneyTab[] {
+export function moneyTabsFor(audience: PlatformRole): MoneyTab[] {
   return MONEY_TABS.filter((t) => hasBackofficePermission(audience, t.surface));
 }
 

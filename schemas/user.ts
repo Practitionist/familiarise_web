@@ -1,6 +1,6 @@
 // schemas/user.ts
 import { z } from "zod";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { isValidTimeZone } from "@/lib/time/viewer-zone";
@@ -39,7 +39,7 @@ export const OfferingFormatEnum = z.enum([
 // Derived from Prisma, not hand-listed: this drifted when ORG_WORKSPACE landed,
 // which made Partial<OnboardingFormData> unassignable to every step-form prop
 // type in app/form/onboarding and forced a chain of casts at the call sites.
-export const UserRoleEnum = z.nativeEnum(UserRole);
+export const UserRoleEnum = z.nativeEnum(PlatformRole);
 
 export const ScheduleTypeEnum = z.enum(["WEEKLY", "CUSTOM"]);
 

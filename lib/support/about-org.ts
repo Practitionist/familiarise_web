@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
@@ -8,11 +8,11 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
  * billing.read). The form offers these; the create route re-checks them.
  */
 export function canRaiseAboutOrg(membership: {
-  role: MemberRole | string;
+  role: OrgRole | string;
   status: string;
 }): boolean {
   return (
     membership.status === "ACTIVE" &&
-    hasOrgPermission(membership.role as MemberRole, "supportRequests.org")
+    hasOrgPermission(membership.role as OrgRole, "supportRequests.org")
   );
 }

@@ -4,10 +4,10 @@ Use the ADMIN Maintenance page to end the window with a recovery audit reason (5
 
 ## Verify access and obligations
 
-1. Confirm ordinary public access, sign-in, cookie-aware responses and the removal of the maintenance banner. Verify critical money doors without creating a real payment or payout.
+1. Wait 15 seconds after OFF is published: every instance whose refresh reaches Redis stops enforcing the old phase within that bound (an edge isolate that cannot reach Redis keeps its last confirmed state, up to 15 minutes, until Redis answers). Then confirm ordinary public access, sign-in, cookie-aware responses and the removal of the maintenance banner. Verify critical money doors without creating a real payment or payout.
 2. Check that group chat is writable and that active calls interrupted for maintenance are represented correctly. Inspect Stream failures in the recovery response rather than assuming a green page means chat recovered.
 3. Inspect the discount snapshot restore result. Codes that expired during maintenance remain inactive. A malformed snapshot is retained and reported, never deleted as if restoration succeeded.
-4. Inspect Better Stack separately: the incident request is bounded and best effort. Vendor unavailability must not hold a browser request indefinitely; a failed resolve can require a manual vendor action.
+4. Confirm the Better Stack incident matches the window: once OFF (or DEGRADED) is saved, the maintenance incident is resolved. The control resolves it only after the transition commits, including when the publish then failed, and never when the transition rolled back; a process that stops between the commit and the Better Stack call leaves it open, and a failed resolve does the same. If it is still open, resolve it by hand in Better Stack. The request is bounded and best effort, so vendor unavailability never holds a browser request indefinitely.
 5. Review queued Booking remediation requests and the `maintenance-booking-remediation` job history. It resumes after OFF, one booking per fifteen-minute slice. Check failed items and the corresponding refund-owed/notification outboxes. Never repeat an ad hoc raw gateway refund for an owed marker.
 
 ## Reconciliation
@@ -22,7 +22,7 @@ Retain the statutory follow-ups returned by recovery: inspect the GST outward re
 
 Keep active and standby builds compatible with the same reviewed schema. Exercise restoration and rollback in an isolated environment; production execution records and vendor requests are not a test fixture. Schema generation is local only. Database schema changes and sidecar application require the established explicit production procedure.
 
-If the database has already closed the window but publishing OFF to Redis failed, use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window; reloading the page must not remove this recovery action.
+If the database has already closed the window but publishing OFF to Redis failed (the DELETE answers 503 `MAINTENANCE_PUBLISH_PENDING`), use **Retry Recovery** in the OFF controls with an audit reason. The existing DELETE door safely republishes OFF for an already-ended window, at a revision above whatever Redis holds; reloading the page must not remove this recovery action. Retry Recovery is the exit here: Node gates read the closed window and reopen within 15 seconds, but the mirror still says OFFLINE behind its recorded intent, so the edge keeps the site in maintenance, keeps money and booking writes closed, and refuses the job calls and checks that would otherwise rewrite it. The edge reopens within 15 seconds of the successful retry. If Redis is down when you end maintenance, the DELETE answers 503 and commits nothing; retry once Redis answers.
 
 ## Deprecated & Superseded Approaches
 

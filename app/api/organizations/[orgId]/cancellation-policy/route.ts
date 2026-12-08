@@ -13,7 +13,7 @@
  * "turn our policy off" means publishing the platform ladder as your own.
  *
  * Authorization mirrors where these terms live today. The free-text
- * `defaultCancellationPolicy` is OWNER-only in the org PATCH, and MemberRole has no
+ * `defaultCancellationPolicy` is OWNER-only in the org PATCH, and OrgRole has no
  * ADMIN — the admin-equivalent MAINTAINER cannot write policies today — so OWNER is
  * the no-widening floor for the write. Reads follow the org settings surface, which
  * is `settings.manage`.

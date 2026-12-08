@@ -10,7 +10,7 @@
  */
 
 import { NextRequest } from "next/server";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 type Row = { id: string; organizationId: string; status: string };
 const ROWS: Row[] = [
@@ -100,7 +100,7 @@ jest.mock("../../lib/prisma", () => ({
 function linkedInvoices(entry: true | { where?: Record<string, unknown> }) {
   return ROWS.filter((r) => entry === true || matches(r, entry.where ?? {}));
 }
-let mockRole: MemberRole = "MANAGER";
+let mockRole: OrgRole = "MANAGER";
 jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     member: { id: "m-1", role: mockRole },
@@ -144,7 +144,7 @@ async function listedIds(path: string): Promise<string[]> {
   return body.data.map((i) => i.id);
 }
 
-describe.each<[MemberRole, boolean]>([
+describe.each<[OrgRole, boolean]>([
   ["OWNER", true],
   ["BILLING_ADMIN", true],
   ["MANAGER", false],

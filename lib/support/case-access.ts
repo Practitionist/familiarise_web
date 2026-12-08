@@ -3,7 +3,7 @@ import type {
   SupportCaseOwnership,
   SupportCaseStatus,
   SupportIssueType,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -118,7 +118,7 @@ export async function canCorrespondOnCase(
     submitterUserId: string;
     requesterUserId: string;
   },
-  viewer: { userId: string; role: UserRole | null },
+  viewer: { userId: string; role: PlatformRole | null },
   db: Pick<Tx, "membership"> = prisma,
 ): Promise<boolean> {
   if (hasBackofficePermission(viewer.role, "tickets.manage")) return true;
@@ -207,7 +207,7 @@ export async function caseThreadPartyIds(
  */
 export async function visibleCaseAccess(viewer: {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
 }) {
   if (hasBackofficePermission(viewer.role, "tickets.manage"))
     return {
@@ -296,7 +296,7 @@ interface CorrespondenceRow {
 
 export async function visibleCaseWhere(viewer: {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
 }) {
   return (await visibleCaseAccess(viewer)).where;
 }
