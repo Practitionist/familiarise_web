@@ -15,7 +15,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 import { CheckCircle2, Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
+import {
+  BOOKING_BLOCK_COPY,
+  bookingBlockFor,
+  readTrialEligibility,
+} from "./booking-access";
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
@@ -162,40 +166,12 @@ export default function SubscriptionPricingToggle({
       setTrialEligibility((prev) => ({ ...prev, isLoading: true }));
 
       try {
-        // First get consultee profile
-        const profileResponse = await fetch(
-          `/api/profiles/consultee?userId=${session.user.id}`,
-        );
-        if (!profileResponse.ok) {
-          setTrialEligibility({
-            isEligible: false,
-            reason: "Could not verify profile",
-            isLoading: false,
-          });
-          return;
-        }
-        const { data: learnerProfile } = await profileResponse.json();
-
-        if (!learnerProfile?.id) {
-          setTrialEligibility({ isEligible: true, isLoading: false }); // No profile yet, eligible
-          return;
-        }
-
-        // Check eligibility
-        const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&consultantProfileId=${consultantDetails?.id}&mentorshipPlanId=${selectedPlanDetails.id}`,
-        );
-
-        if (eligibilityResponse.ok) {
-          const { data } = await eligibilityResponse.json();
-          setTrialEligibility({
-            isEligible: data.isEligible,
-            reason: data.reason,
-            isLoading: false,
-          });
-        } else {
-          setTrialEligibility({ isEligible: true, isLoading: false });
-        }
+        const eligibility = await readTrialEligibility(fetch, {
+          userId: session.user.id,
+          expertProfileId: consultantDetails.id,
+          mentorshipPlanId: selectedPlanDetails.id,
+        });
+        setTrialEligibility({ ...eligibility, isLoading: false });
       } catch (error) {
         Sentry.captureException(
           error instanceof Error ? error : new Error(String(error)),
@@ -211,7 +187,7 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
     selectedPlanDetails?.id,
     selectedPlanDetails?.trialEnabled,
-    consultantDetails?.id,
+    consultantDetails.id,
   ]);
 
   const trialOpen =
