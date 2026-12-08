@@ -32,6 +32,10 @@ Enforced by `__tests__/schemas/id-format.test.ts`, `__tests__/schemas/webhook-me
 These cannot be made type-neutral in application code today, or belong to another owner:
 
 - **Narrow the id rule.** Delete `CUID_RE` and `BETTER_AUTH_ID_RE` from `schemas/common/id.ts` (and `searchUserId`, which then equals `searchId`), so only uuids pass. Until then a cuid-shaped or 32-character junk value passes the gate and reaches a `uuid` column.
+- **Ids minted in SQL are UUIDv4.** `gen_random_uuid()` fills a `text` or a `uuid` column alike, but it writes version 4, and PostgreSQL has no native `uuidv7()` before 18 (production runs 15). At the cutover, mint a UUIDv7 in the app and bind it as `${id}::uuid`, or call a `uuidv7()` once the database offers one, in:
+  - `lib/digital-products/reviews.ts`: `insertReviewForOpenedPurchaseTx`, the `INSERT ... SELECT gen_random_uuid()` of a review;
+  - `lib/payments/webhooks/unapplied-capture.ts`: `materialiseParkedCaptures`, the `INSERT ... SELECT gen_random_uuid()` of a parked capture;
+  - `lib/auth/session-access-log.ts`: `recordSessionEnds`, which binds `randomUUID()` (also version 4) in its `INSERT ... VALUES`.
 - **Sidecar functions with `text` id parameters** (edit with the `@db.Uuid` change; `DROP FUNCTION ...(text)` the old overloads, because `CREATE OR REPLACE` with a new signature leaves them behind):
   - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_legs_ok(p_payment_id TEXT)`;
   - `prisma/sql/payment-legs-triggers.sql`: `assert_payment_refunds_within_amount(p_payment_id TEXT)`;

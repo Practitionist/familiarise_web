@@ -66,7 +66,7 @@ The uuid change in the first row is a reseed plus a `text` to `uuid` retype. App
 - **400 before the read.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (`P2023`) where a `text` column returns no row.
 - **Uncast raw SQL.** Id parameters are not cast to `text`; Postgres types them from the column. New ids minted in SQL come from `gen_random_uuid()`.
 
-For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline".
+For example, `/api/user/reviews/not-an-id` answers 400 `INVALID_ID` today and after the retype, where without the check it would become a 500 at the retype. What the baseline must still change (narrowing `isId` to uuids, the three SQL inserts that still mint UUIDv4 ids — the review insert in `lib/digital-products/reviews.ts`, the parked-capture insert in `lib/payments/webhooks/unapplied-capture.ts` and the session-log insert in `lib/auth/session-access-log.ts` — the four sidecar functions with `text` id parameters, the `demand` view, and the routes outside this pass) is listed in [the decision record](../decisions/2026-12-08-id-format-agnostic-code.md), section "For the cutover baseline".
 
 ## 4. The cutover sequence (planned)
 
