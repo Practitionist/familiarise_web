@@ -83,7 +83,7 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 
 ## Agreed price and booked length
 
-A trial keeps the price it was requested at, and the length of the session it holds. `bookTrialInTx` stamps `agreedPricePaise` on the row when it is created, from the plan's `trialPricePaise` that the request was just checked against. If the expert later changes the trial price, the plan edit route (`PUT /api/plans/subscriptions/[mentorshipPlanId]`) first calls `freezeTrialPrice` (`lib/booking/sold-terms.ts`) inside its own transaction, which stamps every trial of that plan that is still null, and only then changes the plan. A change to the trial length alone freezes nothing. The database refuses a negative price through `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql`.
+A trial keeps the price it was requested at, and the length of the session it holds. `bookTrialInTx` stamps `agreedPricePaise` on the row when it is created, from the plan's `trialPricePaise` that the request was just checked against. If the expert later changes the trial price, the plan edit route (`PUT /api/plans/subscriptions/[subscriptionPlanId]`) first calls `freezeTrialPrice` (`lib/booking/sold-terms.ts`) inside its own transaction, which stamps every trial of that plan that is still null, and only then changes the plan. A change to the trial length alone freezes nothing. The database refuses a negative price through `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql`.
 
 The price readers use `agreedTrialPricePaise`: the approval pay-link price (`calculateAmount` in `lib/payments/operations/approval-payment.ts`). The length is never stored on the trial, because a trial holds its time from the moment it is requested and that session already records the length. `bookedSessionMinutes` (`lib/appointments/occurrences.ts`) returns the live session's length, else the latest session row's, and the plan's `trialDurationMinutes` is used only when the booking has no session row at all. The trial reschedule confirmation (`confirmTrialProposal` in `lib/booking/trial-reschedule.ts`) and the reschedule pages under `app/dashboard/` read the length that way.
 
@@ -145,7 +145,7 @@ A ₹500 trial (`trialPricePaise` 50,000) is `SCHEDULED` for Thursday 10:00. On 
 
 ### Conversion Handler (PATCH CONVERTED)
 
-The `CONVERTED` transition requires a `subscriptionId` in the request body. The handler validates:
+The `CONVERTED` transition requires a `mentorshipId` in the request body. The handler validates:
 
 1. The subscription exists and belongs to the same plan as the trial (`mentorshipPlanId` match).
 2. The subscription belongs to the same consultee as the trial.
@@ -155,7 +155,7 @@ The `CONVERTED` transition requires a `subscriptionId` in the request body. The 
 ```json
 {
   "status": "CONVERTED",
-  "subscriptionId": "subscription-uuid-here"
+  "mentorshipId": "subscription-uuid-here"
 }
 ```
 
@@ -283,9 +283,9 @@ Trial.convertedToMentorshipId --> Subscription.id
 Subscription.convertedFromTrial --> Trial
 ```
 
-This is a one-to-one relationship (both FKs carry `@unique`). The conversion is triggered by a `PATCH` to `/api/trials/[trialId]` with `status: "CONVERTED"` and a `subscriptionId` in the body. The handler:
+This is a one-to-one relationship (both FKs carry `@unique`). The conversion is triggered by a `PATCH` to `/api/trials/[trialId]` with `status: "CONVERTED"` and a `mentorshipId` in the body. The handler:
 
-1. Validates the `subscriptionId` is provided (returns 400 if missing).
+1. Validates the `mentorshipId` is provided (returns 400 if missing).
 2. Confirms the subscription belongs to the same plan and consultee as the trial.
 3. Sets `convertedToMentorshipId` on the trial record.
 
