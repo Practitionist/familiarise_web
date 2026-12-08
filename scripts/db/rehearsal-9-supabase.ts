@@ -127,7 +127,9 @@ function endpoint(
 }
 
 /** The throwaway project from the environment, refused unless it is a Supabase project the owner named. */
-export function parseSupabaseTarget(env: NodeJS.ProcessEnv): SupabaseTarget {
+export function parseSupabaseTarget(
+  env: Record<string, string | undefined>,
+): SupabaseTarget {
   const urls = {
     REHEARSAL_SUPABASE_URL: env.REHEARSAL_SUPABASE_URL,
     REHEARSAL_SUPABASE_POOLER_URL: env.REHEARSAL_SUPABASE_POOLER_URL,
