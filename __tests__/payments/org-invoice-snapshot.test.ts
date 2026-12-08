@@ -8,7 +8,10 @@
  * the invoice as a DRAFT while the organisation has no registered address.
  */
 
-import { runAsRegisteredPlatform, REGISTERED_TEST_GSTIN } from "../fixtures/gst-registered";
+import {
+  runAsRegisteredPlatform,
+  REGISTERED_TEST_GSTIN,
+} from "../fixtures/gst-registered";
 
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,

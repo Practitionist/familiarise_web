@@ -51,11 +51,18 @@ async function seedOrg() {
   return { orgId, billingAccountId: account.id };
 }
 
-const refusal = (write: Promise<unknown>) => write.then(() => null, (e) => e);
+const refusal = (write: Promise<unknown>) =>
+  write.then(
+    () => null,
+    (e) => e,
+  );
 
 describe("organization_tax_info_address_complete", () => {
   it.each([
-    ["line 1 without a city or PIN", { registeredAddressLine1: "Sarjapur Road" }],
+    [
+      "line 1 without a city or PIN",
+      { registeredAddressLine1: "Sarjapur Road" },
+    ],
     ["a PIN with a leading zero", { ...ADDRESS, registeredPincode: "012345" }],
     ["line 2 without line 1", { registeredAddressLine2: "Block C" }],
   ])("refuses %s", async (_label, address) => {
@@ -142,9 +149,7 @@ describe("vendor ids are unique", () => {
     const rows = await prisma.$queryRaw<{ indexdef: string }[]>`
       SELECT indexdef FROM pg_indexes
       WHERE tablename = ${table} AND indexdef LIKE 'CREATE UNIQUE INDEX%'`;
-    expect(
-      rows.some((r) => r.indexdef.endsWith(`("${column}")`)),
-    ).toBe(true);
+    expect(rows.some((r) => r.indexdef.endsWith(`("${column}")`))).toBe(true);
   });
 });
 

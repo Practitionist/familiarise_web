@@ -408,9 +408,7 @@ export async function refundRemainingWalletBalance(params: {
     },
   });
   const topUps = rows.flatMap((t) =>
-    t.gatewayPaymentId
-      ? [{ ...t, gatewayPaymentId: t.gatewayPaymentId }]
-      : [],
+    t.gatewayPaymentId ? [{ ...t, gatewayPaymentId: t.gatewayPaymentId }] : [],
   );
 
   const state: WalkState = {

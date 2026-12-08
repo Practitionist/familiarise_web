@@ -268,8 +268,8 @@ export async function POST(
             );
           }
           if (winner.gatewayOrderId) {
-        return reusedOrderResponse(winner, winner.gatewayOrderId);
-      }
+            return reusedOrderResponse(winner, winner.gatewayOrderId);
+          }
           reusedPendingPlaceholder = true;
           reusedPlaceholderId = winner.id;
           reusedClaimId = winner.orderMintClaimId;

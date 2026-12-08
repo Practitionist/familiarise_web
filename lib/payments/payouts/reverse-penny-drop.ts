@@ -169,7 +169,10 @@ async function persistVerifiedAccount(
   const { accountNumber, ifsc, bankName } = validation.bankAccount;
   const accountNumberLast4 = accountNumber.slice(-4);
 
-  const settled = await accountForValidation(consultantProfileId, validation.id);
+  const settled = await accountForValidation(
+    consultantProfileId,
+    validation.id,
+  );
   if (settled) return settled;
 
   // The same bank account proved by an earlier validation.
@@ -239,11 +242,18 @@ async function persistVerifiedAccount(
     isDefault: becomesDefault,
   };
   try {
-    return await createVerifiedAccount(consultantProfileId, data, profile.userId);
+    return await createVerifiedAccount(
+      consultantProfileId,
+      data,
+      profile.userId,
+    );
   } catch (error) {
     // A poll whose lock expired lost the race on the validation id: answer with the winner's row.
     if (isUniqueViolation(error, "fundAccountValidationId")) {
-      const winner = await accountForValidation(consultantProfileId, validation.id);
+      const winner = await accountForValidation(
+        consultantProfileId,
+        validation.id,
+      );
       if (winner) return winner;
     }
     throw error;
@@ -300,10 +310,7 @@ async function createVerifiedAccount(
     return { account: created, stamp: next };
   });
   if (stamp.payoutsAllowedAfter) {
-    await emailPayoutAccountChanged(
-      [payeeUserId],
-      consultantPayoutFreezeUrl(),
-    );
+    await emailPayoutAccountChanged([payeeUserId], consultantPayoutFreezeUrl());
   }
   return { status: "verified", account };
 }

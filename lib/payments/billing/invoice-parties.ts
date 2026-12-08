@@ -78,9 +78,9 @@ export function invoiceParties(
 export function buyerAddressComplete(parties: InvoiceParties): boolean {
   return Boolean(
     parties.buyerAddressLine1 &&
-      parties.buyerCity &&
-      parties.buyerPincode &&
-      parties.buyerStateCode,
+    parties.buyerCity &&
+    parties.buyerPincode &&
+    parties.buyerStateCode,
   );
 }
 

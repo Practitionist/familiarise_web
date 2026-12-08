@@ -8,7 +8,10 @@
  * A draft may be created without the address.
  */
 
-import { runAsRegisteredPlatform, REGISTERED_TEST_GSTIN } from "../fixtures/gst-registered";
+import {
+  runAsRegisteredPlatform,
+  REGISTERED_TEST_GSTIN,
+} from "../fixtures/gst-registered";
 
 jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: jest.fn(),
@@ -115,7 +118,9 @@ const input = (issueImmediately: boolean) =>
   CreateOrgInvoiceSchema.parse({
     dueDate: "2027-03-04",
     issueImmediately,
-    items: [{ description: "Programme fee", quantity: 1, unitPrice: 10_000_000 }],
+    items: [
+      { description: "Programme fee", quantity: 1, unitPrice: 10_000_000 },
+    ],
   });
 
 describe("createOrgInvoice", () => {

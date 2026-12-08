@@ -6,8 +6,20 @@ import { z } from "zod";
  * organization_tax_info_address_complete so a bad body is a 400, not a 500.
  */
 export const REGISTERED_ADDRESS_PATCH_FIELDS = {
-  registeredAddressLine1: z.string().trim().min(1).max(100).nullable().optional(),
-  registeredAddressLine2: z.string().trim().min(1).max(100).nullable().optional(),
+  registeredAddressLine1: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .nullable()
+    .optional(),
+  registeredAddressLine2: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .nullable()
+    .optional(),
   registeredCity: z.string().trim().min(1).max(50).nullable().optional(),
   registeredPincode: z
     .string()
@@ -43,7 +55,10 @@ export function registeredAddressIsWhole(v: AddressPatch): boolean {
     v.registeredPincode,
   ];
   if (required.every((part) => part === null)) {
-    return v.registeredAddressLine2 == null;
+    return (
+      v.registeredAddressLine2 === null ||
+      v.registeredAddressLine2 === undefined
+    );
   }
   return required.every((part) => typeof part === "string");
 }

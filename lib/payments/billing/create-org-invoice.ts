@@ -18,7 +18,10 @@ import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numberi
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { drawPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
-import { getPlatformSupplier, isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import {
+  getPlatformSupplier,
+  isPlatformGstRegistered,
+} from "@/lib/pdf/supplier";
 import {
   assertIssuableParties,
   INVOICE_PARTIES_ORG_SELECT,

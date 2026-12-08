@@ -105,10 +105,9 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
 
     const r = await sweepOrphanedTopupCaptures();
 
-    expect(mockConfirm.mock.calls.map(([, t]) => t.clientIdempotencyKey)).toEqual([
-      "we_1",
-      "we_2",
-    ]);
+    expect(
+      mockConfirm.mock.calls.map(([, t]) => t.clientIdempotencyKey),
+    ).toEqual(["we_1", "we_2"]);
     expect(r).toMatchObject({ recredited: 2, stillFailing: 0 });
   });
 

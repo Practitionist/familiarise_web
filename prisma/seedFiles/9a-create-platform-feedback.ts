@@ -1,5 +1,8 @@
 import { faker } from "@faker-js/faker";
-import { PlatformFeedbackCategory, PlatformFeedbackStatus } from "@prisma/client";
+import {
+  PlatformFeedbackCategory,
+  PlatformFeedbackStatus,
+} from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { UserWithProfiles } from "./1a-create-users";
 

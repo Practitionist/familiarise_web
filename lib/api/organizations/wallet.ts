@@ -409,7 +409,10 @@ export async function confirmTopUp(
   // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
   // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
   await prisma.walletTopUp.updateMany({
-    where: { clientIdempotencyKey: params.clientIdempotencyKey, capturedAt: null },
+    where: {
+      clientIdempotencyKey: params.clientIdempotencyKey,
+      capturedAt: null,
+    },
     data: {
       capturedAt: new Date(),
       gatewayPaymentId: params.gatewayPaymentId,

@@ -61,7 +61,10 @@ export async function POST(
   } = parsed.data;
 
   const topUp = await prisma.walletTopUp.findFirst({
-    where: { clientIdempotencyKey: topUpId, billingAccount: { ownerOrgId: orgId } },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
     select: { status: true, gatewayOrderId: true },
   });
   if (!topUp) {
@@ -143,7 +146,10 @@ export async function POST(
   }
 
   const settled = await prisma.walletTopUp.findFirst({
-    where: { clientIdempotencyKey: topUpId, billingAccount: { ownerOrgId: orgId } },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
     select: { status: true },
   });
   return NextResponse.json({

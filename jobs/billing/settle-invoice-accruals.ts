@@ -45,7 +45,10 @@ function noteRollupResult(
     gaps.heldForPo.push({ organizationId, invoiceNumber: r.invoiceNumber });
   }
   if (r.heldForAddress && r.invoiceNumber) {
-    gaps.heldForAddress.push({ organizationId, invoiceNumber: r.invoiceNumber });
+    gaps.heldForAddress.push({
+      organizationId,
+      invoiceNumber: r.invoiceNumber,
+    });
   }
   if (!r.invoiceId) return false;
   console.log(
