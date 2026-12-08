@@ -4,6 +4,8 @@ This is the answer to one question: what would each schema change we have made, 
 
 The file is written to be lifted into another company. Sections 1 to 17 name this repository's changes as worked examples, but every "With live data" paragraph assumes only PostgreSQL 12 or later, Prisma, and a host that can run a script. Section 18 is the only part that is specific to this repository: it says which shortcuts were taken because the data is mock, so that nobody copies one of them onto production by accident.
 
+**The marker.** A section that opens with "**Not yet rehearsed: post-launch.**" describes a live-data procedure that has been run only as SQL on a throwaway PostgreSQL, never against a restore of production-sized data and never as a rollout through the application. It has had no owner rehearsal. Re-review it and rehearse it before the first live-data change after launch. The follow-up is #3333 (Rehearse the post-launch live-data procedures). Sections without the marker (entries 4, 9.1, 11, 12, 14 and 16) describe a recipe this repository has already run or applied: relation and constraint renames that need no data change, the `uuidv7()` sidecar, `NOT VALID` constraints and concurrent indexes in the sidecars, sidecar function replacement, and cache key versions.
+
 Examples use the seeded cast. Hannah Anderson is an expert and Charlotte Brown is a learner (`prisma/seedFiles/1a-create-users.ts` draws both names). The pairing, the price and the times are illustrative, because the seed creates none of them. Times are India Standard Time (IST, UTC+5:30) unless a zone is named. Amounts are in rupees and paise.
 
 Every SQL statement in this file that is marked "tested" was run on 8 December 2026 against a throwaway PostgreSQL 17.11 cluster on a laptop (never against the shared project), with a UTC session. Lock modes were read from `pg_locks` inside the transaction. Rewrite behaviour was read from `pg_class.relfilenode` before and after. Anything not marked tested is taken from the PostgreSQL manual, cited in Sources.
@@ -27,6 +29,8 @@ The platform's maintenance state is a row in Postgres, mirrored to Redis for the
 
 Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System Jobs pre-check read the window uncached, so they stop at once.
 
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
+
 OFFLINE is not a writer drain, and a check that nothing is writing is not a fence. The edge exempts some routes (`EXEMPT_PREFIXES` in `lib/maintenance-edge.ts`: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/` and the maintenance control), and `docs/maintenance/04-webhook-behavior.md` says inbound webhooks are strictly exempt from DEGRADED and OFFLINE. So a Razorpay payment webhook can still write a payment while the phase is OFFLINE. A `pg_stat_activity` check that lists no active writer proves nothing about the next connection: in the test it showed 0 active app sessions, and a fresh connection inserted a row straight afterwards. A step that must have no writer (the id swap in entry 9, and the final backfill of entry 6, because a sign-up writes `User.role` through the exempt `/api/auth/`) needs a fence that stays up from before the last pass until the new build is serving.
 
 **What the codebase supports, and what it does not.** No fence exists for the exempt write routes. There is no maintenance flag that makes a webhook return `503` with `Retry-After`: `WRITE_BLOCKED_IN_DEGRADED` and the OFFLINE gate cover only non-exempt routes, and the webhook routes were exempted on purpose so payments keep landing. What exists is incidental. `isDbHealthy()` in `lib/webhooks/event-log.ts` is a read (`prisma.user.findFirst`), so it keeps passing while writes are refused, and the behaviour document says Stream, Resend and Stripe return a 5xx when their write fails and Razorpay returns `503` on an unhealthy pre-flight. Razorpay's response to a refused write after a passing pre-flight is not verified here; rehearse it on a preview before relying on it. Vendor retry windows differ: Razorpay retries with backoff for 24 hours and then disables the endpoint, and Stream makes up to five attempts within 15 seconds and then stops, so a fence that lasts minutes drops Stream's deliveries and relies on the repository's own catch-up for them, which this file has not verified. Keep every window under the 15 minutes that document asks for.
@@ -42,16 +46,25 @@ ALTER ROLE app_role SET default_transaction_read_only = on;
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity
  WHERE usename = 'app_role' AND pid <> pg_backend_pid();
 -- ... final passes, swap, and the new build serving ...
-ALTER ROLE app_role RESET default_transaction_read_only;   -- lift
+ALTER ROLE app_role RESET default_transaction_read_only;   -- lift: affects NEW sessions only
+-- Then recycle every connection that was opened while the fence was up (see the next paragraph).
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+ WHERE usename = 'app_role' AND pid <> pg_backend_pid();
 ```
 
 The test showed each part. A fresh connection's insert failed with `25006` (read-only transaction), so the next webhook cannot slip a row in, and the vendor gets a failure and redelivers. A session opened before the fence kept writing until it was terminated, so the terminate step is not optional (a pooler keeps server connections open, which is the same case). The role's own migration session can still write by opening its transaction `READ WRITE`. The fence is lifted with `RESET`, and the next fresh connection wrote again. This is a backstop that no route can forget, but it makes handlers fail with a 5xx and not a deliberate `503`, and it is a setting on a role: confirm that the application role and the migration role on the target project may be altered this way before the day, because Supabase's managed roles are not verified here. 2. **An application fence, which does not exist and is a prerequisite to build** if a deliberate `503` with `Retry-After` is wanted: every write entry point, the exempt webhooks included, checks one published flag and answers `503` with a `Retry-After` header, so a vendor redelivers on a clean signal. Until it is built, rely on layer 1 and accept 5xx responses. This file lists it as **(planned)** and does not describe it as present.
 
-**The order inside a window.** Raise the fence, then drain: wait a few seconds, end the remaining sessions of the role, and publish OFFLINE for the interactive routes and jobs. Run the final passes and the swap with the fence still up. Deploy the new build and wait until it is serving. Only then lift the fence, and verify with a write through the new build.
+**The order inside a window.** Raise the fence, then drain: wait a few seconds, end the remaining sessions of the role, and publish OFFLINE for the interactive routes and jobs. Run the final passes and the swap with the fence still up. Deploy the new build and wait until it is serving. Only then lift the fence, which is three steps and not one:
+
+1. `RESET` the role setting. It changes new sessions only.
+2. **Recycle every connection that was opened under the fence.** A pooler (Supavisor) and each application pool keep server connections open, and any that reconnected during the window carry the read-only default for as long as they live. End those backends again, restart or redeploy the application instances so their own pools reopen, and let the pooler reopen its server connections. In the test, a session opened while the fence was up kept failing writes after `RESET` while a fresh connection wrote normally, so a check from a fresh connection can pass while a pooled one still returns `25006`.
+3. **Verify writes through the application pool, not a fresh connection**, with a harmless write made by the new build itself (choose that write before the day; this file does not assume one exists), and only then reopen traffic: publish OFF and let the webhook senders' redeliveries land.
 
 A window is a cost, not a default. Use it only for the steps this file names. Everything else is expand and contract with no downtime.
 
 ## 2. Renaming a model or table
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** A renamed model keeps its table through `@@map("<old table>")`. Examples on `dev`: `ConsulteeProfile` is `LearnerProfile`, `Subscription` is `Mentorship`, `SubscriptionPlan` is `MentorshipPlan`, `FailedEmail` is `EmailOutbox`, and `NewsletterSubscriber` is `NewsletterMailingListMember`. The database does not change. A schema-to-schema `prisma migrate diff` between `dev` and the branch prints an empty migration, so no `db push` ships with the rename. Raw SQL, the sidecars in `prisma/sql/` and every `@@map` string keep the old name, because the shared database still has it. The maps are removed at the cutover, when a new project is built from a baseline that uses the real names (`docs/decisions/2026-12-08-domain-vocabulary-rename.md`). The data is disposable, so nothing has to run `ALTER TABLE … RENAME`.
 
@@ -84,6 +97,8 @@ DROP VIEW "FailedEmail";
 **Rollback.** Before step 3, reverse the transaction (drop the view, rename back) and revert the code. After the view is dropped there is no rollback, only a forward fix.
 
 ## 3. Renaming a field or column, including foreign keys
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** A renamed field keeps its column through `@map("<old column>")`. Examples: `Payment.amountPaise` is `@map("amount")`, `BillingAccount.walletBalancePaise` is `@map("walletBalance")`, and the four `learnerProfileId` foreign keys (on `User`, `Membership`, `ConsultantReview` and `Trial`) are `@map("consulteeProfileId")`. Raw queries alias the old column to the new field name (`u."consulteeProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index and foreign-key names that Prisma derives from the column keep the old column name through the map, so the schema diff stays empty.
 
@@ -150,6 +165,8 @@ COMMIT;
 
 ## 5. Renaming an enum type
 
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
+
 **Here.** `PlatformRole` keeps the database type `UserRole` with `@@map("UserRole")`, and `OrgRole` keeps `MemberRole`. Raw SQL casts such as `::"UserRole"` keep the database name. The schema diff is empty.
 
 **With live data.** `ALTER TYPE … RENAME TO` is metadata only: columns reference the type by object identity and the statement took no table lock in the test. The hazard is every query that names the type. Prisma sends enum parameters cast to the mapped name, and the repository's raw SQL does too. An old instance running after the rename fails every such query. PostgreSQL has no view-style alias for a type, so there is no expand step to hide behind. The choices are:
@@ -160,6 +177,8 @@ COMMIT;
 **Rollback.** Before the lift, rename back and redeploy the old build.
 
 ## 6. Renaming an enum value
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** `LEARNER @map("CONSULTEE")` appears in five enums (`PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`). The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the five enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client.
 
@@ -178,6 +197,8 @@ Two places also store the value outside the enum column. Entry 15 covers JSON pa
 **Rollback.** The test is not whether the forward backfill started but whether any writer has written the new value. Step 2 starts writing it, so from step 2 on a row may hold it: a probe showed an old-only reader seeing 2 of 3 rows after one new-value write with no backfill at all. So after ANY new-value write, reverse in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'CONSULTEE' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that `SELECT count(*) FROM "users" WHERE role = 'LEARNER'` and the same for every column that holds the enum returns 0, and only then revert the readers to the old value. After that reverse backfill the old-only reader saw all 3 rows in the probe. The added label cannot be removed, which is harmless.
 
 ## 7. Money fields
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 ### 7.1 The `Paise` renames
 
@@ -227,6 +248,8 @@ A program with a ₹5,000 budget has `creditBudgetPerCycle = 5000` and `creditBu
 **Rollback.** Before the contract, stop reading the paise column. The mirror keeps the rupees column true.
 
 ## 8. Plain `timestamp` to `timestamptz(3)`, and true dates to `date`
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** The decision is that every plain `timestamp` column becomes `timestamptz(3)`, the bare `timestamptz` columns move to `(3)`, true calendar values become `@db.Date`, the database stays UTC and IST is applied at the edges. The current schema still has a few hundred plain `timestamp(3)` columns next to several hundred `timestamptz` ones. The conversion is part of the cutover baseline: the database is rebuilt from the schema, so no `ALTER COLUMN` runs. A schema test that refuses any plain `timestamp` is **(planned)**.
 
@@ -287,6 +310,8 @@ The test used one gateway receipt for a capture at 02:00 IST on 8 December 2026 
 **Rollback.** Route A: none after commit except restore, so rehearse it. Route B: before the swap, drop the shadow column. After the swap, keep the old column as `startsAt_old` for a retention window instead of dropping it, but know what that buys: it does not see writes made after the swap, so reversing is two renames **plus** a reconciliation, either a reverse mirror trigger that keeps `startsAt_old` current for the window or a copy of the new values back before the renames. Without one of those, rollback means restore.
 
 ## 9. Text cuid ids to `uuid` version 7
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** Every model is `String @id` on a `text` column, 84 with `@default(cuid())` and 83 with `@default(uuid())` (random version 4), and no column uses `@db.Uuid`. The owner decided on 8 December 2026 on option A: PostgreSQL 17.12 on the new Mumbai project, every id `String @id @default(uuid(7)) @db.Uuid` generated by Prisma, Better Auth with `advanced.database.generateId: "uuid"`, a small `uuidv7()` function in `public` for raw SQL inserts until Supabase offers PostgreSQL 18 (which has it built in), and a sweep of every random version 4 row-id mint to version 7. Random version 4 stays only for secrets and tokens, because a version 7 id reveals its creation time. The ids cannot be cast, so the old rows are not converted: the project is **reseeded** and the column type comes from the baseline. That is the choice this repository made because every row is seed data.
 
@@ -424,6 +449,8 @@ Then `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` reports every si
 
 ### 9.2 Invitation: a version 7 id and a separate random token
 
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
+
 **Today.** `Invitation.id` is the accept token. `lib/enterprise/invitations.ts` mints `id: crypto.randomUUID()` (a random version 4) and the accept link is `/organizations/invite/<id>`. Two readers resolve it, and both look up the row by id only. `GET /api/invitations/preview` first checks `isId(token)` and then reads `where: { id: token }`. `POST /api/organizations/invitations/accept` takes `invitationId` from the link, reads `where: { id: invitationId }`, and then claims the row with an `updateMany` on that id. So the id is a bearer secret as well as a row id. A version 7 id shows its creation time and its neighbours are narrower, so one value cannot be both. The owner decided on 8 December 2026 that, at the cutover baseline, `Invitation` gets a version 7 id and a separate random `token` column used in the accept link **(planned)**.
 
 **Here.** The baseline declares both columns on an empty table. No invitation exists that has to keep working.
@@ -500,6 +527,8 @@ Two rules hold in every phase. Never null, regenerate or rewrite an issued token
 
 ## 10. Dropping dead columns and models
 
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
+
 **Here.** The schema audit decisions drop what no one reads: the replay-resale model `RecordingPurchase` and 14 listing columns on `Recording`, 11 dead tax columns on `ConsultantProfile` (including the cleartext `panNumber`), the 22 `currency` columns on INR-only models, `lutValidUntil` and others. They land in the cutover baseline, so the new database simply has no such object. The audit also records two freeze-list drops that were wrong and are **kept**.
 
 **With live data.** Dropping is three separate releases, never one (`change-catalog.md`, "Removing things").
@@ -574,6 +603,8 @@ To replace an index, including a partial index whose predicate must change (a pr
 
 ## 13. Outbox table renames, and the status enum unification
 
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
+
 **Here.** Five tables became `<Thing>Outbox` (`EmailOutbox`, `EmailBatchOutbox`, `WebhookOutbox`, `StreamRevocationOutbox`, `VendorErasureOutbox`), each with `@@map` to its old table, and three drainer jobs became `drain-email-outbox`, `drain-webhook-outbox` and `drain-vendor-revocations` (`docs/decisions/2026-12-08-outbox-and-drainer-renames.md`). A job's name is its key in `lib/cron/cleanup-registry.ts`, its schedule entries, its `withCronLock` name and its `/api/cleanup/<job>` route. `SystemJobExecution` rows written under the old names were not rewritten, because the history is mock and a new name starts a new series. The status enum unification is **(planned)** and lands with the rebuild of the shared database.
 
 **With live data.** An outbox table is not like other tables, because its rows are work owed: an email a learner is waiting for, a webhook a customer expects, a Stream access revocation, a vendor erasure that a privacy request requires. A rename must neither lose nor duplicate a row.
@@ -602,6 +633,8 @@ To replace an index, including a partial index whose predicate must change (a pr
 **Rollback.** Re-apply the previous version of the function from version control. A replaced guard leaves no trace of the rows it admitted, so keep the audit query.
 
 ## 15. JSON payloads that store enum values or renamed keys
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 This is the lesson of the learner-role rename, and it is the one a type checker cannot see. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`. The relay forwards the payload as stored, and the synced Novu template for `document-uploaded` (`lib/novu/templates/b2c.ts`) compares `payload.uploadedByRole == 'LEARNER'`. So an old row does not fail: it renders the notice with the expert named as the uploader. Nothing errors, so nothing alerts.
 
@@ -651,6 +684,8 @@ Redis holds no shape caches here (it is for rate limits, maintenance state and s
 **Rollback.** Reverting the pull request restores the old key part, whose entries still have the old shape, so the old code reads consistent data. Entries under the new key part are simply never read.
 
 ## 17. Wire-key and value changes without an alias: versioned clients
+
+> **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
 **Here.** The rule for renames B and C is no alias and no redirect: a JSON or query key that mirrors a renamed schema field, an enum value or a model moves in the same pull request, with its route, its schema and every caller. The reason is that the platform has no live traffic. Each pull request posts an old-to-new table for the mobile repository. Examples: `price` became `pricePaise`, `consulteeProfileId` became `learnerProfileId`, and the role value `"CONSULTEE"` became `"LEARNER"` in every response that carries a role. A browser tab opened before the deploy keeps its old bundle until it reloads. A request that still sends the old billing-account key is refused with 400.
 
