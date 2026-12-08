@@ -66,30 +66,46 @@ export async function readPendingAges(
 ): Promise<PendingAges | null> {
   const dunnable = Prisma.join([...DUNNABLE_ORG_STATUSES]);
   const reminderSecs = REMINDER_INTERVAL_MS / 1000;
+  // Each queue's due point as epoch seconds, built here so the statement nests no further.
+  const due = {
+    refundOwed: epochOf(Prisma.sql`min("refundOwedAt")`),
+    payoutUpdated: epochOf(Prisma.sql`min("updatedAt")`),
+    invoice: epochOf(Prisma.sql`i."dueDate"`),
+    lastNotice: epochOf(
+      Prisma.sql`COALESCE(i."lastDunningReminderAt", i."markedOverdueAt")`,
+    ),
+    dispute: epochOf(Prisma.sql`min("dueBy")`),
+    webhook: epochOf(Prisma.sql`min("receivedAt")`),
+    received: epochOf(Prisma.sql`"receivedAt"`),
+    email: epochOf(Prisma.sql`min(COALESCE("nextRetryAt", "createdAt"))`),
+    notification: epochOf(
+      Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"), COALESCE("notBefore", "createdAt")))`,
+    ),
+  };
   const rows = await tx.$queryRaw(Prisma.sql`
     SELECT
       ${ageOf(
-        Prisma.sql`SELECT ${epochOf(Prisma.sql`min("refundOwedAt")`)} FROM "Payment"
+        Prisma.sql`SELECT ${due.refundOwed} FROM "Payment"
           WHERE "refundOwedKey" IS NOT NULL AND "deletedAt" IS NULL`,
         now,
       )} AS "refundsOwed",
       ${ageOf(
         Prisma.sql`SELECT min(u) FROM (
-          SELECT ${epochOf(Prisma.sql`min("updatedAt")`)} AS u FROM "ConsultantPayout"
+          SELECT ${due.payoutUpdated} AS u FROM "ConsultantPayout"
             WHERE status IN ('APPROVED', 'PROCESSING')
           UNION ALL
-          SELECT ${epochOf(Prisma.sql`min("updatedAt")`)} FROM "OrganizationPayout"
+          SELECT ${due.payoutUpdated} FROM "OrganizationPayout"
             WHERE status IN ('APPROVED', 'PROCESSING')) p`,
         now,
       )} AS "payoutsStuck",
       ${ageOf(
         Prisma.sql`SELECT min(due) FROM (
-          SELECT ${epochOf(Prisma.sql`i."dueDate"`)} AS due FROM "OrganizationInvoice" i
+          SELECT ${due.invoice} AS due FROM "OrganizationInvoice" i
             JOIN "organizations" o ON o.id = i."organizationId"
             WHERE i.status = 'ISSUED' AND i."markedOverdueAt" IS NULL
               AND o.status::text IN (${dunnable})
           UNION ALL
-          SELECT ${epochOf(Prisma.sql`COALESCE(i."lastDunningReminderAt", i."markedOverdueAt")`)}
+          SELECT ${due.lastNotice}
               + ${reminderSecs}
             FROM "OrganizationInvoice" i
             JOIN "organizations" o ON o.id = i."organizationId"
@@ -99,28 +115,25 @@ export async function readPendingAges(
         now,
       )} AS "dunningNotices",
       ${ageOf(
-        Prisma.sql`SELECT ${epochOf(Prisma.sql`min("dueBy")`)} - ${DISPUTE_RESPONSE_LEAD_MS / 1000}
+        Prisma.sql`SELECT ${due.dispute} - ${DISPUTE_RESPONSE_LEAD_MS / 1000}
           FROM "Dispute"
           WHERE status IN ('WARNING_NEEDS_RESPONSE', 'NEEDS_RESPONSE')`,
         now,
       )} AS "disputesDue",
       ${ageOf(
-        Prisma.sql`SELECT ${epochOf(Prisma.sql`min("receivedAt")`)} FROM "WebhookEvent"
+        Prisma.sql`SELECT ${due.webhook} FROM "WebhookEvent"
           WHERE processed = false
-            AND ${epochOf(Prisma.sql`"receivedAt"`)}
+            AND ${due.received}
               >= ${epochParam(new Date(now.getTime() - WEBHOOK_GIVE_UP_MS))}`,
         now,
       )} AS "webhookEvents",
       ${ageOf(
-        Prisma.sql`SELECT ${epochOf(Prisma.sql`min(COALESCE("nextRetryAt", "createdAt"))`)} FROM "FailedEmail"
+        Prisma.sql`SELECT ${due.email} FROM "FailedEmail"
           WHERE status IN ('PENDING', 'RETRY')`,
         now,
       )} AS "emailRetries",
       ${ageOf(
-        Prisma.sql`SELECT ${epochOf(
-          Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"),
-            COALESCE("notBefore", "createdAt")))`,
-        )}
+        Prisma.sql`SELECT ${due.notification}
           FROM "NotificationOutbox"
           WHERE status IN ('PENDING', 'RETRY')`,
         now,
