@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { Redis } from "@upstash/redis";
 import redisClient, {
   withCircuitBreaker,
@@ -55,7 +56,7 @@ export class EventCheckoutLockUnavailableError extends Error {
   readonly code = "EVENT_CHECKOUT_LOCK_UNAVAILABLE" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `Cannot secure a checkout lock for this ${appointmentType.toLowerCase()} right now (locking service unavailable). Please try again shortly.`,
+      `Cannot secure a checkout lock for this ${planTypeWord(appointmentType)} right now (locking service unavailable). Please try again shortly.`,
     );
     this.name = "EventCheckoutLockUnavailableError";
   }
@@ -66,7 +67,7 @@ export class EventFullError extends Error {
   readonly code = "EVENT_SOLD_OUT" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `This ${appointmentType.toLowerCase()} is sold out. Your card was not charged.`,
+      `This ${planTypeWord(appointmentType)} is sold out. Your card was not charged.`,
     );
     this.name = "EventFullError";
   }
@@ -679,7 +680,7 @@ export class EventCheckoutBusyError extends Error {
     /** Who is refused: a buyer, or the host changing the event. */
     refused: "buyer" | "host" = "buyer",
   ) {
-    const kind = appointmentType.toLowerCase();
+    const kind = planTypeWord(appointmentType);
     super(
       refused === "host"
         ? `Someone is booking a seat on this ${kind} right now. Please try again in a few seconds.`
@@ -1044,13 +1045,23 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 // Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
 // ============================================================================
 
+/** The stored key keeps the old spelling of MENTORSHIP, as the database keeps @map("SUBSCRIPTION"), so an old and a new build contend on one mutex. */
+export function eventCheckoutKey(
+  appointmentType: string,
+  eventOrPlanId: string,
+): string {
+  const segment =
+    appointmentType === "MENTORSHIP" ? "SUBSCRIPTION" : appointmentType;
+  return `event-checkout:${segment}:${eventOrPlanId}`;
+}
+
 export async function lockEventCheckout(
   appointmentType: string,
   eventOrPlanId: string,
   ttl: number = DEFAULT_LOCK_TTL,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `event-checkout:${appointmentType}:${eventOrPlanId}`;
+  const key = eventCheckoutKey(appointmentType, eventOrPlanId);
   try {
     // The context is the atom family that tags contention telemetry.
     return await acquireGuarded(key, ttl, "event-checkout", retryConfig);

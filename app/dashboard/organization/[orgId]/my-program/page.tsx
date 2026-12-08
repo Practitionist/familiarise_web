@@ -12,6 +12,7 @@
  * (tracked under #703 Programs v2).
  */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
@@ -388,7 +389,7 @@ export default async function MyProgramPage({
                   {a.program.coveredPlanTypes.length > 0 && (
                     <p className="mt-2 text-xs text-muted-foreground">
                       Covers:{" "}
-                      {a.program.coveredPlanTypes.join(", ").toLowerCase()}
+                      {a.program.coveredPlanTypes.map(planTypeWord).join(", ")}
                       {a.program.allowedCategories.length > 0 &&
                         ` · in ${a.program.allowedCategories.join(", ")}`}
                     </p>

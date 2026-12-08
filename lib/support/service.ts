@@ -1,5 +1,6 @@
 /** Appointment help uses the same case and conversation as the support inbox. */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { createHash } from "node:crypto";
 import prisma, {
   ALLOCATION_TX_MAX_WAIT_MS,
@@ -992,7 +993,7 @@ async function escalate(
           status: "ESCALATED",
           activeChannel: "HUMAN",
           currentNodeId: null,
-          title: `Support for ${ctx.planTitle ?? `${ctx.appointmentType.toLowerCase()} appointment`}`,
+          title: `Support for ${ctx.planTitle ?? `${planTypeWord(ctx.appointmentType)} appointment`}`,
           description,
           issueType: issueTypeForReason(effectiveReason),
           priority: handoffPriority(prior, priority, urgent),

@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
@@ -205,7 +206,7 @@ export const checkoutSchema = z
       if (!data.eventId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `${data.appointmentType.toLowerCase()} requires event ID`,
+          message: `${planTypeWord(data.appointmentType)} requires event ID`,
           path: ["eventId"],
         });
       }
@@ -214,7 +215,7 @@ export const checkoutSchema = z
         if (data[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `A ${data.appointmentType.toLowerCase()} seat takes its event's own time, so ${field} must not be sent`,
+            message: `A ${planTypeWord(data.appointmentType)} seat takes its event's own time, so ${field} must not be sent`,
             path: [field],
           });
         }

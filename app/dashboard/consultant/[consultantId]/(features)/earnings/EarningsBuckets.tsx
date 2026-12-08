@@ -1,5 +1,6 @@
 "use client";
 
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import type React from "react";
 
 import { useMemo, useState } from "react";
@@ -114,7 +115,7 @@ const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 const onDay = (d: string | Date) =>
   formatInViewerZone(d, PAYOUT_ZONE, "d MMM yyyy");
 const typeLabel = (type: string | null | undefined) =>
-  type ? type.charAt(0) + type.slice(1).toLowerCase() : null;
+  type ? planTypeTitle(type) : null;
 
 function formatBpsPercent(bps: number): string {
   const pct = bps / 100;

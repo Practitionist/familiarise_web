@@ -1,3 +1,4 @@
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { TAppointment } from "@/types/appointment";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -198,9 +199,7 @@ export const getAppointmentTypeAndPlan = (
   if (!appointment?.appointmentType) return "Unknown Type";
   const appt = appointment as AppointmentWithTrial;
 
-  const type =
-    appointment.appointmentType.charAt(0) +
-    appointment.appointmentType.slice(1).toLowerCase();
+  const type = planTypeTitle(appointment.appointmentType);
   let plan = "Unknown Plan";
 
   switch (appointment.appointmentType) {

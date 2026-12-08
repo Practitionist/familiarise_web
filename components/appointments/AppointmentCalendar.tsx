@@ -1,5 +1,6 @@
 "use client";
 
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { useMemo, useState } from "react";
 import {
   addMonths,
@@ -218,7 +219,7 @@ export function AppointmentCalendar({
               className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />
-              {kind.charAt(0) + kind.slice(1).toLowerCase()}
+              {planTypeTitle(kind)}
             </span>
           ),
         )}

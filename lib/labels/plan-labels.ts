@@ -45,6 +45,17 @@ const PLAN_TYPE_LABEL: Record<string, string> = {
   TRIAL: "Trial session",
 };
 
+/** The lowercase buyer word for a stored type; MENTORSHIP still reads "subscription" until the wording sweep. */
+export function planTypeWord(planType: string): string {
+  return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
+}
+
+/** The buyer word with a capital: "Subscription", "Consultation". */
+export function planTypeTitle(planType: string): string {
+  const word = planTypeWord(planType);
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
 /** A plan or session type in buyer words; an unknown value reads "Session", never the raw code. */
 export function planTypeLabel(planType: string | null | undefined): string {
   return (planType && PLAN_TYPE_LABEL[planType.toUpperCase()]) || "Session";
