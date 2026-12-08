@@ -448,6 +448,7 @@ export async function createApprovalPaymentIntent(
       throw new ApprovalTooCloseToStartError();
     }
     const description = `Payment for ${params.appointmentType.toLowerCase()} - ${plan.title}`;
+    // Random v4, not newId(): a unique placeholder for the gateway reference.
     const preMintIntent = `${PRE_MINT_INTENT_PREFIX}${globalThis.crypto.randomUUID()}`;
     const pricing = {
       amountPaise: amount,
@@ -647,6 +648,7 @@ async function createPreMintRow(
           // (confirm the existing row, never create a twin). Null only
           // when the caller genuinely had no appointment to offer.
           appointmentId: params.appointmentId ?? null,
+          // Random v4, not newId(): an idempotency key.
           clientIdempotencyKey: `approval:${globalThis.crypto.randomUUID()}`,
           // Always CARD: the approval flow charges the buyer even when an org is
           // tagged. Nested so a Payment can never exist legless.

@@ -5,14 +5,14 @@ import { assertDisposableDatabase } from "./guard";
 
 const PINNED = "search_path=public, pg_temp";
 
-it("every plpgsql function in public pins search_path to public, pg_temp", async () => {
+it("every plpgsql and sql function in public pins search_path to public, pg_temp", async () => {
   const functions = await prisma.$queryRaw<
     { name: string; config: string[] | null }[]
   >`
     SELECT p.proname AS name, p.proconfig AS config
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
-    JOIN pg_language l ON l.oid = p.prolang AND l.lanname = 'plpgsql'
+    JOIN pg_language l ON l.oid = p.prolang AND l.lanname IN ('plpgsql', 'sql')
     ORDER BY p.proname
   `;
   expect(functions.length).toBeGreaterThan(0);

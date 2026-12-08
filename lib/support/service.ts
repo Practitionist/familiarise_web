@@ -171,7 +171,8 @@ export async function runSupportTurn(
           ].join("|"),
         )
         .digest("hex")}`
-    : `appointment-${crypto.randomUUID()}`;
+    : // Random v4, not newId(): an idempotency key.
+      `appointment-${crypto.randomUUID()}`;
   const intake = {
     clientIntakeId: intakeId,
     requesterUserId: userId,

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import * as Sentry from "@sentry/core";
 import { z } from "zod";
 import {
@@ -24,6 +23,7 @@ import {
   type RunOutcome,
 } from "@/lib/cron/run-outcome";
 import { mayWriteProductionState } from "@/lib/production-state";
+import { newId } from "@/lib/ids/new-id";
 
 // Postgres leases prevent overlap; each worker must independently tolerate replay.
 
@@ -247,7 +247,7 @@ export async function withCronLock<T>(
     delegate = await getExecutionDelegate();
     const now = new Date();
     const cutoff = new Date(now.getTime() - ttlMs);
-    const newId = randomUUID();
+    const rowId = newId();
 
     // `startedAt` is the last heartbeat and `createdAt` the acquisition.
     // The partial unique index allows at most one RUNNING row per job.
@@ -276,7 +276,7 @@ export async function withCronLock<T>(
             outcome: "failed",
             reason: "lease-expired",
             ...(owner.success ? owner.data : {}),
-            takenOverBy: newId,
+            takenOverBy: rowId,
           },
         },
       });
@@ -285,7 +285,7 @@ export async function withCronLock<T>(
 
     const row = await delegate.create({
       data: {
-        id: newId,
+        id: rowId,
         jobId: jobName,
         jobName,
         status: "RUNNING",

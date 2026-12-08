@@ -79,7 +79,7 @@ export async function insertReviewForOpenedPurchaseTx(
   const rows = await tx.$queryRaw<{ id: string }[]>`
     INSERT INTO "DigitalProductReview"
       ("id", "productId", "buyerId", "purchaseId", "rating", "body", "createdAt", "updatedAt")
-    SELECT gen_random_uuid(), p."productId", p."buyerId", p."id",
+    SELECT uuidv7(), p."productId", p."buyerId", p."id",
       ${input.rating}::smallint, ${input.body}::text, now(), now()
     FROM "DigitalProductPurchase" p
     WHERE p."productId" = ${input.productId}

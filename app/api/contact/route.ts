@@ -11,7 +11,7 @@
  * through to the EmailOutbox retry worker rather than being swallowed.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -36,6 +36,7 @@ import {
   DEMO_USE_CASES,
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
+import { newId } from "@/lib/ids/new-id";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
 
@@ -158,7 +159,7 @@ async function recordPublicGrievanceTicket(
   return prisma.$transaction(async (tx) => {
     const now = new Date();
     const ref = await allocateTicketReference(tx, now);
-    const caseId = randomUUID();
+    const caseId = newId();
     const supportCase = await tx.supportCase.create({
       data: {
         id: caseId,

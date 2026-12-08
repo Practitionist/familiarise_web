@@ -73,6 +73,7 @@ export function useCaseMutations(c: CaseWorkspace | undefined) {
       note: boolean;
     }) => {
       const turnKey = `${caseId}:${note}:${message}`;
+      // Random v4, not newId(): an idempotency key.
       const clientTurnId =
         pendingTurns.current.get(turnKey) ?? crypto.randomUUID();
       pendingTurns.current.set(turnKey, clientTurnId);

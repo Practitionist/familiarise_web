@@ -53,6 +53,7 @@ beforeAll(() => {
     "payment-legs-triggers",
     "analytics-views",
     "database-settings",
+    "uuidv7",
   ]) {
     fs.writeFileSync(path.join(repo, `prisma/sql/${f}.sql`), "");
   }

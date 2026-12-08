@@ -116,6 +116,7 @@ export const corePolicy = {
           return Response.json({
             token: null,
             user: canonicalSignUpUser({
+              // Random v4, not newId(): the decoy must look like Better Auth's own ids.
               id: ctx.context.generateId({ model: "user" }) || randomUUID(),
               name: body.data.name,
               email,

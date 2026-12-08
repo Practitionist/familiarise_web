@@ -30,6 +30,7 @@ const SIDECAR_FILES = [
   "check-constraints.sql",
   "analytics-views.sql",
   "database-settings.sql",
+  "uuidv7.sql",
 ];
 
 const readSidecar = (name: string) =>
@@ -75,6 +76,8 @@ describe("sidecar SQL splitter", () => {
       "check-constraints.sql": /ADD CONSTRAINT/,
       "analytics-views.sql": /CREATE OR REPLACE VIEW "demand"/,
       "database-settings.sql": /ALTER DATABASE %I SET timezone TO %L/,
+      "uuidv7.sql":
+        /CREATE OR REPLACE FUNCTION public\.uuidv7\(\) RETURNS uuid/,
     };
     for (const [name, pattern] of Object.entries(byFile)) {
       const statements = splitSqlStatements(readSidecar(name));
