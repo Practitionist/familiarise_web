@@ -187,7 +187,7 @@ export const OnboardingBaseSchema = z.object({
   email: z.string().email("Invalid email address"),
   phone: z.string().optional(),
   address: z.string().optional(),
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onlineStatus: z.boolean().optional().default(false),
   onboardingCompleted: z.boolean().optional().default(false),
   dateOfBirth: DateOfBirthSchema,
@@ -290,7 +290,7 @@ export const PreferredScheduleFormSchema = z.object({
 // ============================================================================
 
 const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onlineStatus: z.boolean().default(false),
   onboardingCompleted: z.boolean().default(false),
   emailVerified: z.date().optional(),

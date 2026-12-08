@@ -76,7 +76,7 @@ const PatchBodySchema = z
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
       .nullable()
       .optional(),
-    billingEmail: z.string().email().optional(),
+    billingEmail: z.string().email().max(320).optional(),
     supportContactEmail: z.string().email().nullable().optional(),
     escalationContactEmail: z.string().email().nullable().optional(),
     canSponsor: z.boolean().optional(),
