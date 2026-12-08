@@ -89,6 +89,40 @@ against a throwaway Postgres that gets the branch's `db push` + `db:sidecars`.
 `scripts/ci/check-db-sidecars.ts` against the live database daily and on manual
 trigger.
 
+## Delete rules
+
+A relation that holds evidence (an audit trail, a refund obligation, an invoice
+line) is `onDelete: Restrict`, so deleting its parent fails instead of erasing the
+record: `InvoiceLineItem.invoice`, `IncidentRemedy.incident`,
+`IncidentRemedy.occurrence`, `SupportCaseEvent.supportCase` and
+`ModerationAction.report`. Before restricting a relation, list every code path that
+deletes the parent or any ancestor that cascades to it, and make each one refuse
+or clear the children first; a user's hard delete is the usual ancestor, and
+`supportRetainedHistoryCount()` sends such an account to the scrub path.
+
+`AppointmentOccurrence.appointment` and `AppointmentParticipant.appointment` stay
+`Cascade`: a re-plan hard-deletes an appointment left with no session and no
+payment (`lib/booking/allocation/commit/release-tentative.ts`), and the seat rows
+go with it. The `payment: { none: {} }` guard on that delete is the protection, not
+the foreign key. A Restrict violation is SQLSTATE 23001, which Prisma reports as
+P2003. Record: `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`.
+
+## Audit guards
+
+Five tables that read like audit logs carry a column-limited guard trigger in
+`check-constraints.sql`: `ops_action_logs`, `OrgAuditLog`, `SupportCaseEvent`,
+`ModerationAction` and `TdsRate`. Each refuses a change to the audit facts and allows
+only the columns its writers change, so a new writer that updates another column is
+refused by the database until the trigger names it. Three rules follow from how
+Postgres runs them. A foreign key that is `ON DELETE SET NULL` runs as an `UPDATE` of
+that column, so the guards let such a column become NULL. Retention deletes pass by
+age: the shortest window (2 years) is the floor, so no session flag is needed. The one
+recent-row delete, the hard delete of a money-untouched shell organization, sets the
+transaction-local flag `familiarise.org_audit_purge` with `set_config(..., true)`, which
+cannot leak through the transaction pooler. The table of what each trigger allows is in
+`docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`; its test is
+`__tests__/db/audit-guard-triggers.db.test.ts`.
+
 ## Connections
 
 `prisma.config.ts` gives the CLI `process.env.DIRECT_URL`, falling back to a
