@@ -49,6 +49,71 @@ function parseSidecars(): Expected[] {
   return parseSidecarDirectory(SQL_DIR);
 }
 
+/** The declared sidecar objects the database does not hold. */
+export async function missingSidecarObjects(
+  db: Pick<typeof prisma, "$queryRaw">,
+  expected: readonly Expected[],
+): Promise<Expected[]> {
+  const constraints = new Set(
+    (
+      await db.$queryRaw<{ conname: string }[]>`
+        SELECT c.conname FROM pg_constraint c
+        JOIN pg_namespace n ON n.oid = c.connamespace AND n.nspname = 'public'
+      `
+    ).map((r) => r.conname),
+  );
+  const indexes = new Set(
+    (
+      await db.$queryRaw<{ indexname: string }[]>`
+        SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
+      `
+    ).map((r) => r.indexname),
+  );
+  const triggers = new Set(
+    (
+      await db.$queryRaw<{ tgname: string }[]>`
+        SELECT t.tgname FROM pg_trigger t
+        JOIN pg_class cl ON cl.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
+        WHERE NOT t.tgisinternal
+      `
+    ).map((r) => r.tgname),
+  );
+
+  const views = new Set(
+    (
+      await db.$queryRaw<{ viewname: string }[]>`
+        SELECT viewname FROM pg_views WHERE schemaname = 'public'
+      `
+    ).map((r) => r.viewname),
+  );
+
+  // Resolved by exact signature, so an overload or a different return type is not the declared function.
+  const declared = expected.filter((e) => e.kind === "function");
+  const functions = new Set(
+    (
+      await db.$queryRaw<{ name: string }[]>`
+        SELECT e.name FROM unnest(
+          ${declared.map((e) => e.name)}::text[],
+          ${declared.map((e) => `public.${e.name}(${(e.args ?? []).join(", ")})`)}::text[],
+          ${declared.map((e) => e.returns ?? "void")}::text[]
+        ) AS e(name, signature, returns)
+        JOIN pg_proc p ON p.oid = to_regprocedure(e.signature)
+        WHERE p.prorettype = to_regtype(e.returns)
+      `
+    ).map((r) => r.name),
+  );
+
+  const catalog: Record<Expected["kind"], Set<string>> = {
+    constraint: constraints,
+    index: indexes,
+    trigger: triggers,
+    view: views,
+    function: functions,
+  };
+  return expected.filter((e) => !catalog[e.kind].has(e.name));
+}
+
 async function main(): Promise<void> {
   if (!process.env.DATABASE_URL) {
     console.warn(
@@ -67,57 +132,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  const constraints = new Set(
-    (
-      await prisma.$queryRaw<{ conname: string }[]>`
-        SELECT c.conname FROM pg_constraint c
-        JOIN pg_namespace n ON n.oid = c.connamespace AND n.nspname = 'public'
-      `
-    ).map((r) => r.conname),
-  );
-  const indexes = new Set(
-    (
-      await prisma.$queryRaw<{ indexname: string }[]>`
-        SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
-      `
-    ).map((r) => r.indexname),
-  );
-  const triggers = new Set(
-    (
-      await prisma.$queryRaw<{ tgname: string }[]>`
-        SELECT t.tgname FROM pg_trigger t
-        JOIN pg_class cl ON cl.oid = t.tgrelid
-        JOIN pg_namespace n ON n.oid = cl.relnamespace AND n.nspname = 'public'
-        WHERE NOT t.tgisinternal
-      `
-    ).map((r) => r.tgname),
-  );
-
-  const views = new Set(
-    (
-      await prisma.$queryRaw<{ viewname: string }[]>`
-        SELECT viewname FROM pg_views WHERE schemaname = 'public'
-      `
-    ).map((r) => r.viewname),
-  );
-
-  const functions = new Set(
-    (
-      await prisma.$queryRaw<{ proname: string }[]>`
-        SELECT p.proname FROM pg_proc p
-        JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
-      `
-    ).map((r) => r.proname),
-  );
-
-  const catalog: Record<Expected["kind"], Set<string>> = {
-    constraint: constraints,
-    index: indexes,
-    trigger: triggers,
-    view: views,
-    function: functions,
-  };
-  const missing = expected.filter((e) => !catalog[e.kind].has(e.name));
+  const missing = await missingSidecarObjects(prisma, expected);
   // Through the pooled DATABASE_URL the session zone is the database's own setting;
   // on a direct URL lib/prisma.ts sets UTC itself, so only databaseZone proves the sidecar.
   const timeZone = await readSessionTimeZone((sql) =>
