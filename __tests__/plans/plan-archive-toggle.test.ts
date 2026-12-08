@@ -27,7 +27,7 @@ jest.mock("../../lib/prisma", () => ({
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
     },
-    subscriptionPlan: {
+    mentorshipPlan: {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
@@ -109,7 +109,7 @@ const families = [
   {
     name: "subscription",
     patch: subscriptionPatch,
-    delegate: prisma.subscriptionPlan as unknown as Delegate,
+    delegate: prisma.mentorshipPlan as unknown as Delegate,
     paramKey: "subscriptionPlanId",
   },
   {
@@ -278,7 +278,7 @@ describe.each([
   {
     name: "subscription",
     get: subscriptionGet,
-    find: prisma.subscriptionPlan.findUniqueOrThrow as jest.Mock,
+    find: prisma.mentorshipPlan.findUniqueOrThrow as jest.Mock,
     paramKey: "subscriptionPlanId",
   },
 ])("$name plan GET of an archived plan", ({ get, find, paramKey }) => {

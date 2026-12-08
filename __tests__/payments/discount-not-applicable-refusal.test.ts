@@ -12,7 +12,7 @@ const tx = {
       learnerProfile: { id: "ce-1", billingStateCode: null },
     })),
   },
-  subscriptionPlan: { findUnique: jest.fn() },
+  mentorshipPlan: { findUnique: jest.fn() },
   discountCode: {
     findUnique: jest.fn(),
     update: jest.fn(),
@@ -52,7 +52,7 @@ const input: CheckoutInput = {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  tx.subscriptionPlan.findUnique.mockResolvedValue({
+  tx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
     pricePaise: 100_000,
     priceCurrency: "INR",

@@ -175,7 +175,7 @@ const setStatus = (host: SeededHost, status: ConsultantVerificationStatus) =>
 
 async function seedTrialPlan(host: SeededHost, trialPricePaise: number) {
   await publishEveryHour(host);
-  return prisma.subscriptionPlan.create({
+  return prisma.mentorshipPlan.create({
     data: {
       title: "Trial plan",
       pricePaise: BigInt(400_000),

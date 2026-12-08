@@ -38,7 +38,7 @@ async function planListPricePaise(
     case "SUBSCRIPTION":
       return (
         (
-          await prisma.subscriptionPlan.findFirst({
+          await prisma.mentorshipPlan.findFirst({
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })

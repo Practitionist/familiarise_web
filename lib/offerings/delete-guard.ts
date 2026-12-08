@@ -44,7 +44,7 @@ export const UNTOUCHED_CONSULTATION_PLAN = {
 export const UNTOUCHED_SUBSCRIPTION_PLAN = {
   subscriptions: { none: {} },
   trials: { none: {} },
-} satisfies Prisma.SubscriptionPlanWhereInput;
+} satisfies Prisma.MentorshipPlanWhereInput;
 
 /**
  * The plan-level form the card reads. A group offering is deletable only while

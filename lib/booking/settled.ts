@@ -9,7 +9,7 @@ import {
  * reschedule route and the reschedule pages read this one answer.
  */
 export async function bookingSettled(
-  db: Pick<PrismaLike | Tx, "consultation" | "subscription">,
+  db: Pick<PrismaLike | Tx, "consultation" | "mentorship">,
   parent: { consultationId?: string | null; subscriptionId?: string | null },
 ): Promise<boolean> {
   if (parent.consultationId) {
@@ -21,7 +21,7 @@ export async function bookingSettled(
   }
   if (parent.subscriptionId) {
     return (
-      (await db.subscription.count({
+      (await db.mentorship.count({
         where: { id: parent.subscriptionId, ...SETTLED_SUBSCRIPTION },
       })) > 0
     );

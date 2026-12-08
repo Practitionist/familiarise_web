@@ -16,7 +16,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    subscription: { findUnique: (...a: unknown[]) => findUnique(...a) },
+    mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
     emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
   },
 }));

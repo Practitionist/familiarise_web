@@ -289,7 +289,7 @@ async function readRequestStatus(
     return row?.status ?? null;
   }
   if (appointment.subscription) {
-    const row = await tx.subscription.findUnique({
+    const row = await tx.mentorship.findUnique({
       where: { id: appointment.subscription.id },
       select: { status: true },
     });
@@ -333,7 +333,7 @@ async function replayCommittedCancel(
       select,
     });
   } else if (appointment.subscription) {
-    request = await prisma.subscription.findUnique({
+    request = await prisma.mentorship.findUnique({
       where: { id: appointment.subscription.id },
       select,
     });
@@ -1108,7 +1108,7 @@ export async function POST(
                 if (!(err instanceof IllegalTransitionError)) throw err;
               }
               if (!moved && appointment.subscription && bookingCtx) {
-                const now = await tx.subscription.findUnique({
+                const now = await tx.mentorship.findUnique({
                   where: { id: appointment.subscription.id },
                   select: { sessionsRefunded: true },
                 });

@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     user: { findUnique: jest.fn() },
     consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
+    mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
     membership: { count: jest.fn() },
@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 const userFindUnique = prisma.user.findUnique as jest.Mock;
-const subscriptionFindUnique = prisma.subscription.findUnique as jest.Mock;
+const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
 
 const noEvent = {
   consultationId: null,

@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     );
 
     const [subscriptionPlans, total] = await Promise.all([
-      prisma.subscriptionPlan.findMany({
+      prisma.mentorshipPlan.findMany({
         relationLoadStrategy: "join",
         where,
         include: {
@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
         skip,
         take: limit,
       }),
-      prisma.subscriptionPlan.count({ where }),
+      prisma.mentorshipPlan.count({ where }),
     ]);
 
     // Transform topics from objects to strings
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
         }>
       | undefined;
 
-    const newSubscriptionPlan = await prisma.subscriptionPlan.create({
+    const newSubscriptionPlan = await prisma.mentorshipPlan.create({
       data: {
         title: validatedData.title,
         description: validatedData.description,

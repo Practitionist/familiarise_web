@@ -10,7 +10,7 @@ const mockPrisma = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
   },
-  subscription: { findMany: jest.fn() },
+  mentorship: { findMany: jest.fn() },
   notificationPreference: { findMany: jest.fn() },
   notificationOutbox: { findMany: jest.fn() },
   emailOutbox: { findMany: jest.fn() },
@@ -92,7 +92,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.consultantProfile.count.mockResolvedValue(1);
   mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi"),
   ]);
@@ -202,7 +202,7 @@ describe("rotation", () => {
       doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "setTimeout"],
     });
     expect((await nudgeUnplacedPlanWeeks({ maxRequests: 1 })).nudged).toBe(1);
-    const { where, take } = mockPrisma.subscription.findMany.mock.calls[0][0];
+    const { where, take } = mockPrisma.mentorship.findMany.mock.calls[0][0];
     expect(take).toBeUndefined();
     expect(where.AND[1]).toEqual({
       subscriptionPlan: { consultantProfileId: { in: ["cp-1"] } },
@@ -225,7 +225,7 @@ it("reminds on the week's first day, however the plan was first scheduled", asyn
 it("never sends a reminder at 08:00 that would use up the day's batch", async () => {
   // Priya's plan is on day +1 of its week; Ravi's started a day later and is
   // on day 0 (due from 09:00). Both go out together at 09:00 London.
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi", 1),
   ]);

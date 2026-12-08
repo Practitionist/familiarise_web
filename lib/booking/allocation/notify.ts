@@ -113,7 +113,7 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else if (eventType === "subscription") {
-    const row = await prisma.subscription.findUnique({
+    const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
       select: {
         subscriptionPlan: {

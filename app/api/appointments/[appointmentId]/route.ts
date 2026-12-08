@@ -226,7 +226,7 @@ export async function PATCH(
       });
       const bucket = Math.floor(Date.now() / 300_000);
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.subscription.updateMany({
+        const res = await tx.mentorship.updateMany({
           where: {
             id: subscription.id,
             status: "PENDING",

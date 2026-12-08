@@ -220,7 +220,7 @@ async function collectConsulteeWork(
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         requestedById: consulteeProfileId,
         status: { in: [...CANCELLABLE_FROM] },
@@ -282,7 +282,7 @@ async function collectConsultantWork(
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
         subscriptionPlan: { consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
@@ -420,7 +420,7 @@ async function loadExclusiveEngagement(
     };
   }
 
-  const row = await prisma.subscription.findUnique({
+  const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
       subscriptionPlan: planSelect,
@@ -559,7 +559,7 @@ async function casCancelExclusiveEngagement(
       } catch (err) {
         if (!(err instanceof IllegalTransitionError)) throw err;
         if (kind === "subscription" && refund) {
-          const plan = await tx.subscription.findUnique({
+          const plan = await tx.mentorship.findUnique({
             where: { id: engagementId },
             select: { status: true, sessionsRefunded: true },
           });

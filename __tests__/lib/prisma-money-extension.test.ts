@@ -56,14 +56,14 @@ describe("#780 money-boundary extension drift", () => {
       )?.[1] ?? "";
     for (const model of [
       "ConsultationPlan",
-      "SubscriptionPlan",
+      "MentorshipPlan",
       "WebinarPlan",
       "ClassPlan",
     ]) {
       expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt\s+@map\("price"\)/m);
       expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
     }
-    expect(body("SubscriptionPlan")).toMatch(
+    expect(body("MentorshipPlan")).toMatch(
       /^\s*trialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("trialPriceInPaise"\)/m,
     );
     expect(body("PlatformPricingConfig")).toMatch(

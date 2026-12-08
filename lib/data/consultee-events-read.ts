@@ -225,7 +225,7 @@ export async function readConsulteeEvents(
         take: EVENTS_TAKE,
         relationLoadStrategy: "join",
       }),
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: {
           requestedById: consulteeId,
           // Org scope only — NO slot requirement (see consultation above);

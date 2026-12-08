@@ -65,7 +65,7 @@ export const CHECKOUT_LABEL: Record<string, string> = {
 
 type PlanOwnerTx = Pick<
   Tx,
-  "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan"
+  "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan"
 >;
 
 function readPlanOwner(
@@ -81,7 +81,7 @@ function readPlanOwner(
     case "CONSULTATION":
       return tx.consultationPlan.findUnique(where);
     case "SUBSCRIPTION":
-      return tx.subscriptionPlan.findUnique(where);
+      return tx.mentorshipPlan.findUnique(where);
     case "WEBINAR":
       return tx.webinarPlan.findUnique(where);
     case "CLASS":
@@ -96,7 +96,7 @@ export async function assertPlanExpertStandsInTx(
   tx: Pick<
     Tx,
     | "consultationPlan"
-    | "subscriptionPlan"
+    | "mentorshipPlan"
     | "webinarPlan"
     | "classPlan"
     | "$queryRaw"

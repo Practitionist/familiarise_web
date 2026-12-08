@@ -503,7 +503,7 @@ async function loadEventChannelData(
     }
 
     case "subscription": {
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
           subscriptionPlan: {

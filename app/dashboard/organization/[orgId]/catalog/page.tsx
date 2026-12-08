@@ -124,7 +124,7 @@ async function readOrgPlans(orgId: string) {
   const select = { id: true, title: true } as const;
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultationPlan.findMany({ where, select, take: 100 }),
-    prisma.subscriptionPlan.findMany({ where, select, take: 100 }),
+    prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
     prisma.webinarPlan.findMany({ where, select, take: 100 }),
     prisma.classPlan.findMany({ where, select, take: 100 }),
   ]);
