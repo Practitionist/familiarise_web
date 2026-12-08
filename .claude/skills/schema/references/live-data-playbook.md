@@ -27,6 +27,8 @@ The platform's maintenance state is a row in Postgres, mirrored to Redis for the
 
 Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System Jobs pre-check read the window uncached, so they stop at once.
 
+OFFLINE is not a writer drain on its own. The edge exempts some routes (`EXEMPT_PREFIXES` in `lib/maintenance-edge.ts`: `/api/webhooks/`, `/api/stream/webhooks`, `/api/health`, `/api/auth/` and the maintenance control), so a Razorpay or Stream webhook can still write payment and other rows while the phase is OFFLINE, and the checklist above drains jobs but does not stop webhook ingestion. For a step that must have no writer (the id swap in entry 9), add an explicit, verified drain. Run the swap and deploy the new build in the same window, so a vendor delivery that arrives mid-swap gets a failure response and is retried by the vendor after the window. Then, immediately before the swap, check that nothing else is writing: `SELECT pid, state, xact_start, left(query, 80) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle'` must list nothing that touches the affected tables. If something does, wait for it or stop it deliberately; do not swap under it.
+
 A window is a cost, not a default. Use it only for the steps this file names. Everything else is expand and contract with no downtime.
 
 ## 2. Renaming a model or table
@@ -92,6 +94,14 @@ END $$;
 CREATE TRIGGER payment_amount_mirror
   BEFORE INSERT OR UPDATE ON "Payment"
   FOR EACH ROW EXECUTE FUNCTION payment_amount_mirror();
+-- The money backstop must also fire when only the new column is in the SET list
+-- (an UPDATE OF "amount" trigger does not fire for a column a BEFORE trigger changed).
+-- Constraint triggers have no OR REPLACE, so drop and create sit in this transaction.
+DROP TRIGGER IF EXISTS payment_amount_vs_legs ON "Payment";
+CREATE CONSTRAINT TRIGGER payment_amount_vs_legs
+  AFTER INSERT OR UPDATE OF "amount", "amountPaise" ON "Payment"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION assert_payment_legs_on_payment_update();
 COMMIT;
 ```
 
@@ -145,7 +155,7 @@ If the whole point is the spelling in code and on the wire, `@map` on the value 
 
 Two places also store the value outside the enum column. Entry 15 covers JSON payloads, and entry 17 covers old mobile builds that compare the JSON string.
 
-**Rollback.** Until step 4, stop reading the new value. The added label cannot be removed, which is harmless.
+**Rollback.** Before step 3 (no row holds the new value), stop writing it and revert. After the backfill, rows hold the new value, so an old reader that asks only for the old one would miss them. Reverse it in this order: stop the writers of the new value, keep the dual readers, run the reverse backfill in batches (`SET role = 'CONSULTEE' WHERE role = 'LEARNER'`, with the new value in the `WHERE`), verify that no row holds the new value, and only then revert the readers to the old value. The added label cannot be removed, which is harmless.
 
 ## 7. Money fields
 
@@ -208,8 +218,8 @@ A program with a ₹5,000 budget has `creditBudgetPerCycle = 5000` and `creditBu
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '120s';  -- just above the time measured on a restore
-ALTER TABLE "Appointment"
-  ALTER COLUMN "startsAt" TYPE timestamptz(3) USING "startsAt" AT TIME ZONE 'UTC';
+ALTER TABLE "invitations"
+  ALTER COLUMN "expiresAt" TYPE timestamptz(3) USING "expiresAt" AT TIME ZONE 'UTC';
 COMMIT;
 ```
 
@@ -230,7 +240,8 @@ Always write `USING col AT TIME ZONE 'UTC'`. Without it the cast uses the sessio
 1. Add `startsAt_tz timestamptz(3)`, nullable, and a `BEFORE INSERT OR UPDATE` trigger that sets it from `"startsAt" AT TIME ZONE 'UTC'` whenever `startsAt` changes. Old code keeps writing the old column.
 2. Backfill in batches with the same expression. Verify that no row has a null shadow and no row differs (`("startsAt" AT TIME ZONE 'UTC') IS DISTINCT FROM "startsAt_tz"`). Both counts were 0 in the test.
 3. Build the new column's indexes concurrently (entry 12). Prove it can be `NOT NULL` with a `CHECK … NOT VALID` and `VALIDATE` (entry 11), so the swap does not scan.
-4. Swap in one short transaction: drop the trigger, drop the old column (which drops its index), rename the shadow over it, rename the new index into the old index's name, set `NOT NULL`. In the test the result had the original column name and type `timestamp with time zone`.
+4. Find every object that depends on the old column before the swap, and recreate each one in the same transaction. `DROP COLUMN` silently drops a `CHECK` and a partial index that name the column (both were dropped in the test), and it refuses to run while an exclusion constraint depends on the column unless `CASCADE` is given, which then drops the constraint. List them first, for example `SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = '"AppointmentOccurrence"'::regclass AND pg_get_constraintdef(oid) LIKE '%"startsAt"%'`, and add views, `UPDATE OF` triggers and sidecar function bodies by search. `occurrence_no_confirmed_overlap` is the example that matters: it is an exclusion constraint over `startsAt` and `endsAt` (that column is already `timestamptz`, so it would not be converted, but a plain column under such a constraint would be). An exclusion constraint cannot be added `NOT VALID` or promoted from a prebuilt index, so its rebuild runs inside the window under `ACCESS EXCLUSIVE` for the time its index takes: measure it on a restore, and if that is too long keep Route A's single statement for that table instead.
+5. Swap in one short transaction: drop the trigger, drop the old column (which drops its index), rename the shadow over it, rename the new index into the old index's name, set `NOT NULL`. In the test the result had the original column name and type `timestamp with time zone`.
 
 Reads keep working across the swap in a UTC session, because the adapter turns a plain timestamp and a `timestamptz` into the same instant. That is why the UTC guard in section 1 is a precondition and not a nicety. A view or sidecar that reads the column (the `demand` view in `prisma/sql/analytics-views.sql`) must be dropped and re-created in the same transaction (`sidecars-as-migrations.md`, rule 3).
 
@@ -281,8 +292,10 @@ UPDATE "Booking" SET id_new = uuidv7_at("createdAt") WHERE id_new IS NULL;
 UPDATE "Booking" b SET "expertId_new" = e.id_new
   FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS NULL;
 -- Writers keep running, so a booking moved to another expert after this point
--- leaves "expertId_new" stale. Add a mirror trigger on every child, or stop
--- writers and re-run these statements until the equality check below returns 0.
+-- leaves "expertId_new" stale, and the IS NULL predicate above never revisits it.
+-- Add a mirror trigger on every child, or stop writers and run the FINAL pass:
+UPDATE "Booking" b SET "expertId_new" = e.id_new
+  FROM "Expert" e WHERE b."expertId" = e.id AND b."expertId_new" IS DISTINCT FROM e.id_new;
 INSERT INTO "IdMap"
   SELECT 'Expert', id, id_new FROM "Expert"
   UNION ALL SELECT 'Booking', id, id_new FROM "Booking";
@@ -321,7 +334,8 @@ Three refinements make it survivable at the real scale of 185 models:
 
 - **Build the keys before the window.** `ADD PRIMARY KEY (id_new)` builds an index under `ACCESS EXCLUSIVE`. Instead run `CREATE UNIQUE INDEX CONCURRENTLY` on the shadow column first, then in the window use `ADD CONSTRAINT … PRIMARY KEY USING INDEX …` after `SET NOT NULL`. That form worked in the test and does not build anything in the window. Prove `NOT NULL` with a validated `CHECK` first (entry 11).
 - **Keep the old columns until you are sure.** Rename them to `id_old` and `"expertId_old"` inside the swap instead of dropping them, so reversing is a second transaction of renames. They double the width of the tables until the contract. They are only a rollback path for the instant of the swap: they do not see rows written afterwards, and a booking created after the swap has no old id, so rolling back later needs a reverse mapping and reconciliation, or a restore.
-- **Prove the shadows are current before the swap.** For each foreign key, `SELECT count(*) FROM "Booking" b JOIN "Expert" e ON e.id = b."expertId" WHERE b."expertId_new" IS DISTINCT FROM e.id_new` must be 0, with writers already stopped by the window. A stale shadow would attach the booking to the wrong expert, and the `NOT VALID` foreign key would not notice.
+- **Complete the map after the writers stop.** A row created after the first insert into `IdMap` has no mapping, so its old links would not resolve. Re-run the insert idempotently with writers stopped, `INSERT INTO "IdMap" SELECT 'Booking', id, id_new FROM "Booking" ON CONFLICT ("table", "oldId") DO NOTHING`, for every table, and verify coverage before any old id is dropped: `SELECT count(*) FROM "Booking" b LEFT JOIN "IdMap" m ON m."table" = 'Booking' AND m."oldId" = b.id WHERE m."oldId" IS NULL OR m."newId" IS DISTINCT FROM b.id_new` must be 0 (tested: 1 before the re-run, 0 after).
+- **Prove the shadows are current before the swap.** For each foreign key, `SELECT count(*) FROM "Booking" b JOIN "Expert" e ON e.id = b."expertId" WHERE b."expertId_new" IS DISTINCT FROM e.id_new` must be 0, with writers already stopped by the window. A stale shadow would attach the booking to the wrong expert, and the `NOT VALID` foreign key would not notice. In the test, a booking moved from one expert to another after its first backfill stayed stale after the `IS NULL` pass and was fixed by the `IS DISTINCT FROM` final pass.
 - **Generate the statements.** Every foreign key to a changed key is dropped and re-added, so produce the list from `pg_constraint` rather than by hand, and rehearse the whole swap on a restored copy of production to get the window length.
 
 **The map is permanent, because ids leave the database.** New ids break anything that stored an old one:
@@ -373,7 +387,7 @@ Then `npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts` reports every si
 
 **Here.** The baseline declares both columns on an empty table. No invitation exists that has to keep working.
 
-**With live data.** Every invitation already emailed carries an old id in its link, and that link has to keep working until the invitation expires. Two orderings fail, and both were reproduced on a throwaway PostgreSQL 17.11 (the negative controls N1 and N2 in the table below):
+**With live data.** (The Prisma model is `Invitation` but its table is `invitations`, through `@@map("invitations")`, so every statement below names `"invitations"`. The simulation used a mock table called `Invitation`.) Every invitation already emailed carries an old id in its link, and that link has to keep working until the invitation expires. Two orderings fail, and both were reproduced on a throwaway PostgreSQL 17.11 (the negative controls N1 and N2 in the table below):
 
 - **Writers before readers.** A new writer emails a random-token link while an old reader can still serve preview or accept. The old lookup is by id only, so it finds 0 rows and the invitee is told the link is invalid. During a rolling deploy the old and new instances run together, so this window exists unless every reader accepts both formats before any writer mints a token.
 - **The check before the backfill.** With `CHECK ("token" IS NOT NULL) NOT VALID` installed first, accepting a legacy invitation whose token is still null fails, because the accept claim updates the row and the check is evaluated on every updated row. The same update succeeds once the row is backfilled. A check also cannot be a fence for rows nobody has updated yet.
@@ -401,9 +415,9 @@ The order that avoids both is three deploys around one backfill, with the constr
    Nothing else reads an invitation by link: `lib/sso/jit-membership.ts` finds by email and status, the expiry sweep in `lib/auth/cleanup-auth-tokens.ts` updates by status and date, and `POST .../members/bulk-import` returns the row id as an admin handle.
 
 3. **Deploy 2: writers mint tokens.** Only now do new invitations get a random token, a version 7 id and a link built from the token. A token link can only reach a reader from deploy 1.
-4. **Drain the old writers, then backfill every row.** Wait until no instance or job older than deploy 2 can create an invitation. Then, in batches with the predicate repeated, `UPDATE "Invitation" SET token = id WHERE token IS NULL`. Every status gets a token (pending, expired, accepted, cancelled), so every link already in an inbox resolves and the column can be required. Reusing the old id is safe because it was already the secret.
-5. **Verify zero nulls over the whole table, then add the constraint.** `SELECT count(*) FROM "Invitation" WHERE token IS NULL` returns 0 with no status filter. Only then add `CHECK ("token" IS NOT NULL) NOT VALID`, run `VALIDATE CONSTRAINT` (which fails if a straggler slipped a null row in between, in which case backfill again and validate again), `SET NOT NULL` (which skips its scan because the check is validated), and drop the check (entry 11).
-6. **Deploy 3: readers go token-only.** Remove the id branch. Every old link still resolves, because its token equals its old id. Old rows keep their ids, which are no longer secrets.
+4. **Drain the old writers, then backfill every row.** Wait until no instance or job older than deploy 2 can create an invitation. Then, in batches with the predicate repeated, `UPDATE "invitations" SET token = id WHERE token IS NULL`. Every status gets a token (pending, expired, accepted, cancelled), so every link already in an inbox resolves and the column can be required. Reusing the old id is safe because it was already the secret.
+5. **Verify zero nulls over the whole table, then add the constraint.** `SELECT count(*) FROM "invitations" WHERE token IS NULL` returns 0 with no status filter. Only then add `CHECK ("token" IS NOT NULL) NOT VALID`, run `VALIDATE CONSTRAINT` (which fails if a straggler slipped a null row in between, in which case backfill again and validate again), `SET NOT NULL` (which skips its scan because the check is validated), and drop the check (entry 11).
+6. **Deploy 3: readers go token-only.** Remove the id branch. Every old link still resolves, because its token equals its old id. Old rows keep their ids. A row whose token equals its id keeps that id as a live secret until the invitation is accepted or expires; only rows created from deploy 2 on have a version 7 id that is not a secret.
 
 **Why the check goes last (the alternative was considered).** The other way to make the fence safe is for transitional code to fill `token` on every update of a legacy row before the check exists. That needs every path that updates an invitation (accept, expiry, cancel, resend) to carry the fill, and one missed path fails a user's accept at the constraint. Draining, backfilling and verifying first means the constraint is installed on a table with no null row and no writer that can make one, so it can only reject a real bug.
 
@@ -411,13 +425,13 @@ The order that avoids both is three deploys around one backfill, with the constr
 
 **Rollback, by phase.** The writers of deploy 2 omit the token on insert, so a revert is only safe if the database will accept that. Work backwards from where the rollout got to, and always put the readers back to dual before anything else.
 
-| Rollout reached                     | Rollback                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Expand only                         | Drop the index and the column. Nothing reads them.                                                                                                                                                                                                                                                                                |
-| Deploy 1 (readers dual)             | Revert the readers freely: no token row exists yet.                                                                                                                                                                                                                                                                               |
-| Deploy 2, before the backfill       | Revert the writers alone. The readers stay dual, so rows that already have a random token keep resolving, and the old writers create null-token rows that the dual readers resolve by id and the backfill later closes.                                                                                                           |
-| The check or `NOT NULL` is in place | **Drop `NOT NULL` (and the check, if it is still there) before the old writers run again**: `ALTER TABLE "Invitation" ALTER COLUMN token DROP NOT NULL`. Otherwise the old writer's next insert fails with `23502 null value in column "token" violates not-null constraint`, which is reproduced below. Then revert the writers. |
-| Deploy 3 (readers token-only)       | **Restore the dual readers first.** Then drop `NOT NULL`, then revert the writers, in that order. A token-only reader cannot resolve a null-token row an old writer creates.                                                                                                                                                      |
+| Rollout reached                     | Rollback                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expand only                         | Drop the index and the column. Nothing reads them.                                                                                                                                                                                                                                                                                 |
+| Deploy 1 (readers dual)             | Revert the readers freely: no token row exists yet.                                                                                                                                                                                                                                                                                |
+| Deploy 2, before the backfill       | Revert the writers alone. The readers stay dual, so rows that already have a random token keep resolving, and the old writers create null-token rows that the dual readers resolve by id and the backfill later closes.                                                                                                            |
+| The check or `NOT NULL` is in place | **Drop `NOT NULL` (and the check, if it is still there) before the old writers run again**: `ALTER TABLE "invitations" ALTER COLUMN token DROP NOT NULL`. Otherwise the old writer's next insert fails with `23502 null value in column "token" violates not-null constraint`, which is reproduced below. Then revert the writers. |
+| Deploy 3 (readers token-only)       | **Restore the dual readers first.** Then drop `NOT NULL`, then revert the writers, in that order. A token-only reader cannot resolve a null-token row an old writer creates.                                                                                                                                                       |
 
 Two rules hold in every phase. Never null, regenerate or rewrite an issued token: the link is in an inbox. And never revert the readers to id-only while any row holds a token other than its id, because those links would stop resolving; if that is unavoidable, cancel and re-send those invitations and say so in the change. The column and its unique index are harmless to leave in place.
 
@@ -582,7 +596,7 @@ A stored request body follows the same rule with a reader, not a rewrite: `renam
 
 ## 16. Cache key versioning
 
-**Here.** The cached expert card, program and home readers carry a shape version in their `keyParts`: `["curated-experts", "v2"]`, `["top-experts-in-domain", "v2"]`, `["default-consultants-page", "v2"]` in `lib/data/explore-experts.ts`, `["curated-programs-newest", "v2"]` and `["curated-programs", "v2"]` in `lib/data/explore-programs.ts`, and `["home-experts", "v2"]` in `lib/data/home.ts`. Renaming plan `price` to `pricePaise` changed the cached value's shape. Next.js builds the `unstable_cache` key from the function's own text, the key parts and the arguments, and the Data Cache persists across deployments. The function text did not change, because the rename happened inside a shared `select` the function references. So a new renderer could be handed an entry that still had `price`. The tags and windows were left untouched, so every existing `revalidateTag` still purges. `__tests__/explore/data-cache-shape-version.test.ts` seeds an old-shape entry under each old key and calls each reader. The rule is written in `.claude/skills/nextjs/SKILL.md`.
+**Here.** The cached expert card, program and home readers carry a shape version in their `keyParts`: `["curated-experts", "v3"]`, `["top-experts-in-domain", "v3"]`, `["default-consultants-page", "v3"]` in `lib/data/explore-experts.ts`, `["curated-programs-newest", "v2"]` and `["curated-programs", "v2"]` in `lib/data/explore-programs.ts`, and `["home-experts", "v3"]` in `lib/data/home.ts`. Renaming plan `price` to `pricePaise` changed the cached value's shape. Next.js builds the `unstable_cache` key from the function's own text, the key parts and the arguments, and the Data Cache persists across deployments. The function text did not change, because the rename happened inside a shared `select` the function references. So a new renderer could be handed an entry that still had `price`. The tags and windows were left untouched, so every existing `revalidateTag` still purges. `__tests__/explore/data-cache-shape-version.test.ts` seeds an old-shape entry under each old key and calls each reader. The rule is written in `.claude/skills/nextjs/SKILL.md`.
 
 **With live data**, the mechanism is the same, but the entry is not a mock: a stale shape reaches real visitors. The recipe does not change, which is why it is worth stating for every renamed field that appears in a cached value.
 
