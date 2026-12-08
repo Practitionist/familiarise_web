@@ -1210,7 +1210,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
       refundOwedReason: "trial cancellation",
       refundOwedAt: longAgo(),
     });
-    mockDb.consultantEarnings.updateMany.mockRejectedValueOnce(
+    mockDb.expertEarnings.updateMany.mockRejectedValueOnce(
       new Error("earnings hold write timed out"),
     );
     mockRecordSystemError.mockClear();
