@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isId } from "@/schemas/common/id";
 
 /**
  * Parse a request payload (JSON body or query object) against a Zod schema.
@@ -71,4 +72,16 @@ export async function readJsonBody(
       ),
     };
   }
+}
+
+/**
+ * A ready 400 when a caller-supplied id is not an id, else null. Check before any read: a uuid
+ * column raises on a malformed value instead of matching no row.
+ */
+export function malformedIdResponse(id: string | null): NextResponse | null {
+  if (id !== null && isId(id)) return null;
+  return NextResponse.json(
+    { error: "Invalid id", code: "INVALID_ID" },
+    { status: 400 },
+  );
 }

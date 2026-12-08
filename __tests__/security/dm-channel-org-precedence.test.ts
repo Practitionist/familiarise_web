@@ -172,6 +172,20 @@ describe("channel ids stay inside Stream's cap without throwing", () => {
     expect(getDmChannelId(UUID_B, UUID_A)).toBe(id);
   });
 
+  it("hashes every pair that holds a 36-character UUIDv7 id", () => {
+    const V7_A = "0193a8b2-5c4e-7abc-8def-0123456789ab";
+    const V7_B = "0193a8b2-5c4f-7123-9abc-fedcba987654";
+    for (const [a, b] of [
+      [V7_A, V7_B],
+      [V7_A, CUID_A],
+    ]) {
+      const id = getDmChannelId(a, b);
+      expect(`dm-${a}-${b}`.length).toBeGreaterThan(STREAM_CHANNEL_ID_MAX);
+      expect(id).toMatch(/^dmh-[0-9a-f]{40}$/);
+      expect(getDmChannelId(b, a)).toBe(id);
+    }
+  });
+
   it("keeps the three namespaces distinct", () => {
     const personal = getDmChannelId(CUID_A, CUID_B);
     const org = getDmChannelId(CUID_A, CUID_B, "org-1");

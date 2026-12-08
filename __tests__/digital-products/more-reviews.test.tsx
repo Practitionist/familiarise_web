@@ -38,7 +38,7 @@ const review = (id: string) => ({
   reply: null,
   seller: { reported: false, replyRemoved: false },
 });
-const firstCursor = `${at.getTime()}~rv_20`;
+const firstCursor = `${at.getTime()}~rv0000000000000000000020`;
 
 const ok = (data: unknown) => ({
   ok: true,
@@ -48,16 +48,23 @@ const ok = (data: unknown) => ({
 const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
   // The seller's writes answer only the review id and what was done.
   if (url.endsWith("/reply")) {
-    return ok({ id: "rv_21", replied: init?.method === "PUT" });
+    return ok({
+      id: "rv0000000000000000000021",
+      replied: init?.method === "PUT",
+    });
   }
-  if (url.endsWith("/report")) return ok({ id: "rv_21", reported: true });
+  if (url.endsWith("/report"))
+    return ok({ id: "rv0000000000000000000021", reported: true });
   return {
     ok: true,
     status: 200,
     json: async () => ({
       data: {
-        // rv_20 repeats the first page's last review; the control drops it.
-        reviews: [review("rv_20"), review("rv_21")].map(({ seller, ...r }) => ({
+        // rv0000000000000000000020 repeats the first page's last review; the control drops it.
+        reviews: [
+          review("rv0000000000000000000020"),
+          review("rv0000000000000000000021"),
+        ].map(({ seller, ...r }) => ({
           ...r,
           createdAt: r.createdAt.toISOString(),
           ...(mockManager ? { seller } : {}),
@@ -90,7 +97,7 @@ const mount = (managesProduct: boolean) =>
       managesProduct={managesProduct}
       view={{
         rating: { average: 4, count: 21 },
-        reviews: [review("rv_20")],
+        reviews: [review("rv0000000000000000000020")],
         nextCursor: firstCursor,
       }}
     />,
@@ -105,14 +112,18 @@ it.each([
     mockManager = manages;
     mount(manages);
     fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-    expect(await screen.findByText("Text of rv_21")).toBeTruthy();
+    expect(
+      await screen.findByText("Text of rv0000000000000000000021"),
+    ).toBeTruthy();
 
     const url = new URL(mockFetch.mock.calls[0][0], "http://localhost");
     expect(url.pathname).toBe("/api/digital-products/dp_1/reviews");
     expect(
       reviewCursorSchema.safeParse(url.searchParams.get("cursor")).success,
     ).toBe(true);
-    expect(screen.getAllByText("Text of rv_20")).toHaveLength(1);
+    expect(
+      screen.getAllByText("Text of rv0000000000000000000020"),
+    ).toHaveLength(1);
     expect(screen.queryAllByRole("button", { name: "Reply" })).toHaveLength(
       replyButtons,
     );
@@ -128,7 +139,9 @@ it("shows a seller's reply, its deletion and a report on a loaded row", async ()
   mockManager = true;
   mount(true);
   fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-  const row = (await screen.findByText("Text of rv_21")).closest("li");
+  const row = (
+    await screen.findByText("Text of rv0000000000000000000021")
+  ).closest("li");
   if (!row) throw new Error("no row");
   const inRow = within(row);
 
@@ -167,7 +180,9 @@ it("tells the seller a reply that never reached the server failed, and keeps the
   mockManager = true;
   mount(true);
   fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-  const row = (await screen.findByText("Text of rv_21")).closest("li");
+  const row = (
+    await screen.findByText("Text of rv0000000000000000000021")
+  ).closest("li");
   if (!row) throw new Error("no row");
   const inRow = within(row);
 
@@ -204,23 +219,31 @@ it("starts the continuation again when a refresh moves the first page's boundary
       productId="dp_1"
       sellerName="Asha"
       managesProduct={false}
-      view={view(["rv_19", "rv_20"])}
+      view={view(["rv0000000000000000000019", "rv0000000000000000000020"])}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-  expect(await screen.findByText("Text of rv_21")).toBeTruthy();
+  expect(
+    await screen.findByText("Text of rv0000000000000000000021"),
+  ).toBeTruthy();
 
-  // A new review pushes rv_20 off the first page; the refresh re-renders only that page.
+  // A new review pushes rv0000000000000000000020 off the first page; the refresh re-renders only that page.
   rerender(
     <ProductReviews
       productId="dp_1"
       sellerName="Asha"
       managesProduct={false}
-      view={view(["rv_new", "rv_19"])}
+      view={view(["rv0000000000000000000new", "rv0000000000000000000019"])}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-  expect(await screen.findByText("Text of rv_20")).toBeTruthy();
-  expect(screen.getAllByText("Text of rv_20")).toHaveLength(1);
-  expect(screen.getAllByText("Text of rv_21")).toHaveLength(1);
+  expect(
+    await screen.findByText("Text of rv0000000000000000000020"),
+  ).toBeTruthy();
+  expect(screen.getAllByText("Text of rv0000000000000000000020")).toHaveLength(
+    1,
+  );
+  expect(screen.getAllByText("Text of rv0000000000000000000021")).toHaveLength(
+    1,
+  );
 });

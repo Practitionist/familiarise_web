@@ -310,6 +310,19 @@ additive (expand) changes are acceptable at that point; anything destructive wai
 for the release that stopped using the object. Treat "merged to `dev`" and "live
 in production" as the same event for the database.
 
+## Ids are format-agnostic until the UUIDv7 cutover
+
+Today's rows carry cuids and uuids; after the cutover every id is a UUIDv7 in a `uuid` column. Code written now must work on both:
+
+- Check an id with `isId` or `idSchema` from `schemas/common/id.ts`. Never add `.cuid()`, `.uuid()` or another id regex.
+- A search box never runs `contains`, `startsWith` or `endsWith` on an id column. Take `const qId = searchId(q)` (or `searchUserId` for a `userId` column), add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields.
+- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2023` on a malformed value instead of matching no row.
+- Raw SQL never casts an id parameter so that it is compared with an id column as text (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. Mint ids in SQL with `uuidv7()` uncast (see "Row ids"), never `gen_random_uuid()` or `SELECT ${randomUUID()}`.
+- The one exception is an `unnest` that carries per-row values: it needs a typed array (`unnest(${ids}::text[], ...)`), so it matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index, as `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` does.
+- Leave `prisma/sql` alone for this: its four `text` id parameters change with the baseline.
+
+The rules, the evidence and the cutover list: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
+
 ## The cutover to versioned migrations
 
 The current posture has an expiry date: it is coherent only while the data is

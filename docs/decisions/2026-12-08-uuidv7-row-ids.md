@@ -3,7 +3,7 @@
 - **Status**: Proposed on 8 December 2026 for tracker issue #3265, from the owner decisions recorded on issue #3184 (the `uuid(7)` spike). Needs the owner's `prisma/` go-ahead; the SQL half takes effect when the owner applies the sidecars.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: `lib/ids/new-id.ts`; `prisma/sql/uuidv7.sql`; `scripts/ci/check-uuid-v4-mints.ts`; [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md), step 5 and section 3; the schema skill's id strategy (`.claude/skills/schema/references/id-strategy.md`); [sidecar functions pin `search_path`](./2026-12-08-sidecar-functions-pin-search-path.md); pull request #3312, "fix(ids): the code accepts cuid and uuid ids alike, ahead of the UUIDv7 cutover".
+- **Related**: `lib/ids/new-id.ts`; `prisma/sql/uuidv7.sql`; `scripts/ci/check-uuid-v4-mints.ts`; [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md), step 5 and section 3; the schema skill's id strategy (`.claude/skills/schema/references/id-strategy.md`); [sidecar functions pin `search_path`](./2026-12-08-sidecar-functions-pin-search-path.md); [the code accepts cuid and uuid ids alike](./2026-12-08-id-format-agnostic-code.md) (pull request #3312).
 
 ## Context
 
