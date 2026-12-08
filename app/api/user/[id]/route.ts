@@ -343,6 +343,9 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
     erasureRequestCount,
     profile,
     supportHistoryCount,
+    consultationRequestCount,
+    mentorshipRequestCount,
+    referredCount,
   ] = await Promise.all([
     soleOwnerOrganizationsForUser(prisma, id),
     moneyInFlightForUser(prisma, id),
@@ -374,6 +377,10 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
       },
     }),
     supportRetainedHistoryCount(prisma, id),
+    // A learner's requests and the referral that brought them keep their rows (Restrict).
+    prisma.consultation.count({ where: { requestedBy: { userId: id } } }),
+    prisma.mentorship.count({ where: { requestedBy: { userId: id } } }),
+    prisma.referral.count({ where: { referredUserId: id } }),
   ]);
 
   if (hasMoneyInFlight(inFlight)) {
@@ -430,7 +437,10 @@ async function evaluateUserDeletionEligibility(id: string): Promise<{
         programAssignmentCount +
         erasureRequestCount +
         consultantMoneyCount +
-        supportHistoryCount >
+        supportHistoryCount +
+        consultationRequestCount +
+        mentorshipRequestCount +
+        referredCount >
       0,
   };
 }

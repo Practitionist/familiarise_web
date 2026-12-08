@@ -1,0 +1,44 @@
+# ADR: The cutover baseline foreign keys and Restrict relations
+
+- **Status**: Accepted. The owner accepted the entries wholesale on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`); this record covers the foreign-key part of `docs/prisma/06-baseline-accepted-items.md` that the baseline branch now carries (AC-F2, AC-F4 and the payment-hub part of AC-F3) and the part it deliberately leaves open.
+- **Date**: 2026-12-09
+- **Author**: Platform engineering
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-F); `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`; tracker #3265
+
+## Context
+
+The database is rebuilt at the cutover, so no entry carries a backfill. A foreign key turns a "this id should exist" convention into a database refusal; a `Restrict` relation turns "a hard delete here would erase history" into one too. The cost is every code path that deleted the parent while the children cascaded or were cleared: each now has to refuse, or take the scrub or soft-delete path, before it reaches the key.
+
+## Decisions
+
+| Entry         | Now                                                                                                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-F2a        | `OrganizationEarnings.releasedFromPayoutId` names an `OrganizationPayout` (`Restrict`), like its expert twin's intent.                                                                                                                      |
+| AC-F2b        | `ParkedCapture.paymentId` names a `Payment` (`Restrict`).                                                                                                                                                                                   |
+| AC-F2c        | `OrgWorkspaceProfile.defaultLandingOrganizationId` names an `Organization` (`SetNull`): a deleted organisation leaves no landing target.                                                                                                    |
+| AC-F2d        | `OpsActionProposal.executedOpsActionLogId` (unique) names an `OpsActionLog` (`Restrict`).                                                                                                                                                   |
+| AC-F2e        | `ModerationReport.assignedToId` names a `User` (`SetNull`), as `SupportCase.assignedToId` does. The staff PATCH builds its update with the unchecked input type, since the scalar left the checked one.                                     |
+| AC-F3 (hub)   | `PaymentLeg.payment`, `ReferralCreditUsage.credit` and `.payment`, `ExpertCustomerRelationship.firstPayment`, and `Payment`'s `organizationId`, `hostOrganizationId` and `billingAccountId` are `Restrict` (the last three were `SetNull`). |
+| AC-F4a to F4d | `Referral.referredUser`, `ExpertFeeWaiver.referral`, the four booking-to-plan relations and `Consultation.requestedBy` and `Mentorship.requestedBy` are `Restrict` (were `Cascade`).                                                        |
+
+### What each restricted parent now does first
+
+- **A user's hard delete** (`evaluateUserDeletionEligibility`) counts the user's consultation and mentorship requests and the referral that brought them, beside the history it already counted. Any of them sends the account down the scrub path, so the delete never reaches the key.
+- **A learner profile delete** refuses a profile that ever made a request, paid or not, with `BOOKING_HISTORY_BLOCKS_DELETE`, as it already did for a profile with payments.
+- **An expert profile delete** treats a booking on any of the expert's plans like money history: the profile is soft-deleted and its plans stay, instead of the plans being deleted out from under the booking.
+- **An organisation delete** counts payments tagged with the organisation (either key) as settled history, so a shell organisation that was ever tagged is soft-deleted.
+- **A plan delete** was already refused by the `UNTOUCHED_*` predicate on its `deleteMany`; the key is the backstop.
+
+### Left open: the user-hub half of AC-F3
+
+`ReferralCredit.user`, `DpdpGrievance.user`, `ModerationReport.reportedBy` and `.targetUser`, `SupportCase.requester` and `.submitter`, `ExpertCustomerRelationship.expertProfile` and `.buyer`, and `DigitalProductPurchase.buyer` are still `Cascade` from `User`. Each needs the same audit of the erasure and user-delete paths (`scrubUser`, `purge-unverified-users`, the DPDP queue) before it can restrict, and the support and moderation ones overlap the gate work of the delete-rules record. They are the next foreign-key pull request.
+
+### Left open: the 24-column soft-id batch (AC-F1)
+
+The list in the spec is 24 columns, not the 25 the audit counted. A fresh scan of the schema finds 150 `String ...Id` columns with no relation; the 24 and the five of AC-F2 are the ones the audit classified as ours. Six more look like ours and are in no class: `CreditNote.refundId`, `.disputeId`, `.overageEventId`, `.voidedInvoiceId` and `ConsumerCreditNote.refundId`, `.disputeId`. They need the owner's call (recommended: add them to the batch, `Restrict`, since each names a money row). The batch itself changes about 30 columns and the order seeds write them in, which only a seed run on a rebuilt database proves.
+
+## Deprecated & Superseded Approaches
+
+- **A delete gate that exists in JavaScript only** (`Consultation.requestedBy`, `Referral.referredUser`): the key is now the backstop and the gate counts the same rows, so a missed path is a 23503 refusal, not erased history.
+- **`SetNull` on a payment's organisation keys**: a payment keeps the organisation that sponsored or hosted it; erasing the tag erased who was owed.
+- **Deleting plans with the expert profile when only money was counted**: a request without a payment now counts as history too.

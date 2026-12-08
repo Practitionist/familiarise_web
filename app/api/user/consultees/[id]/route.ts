@@ -211,6 +211,21 @@ export async function DELETE(
       );
     }
 
+    // A request keeps its learner profile (Restrict), paid or not.
+    const requests =
+      (await prisma.consultation.count({ where: { requestedById: id } })) +
+      (await prisma.mentorship.count({ where: { requestedById: id } }));
+    if (requests > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "Your learner profile has booking history, so it can't be deleted on its own. Delete your account instead.",
+          code: "BOOKING_HISTORY_BLOCKS_DELETE",
+        },
+        { status: 400 },
+      );
+    }
+
     await prisma.learnerProfile.delete({ where: { id } });
     return NextResponse.json({ message: "Consultee profile deleted" });
   } catch (error) {

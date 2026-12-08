@@ -83,6 +83,26 @@ it("refuses the owner while a booking is still live", async () => {
   expect(db.learnerProfile.delete).not.toHaveBeenCalled();
 });
 
+it("refuses an owner who ever made a request, paid or not, without deleting", async () => {
+  // The live-booking check filters by status; the history count does not.
+  db.consultation.count.mockImplementation(async (args: unknown) =>
+    "status" in (args as { where: object }).where ? 0 : 1,
+  );
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({
+    code: "BOOKING_HISTORY_BLOCKS_DELETE",
+  });
+  expect(db.learnerProfile.delete).not.toHaveBeenCalled();
+  db.consultation.count.mockResolvedValue(0);
+});
+
+it("deletes an owner with no payments and no requests", async () => {
+  const res = await DELETE(call("DELETE"), params);
+  expect(res.status).toBe(200);
+  expect(db.learnerProfile.delete).toHaveBeenCalledTimes(1);
+});
+
 it("an edit that omits skillsToDevelop leaves the stored list untouched", async () => {
   await PATCH(call("PATCH", { aboutMe: "Hello" }), params);
   const { data } = (

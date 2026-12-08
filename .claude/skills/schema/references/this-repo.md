@@ -107,6 +107,16 @@ go with it. The `payment: { none: {} }` guard on that delete is the protection, 
 the foreign key. A Restrict violation is SQLSTATE 23001, which Prisma reports as
 P2003. Record: `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`.
 
+Money and booking history are `Restrict` too: a payment's legs, referral credit
+usages, first-payment relationship and its three organisation keys; a booking's plan
+and requesting learner profile; a referral's referred user and fee waiver. Each
+parent's delete path counts those children first (`evaluateUserDeletionEligibility`,
+the learner and expert profile deletes, the organisation hard delete) and takes the
+scrub or soft-delete path instead of reaching the foreign key. A column that names
+another table's row is a foreign key unless it is a vendor or client id, an actor
+stamp, polymorphic, must outlive erasure, or names a row not yet created. Record:
+`docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
+
 ## Audit guards
 
 Five tables that read like audit logs carry a column-limited guard trigger in

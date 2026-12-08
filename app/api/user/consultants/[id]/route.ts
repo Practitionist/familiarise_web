@@ -771,11 +771,23 @@ export async function DELETE(
       );
     }
 
+    // A booking on any plan keeps the plan (Restrict), paid or not.
+    const bookingCounts = await Promise.all([
+      prisma.consultation.count({
+        where: { consultationPlan: { expertProfileId: id } },
+      }),
+      prisma.mentorship.count({
+        where: { mentorshipPlan: { expertProfileId: id } },
+      }),
+      prisma.webinar.count({ where: { webinarPlan: { expertProfileId: id } } }),
+      prisma.class.count({ where: { classPlan: { expertProfileId: id } } }),
+    ]);
     const hasMoneyHistory =
       ownerCheck._count.earnings +
         (ownerCheck._count.organizationEarnings ?? 0) +
         ownerCheck._count.payouts +
-        ownerCheck._count.tdsRecords >
+        ownerCheck._count.tdsRecords +
+        bookingCounts.reduce((sum, n) => sum + n, 0) >
       0;
 
     if (hasMoneyHistory) {
