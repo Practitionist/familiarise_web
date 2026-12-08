@@ -385,7 +385,7 @@ sequenceDiagram
 | Record                       | Key Fields                                                                                              | Notes                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Subscription`               | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until consultant allocates.       |
-| `Appointment` (placeholder)  | `appointmentType=MENTORSHIP`, `subscriptionId`, NO `appointmentOccurrences`                           | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
+| `Appointment` (placeholder)  | `appointmentType=MENTORSHIP`, `subscriptionId`, NO `appointmentOccurrences`                             | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
 | `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToMentorshipId=subscription.id`                                           | Only if a completed trial exists for the same consultee+consultant pair.                       |
 
 #### Subscription-Specific Status Behavior
