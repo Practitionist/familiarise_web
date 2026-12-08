@@ -1,11 +1,15 @@
+import {
+  openPlanEdit,
+  planOwnedByUser,
+  requireSignedIn,
+} from "@/lib/api/plans/owned-plan";
+import { planRouteFailure } from "@/lib/api/plans/plan-route-failure";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   PARTY_PROFILE_SELECT,
   PROFILE_OWNER_SELECT,
 } from "@/lib/booking/list-selects";
-import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { SubscriptionPlanBodySchema } from "@/schemas/plans";
 import {
@@ -118,64 +122,34 @@ export async function GET(
     if (error instanceof SessionLookupFailedError) {
       return sessionLookupFailedResponse();
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error fetching subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while fetching the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "fetching");
   }
 }
+
+const openEdit = (
+  params: Promise<{ subscriptionPlanId: string }>,
+  verb: "update" | "delete",
+) =>
+  openPlanEdit({
+    noun: "subscription plan",
+    verb,
+    planId: params.then((p) => p.subscriptionPlanId),
+    load: (id) =>
+      prisma.mentorshipPlan.findUnique({
+        where: { id },
+        include: { consultantProfile: PROFILE_OWNER_SELECT },
+      }),
+    ownerUserId: (plan) => plan.consultantProfile.userId,
+  });
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const { subscriptionPlanId } = await params;
-
-    // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.mentorshipPlan.findUnique({
-      where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openEdit(params, "update");
+    if (!opened.ok) return opened.response;
+    const { planId: subscriptionPlanId, plan: existingPlan } = opened;
 
     const read = await readJsonBody(request);
     if (read.error) return read.error;
@@ -453,24 +427,7 @@ export async function PUT(
         { status: 409 },
       );
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error updating subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "updating");
   }
 }
 
@@ -483,13 +440,9 @@ export async function PATCH(
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const signedIn = await requireSignedIn();
+    if (!signedIn.ok) return signedIn.response;
+    const { session } = signedIn;
 
     const { subscriptionPlanId } = await params;
 
@@ -502,26 +455,18 @@ export async function PATCH(
     }
     const { archived } = parsedBody;
 
-    const existingPlan = await prisma.mentorshipPlan.findUnique({
+    const found = await prisma.mentorshipPlan.findUnique({
       where: { id: subscriptionPlanId },
       include: { consultantProfile: PROFILE_OWNER_SELECT },
     });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const owned = planOwnedByUser(found, {
+      noun: "subscription plan",
+      verb: "update",
+      userId: session.user.id,
+      ownerUserId: (plan) => plan.consultantProfile.userId,
+    });
+    if (!owned.ok) return owned.response;
+    const existingPlan = owned.plan;
 
     if (existingPlan.organizationId) {
       return NextResponse.json(PLAN_ORG_GOVERNED_RESPONSE, { status: 403 });
@@ -547,24 +492,7 @@ export async function PATCH(
       { status: 200 },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error archiving subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "archiving");
   }
 }
 
@@ -573,38 +501,9 @@ export async function DELETE(
   { params }: { params: Promise<{ subscriptionPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const { subscriptionPlanId } = await params;
-
-    // Verify ownership - user must own this subscription plan
-    const existingPlan = await prisma.mentorshipPlan.findUnique({
-      where: { id: subscriptionPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to delete this subscription plan",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openEdit(params, "delete");
+    if (!opened.ok) return opened.response;
+    const { planId: subscriptionPlanId, session } = opened;
 
     // #1846 CT-02 — the no-history guard rides the DELETE's WHERE inside one
     // Serializable transaction under the plan's checkout lock
@@ -648,23 +547,6 @@ export async function DELETE(
     if (refusal) {
       return NextResponse.json(refusal.body, { status: refusal.status });
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Subscription plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    console.error("Error deleting subscription plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while deleting the subscription plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "subscription plan", "deleting");
   }
 }
