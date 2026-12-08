@@ -26,27 +26,16 @@ export interface GstTurnoverCheck {
 }
 
 /**
- * Checkout flags these real sales as mock too; a flagged CARD row is a development mock.
- * LICENSE is absent: the alarm runs only while unregistered, when checkout refuses every org rail.
- */
-const CHECKOUT_CONFIRMED_SALE_METHODS = ["WALLET", "INVOICE", "CREDITS"];
-
-/**
  * Succeeded sales in the current financial year: by capture time, else creation
- * time for rails confirmed at checkout. A re-mint resets capturedAt.
+ * time for rails confirmed at checkout. A re-mint resets capturedAt. Checkout
+ * flags its no-instrument sales (org rails, credits) as mock too; a flagged
+ * gateway row is a development mock. A licence row is NONE and carries 0 paise.
  */
-function financialYearPaymentWhere(financialYearStart: Date) {
+export function financialYearPaymentWhere(financialYearStart: Date) {
   return {
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
-    AND: [
-      {
-        OR: [
-          { isMockPayment: false },
-          { paymentMethod: { in: CHECKOUT_CONFIRMED_SALE_METHODS } },
-        ],
-      },
-    ],
+    AND: [{ OR: [{ isMockPayment: false }, { paymentMethod: "NONE" }] }],
     OR: [
       { capturedAt: { gte: financialYearStart } },
       { capturedAt: null, createdAt: { gte: financialYearStart } },

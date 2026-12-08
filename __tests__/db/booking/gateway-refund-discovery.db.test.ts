@@ -189,7 +189,8 @@ it("retries a refund deferred while its payment awaited capture from the job's c
       status: "COMPLETED",
       startedAt: new Date(),
       endedAt: new Date(),
-      result: { outcome: "completed", checkpoint: first.checkpoint },
+      outcome: "COMPLETED",
+      result: { checkpoint: first.checkpoint },
     },
   });
   try {

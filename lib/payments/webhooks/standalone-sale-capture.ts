@@ -5,7 +5,7 @@
  * re-driven by retry-auto-refunds.
  */
 import { z } from "zod";
-import type { PaymentStatus, Prisma } from "@prisma/client";
+import { PaymentMethod, type PaymentStatus, type Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import prisma, { type Tx } from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
@@ -76,18 +76,35 @@ export function resolveStandaloneCharge(
   };
 }
 
-const razorpayMethodSchema = z.string().regex(/^[a-z_]{1,32}$/);
+const razorpayMethodSchema = z.enum([
+  "card",
+  "upi",
+  "netbanking",
+  "emi",
+  "paylater",
+  "bank_transfer",
+  "wallet",
+]);
 
-/**
- * Payment.paymentMethod for a gateway capture, from Razorpay's `method`.
- * "WALLET" means the organisation wallet, so a prepaid wallet is GATEWAY_WALLET.
- */
-export function gatewayPaymentMethod(method: string | undefined): string {
+const INSTRUMENT_OF: Record<
+  z.infer<typeof razorpayMethodSchema>,
+  PaymentMethod
+> = {
+  card: PaymentMethod.CARD,
+  upi: PaymentMethod.UPI,
+  netbanking: PaymentMethod.NETBANKING,
+  emi: PaymentMethod.EMI,
+  paylater: PaymentMethod.PAYLATER,
+  bank_transfer: PaymentMethod.BANK_TRANSFER,
+  wallet: PaymentMethod.GATEWAY_WALLET,
+};
+
+/** Payment.paymentMethod for a gateway capture, from Razorpay's `method`; an unknown one is CARD. */
+export function gatewayPaymentMethod(
+  method: string | undefined,
+): PaymentMethod {
   const parsed = razorpayMethodSchema.safeParse(method);
-  if (!parsed.success) return "CARD";
-  return parsed.data === "wallet"
-    ? "GATEWAY_WALLET"
-    : parsed.data.toUpperCase();
+  return parsed.success ? INSTRUMENT_OF[parsed.data] : PaymentMethod.CARD;
 }
 
 export const AUTO_REFUND_MARKERS = [

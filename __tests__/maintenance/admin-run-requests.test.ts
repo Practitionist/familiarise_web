@@ -89,11 +89,11 @@ it("claims by CAS, runs as the admin with the admitted window and links the run 
     expect(req.nextUrl.searchParams.get("windowStart")).toBe(
       WINDOW.toISOString(),
     );
-    return outcome("completed");
+    return outcome("COMPLETED");
   });
   mockDb.systemJobExecution.findFirst.mockResolvedValueOnce({
     id: "run-1",
-    result: { outcome: "completed", opsActionLogId: "req-1" },
+    outcome: "COMPLETED",
   });
   await expect(runAdminRunRequest(request())).resolves.toBe("DONE");
   expect(mockDb.adminRunRequest.updateMany).toHaveBeenNthCalledWith(1, {
@@ -115,7 +115,7 @@ it("claims by CAS, runs as the admin with the admitted window and links the run 
 });
 
 it("keeps a partial run's marker and moves its audit row to PARTIAL", async () => {
-  mockInvoke.mockResolvedValueOnce(outcome("partial", 207));
+  mockInvoke.mockResolvedValueOnce(outcome("PARTIAL", 207));
   await expect(runAdminRunRequest(request())).resolves.toBe("DONE");
   expect(mockDb.adminRunRequest.updateMany).toHaveBeenLastCalledWith({
     where: { id: "req-1", status: "CLAIMED", attempts: 1 },
@@ -133,13 +133,13 @@ it("keeps a partial run's marker and moves its audit row to PARTIAL", async () =
 it.each([
   [
     "a failed run settles FAILED",
-    () => outcome("failed", 500),
+    () => outcome("FAILED", 500),
     "FAILED",
     "FAILED",
   ],
   [
     "a stand-down goes back to REQUESTED",
-    () => outcome("held", 409),
+    () => outcome("HELD", 409),
     "REQUESTED",
     "RELEASED",
   ],
@@ -186,10 +186,10 @@ it("drains a lost dispatch, settles a finished stale claim from its run and fail
     request({ id: "ran", status: "CLAIMED", attempts: 1, claimedAt: stale }),
     request({ id: "spent", status: "CLAIMED", attempts: 3, claimedAt: stale }),
   ]);
-  mockInvoke.mockResolvedValueOnce(outcome("completed"));
+  mockInvoke.mockResolvedValueOnce(outcome("COMPLETED"));
   mockDb.systemJobExecution.findFirst
     .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ id: "run-2", result: { outcome: "partial" } })
+    .mockResolvedValueOnce({ id: "run-2", outcome: "PARTIAL" })
     .mockResolvedValueOnce(null);
 
   const result = await drainAdminRunRequests({ limit: 3 });

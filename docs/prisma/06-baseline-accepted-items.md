@@ -34,6 +34,8 @@ Total: 62 entries (71 counting the sub-rows of AC-F2 and AC-F4). Each entry stan
 
 ### AC-A1. `Payment.paymentMethod`: the instrument, not the rail
 
+Built on the baseline branch ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)). The turnover alarm keys on `paymentMethod = 'NONE'` rather than a leg list; the record says why.
+
 **Today.** `String`, free text that mixes two facts. The funding **rail** is written as `WALLET`, `INVOICE`, `LICENSE`, `CREDITS` or `ENTERPRISE_INVOICE_ACCRUAL`; the **instrument** is written as `CARD` or Razorpay's `method` upper-cased, with a prepaid gateway wallet as `GATEWAY_WALLET`. Writers: `lib/payments/checkout/commit/payment-row.ts` (the rail ternary, `CARD` by default), `lib/payments/webhooks/standalone-sale-capture.ts` (`gatewayPaymentMethod`), `lib/payments/operations/approval-payment.ts` (`CARD`; it wrote lowercase until the fix recorded in `docs/decisions/2026-12-08-schema-audit-live-bugs.md`), `lib/payments/billing/overage-settlement.ts` (`CARD` and `ENTERPRISE_INVOICE_ACCRUAL`). Readers that treat it as a rail: `lib/payments/org-funded.ts` (`ORG_FUNDED_PAYMENT_METHODS = ["WALLET", "INVOICE", "LICENSE"]`), used by `lib/api/scope/list-appointments.ts`, `lib/data/consultee-payments.ts` and `lib/data/org-sponsored-seats.ts`; and `lib/compliance/gst-turnover.ts` (`["WALLET", "INVOICE", "CREDITS"]`). 29 production files name the field.
 
 **Live data.** `Payment`: 678 rows, 13 spellings: `CREDITS` 269, `CARD` 247, `card` 33, `credit_card` 33, `debit_card` 25, `bank_transfer` 22, `wallet` 20, `WALLET` 12, `ENTERPRISE_INVOICE_ACCRUAL` 6, `LICENSE` 5, `razorpay` 3, `NETBANKING` 2, `INVOICE` 1. The lowercase ones were left by older writers and an earlier seed.
@@ -89,6 +91,8 @@ enum PaymentMethod {
 **Today.** `String?` with one value ever written, `"INSTANT"`, in `lib/payments/payouts/payout-service.ts`, `lib/api/operators/payouts.ts` and `lib/backoffice/entity-trace.ts` (table `ConsultantPayout`). **Live:** 26 rows, all null. **Baseline edit.** `isInstant Boolean @default(false)`; `kind` is removed. **Proof.** Payout service tests assert an instant payout sets `isInstant` and a scheduled one does not.
 
 ### AC-A8. `SystemJobExecution`: the trigger and the outcome
+
+The outcome half is built on the baseline branch ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)): `RunOutcome` and the `outcome` column. The trigger split and the `environment` column are not built yet.
 
 **Today.** `triggeredBy String?` packs two facts into one string, and its schema comment ("User ID if manual, null if cron") is wrong. `result Json?` is filtered by JSON path in the health, digest and staff routes (`lib/cron/completion-evidence.ts`, `lib/observability/ops-digest.ts`, `lib/backoffice/job-run-metrics.ts`, `app/api/health/jobs/route.ts`, `app/api/health/jobs/streaks/route.ts`, `app/api/staff/system-jobs/executions/route.ts`, `lib/cron/admin-run-requests.ts`, `app/api/health/route.ts`), so every read scans by status plus a JSON predicate. Writers of `triggeredBy`: `cron` from `lib/cron/background-worker.ts` and `app/api/health/jobs/tick/route.ts`, `admin:<userId>` from `lib/cron/admin-run-requests.ts` and `app/api/admin/system-jobs/run/route.ts`, and `schedulerTrigger()` in `lib/cron/run-context.ts` (`github-actions` when `GITHUB_ACTIONS` is set, otherwise `cron`).
 

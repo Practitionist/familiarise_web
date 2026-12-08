@@ -85,7 +85,7 @@ export async function seedHeldSeat(
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: args.status,

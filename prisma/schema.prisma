@@ -6388,7 +6388,7 @@ model Payment {
   currency             Currency       @default(INR)
   description          String?
   receiptUrl           String?
-  paymentMethod        String
+  paymentMethod        PaymentMethod // the instrument; the rail is PaymentLeg.source
   paymentIntent        String         @unique
   /// #1353 — the gateway's PAYMENT id (`pay_…` on Razorpay, `ch_…` on Stripe),
   /// as distinct from `paymentIntent`, which holds the ORDER id. Refund and
@@ -6503,13 +6503,8 @@ model Payment {
   bookingUtilization         BookingUtilization?      @relation("PaymentBookingUtilization") // Program entitlement usage
   invoiceLineItems           InvoiceLineItem[] // back-relation for InvoiceLineItem.payment
 
-  // Stackable funding. A Payment may be split across multiple sources
-  // — e.g. ₹500 referral credit + ₹1,500 card. When `legs.length > 0`,
-  // sum(legs.amountPaise) over non-reversal, non-REFERRAL_CREDIT legs MUST
-  // equal `amountPaise` — the credit is already netted out of it.
-  // Single-source checkouts
-  // leave `legs` empty (back-compat: old Payments had no legs and worked
-  // off `amountPaise` + `paymentMethod` alone).
+  // The funding rails. When `legs.length > 0`, sum(legs.amountPaise) over
+  // non-reversal, non-REFERRAL_CREDIT legs equals `amountPaise`; a free booking has none.
   legs PaymentLeg[]
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
@@ -6544,6 +6539,18 @@ model Payment {
   @@index([billingAccountId])
   @@index([attributionReferralId])
   @@index([paymentStatus, lastReconciledAt, id])
+}
+
+/// The instrument a payer used. A payment the org, a credit or nothing funded is NONE.
+enum PaymentMethod {
+  CARD
+  UPI
+  NETBANKING
+  EMI
+  PAYLATER
+  GATEWAY_WALLET
+  BANK_TRANSFER
+  NONE
 }
 
 // Null on orders priced before the regime was stamped.
@@ -8177,6 +8184,7 @@ model SystemJobExecution {
 
   // Execution details
   triggeredBy String? // User ID if manual, null if cron
+  outcome     RunOutcome? // null while RUNNING
   result      Json? // JSON result of the job
   errorLog    String? @db.Text
 
@@ -8193,6 +8201,18 @@ model SystemJobExecution {
   @@index([status, startedAt])
   @@index([triggeredBy])
   @@index([jobName, startedAt(sort: Desc)])
+}
+
+/// A finished run's verdict (lib/cron/run-outcome.ts). ATTENTION is a completed run with findings.
+enum RunOutcome {
+  COMPLETED
+  ATTENTION
+  PARTIAL
+  FAILED
+  HELD
+  SKIPPED
+  REFUSED
+  PAUSED
 }
 
 /// An admin "Run now" for a job that answers before its run finishes; the ticker

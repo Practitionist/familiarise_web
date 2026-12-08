@@ -34,6 +34,7 @@ const pay = (
   paymentGateway: "RAZORPAY",
   receiptUrl: null,
   consumerInvoice: null,
+  legs: [],
   amountPaise: amount,
   currency: "INR",
   createdAt: PAST,

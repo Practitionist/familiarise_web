@@ -495,7 +495,7 @@ async function seedDisputableSeat() {
     data: {
       amountPaise: BigInt(SEAT_PRICE),
       originalAmountPaise: BigInt(SEAT_PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       gatewayPaymentId: chargeId,
       paymentGateway: "RAZORPAY",

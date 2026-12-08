@@ -114,6 +114,8 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
+          // A pay-link the learner pays by card; no org leg.
+          legs: [],
           amountPaise: payment.amountPaise,
           currency: payment.currency || "INR",
           createdAt: payment.approvedAt,

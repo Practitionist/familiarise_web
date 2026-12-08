@@ -1,0 +1,57 @@
+# ADR: The cutover baseline types — the payment instrument and the run outcome become enums
+
+- **Status**: Accepted. The owner accepted AC-A1 and AC-A8 on 8 December 2026 (`docs/prisma/06-baseline-accepted-items.md`); this record covers what the baseline branch now carries for them.
+- **Date**: 2026-12-09
+- **Author**: Platform engineering
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-A1, AC-A8); `docs/api/wire-change-ledger.md` section 6.3 (the wire rows); `docs/finance/20-ledger/03-payment-legs.md` section 6; `docs/jobs/03-job-machinery-catalog.md` section 4.2; tracker #3265
+
+## Context
+
+`Payment.paymentMethod` was a free string that held two different facts. For a gateway charge it held the instrument (`CARD`, or Razorpay's method upper-cased). For a payment confirmed without the gateway it held the rail: `WALLET`, `INVOICE`, `LICENSE`, `CREDITS` or `ENTERPRISE_INVOICE_ACCRUAL`. Four readers used it as the rail (`ORG_FUNDED_PAYMENT_METHODS` in `lib/payments/org-funded.ts`, and through it the org appointment list, the learner's month spend and the sponsored-seats view), and the GST turnover alarm kept its own list. The rail was already recorded a second time, and better, on `PaymentLeg.source`, which every org-funded checkout writes in the same transaction as the payment. The shared database held 13 spellings in 678 rows, five of them lower case.
+
+`SystemJobExecution.result.outcome` was a key inside a JSON bag. Every health, digest, metrics and staff read filtered it by JSON path, and live rows mixed the eight values of `runOutcomeSchema` with an older writer's `success` and `failure`.
+
+The cutover rebuilds and reseeds the database, so neither change needs a backfill: schema, code, seeds and tests change together on the `feat/cutover-baseline` branch.
+
+## Decisions
+
+| Area                         | Now                                                                                                                                                                                                                                                                                                                                                | Enforced by                                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| The instrument               | `enum PaymentMethod { CARD UPI NETBANKING EMI PAYLATER GATEWAY_WALLET BANK_TRANSFER NONE }`, and `Payment.paymentMethod PaymentMethod`. `NONE` is a payment no instrument paid: every wallet, invoice, licence, overage-accrual, credit-covered and free payment                                                                                   | The column type                                                                                                                 |
+| Checkout's writer            | `writeCheckoutPayment` stores `NONE` for an org-sponsored or zero-amount payment and `CARD` for everything else; the rail is the leg it writes beside the payment                                                                                                                                                                                  | `__tests__/payments/payment-method-enum.test.ts` (a buyer-paid, a licence-funded and a free checkout)                           |
+| A gateway capture            | `gatewayPaymentMethod` parses Razorpay's `method` through a `z.enum` and maps it: `card`, `upi`, `netbanking`, `emi`, `paylater` and `bank_transfer` to their values, `wallet` to `GATEWAY_WALLET`, anything else (including `cardless_emi`) to `CARD`                                                                                             | The same test                                                                                                                   |
+| The overage accrual child    | Stored `NONE`; its `OVERAGE_INVOICE_ACCRUAL` leg is the rail                                                                                                                                                                                                                                                                                       | `__tests__/enterprise/overage-settlement-legsum.test.ts`                                                                        |
+| Who an org paid for          | `ORG_FUNDED_LEG_SOURCES` (`WALLET`, `INVOICE_ACCRUAL`, `LICENSE`) in `lib/payments/org-funded.ts`, read through `orgFundedLegsWhere`, `notOrgFundedLegsWhere` and `isOrgFundedLegs`. The org list, the sponsored seats, the learner's month spend, the act-for-org gate, Home's sponsored card and the legacy capture's seat tag all read the legs | `__tests__/db/scope/org-funded-legs.db.test.ts` (a wallet, a licence, a member's own card and a mock card, through each reader) |
+| How a row reads to its payer | `PaymentDisplayLike.legs` is required, so a caller that forgets the legs does not compile. A row with legs reads from them; a legless row is credits when its instrument is `NONE` and the payer's own otherwise                                                                                                                                   | `__tests__/appointments/detail-payment-scope.test.ts`, `__tests__/appointments/free-booking-copy.test.ts`                       |
+| GST turnover                 | A checkout-confirmed sale is counted though flagged mock when its instrument is `NONE`                                                                                                                                                                                                                                                             | `__tests__/payments/gst-unregistered-invoicing.test.ts`, `__tests__/db/scope/org-funded-legs.db.test.ts`                        |
+| The run outcome              | `enum RunOutcome { COMPLETED ATTENTION PARTIAL FAILED HELD SKIPPED REFUSED PAUSED }` and `SystemJobExecution.outcome RunOutcome?`, null only while the row is `RUNNING`. `runOutcomeSchema` is `z.nativeEnum(RunOutcome)`, so code and database share one vocabulary                                                                               | `__tests__/maintenance/run-outcome-column.test.ts`                                                                              |
+| Who writes it                | `recordRouteRun`, `withCronLock`'s finish and stale-lease sweep, the background adapter's failure row, the tick claim and the job-history prune's stranded-run sweep write the column; `result` keeps the free payload (`reason`, `environment`, counters, summary, ids)                                                                           | `__tests__/maintenance/with-cron-lock.test.ts`, `cleanup-route.test.ts`, `prune-system-job-executions.test.ts`                  |
+| Who reads it                 | `configSkipWhere` and `readCompletionEvidence` (the health and digest evidence), `readJobRunMetrics`, the admin run-request settlement and the staff executions list filter or return the column                                                                                                                                                   | `__tests__/backoffice/job-run-metrics.test.ts`, `__tests__/maintenance/admin-run-requests.test.ts`                              |
+| The wire                     | `X-Run-Outcome` carries the upper-case value. `GET /api/staff/system-jobs/executions` returns `outcome` beside `result`. An admin run request's `lastError` keeps its lower-case sentence ("Run partial (HTTP 207)")                                                                                                                               | `__tests__/maintenance/recording-admin-dispatch.test.ts`                                                                        |
+
+### Where this differs from the spec
+
+- **The turnover alarm keys on the instrument, not a leg list.** The old list was the rails checkout confirms without the gateway (`WALLET`, `INVOICE`, `CREDITS`). A leg list cannot say "credits" exactly: a development mock card payment that also spent a credit carries a `REFERRAL_CREDIT` leg and would have been counted. `paymentMethod = 'NONE'` is exactly the set the old list meant, plus the licence rows, which carry 0 paise and change no sum.
+- **`cardless_emi` and any other unlisted Razorpay method store `CARD`.** The spec's eight values have no slot for them; before this change they stored the method upper-cased.
+- **AC-A8 is built for the outcome only.** The `triggeredBy` split (`JobTrigger`, `triggeredByUserId`) and the `environment` column are not in this change; `triggeredBy` keeps its string and the environment stays in `result`. See the open question below.
+- **The stranded-run sweep stamps `FAILED`.** It wrote no outcome before, so a swept row would have been the one finished row with a null outcome.
+
+### Monitors keyed on outcome strings
+
+Read on 9 December 2026. No Better Stack monitor, heartbeat, alert or exploration reads a run outcome: the three monitors check HTTP status, and the eight alerts read the `cron-tick summary` log line, which carries the ticker's own `X-Job-Outcome` buckets, not `RunOutcome`. No Sentry field carries it either: `cleanupRoute` logs the job's summary, and the cron check-in reports `ok` or `error`. Nothing needs renaming before the cutover.
+
+## Open question for the owner
+
+The trigger split in AC-A8 (`trigger JobTrigger`, `triggeredByUserId`, and an `environment` column) was left out because the brief for this change named the outcome only. Recommended: build it as a follow-up sub-PR on the baseline branch before the cutover, because it is the same table and the reseed removes the `admin:<id>` strings for free. Alternatives: fold it into this pull request in a second round, or defer it past launch and keep parsing `admin:<id>` in the staff route.
+
+## Consequences
+
+- A new writer cannot store a rail or a lower-case spelling in `paymentMethod`; the type refuses it.
+- A reader that needs "did the org pay" has one place to ask, the legs, and the org predicate is the same in the list WHERE, the include and the client-side check.
+- A job-health query filters an enum column instead of a JSON path.
+
+## Deprecated & Superseded Approaches
+
+- **The rail in `paymentMethod`** (`WALLET`, `INVOICE`, `LICENSE`, `CREDITS`, `ENTERPRISE_INVOICE_ACCRUAL`) and the `ORG_FUNDED_PAYMENT_METHODS` list read against it: superseded by `NONE` plus the leg. `isOrgFundedPaymentMethod` is deleted.
+- **The pre-legs fallback in `payment-display.ts`**, which read a legless row's method as a rail: deleted, because every org-funded payment has its leg.
+- **`SystemJobExecution.result.outcome`** and its lower-case vocabulary: superseded by the `outcome` column. Rows from before the reseed also held `success` and `failure` from an older writer; the reseed removes them.

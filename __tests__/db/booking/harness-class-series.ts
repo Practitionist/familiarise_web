@@ -74,7 +74,7 @@ export async function seatClassBuyer(
     data: {
       amountPaise: BigInt(shape.price),
       originalAmountPaise: BigInt(shape.price),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

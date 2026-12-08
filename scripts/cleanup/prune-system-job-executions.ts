@@ -520,7 +520,12 @@ export async function pruneSystemJobExecutions(
               status: "RUNNING",
               startedAt: { lt: stranded },
             },
-            data: { status: "FAILED", endedAt: now, errorLog: STRANDED_ERROR },
+            data: {
+              status: "FAILED",
+              outcome: "FAILED",
+              endedAt: now,
+              errorLog: STRANDED_ERROR,
+            },
           }),
       );
       const settledBefore = adminRunRequestRetentionCutoff(now);

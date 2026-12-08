@@ -493,7 +493,7 @@ describe("rejoining a free seat", () => {
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(0),
-        paymentMethod: "CREDITS",
+        paymentMethod: "NONE",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

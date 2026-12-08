@@ -111,7 +111,7 @@ async function seatOn(
     data: {
       amountPaise: BigInt(seat.paise),
       originalAmountPaise: BigInt(seat.paise),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

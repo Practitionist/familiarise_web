@@ -30,7 +30,7 @@ async function pendingRecommendation() {
     data: {
       amountPaise: BigInt(PAYMENT_PAISE),
       originalAmountPaise: BigInt(PAYMENT_PAISE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),
       paymentGateway: "RAZORPAY",

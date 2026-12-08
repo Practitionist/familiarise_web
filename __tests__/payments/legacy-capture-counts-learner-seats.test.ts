@@ -76,6 +76,8 @@ function eventWorld() {
       findUnique: async () => ({ id: "apt-1", occurrences: [{ id: "occ-1" }] }),
     },
     payment: { updateMany: async () => ({ count: 1 }) },
+    // A gateway capture: the buyer's own card leg.
+    paymentLeg: { findMany: async () => [{ source: "CARD" }] },
   };
   return { tx, participants };
 }
@@ -83,7 +85,7 @@ function eventWorld() {
 const payment = {
   id: "pay-1",
   organizationId: null,
-  paymentMethod: null,
+  paymentMethod: "CARD",
   originalAmountPaise: 0,
   user: { id: BUYER, learnerProfile: { id: "consultee-profile-1" } },
 } as unknown as Parameters<typeof createAppointmentFromWebhook>[2];

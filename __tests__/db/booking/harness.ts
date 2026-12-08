@@ -170,7 +170,7 @@ export async function seedOneToOne(
         data: {
           amountPaise: price,
           originalAmountPaise: price,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: shape.payment.status,
@@ -270,7 +270,7 @@ export async function seedPaidSubscription(
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

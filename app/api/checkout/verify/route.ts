@@ -76,10 +76,18 @@ async function deriveBookingState(
   const appointment = payment.appointment;
   if (!appointment) return null;
   // One extra round-trip: a Phase-2 auto-refund (#837) is the only sign the
-  // buyer's money is coming back while paymentStatus still says SUCCEEDED.
-  const refunds = await prisma.refund.findMany({
-    where: { paymentId: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { status: true, amountPaise: true },
+  // buyer's money is coming back while paymentStatus still says SUCCEEDED;
+  // the legs say whether an organisation funded it.
+  const { refunds, legs } = await prisma.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
+    where: { id: payment.id },
+    select: {
+      refunds: {
+        where: { status: { in: ["PENDING", "SUCCEEDED"] } },
+        select: { status: true, amountPaise: true },
+      },
+      legs: { select: { source: true, amountPaise: true } },
+    },
   });
   const request = appointment.consultation ?? appointment.mentorship;
   const presentation = deriveBookingPresentation(
@@ -101,6 +109,7 @@ async function deriveBookingState(
           paymentGateway: payment.paymentGateway,
           receiptUrl: payment.receiptUrl,
           consumerInvoice: null,
+          legs,
           amountPaise: payment.amountPaise,
           taxAmountPaise: payment.taxAmountPaise,
           currency: payment.currency,

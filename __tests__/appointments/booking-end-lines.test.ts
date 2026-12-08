@@ -41,6 +41,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
+          legs: [],
           createdAt: new Date("2026-11-10T13:35:00Z"),
           amountPaise: 50_000,
           currency: "INR",
