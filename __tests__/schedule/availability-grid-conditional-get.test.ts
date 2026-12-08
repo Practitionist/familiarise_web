@@ -14,21 +14,7 @@
  * and a changed marker answers 200 with a different tag.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $queryRaw: jest.fn(),
-    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
-  },
-}));
-
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn(async () => null),
-}));
-
+import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";

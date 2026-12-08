@@ -54,22 +54,30 @@ export async function GET(
   }
 }
 
+/** A review write: the caller is signed in and within the review write limit; `id` is the review in the route. */
+async function openReviewWrite(params: Promise<{ id: string }>) {
+  const authResult = await requireApiAuth();
+  if (authResult.error)
+    return { ok: false as const, response: authResult.error };
+  const { session } = authResult;
+
+  const limited = await applyRateLimit(
+    reviewWriteLimiter,
+    `reviews:${session.user.id}`,
+  );
+  if (limited) return { ok: false as const, response: limited };
+
+  return { ok: true as const, session, id: (await params).id };
+}
+
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const authResult = await requireApiAuth();
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
-
-    const limited = await applyRateLimit(
-      reviewWriteLimiter,
-      `reviews:${session.user.id}`,
-    );
-    if (limited) return limited;
-
-    const { id } = await params;
+    const opened = await openReviewWrite(params);
+    if (!opened.ok) return opened.response;
+    const { session, id } = opened;
 
     const review = await prisma.expertReview.findUnique({
       where: { id: id },
@@ -191,17 +199,9 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const authResult = await requireApiAuth();
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
-
-    const limited = await applyRateLimit(
-      reviewWriteLimiter,
-      `reviews:${session.user.id}`,
-    );
-    if (limited) return limited;
-
-    const { id } = await params;
+    const opened = await openReviewWrite(params);
+    if (!opened.ok) return opened.response;
+    const { session, id } = opened;
 
     const review = await prisma.expertReview.findUnique({
       where: { id: id },

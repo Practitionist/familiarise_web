@@ -1,4 +1,8 @@
-import { readJsonBody } from "@/lib/api/parse";
+import {
+  openOneOnOnePlanCreate,
+  oneOnOnePlanListResponse,
+  readOneOnOnePlanList,
+} from "@/lib/api/plans/one-on-one-plan-request";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
@@ -7,44 +11,15 @@ import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
 import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
-import {
-  oneOnOnePlanListCacheHeaders,
-  oneOnOnePlanListWhere,
-} from "@/lib/api/plans/visibility";
+
 import { faqCreateNested, planContentInclude } from "@/lib/api/plans/content";
 import * as Sentry from "@sentry/nextjs";
-import { getSession } from "@/lib/auth-server";
 import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
 
 export async function GET(request: NextRequest) {
   try {
-    const { searchParams } = new URL(request.url);
-    const consultantId = searchParams.get("consultantId");
-    // Bounded: an uncapped `take` lets one request scan the whole table
-    // (DoS shape). No caller asks for more than the default 10.
-    const page = Math.max(
-      1,
-      Number.parseInt(searchParams.get("page") || "1") || 1,
-    );
-    const limit = Math.min(
-      50,
-      Math.max(1, Number.parseInt(searchParams.get("limit") || "10") || 10),
-    );
-    const skip = (page - 1) * limit;
-
-    // #726 — public marketplace must not surface ORG_ONLY plans; #1527 Q4 —
-    // nor drafts, except to the owner's planner (the only consultantId caller).
-    // A failed session read degrades to the public list, never a 500.
-    const viewer = consultantId
-      ? await getSession().catch((error: unknown) => {
-          Sentry.captureException(error, { tags: { subsystem: "plans" } });
-          return null;
-        })
-      : null;
-    const where = oneOnOnePlanListWhere(
-      consultantId,
-      viewer?.user?.consultantProfileId,
-    );
+    const list = await readOneOnOnePlanList(new URL(request.url).searchParams);
+    const { where, skip, limit } = list;
 
     const [consultationPlans, total] = await Promise.all([
       prisma.consultationPlan.findMany({
@@ -66,24 +41,7 @@ export async function GET(request: NextRequest) {
     // Transform topics from objects to strings
     const transformedPlans = consultationPlans.map(transformTopicsToStrings);
 
-    return NextResponse.json(
-      {
-        data: transformedPlans,
-        meta: {
-          total,
-          page,
-          limit,
-          totalPages: Math.ceil(total / limit),
-        },
-      },
-      {
-        status: 200,
-        // Public marketplace list — same convention as the sibling
-        // webinars/classes lists (paginatedResponse): CDN-cached 60s with
-        // background revalidation instead of hitting Postgres per visit.
-        headers: oneOnOnePlanListCacheHeaders(consultantId),
-      },
-    );
+    return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -99,44 +57,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const read = await readJsonBody(request);
-    if (read.error) return read.error;
-    const body = read.body;
-    const { consultantProfileId, ...planData } = body;
-
-    if (!consultantProfileId) {
-      return NextResponse.json(
-        { error: "Consultant profile ID is required" },
-        { status: 400 },
-      );
-    }
-
-    // Verify ownership - user must own this consultant profile
-    const expertProfile = await prisma.expertProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
-    });
-
-    if (!expertProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create plans for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openOneOnOnePlanCreate(request);
+    if (!opened.ok) return opened.response;
+    const { consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = ConsultationPlanBodySchema.safeParse(planData);
