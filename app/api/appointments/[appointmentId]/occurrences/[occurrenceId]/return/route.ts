@@ -53,7 +53,7 @@ export async function POST(
           appointmentId,
           occurrenceId,
           actorUserId: session.user.id,
-          consulteeProfileId: session.user.consulteeProfileId ?? null,
+          learnerProfileId: session.user.learnerProfileId ?? null,
         });
         return NextResponse.json(result);
       } catch (error) {

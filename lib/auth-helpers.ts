@@ -178,7 +178,7 @@ export function checkOwnership(
 
   const profileKeyMap = {
     consultant: "consultantProfileId",
-    consultee: "consulteeProfileId",
+    consultee: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;
@@ -221,7 +221,7 @@ async function hasOrgEventAccess(
 async function authorizeOneToOneEvent(
   userId: string,
   consultantProfileId: string | undefined,
-  consulteeProfileId: string | undefined,
+  learnerProfileId: string | undefined,
   eventType: "consultation" | "subscription",
   eventId: string,
 ): Promise<boolean> {
@@ -252,7 +252,7 @@ async function authorizeOneToOneEvent(
   return (
     (Boolean(consultantProfileId) &&
       consultantProfileId === plan.consultantProfileId) ||
-    (Boolean(consulteeProfileId) && consulteeProfileId === row.requestedById) ||
+    (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
@@ -336,7 +336,7 @@ export async function authorizeEventAccess(
       ? await authorizeOneToOneEvent(
           session.user.id,
           session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.learnerProfileId,
           eventType,
           eventId,
         )
@@ -557,7 +557,7 @@ export async function requireOrgAccess(
       status: "ACTIVE",
       role: "OWNER",
       departmentLabel: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,

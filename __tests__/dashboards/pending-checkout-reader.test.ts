@@ -125,7 +125,7 @@ it("returns the viewer's own charge with a derived breakdown", async () => {
     creditsPaise: 0,
     currentTotalPaise: 11800,
     quoteStaleReason: null,
-    consulteeProfileId: "ce-owner",
+    learnerProfileId: "ce-owner",
   });
 });
 

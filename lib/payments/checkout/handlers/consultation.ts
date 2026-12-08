@@ -13,7 +13,7 @@ import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-vali
 export async function handleConsultationCheckout(
   tx: Tx,
   data: CheckoutInput,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   skipPayment: boolean,
   /**
@@ -74,7 +74,7 @@ export async function handleConsultationCheckout(
     data: {
       consultationPlanId: plan.id,
       status: initialStatus,
-      requestedById: consulteeProfileId,
+      requestedById: learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
       agreedPricePaise: plan.pricePaise,

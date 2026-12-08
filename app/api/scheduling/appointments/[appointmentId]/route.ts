@@ -34,7 +34,7 @@ const EVERY_ROW: AppointmentAccess = { seats: "all", payments: "all" };
 async function appointmentAccess(
   userId: string,
   consultantProfileId: string | null | undefined,
-  consulteeProfileId: string | null | undefined,
+  learnerProfileId: string | null | undefined,
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
   const appointment = await prisma.appointment.findUnique({
@@ -92,7 +92,7 @@ async function appointmentAccess(
     request &&
     ((!!consultantProfileId &&
       requestPlanConsultantId === consultantProfileId) ||
-      (!!consulteeProfileId && request.requestedById === consulteeProfileId))
+      (!!learnerProfileId && request.requestedById === learnerProfileId))
   )
     return EVERY_ROW;
   return null;
@@ -114,7 +114,7 @@ export async function GET(
       : await appointmentAccess(
           session.user.id,
           session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.learnerProfileId,
           appointmentId,
         );
     if (!access) {
@@ -231,8 +231,7 @@ export async function GET(
       appointment.consultation?.consultationPlan.consultantProfileId ??
       appointment.subscription?.subscriptionPlan.consultantProfileId;
     const isParty =
-      (!!request &&
-        request.requestedById === session.user.consulteeProfileId) ||
+      (!!request && request.requestedById === session.user.learnerProfileId) ||
       (!!hostProfileId && hostProfileId === session.user.consultantProfileId);
     const data = isStaffNonParty(session.user.role, isParty)
       ? {

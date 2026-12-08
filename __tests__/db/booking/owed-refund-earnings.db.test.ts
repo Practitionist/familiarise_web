@@ -79,7 +79,7 @@ async function seedEndedPlan() {
   const subscription = await prisma.mentorship.create({
     data: {
       subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,

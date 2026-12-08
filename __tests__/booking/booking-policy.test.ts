@@ -112,7 +112,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u-cee", consulteeProfileId: "cee-1" } },
+    session: { user: { id: "u-cee", learnerProfileId: "cee-1" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -148,7 +148,7 @@ const run = () =>
     appointmentId: "appt-1",
     occurrenceId: "occ-1",
     actorUserId: "u-cee",
-    consulteeProfileId: "cee-1",
+    learnerProfileId: "cee-1",
   });
 
 beforeEach(() => {
@@ -208,7 +208,7 @@ describe("returning a subscription session to the plan", () => {
         appointmentId: "appt-1",
         occurrenceId: "occ-1",
         actorUserId: "u-expert",
-        consulteeProfileId: null,
+        learnerProfileId: null,
       }),
     ).rejects.toMatchObject({ name: "SessionReturnForbiddenError" });
   });

@@ -62,7 +62,7 @@ async function seedRequest(
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: learner.consulteeProfileId,
+      requestedById: learner.learnerProfileId,
       status: args.status ?? "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },
@@ -262,7 +262,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: learner.consulteeProfileId,
+          learnerProfileId: learner.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
           subscriptionPlanId: plan.id,
           status: "SCHEDULED",
@@ -288,7 +288,7 @@ describe("consultant delivery splits on the plan's host org", () => {
       });
       await prisma.trial.create({
         data: {
-          consulteeProfileId: other.consulteeProfileId,
+          learnerProfileId: other.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
           subscriptionPlanId: plan.id,
           status: "SCHEDULED",

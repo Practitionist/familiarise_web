@@ -113,7 +113,7 @@ describe("X-1 — the payments route keeps its ownership guard", () => {
   it("answers 403 for a foreign consulteeId without reading anything", async () => {
     (requireApiAuth as jest.Mock).mockResolvedValue({
       session: {
-        user: { id: "user-1", role: "USER", consulteeProfileId: "mine" },
+        user: { id: "user-1", role: "USER", learnerProfileId: "mine" },
       },
     });
     const res = await getPayments(new Request("http://localhost/api"), {
