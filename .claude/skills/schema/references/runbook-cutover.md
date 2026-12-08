@@ -11,7 +11,11 @@ operational order.
 ## The checklist
 
 1. **Sign the freeze table. [O]** The owner accepts or rejects each drop, rename
-   and type change in `docs/prisma/02-schema-freeze-and-migration-cutover.md`.
+   and type change in `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The
+   accepted schema-audit changes (drops, adds, types, keys, CHECKs, indexes, names)
+   are specified per change in `docs/prisma/03-baseline-changes-overview.md` to
+   `docs/prisma/06-baseline-accepted-items.md`; they land in the baseline pull
+   requests, and the open calls in `03` are signed here.
 2. **Take a manual dump and prove it restores, before any shape change. [O]**
    On the Free plan there are no automatic backups (`supabase.md`), and the
    freeze table can approve drops and type changes, so the push in step 3 has no

@@ -87,7 +87,7 @@ Run the steps in order. A human runs every command that touches a database; no a
 
 ### Step 1. Sign the freeze table
 
-The owner marks each row in section 9 KEEP or DROP. Rows with a reader stay unless the owner explicitly chooses a coupled change that removes the reader in the same PR.
+The owner signs the entries in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md) to [`06-baseline-accepted-items.md`](./06-baseline-accepted-items.md), which supersede the table in section 9 where they differ. The owner marks each remaining row in section 9 KEEP or DROP. Rows with a reader stay unless the owner explicitly chooses a coupled change that removes the reader in the same PR.
 
 ### Step 2. Land the shape changes (the last `db push` window)
 
@@ -265,6 +265,8 @@ The workflows run on GitHub Actions, and `.github/workflows/ci.yaml` is currentl
 - **Row-level security and the migrations table.** `_prisma_migrations` is created in the `public` schema, which Supabase exposes. Confirm the table is not reachable through the public API roles before launch (see `docs/compliance/04-rls-design-memo.md`).
 
 ## 9. Shape-freeze candidates (owner decides)
+
+**Superseded in part (8 December 2026).** The owner accepted the schema design audit, and its changes replace this table as the list the baseline carries: drops in [`04-baseline-drops.md`](./04-baseline-drops.md), adds in [`05-baseline-adds.md`](./05-baseline-adds.md), the rest in [`06-baseline-accepted-items.md`](./06-baseline-accepted-items.md), with the decisions and open calls in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Where a row below recommends KEEP and the owner decided to drop (`ConsultantProfile.panNumber`, `swiftBic`, `ibanOrAccount`, `rbiPurposeCode`, `SupportFlowOutcome.helpfulRating`, `OrganizationPayout.payoutReference`), the new pages win; the `RescheduleRequest.resolutionNote` DROP row below is void because the column is kept.
 
 Method: for each name, a repository-wide search of application code, jobs, scripts, schemas and seed files, excluding `docs/`, `.claude/` and `prisma/schema.prisma`, plus a separate search of `__tests__`. A "reader" means code that selects, filters, branches on, or returns the value. A seed file that only writes demo data is listed as a writer and does not count as a reader. Whole-row reads (a `findUnique` with no `select`) return every column without naming it, so "no reader" means no named reader; that is the remaining unverified risk, and it is why each DROP is made in the same PR as its code and test sweep.
 

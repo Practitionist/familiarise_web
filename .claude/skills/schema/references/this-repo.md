@@ -340,4 +340,4 @@ schema in the first place.
 
 Under `docs/prisma/`, the general reference is `01-migrations-guide.md`, the
 freeze and cutover plan is `02-schema-freeze-and-migration-cutover.md`, and the
-model-by-model diagrams are in `00-schema-map.md`.
+model-by-model diagrams are in `00-schema-map.md`. The per-change specification of the schema-audit changes that land in the baseline (what is dropped, added, retyped or constrained, with live counts) is `03-baseline-changes-overview.md` to `06-baseline-accepted-items.md`: open the entry before dropping or retyping a column, and use the live table and column names in SQL until the baseline removes the `@@map`s.
