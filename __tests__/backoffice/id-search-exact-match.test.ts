@@ -93,7 +93,7 @@ const surfaces: Surface[] = [
   },
   {
     label: "fee waivers",
-    model: "consultantFeeWaiver",
+    model: "expertFeeWaiver",
     run: (q) => get(waiversGet, `/api/admin/referrals/waivers?q=${q}`),
     idFields: ["id", "consultantProfileId", "referralId"],
   },
