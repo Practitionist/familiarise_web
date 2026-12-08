@@ -95,7 +95,7 @@ const BillingSnapshotSchema = z
   }));
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ID_PATTERN = new RegExp(String.raw`\b(?:${UUID}|c[a-z0-9]{24})\b`, "g");
+const ID_PATTERN = new RegExp(String.raw`\b${UUID}\b`, "g");
 const ISO_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
 const PAISE_PATTERN = /\b(\d+) paise\b/g;
 const SNAKE_ENUM_PATTERN = /\b[A-Z]{2,}(?:_[A-Z]+)+\b/g;

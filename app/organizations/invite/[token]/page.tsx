@@ -28,6 +28,7 @@ import {
 } from "@/lib/compliance/purpose-codes";
 import { LegalLink } from "@/components/compliance/LegalLink";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
+import { invitationAcceptBody } from "@/schemas/organizations";
 
 interface AcceptResponse {
   organization: { id: string; name: string };
@@ -264,10 +265,7 @@ export default function InviteAcceptPage({
         res = await fetch("/api/organizations/invitations/accept", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            invitationId: token,
-            ...(grantConsent && { grantConsent: true }),
-          }),
+          body: JSON.stringify(invitationAcceptBody(token, grantConsent)),
         });
       } catch {
         // Never completed, so nothing was written — say that rather than

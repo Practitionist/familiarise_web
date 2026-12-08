@@ -4,10 +4,11 @@
  * platform is unregistered it mints nothing.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 
 import type { Prisma } from "@prisma/client";
 
+import { firstIdAt } from "@/lib/ids/new-id";
 import prisma from "@/lib/prisma";
 import {
   GST_UNREGISTERED_SKIP,
@@ -63,8 +64,11 @@ export async function healConsumerInvoices(opts: {
     async ({ signal }) => {
       const now = opts.now ?? new Date();
       const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
-      // Random v4, not newId(): a random starting point in the id space, never stored.
-      const ids = await readCohort(now, opts.limit, opts.pivot ?? randomUUID());
+      const ids = await readCohort(
+        now,
+        opts.limit,
+        opts.pivot ?? randomPivot(now),
+      );
       const failures = createRunFailureReporter("payments");
       const result: HealConsumerInvoicesResult = {
         scanned: ids.length,
@@ -92,6 +96,12 @@ export async function healConsumerInvoices(opts: {
       return result;
     },
   );
+}
+
+/** A v7 id at a random instant of the lookback window, so the pivot lands among the cohort's ids. */
+function randomPivot(now: Date): string {
+  const windowMs = CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000;
+  return firstIdAt(now.getTime() - randomInt(windowMs));
 }
 
 async function readCohort(

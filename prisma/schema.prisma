@@ -17,7 +17,7 @@ datasource db {
 ////////////////////////////////////////// USER MODEL //////////////////////////////////////////
 
 model User {
-  id                  String   @id @default(cuid())
+  id                  String   @id @default(uuid(7)) @db.Uuid
   name                String
   email               String   @unique @db.VarChar(320)
   emailVerified       Boolean  @default(false)
@@ -58,15 +58,15 @@ model User {
 
   // Relations
   expertProfile     ExpertProfile?
-  expertProfileId       String?              @unique @map("consultantProfileId")
+  expertProfileId       String?              @unique @map("consultantProfileId") @db.Uuid
   learnerProfile        LearnerProfile?
-  learnerProfileId      String?              @unique @map("consulteeProfileId")
+  learnerProfileId      String?              @unique @map("consulteeProfileId") @db.Uuid
   staffProfile          StaffProfile?
-  staffProfileId        String?              @unique
+  staffProfileId        String?              @unique @db.Uuid
   adminProfile          AdminProfile?
-  adminProfileId        String?              @unique
+  adminProfileId        String?              @unique @db.Uuid
   orgWorkspaceProfile   OrgWorkspaceProfile?
-  orgWorkspaceProfileId String?              @unique
+  orgWorkspaceProfileId String?              @unique @db.Uuid
 
   rescheduleRequestsInitiated RescheduleRequest[]      @relation("RescheduleInitiator")
   // #1319 — A9 participant edge, A12 status-history actor, cancelledBy FKs.
@@ -207,9 +207,9 @@ model User {
 /// Additive under the #705 schema freeze: new model + one nullable relation,
 /// no existing column touched.
 model OnboardingDraft {
-  id     String @id @default(cuid())
+  id     String @id @default(uuid(7)) @db.Uuid
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   /// Role picked at step 0 (null until then). Mirrors User.role's enum but is
   /// informational only: User.role is written only when processOnboardingData
@@ -280,7 +280,7 @@ model OnboardingDraft {
 // Feedback ABOUT THE PLATFORM (bugs, suggestions), triaged by staff; not a
 // rating of any call — that is AppointmentFeedback (#1554).
 model PlatformFeedback {
-  id          String                 @id @default(uuid())
+  id          String                 @id @default(uuid(7)) @db.Uuid
   title       String
   description String                 @db.Text
   rating      Int?                   @db.SmallInt
@@ -288,7 +288,7 @@ model PlatformFeedback {
   status      PlatformFeedbackStatus @default(PENDING)
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -321,7 +321,7 @@ model SupportCaseCounter {
 // separation Amazon Connect ships by construction, where the contact record
 // holds counts and timings and the transcript lives somewhere else.
 model SupportFlowOutcome {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   // "APPOINTMENT" or "PLATFORM". A string rather than an enum: the scope is a
   // reporting dimension, not a state machine, and a third intake surface should
@@ -337,9 +337,9 @@ model SupportFlowOutcome {
 
   outcome SupportFlowOutcomeKind
 
-  userId         String
+  userId         String @db.Uuid
   user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -365,7 +365,7 @@ enum SupportFlowOutcomeKind {
 /// ownership/scope tuple [ownershipScope, organizationId, scopeKey, requesterUserId, submitterUserId, category]
 /// so prisma db push leaves sidecar partial unique index "support_case_open_scope_key" intact.
 model SupportCase {
-  id              String            @id @default(uuid())
+  id              String            @id @default(uuid(7)) @db.Uuid
   referenceNumber String            @unique @db.VarChar(20)
   clientIntakeId  String?           @db.VarChar(128)
   title           String
@@ -383,24 +383,24 @@ model SupportCase {
   status          SupportCaseStatus @default(OPEN)
   caseKind        SupportCaseKind   @default(INCIDENT)
 
-  problemCaseId String?
+  problemCaseId String? @db.Uuid
   problemCase   SupportCase?  @relation("ProblemIncidents", fields: [problemCaseId], references: [id], onDelete: SetNull)
   incidents     SupportCase[] @relation("ProblemIncidents")
 
-  requesterUserId String
+  requesterUserId String @db.Uuid
   requester       User   @relation("SupportCaseRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
-  submitterUserId String
+  submitterUserId String @db.Uuid
   submitter       User   @relation("SupportCaseSubmitter", fields: [submitterUserId], references: [id], onDelete: Cascade)
 
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation("SupportCaseByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
 
-  appointmentId           String?
+  appointmentId           String? @db.Uuid
   appointment             Appointment?           @relation("SupportCaseByAppointment", fields: [appointmentId], references: [id], onDelete: SetNull)
-  appointmentOccurrenceId String?
+  appointmentOccurrenceId String? @db.Uuid
   occurrence              AppointmentOccurrence? @relation("SupportCaseByOccurrence", fields: [appointmentOccurrenceId], references: [id], onDelete: SetNull)
 
-  assignedToId String?
+  assignedToId String? @db.Uuid
   assignedTo   User?   @relation("SupportCaseAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 
   callbackPhone  String? @db.VarChar(32)
@@ -436,9 +436,9 @@ model SupportCase {
   receivedAt                 DateTime?                        @db.Timestamptz(3)
   statutoryDueAt             DateTime?                        @db.Timestamptz(3)
   deadlinePolicy             String?                          @db.VarChar(64)
-  appealOfDecisionId         String?
+  appealOfDecisionId         String? @db.Uuid
   appealOfDecision           SupportCaseDecision?             @relation("CaseDecisionAppeals", fields: [appealOfDecisionId], references: [id], onDelete: Restrict)
-  appealOfModerationActionId String?
+  appealOfModerationActionId String? @db.Uuid
   appealOfModerationAction   ModerationAction?                @relation(fields: [appealOfModerationActionId], references: [id], onDelete: Restrict)
   evidenceRequests           SupportCaseEvidenceRequest[]
   decisions                  SupportCaseDecision[]            @relation("CaseDecisions")
@@ -446,7 +446,7 @@ model SupportCase {
   attachments                SupportCaseAttachment[]
   chatAccess                 SupportCaseChatAccess[]
   /// The moderation report staff opened this case from; one case per report.
-  moderationReportId         String?                          @unique
+  moderationReportId         String?                          @unique @db.Uuid
   moderationReport           ModerationReport?                @relation(fields: [moderationReportId], references: [id], onDelete: SetNull)
 
   subjects SupportCaseSubject[]
@@ -474,11 +474,11 @@ model SupportCase {
 }
 
 model SupportCaseSubject {
-  id          String             @id @default(uuid())
-  caseId      String
+  id          String             @id @default(uuid(7)) @db.Uuid
+  caseId      String @db.Uuid
   supportCase SupportCase        @relation(fields: [caseId], references: [id], onDelete: Cascade)
   subjectType SupportSubjectType
-  subjectId   String
+  subjectId   String @db.Uuid
   isPrimary   Boolean            @default(false)
   createdAt   DateTime           @default(now()) @db.Timestamptz(3)
 
@@ -487,8 +487,8 @@ model SupportCaseSubject {
 }
 
 model SupportCaseMessage {
-  id           String               @id @default(uuid())
-  caseId       String
+  id           String               @id @default(uuid(7)) @db.Uuid
+  caseId       String @db.Uuid
   supportCase  SupportCase          @relation(fields: [caseId], references: [id], onDelete: Cascade)
   seq          Int                  @default(0)
   sender       SupportMessageSender
@@ -496,7 +496,7 @@ model SupportCaseMessage {
   isInternal   Boolean              @default(false)
   clientTurnId String?              @db.VarChar(128)
   metadata     Json?
-  authorUserId String?
+  authorUserId String? @db.Uuid
   authorUser   User?                @relation("SupportCaseMessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
   createdAt    DateTime             @default(now()) @db.Timestamptz(3)
 
@@ -508,10 +508,10 @@ model SupportCaseMessage {
 }
 
 model SupportCaseEvent {
-  id          String               @id @default(uuid())
-  caseId      String
+  id          String               @id @default(uuid(7)) @db.Uuid
+  caseId      String @db.Uuid
   supportCase SupportCase          @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  actorId     String?
+  actorId     String? @db.Uuid
   actor       User?                @relation("SupportCaseEventActor", fields: [actorId], references: [id], onDelete: SetNull)
   kind        SupportCaseEventKind
   fromValue   String?
@@ -530,12 +530,12 @@ enum SupportCaseOwnership {
 }
 
 model SupportCaseEvidenceRequest {
-  id               String                  @id @default(uuid())
-  caseId           String
+  id               String                  @id @default(uuid(7)) @db.Uuid
+  caseId           String @db.Uuid
   supportCase      SupportCase             @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  recipientUserId  String
+  recipientUserId  String @db.Uuid
   recipient        User                    @relation("SupportEvidenceRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
-  requestedById    String
+  requestedById    String @db.Uuid
   requestedBy      User                    @relation("SupportEvidenceRequester", fields: [requestedById], references: [id], onDelete: Restrict)
   clientActionId   String                  @db.VarChar(128)
   prompt           String                  @db.Text
@@ -553,10 +553,10 @@ model SupportCaseEvidenceRequest {
 }
 
 model SupportCaseDecision {
-  id                   String               @id @default(uuid())
-  caseId               String
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  caseId               String @db.Uuid
   supportCase          SupportCase          @relation("CaseDecisions", fields: [caseId], references: [id], onDelete: Restrict)
-  decidedById          String
+  decidedById          String @db.Uuid
   decidedBy            User                 @relation(fields: [decidedById], references: [id], onDelete: Restrict)
   clientActionId       String               @db.VarChar(128)
   outcome              String               @db.VarChar(32)
@@ -566,7 +566,7 @@ model SupportCaseDecision {
   createdAt            DateTime             @default(now()) @db.Timestamptz(3)
   appeals              SupportCase[]        @relation("CaseDecisionAppeals")
   /// A correcting decision names the one it replaces; one original per case is a sidecar partial index.
-  supersedesDecisionId String?              @unique
+  supersedesDecisionId String?              @unique @db.Uuid
   supersedes           SupportCaseDecision? @relation("DecisionSupersedes", fields: [supersedesDecisionId], references: [id], onDelete: Restrict)
   supersededBy         SupportCaseDecision? @relation("DecisionSupersedes")
 
@@ -576,18 +576,18 @@ model SupportCaseDecision {
 }
 
 model SupportFinancialRecommendation {
-  id              String      @id @default(uuid())
-  caseId          String
+  id              String      @id @default(uuid(7)) @db.Uuid
+  caseId          String @db.Uuid
   supportCase     SupportCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  paymentId       String
+  paymentId       String @db.Uuid
   payment         Payment     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  proposedById    String
+  proposedById    String @db.Uuid
   proposedBy      User        @relation("SupportRecommendationAuthor", fields: [proposedById], references: [id], onDelete: Restrict)
   clientActionId  String      @db.VarChar(128)
   amountPaise     BigInt
   reason          String      @db.Text
   decidedAt       DateTime?   @db.Timestamptz(3)
-  decidedById     String?
+  decidedById     String? @db.Uuid
   decidedBy       User?       @relation("SupportRecommendationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
   decisionReason  String?     @db.Text
   approved        Boolean?
@@ -598,8 +598,8 @@ model SupportFinancialRecommendation {
   sessionsRemoved Int?
   /// An approval withdrawn because its refund never went live (null or FAILED).
   voidedAt        DateTime?   @db.Timestamptz(3)
-  voidedById      String?
-  refundId        String?     @unique
+  voidedById      String? @db.Uuid
+  refundId        String?     @unique @db.Uuid
   refund          Refund?     @relation(fields: [refundId], references: [id], onDelete: Restrict)
   createdAt       DateTime    @default(now()) @db.Timestamptz(3)
 
@@ -611,14 +611,14 @@ model SupportFinancialRecommendation {
 }
 
 model SupportCaseAttachment {
-  id                String                      @id @default(uuid())
-  caseId            String
+  id                String                      @id @default(uuid(7)) @db.Uuid
+  caseId            String @db.Uuid
   supportCase       SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  messageId         String?
+  messageId         String? @db.Uuid
   message           SupportCaseMessage?         @relation(fields: [messageId], references: [id], onDelete: Restrict)
-  evidenceRequestId String?
+  evidenceRequestId String? @db.Uuid
   evidenceRequest   SupportCaseEvidenceRequest? @relation(fields: [evidenceRequestId], references: [id], onDelete: Restrict)
-  uploadedById      String
+  uploadedById      String @db.Uuid
   uploadedBy        User                        @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
   originalName      String
   mimeType          String
@@ -692,27 +692,27 @@ enum SupportCaseEventKind {
 /// Append-only (sidecar trigger): rows only gain their end, Stream and notice stamps.
 /// Approver and tier columns for privileged-access tiers are deferred.
 model SupportCaseChatAccess {
-  id              String                      @id @default(uuid())
-  caseId          String
+  id              String                      @id @default(uuid(7)) @db.Uuid
+  caseId          String @db.Uuid
   supportCase     SupportCase                 @relation(fields: [caseId], references: [id], onDelete: Restrict)
   kind            SupportChatAccessKind
   basis           SupportChatAccessBasis
-  grantedById     String
+  grantedById     String @db.Uuid
   grantedBy       User                        @relation("SupportChatAccessGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
   /// The OpsActionLog row that carries the operator's reason.
-  opsActionId     String                      @unique
+  opsActionId     String                      @unique @db.Uuid
   channelType     String                      @db.VarChar(16)
   channelId       String                      @db.VarChar(64)
   /// Whose messages the grant covers: both members of a DM, or the reporter and target(s) in a group channel.
-  scopeUserIds    String[]
+  scopeUserIds    String[] @db.Uuid
   windowStart     DateTime                    @db.Timestamptz(3)
   /// Tenants that received an OrgAuditLog row for this grant.
-  organizationIds String[]
+  organizationIds String[] @db.Uuid
   /// Skips the post-decision "we reviewed messages" notice when telling would create risk.
   withholdNotice  Boolean                     @default(false)
   expiresAt       DateTime                    @db.Timestamptz(3)
   endedAt         DateTime?                   @db.Timestamptz(3)
-  endedById       String?
+  endedById       String? @db.Uuid
   endReason       SupportChatAccessEndReason?
   streamJoinedAt  DateTime?                   @db.Timestamptz(3)
   streamLeftAt    DateTime?                   @db.Timestamptz(3)
@@ -749,28 +749,28 @@ enum SupportChatAccessEndReason {
 // ConsultantReview. Gives webinar/class a feedback path they lack today and
 // feeds the org-level quality signal. One per (appointment, user).
 model AppointmentFeedback {
-  id        String    @id @default(uuid())
+  id        String    @id @default(uuid(7)) @db.Uuid
   deletedAt DateTime? @db.Timestamptz(3)
 
   // #1554 — the held call being rated; NULL means the rating is about the
   // whole appointment (a subscription or class as a purchase).
   occurrence              AppointmentOccurrence? @relation(fields: [appointmentOccurrenceId], references: [id], onDelete: Cascade)
-  appointmentOccurrenceId String?
+  appointmentOccurrenceId String? @db.Uuid
 
   // #1550 — the consultant on the rated call (or the plan's, for a whole-
   // appointment rating), so the org rollup groups without a join.
-  expertProfileId      String? @map("consultantProfileId")
+  expertProfileId      String? @map("consultantProfileId") @db.Uuid
   // #1580 — the PRESENTER collaborator on the rated call's plan, if any.
-  coPresenterProfileId String?
+  coPresenterProfileId String? @db.Uuid
 
   // Kept alongside the occurrence: the org quality aggregate and every appointment-
   // scoped read filter on this, and denormalizing it avoids a join on the
   // hottest path.
-  appointmentId  String
+  appointmentId  String @db.Uuid
   appointment    Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  userId         String
+  userId         String @db.Uuid
   user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   rating         Int           @db.SmallInt
   comment        String?       @db.Text
@@ -930,11 +930,11 @@ enum SupportIssueType {
 
 /// Unread: the cookie banner and its APIs are removed (essential cookies only); rows remain for the data export and the retention prune until the schema batch drops the model.
 model CookiePreference {
-  id String @id @default(cuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   // For authenticated users
   user   User?   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String? @unique
+  userId String? @unique @db.Uuid
 
   // For anonymous users (browser session identifier)
   sessionId String? @unique
@@ -959,9 +959,9 @@ model CookiePreference {
 }
 
 model NotificationPreference {
-  id               String  @id @default(cuid())
+  id               String  @id @default(uuid(7)) @db.Uuid
   user             User    @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId           String  @unique
+  userId           String  @unique @db.Uuid
   allNotifications Boolean @default(true)
 
   // Channel preferences
@@ -995,8 +995,8 @@ model NotificationPreference {
 }
 
 model Account {
-  id                    String    @id @default(cuid())
-  userId                String
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  userId                String @db.Uuid
   accountId             String
   providerId            String
   accessToken           String?   @db.Text
@@ -1018,9 +1018,9 @@ model Account {
 }
 
 model Session {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7)) @db.Uuid
   token     String   @unique
-  userId    String
+  userId    String @db.Uuid
   expiresAt DateTime @db.Timestamptz(3)
   ipAddress String?
   userAgent String?
@@ -1045,7 +1045,7 @@ model Session {
 }
 
 model Verification {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid(7)) @db.Uuid
   identifier String
   value      String
   expiresAt  DateTime @db.Timestamptz(3)
@@ -1062,9 +1062,9 @@ model Verification {
 // CERT-In access log: one row per session, kept 180 days after it ends.
 // No foreign keys, so the row outlives its Session; erasure nulls userId.
 model SessionAccessLog {
-  id        String            @id @default(uuid())
-  sessionId String            @unique
-  userId    String?
+  id        String            @id @default(uuid(7)) @db.Uuid
+  sessionId String            @unique @db.Uuid
+  userId    String? @db.Uuid
   ipAddress String?
   userAgent String?
   startedAt DateTime          @db.Timestamptz(3)
@@ -1119,7 +1119,7 @@ enum SessionEndReason {
 ////////////////////////////////////////////////////
 
 model Organization {
-  id   String @id @default(cuid())
+  id   String @id @default(uuid(7)) @db.Uuid
   name String
   slug String @unique
 
@@ -1203,7 +1203,7 @@ model Organization {
   isPublic Boolean @default(false)
 
   // Sponsorship side — one BillingAccount per org when canSponsor=true
-  billingAccountId String?         @unique
+  billingAccountId String?         @unique @db.Uuid
   billingAccount   BillingAccount? @relation(fields: [billingAccountId], references: [id])
 
   // Hosting side (canHost=true)
@@ -1344,20 +1344,22 @@ model Organization {
 }
 
 model Invitation {
-  id             String           @id @default(cuid())
-  organizationId String
+  id             String           @id @default(uuid(7)) @db.Uuid
+  /// The accept link's bearer secret, 122 random bits; the v7 id shows when the row was made.
+  token          String           @unique @default(uuid(4)) @db.Uuid
+  organizationId String @db.Uuid
   email          String @db.VarChar(320)
   role           OrgRole
   status         InvitationStatus @default(PENDING)
   expiresAt      DateTime @db.Timestamptz(3)
-  inviterId      String
+  inviterId      String @db.Uuid
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inviter      User         @relation("InvitationsSent", fields: [inviterId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   user      User?    @relation(fields: [userId], references: [id])
-  userId    String?
+  userId    String? @db.Uuid
 
   @@index([email])
   // Drives the "list pending invites" tab in /dashboard/.../members
@@ -1389,9 +1391,9 @@ enum InvitationStatus {
 // Typed, unified membership. Supersedes the old OrganizationMemberProfile.
 
 model Membership {
-  id             String @id @default(uuid())
-  userId         String
-  organizationId String
+  id             String @id @default(uuid(7)) @db.Uuid
+  userId         String @db.Uuid
+  organizationId String @db.Uuid
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1403,15 +1405,15 @@ model Membership {
   departmentLabel String?
 
   // Profile FKs (at most one set, depending on role + org capability).
-  learnerProfileId   String?           @map("consulteeProfileId")
+  learnerProfileId   String?           @map("consulteeProfileId") @db.Uuid
   learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
-  expertProfileId String?        @map("consultantProfileId")
+  expertProfileId String?        @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile? @relation("ExpertMembership", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // Provider-side knobs
   payoutRecipient    PayoutRecipient @default(SELF)
-  rateCardOverrideId String?
+  rateCardOverrideId String? @db.Uuid
   rateCardOverride   RateCard?       @relation("MembershipRateCardOverride", fields: [rateCardOverrideId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   /// ADR 18 — org-declared exclusivity for internal consultants (pairs with
@@ -1535,7 +1537,7 @@ enum PayoutRecipient {
 
 // #771 D10 — Organization tax identity (1:1 satellite; mirrors ConsultantTaxInfo).
 model OrganizationTaxInfo {
-  organizationId  String          @id
+  organizationId  String          @id @db.Uuid
   organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   // #1354 — the deductee name a TDS return carries has to be the name on the
   // PAN. `Organization.name` is the trade name and is user-editable, so the
@@ -1555,7 +1557,7 @@ model OrganizationTaxInfo {
 // #771 D10 — MSME 43B(h) classification for HOST orgs receiving payouts (1:1).
 // MICRO/SMALL → 15/45-day clearance; MEDIUM/NONE fall back to contract terms.
 model OrganizationMsmeInfo {
-  organizationId             String       @id
+  organizationId             String       @id @db.Uuid
   organization               Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   msmeStatus                 MsmeStatus   @default(NONE)
   msmeWrittenAgreementOnFile Boolean      @default(false)
@@ -1564,15 +1566,15 @@ model OrganizationMsmeInfo {
 // #771 D10 — Sumsub KYB verification (1:1). UI blocks INVOICE funding selection
 // until kybVerifiedAt is set (closes #687 invoice-fraud threat model).
 model OrgKybVerification {
-  organizationId    String       @id
+  organizationId    String       @id @db.Uuid
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   kybVerifiedAt     DateTime? @db.Timestamptz(3)
   sumsubApplicantId String?
 }
 
 model BillingAccount {
-  id           String        @id @default(uuid())
-  ownerOrgId   String        @unique
+  id           String        @id @default(uuid(7)) @db.Uuid
+  ownerOrgId   String        @unique @db.Uuid
   organization Organization?
   billingEmail String @db.VarChar(320)
   currency     Currency      @default(INR)
@@ -1609,12 +1611,12 @@ enum FundingSource {
 }
 
 model Contract {
-  id               String         @id @default(uuid())
-  organizationId   String
+  id               String         @id @default(uuid(7)) @db.Uuid
+  organizationId   String @db.Uuid
   organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  billingAccountId String
+  billingAccountId String @db.Uuid
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  purchaseOrderId  String?
+  purchaseOrderId  String? @db.Uuid
   purchaseOrder    PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
 
   status           ContractStatus @default(DRAFT)
@@ -1624,7 +1626,7 @@ model Contract {
   paymentTermsDays Int            @default(60)
   autoRenew        Boolean        @default(false)
 
-  rateCardId     String?
+  rateCardId     String? @db.Uuid
   rateCard       RateCard?  @relation("ContractRateCard", fields: [rateCardId], references: [id])
   // Back-relation for RateCard.ownerContractId — rate cards owned by this
   // contract (negotiated, contract-specific splits).
@@ -1638,7 +1640,7 @@ model Contract {
 
   /// #779 §A — amendment/renewal/supersession chain. The OLD row points forward
   /// here; the new row is a fresh Contract. Self-join answers "what replaced X?".
-  supersededByContractId String?                     @unique
+  supersededByContractId String?                     @unique @db.Uuid
   supersededByContract   Contract?                   @relation("ContractSupersession", fields: [supersededByContractId], references: [id], onDelete: SetNull)
   supersededContract     Contract?                   @relation("ContractSupersession")
   supersededAt           DateTime? @db.Timestamptz(3)
@@ -1670,10 +1672,10 @@ enum ContractSupersessionReason {
 }
 
 model BillingSubscription {
-  id               String         @id @default(uuid())
-  contractId       String         @unique
+  id               String         @id @default(uuid(7)) @db.Uuid
+  contractId       String         @unique @db.Uuid
   contract         Contract       @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  billingAccountId String         @unique
+  billingAccountId String         @unique @db.Uuid
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id])
 
   model            SubscriptionModel
@@ -1725,8 +1727,8 @@ enum BillingCycle {
 // / FAILED) lives here, keyed by providerOrderId @unique. The wallet *balance*
 // movement is the double-entry journal (Dr CASH / Cr WALLET, posted on confirm).
 model WalletTopUp {
-  id               String         @id @default(uuid())
-  billingAccountId String
+  id               String         @id @default(uuid(7)) @db.Uuid
+  billingAccountId String @db.Uuid
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
 
   // Our idempotency key (we_<uuid>) — also the public topUpId used by
@@ -1777,8 +1779,8 @@ enum WalletTopUpStatus {
 // here.
 
 model Program {
-  id         String        @id @default(uuid())
-  contractId String
+  id         String        @id @default(uuid(7)) @db.Uuid
+  contractId String @db.Uuid
   contract   Contract      @relation(fields: [contractId], references: [id], onDelete: Restrict)
   type       ProgramType
   name       String
@@ -1813,7 +1815,7 @@ model Program {
 }
 
 model LicensedSeatConfig {
-  programId                  String          @id
+  programId                  String          @id @db.Uuid
   program                    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
   ratePerSeatPaise           BigInt
   cycle                      BillingCycle
@@ -1853,7 +1855,7 @@ model LicensedSeatConfig {
 // to cap how much of a single engagement's price the pool covers before
 // routing any excess through overageBehavior.
 model CreditPoolConfig {
-  programId                  String          @id
+  programId                  String          @id @db.Uuid
   program                    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
   cycle                      BillingCycle
   /// The pool's money budget per cycle, in paise: consumedPaise is metered
@@ -1873,10 +1875,10 @@ model CreditPoolConfig {
 }
 
 model ProgramAssignment {
-  id           String     @id @default(uuid())
-  programId    String
+  id           String     @id @default(uuid(7)) @db.Uuid
+  programId    String @db.Uuid
   program      Program    @relation(fields: [programId], references: [id], onDelete: Restrict)
-  membershipId String
+  membershipId String @db.Uuid
   membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
 
   // #1554 — timestamptz so the ACTIVE-overlap exclusion below can index tstzrange()
@@ -1905,7 +1907,7 @@ model ProgramAssignment {
   /// #779 §A — rollover chain. The cycle engine mints a fresh ACTIVE row for the
   /// next period and points the closing row here (one self-join for history;
   /// reconcile asserts no gap/overlap between periods).
-  rolledToAssignmentId String?            @unique
+  rolledToAssignmentId String?            @unique @db.Uuid
   rolledToAssignment   ProgramAssignment? @relation("AssignmentRollover", fields: [rolledToAssignmentId], references: [id], onDelete: SetNull)
   rolledFromAssignment ProgramAssignment? @relation("AssignmentRollover")
   /// #779 §A — set when the cycle engine processed this row (idempotency gate).
@@ -1923,10 +1925,10 @@ model ProgramAssignment {
 }
 
 model BookingUtilization {
-  id                  String            @id @default(uuid())
-  programAssignmentId String
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  programAssignmentId String @db.Uuid
   programAssignment   ProgramAssignment @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
-  paymentId           String            @unique
+  paymentId           String            @unique @db.Uuid
   payment             Payment           @relation("PaymentBookingUtilization", fields: [paymentId], references: [id], onDelete: Restrict)
   /// Engagements consumed by this payment. One engagement = one
   /// Appointment row (one calendar occurrence), regardless of duration.
@@ -1958,7 +1960,7 @@ model BookingUtilization {
   /// re-counting is impossible. Empty array = pre-PR-1e rows or non-
   /// MENTORSHIP bookings (which always pass appointmentIds at first
   /// call, so the set diff returns the full count).
-  appointmentIds String[] @default([])
+  appointmentIds String[] @default([]) @db.Uuid
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -1977,10 +1979,10 @@ model BookingUtilization {
 /// the checkout is rejected under the distributed lock (see the ADR-18
 /// allowlist block in lib/payments/checkout/revalidate.ts).
 model ProgramExpertAllowlist {
-  id              String        @id @default(uuid())
-  programId       String
+  id              String        @id @default(uuid(7)) @db.Uuid
+  programId       String @db.Uuid
   program         Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -2059,13 +2061,13 @@ enum CoveredPlanType {
 //////////////////////////////////////////////////// SUPPLY / PAYOUTS ////////////////////////////////////////////////////
 
 model RateCard {
-  id              String           @id @default(uuid())
-  ownerOrgId      String?
+  id              String           @id @default(uuid(7)) @db.Uuid
+  ownerOrgId      String? @db.Uuid
   ownerOrg        Organization?    @relation("RateCardOwnerOrg", fields: [ownerOrgId], references: [id], onDelete: Restrict)
-  ownerContractId String?
+  ownerContractId String? @db.Uuid
   ownerContract   Contract?        @relation("RateCardOwnerContract", fields: [ownerContractId], references: [id], onDelete: Restrict)
   planType        CoveredPlanType?
-  planId          String?
+  planId          String? @db.Uuid
 
   minGrossPaise BigInt?
   maxGrossPaise BigInt?
@@ -2100,8 +2102,8 @@ model RateCard {
 // Hosting-side payout account (canHost=true). Schema unchanged from prior;
 // renamed FK from organizationProfileId → organizationId.
 model OrganizationPayoutAccount {
-  id             String       @id @default(uuid())
-  organizationId String       @unique
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @unique @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   accountHolderName      String
@@ -2139,14 +2141,14 @@ enum OrgPayoutAccountStatus {
 }
 
 model OrganizationEarnings {
-  id             String       @id @default(uuid())
-  organizationId String
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  paymentId String
+  paymentId String @db.Uuid
   payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
-  expertProfileId String?        @map("consultantProfileId")
+  expertProfileId String?        @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile? @relation("ExpertOrganizationEarnings", fields: [expertProfileId], references: [id], onDelete: Restrict)
   role            EarningRole    @default(OWNER)
   cycleOrdinal    Int?
@@ -2174,11 +2176,11 @@ model OrganizationEarnings {
   preHoldStatus EarningStatus? @map("preDisputeStatus")
   holds         EarningsHold[]
 
-  orgPayoutId          String?
+  orgPayoutId          String? @db.Uuid
   orgPayout            OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
   /// The last payout that released this row back to READY on failure, so a late
   /// gateway completion of that payout can find what it actually paid.
-  releasedFromPayoutId String?
+  releasedFromPayoutId String? @db.Uuid
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -2195,8 +2197,8 @@ model OrganizationEarnings {
 }
 
 model OrganizationPayout {
-  id             String       @id @default(uuid())
-  organizationId String
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   /// #1470 — POST-withholding: the sum the payout rail actually transfers to
@@ -2297,7 +2299,7 @@ model OrganizationPayout {
   idempotencyKey String? @unique
 
   /// The destination snapshotted at mint; processing sends to exactly this account.
-  orgPayoutAccountId String?
+  orgPayoutAccountId String? @db.Uuid
   orgPayoutAccount   OrganizationPayoutAccount? @relation(fields: [orgPayoutAccountId], references: [id], onDelete: SetNull)
 
   earnings   OrganizationEarnings[]
@@ -2340,23 +2342,23 @@ enum MsmeStatus {
 //////////////////////////////////////////////////// INVOICING (India-compliant) ////////////////////////////////////////////////////
 
 model OrganizationInvoice {
-  id               String         @id @default(uuid())
-  billingAccountId String
+  id               String         @id @default(uuid(7)) @db.Uuid
+  billingAccountId String @db.Uuid
   // #781 §B — financial rows Restrict their parents. An issued GST invoice is a
   // statutory document with a gapless number; cascading it away with a hard org
   // or billing-account delete would punch a hole in the series and destroy the
   // filing record. Every other money model already used Restrict; these two were
   // the outliers.
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  organizationId   String
+  organizationId   String @db.Uuid
   organization     Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  purchaseOrderId  String?
+  purchaseOrderId  String? @db.Uuid
   purchaseOrder    PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
   // Optional link to the Contract that governed this invoice. Lets the
   // audit trail read "invoice X was billed under contract Y" even after
   // contracts are terminated; SetNull keeps historical invoices when a
   // contract is eventually deleted (DRAFT-only, but still).
-  contractId       String?
+  contractId       String? @db.Uuid
   contract         Contract?      @relation(fields: [contractId], references: [id], onDelete: SetNull)
 
   // Generated as `<prefix>-<fiscalYear>-<seq>` per CGST Rule 46 sequential
@@ -2434,7 +2436,7 @@ model OrganizationInvoice {
   // PAID/VOID transitions.
   providerPaymentOrderId String?  @unique
 
-  paymentId String?  @unique
+  paymentId String?  @unique @db.Uuid
   payment   Payment? @relation("OrgInvoicePayment", fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // INVOICED_MONTHLY: payments rolled up into this invoice
@@ -2476,10 +2478,10 @@ model OrganizationInvoice {
 
 /// Money received against an org invoice; the invoice is PAID once these and its credit notes cover the total.
 model OrganizationInvoiceReceipt {
-  id             String               @id @default(cuid())
-  organizationId String
+  id             String               @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
   organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  invoiceId      String
+  invoiceId      String @db.Uuid
   invoice        OrganizationInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   amountPaise    BigInt
   method         InvoiceReceiptMethod
@@ -2487,7 +2489,7 @@ model OrganizationInvoiceReceipt {
   reference      String               @db.VarChar(64)
   receivedOn     DateTime             @db.Date
   /// The admin who recorded a bank transfer; null for a gateway capture.
-  recordedById   String?
+  recordedById   String? @db.Uuid
   createdAt      DateTime             @default(now()) @db.Timestamptz(3)
 
   @@unique([organizationId, reference])
@@ -2506,8 +2508,8 @@ enum InvoiceReceiptMethod {
 // delete; SetNull on Payment delete so historical lines keep their copy
 // of description / quantity / unitPrice even after the booking is gone.
 model InvoiceLineItem {
-  id             String              @id @default(cuid())
-  invoiceId      String
+  id             String              @id @default(uuid(7)) @db.Uuid
+  invoiceId      String @db.Uuid
   invoice        OrganizationInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   position       Int                 @default(0)
   description    String              @db.VarChar(500)
@@ -2521,7 +2523,7 @@ model InvoiceLineItem {
   hsnCode        String? @db.VarChar(8)
   // Optional Payment link for INVOICE rollups (one Payment per line on
   // monthly NET-X cycles).
-  paymentId      String?
+  paymentId      String? @db.Uuid
   payment        Payment?            @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 
   createdAt     DateTime       @default(now()) @db.Timestamptz(3)
@@ -2537,7 +2539,7 @@ model InvoiceLineItem {
 // next `seq` so concurrent invoice generation can't collide on the
 // `@@unique([organizationId, invoiceNumber])` constraint.
 model OrgInvoiceCounter {
-  organizationId String
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   fiscalYear     Int
   nextSeq        Int          @default(1)
@@ -2551,7 +2553,7 @@ model OrgInvoiceCounter {
 // UPSERT…RETURNING just like OrgInvoiceCounter. A separate counter keeps the CN
 // series independent of the invoice series, as the GST rules require.
 model OrgCreditNoteCounter {
-  organizationId String
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   fiscalYear     Int
   nextSeq        Int          @default(1)
@@ -2577,10 +2579,10 @@ model OrgCreditNoteCounter {
 /// from a rate. The tax heads are split out of the tax the buyer was actually
 /// charged at checkout, so the document agrees with GST_PAYABLE to the paise.
 model ConsumerInvoice {
-  id        String  @id @default(cuid())
-  paymentId String  @unique
+  id        String  @id @default(uuid(7)) @db.Uuid
+  paymentId String  @unique @db.Uuid
   payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  userId    String
+  userId    String @db.Uuid
   user      User    @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   invoiceNumber String @unique @db.VarChar(16)
@@ -2647,18 +2649,18 @@ model ConsumerInvoice {
 /// payment is refunded or a chargeback is lost. The invoice is never deleted
 /// or rewritten; the credit note is what reverses it.
 model ConsumerCreditNote {
-  id               String @id @default(cuid())
+  id               String @id @default(uuid(7)) @db.Uuid
   creditNoteNumber String @unique @db.VarChar(16)
   fiscalYear       Int
 
-  consumerInvoiceId String
+  consumerInvoiceId String @db.Uuid
   consumerInvoice   ConsumerInvoice @relation(fields: [consumerInvoiceId], references: [id], onDelete: Restrict)
 
   /// Exactly one trigger keys the note. Both are @unique, so a webhook
   /// redelivery or a cron retry re-reads the existing note instead of minting a
   /// second one and burning a gapless number.
-  refundId     String? @unique
-  disputeId    String? @unique
+  refundId     String? @unique @db.Uuid
+  disputeId    String? @unique @db.Uuid
   reason       String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial Boolean @default(false)
@@ -2721,8 +2723,8 @@ enum PlaceOfSupplySource {
 }
 
 model PurchaseOrder {
-  id             String       @id @default(uuid())
-  organizationId String
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   poNumber             String
@@ -2772,8 +2774,8 @@ enum PoStatus {
 //////////////////////////////////////////////////// SSO + AUDIT + CATALOG ////////////////////////////////////////////////////
 
 model OrganizationSSOSettings {
-  id             String       @id @default(uuid())
-  organizationId String       @unique
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @unique @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   enforceSSO             Boolean    @default(false)
@@ -2787,9 +2789,9 @@ model OrganizationSSOSettings {
 }
 
 model OrgDomainClaim {
-  id             String       @id @default(uuid())
+  id             String       @id @default(uuid(7)) @db.Uuid
   domain         String
-  organizationId String
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   claimedAt      DateTime     @default(now()) @db.Timestamptz(3)
 
@@ -2812,12 +2814,12 @@ model OrgDomainClaim {
 }
 
 model OrgAuditLog {
-  id             String       @id @default(cuid())
-  organizationId String
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   actorMembershipId  String?
-  targetMembershipId String?
+  targetMembershipId String? @db.Uuid
 
   // `action` is intentionally a free-form string so new event types (e.g.
   // REFUND_DENIED, CONSENT_WITHDRAWN, OVERAGE_CHARGED) can be emitted
@@ -2866,10 +2868,10 @@ enum OrgAuditCategory {
 // nightly against the ProgramAssignment counters.
 
 model UsageLedgerEntry {
-  id                  String  @id @default(uuid())
-  programAssignmentId String?
-  membershipId        String
-  paymentId           String?
+  id                  String  @id @default(uuid(7)) @db.Uuid
+  programAssignmentId String? @db.Uuid
+  membershipId        String @db.Uuid
+  paymentId           String? @db.Uuid
   /// Signed engagement count (negative on reversal entries). Sum across
   /// the period must equal ProgramAssignment.engagementsUsed — the
   /// reconcile cron asserts this invariant nightly.
@@ -2942,8 +2944,8 @@ model LedgerAccount {
   id              String            @id
   // Scope: platform-wide accounts leave both owners null; org / consultant
   // sub-ledgers set the relevant owner. One account per (owner, kind, currency).
-  organizationId  String?
-  expertProfileId String?           @map("consultantProfileId")
+  organizationId  String? @db.Uuid
+  expertProfileId String?           @map("consultantProfileId") @db.Uuid
   kind            LedgerAccountKind
   currency        Currency          @default(INR)
   entries         LedgerEntry[]
@@ -2978,7 +2980,7 @@ enum LedgerTransactionKind {
 }
 
 model LedgerTransaction {
-  id             String                @id @default(cuid())
+  id             String                @id @default(uuid(7)) @db.Uuid
   // Idempotency: natural key of the originating event
   // (e.g. "topup:<walletOrderId>", "booking:<paymentId>", "payout:<payoutId>").
   // A retried event re-derives the same key and is a no-op.
@@ -2986,9 +2988,9 @@ model LedgerTransaction {
   kind           LedgerTransactionKind
   description    String?
   // Sparse soft-links to the originating domain row.
-  paymentId      String?
-  invoiceId      String?
-  payoutId       String?
+  paymentId      String? @db.Uuid
+  invoiceId      String? @db.Uuid
+  payoutId       String? @db.Uuid
 
   entries LedgerEntry[]
 
@@ -3001,8 +3003,8 @@ model LedgerTransaction {
 }
 
 model LedgerEntry {
-  id            String            @id @default(cuid())
-  transactionId String
+  id            String            @id @default(uuid(7)) @db.Uuid
+  transactionId String @db.Uuid
   // Immutable: never cascade-delete a posting (#771 D8). Reversals are
   // explicit counter-transactions, not row mutations or deletes.
   transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
@@ -3020,7 +3022,7 @@ model LedgerEntry {
 /// One row of the gateway's settlement recon report, matched against our money
 /// rows by `reconcile-gateway-settlements`. A mismatch is reported, never auto-edited.
 model GatewaySettlementLine {
-  id            String                      @id @default(cuid())
+  id            String                      @id @default(uuid(7)) @db.Uuid
   provider      PaymentGateway              @default(RAZORPAY)
   /// Razorpay entity id: `pay_…`, `rfnd_…`, `adj_…` or `trf_…`.
   entityId      String
@@ -3083,7 +3085,7 @@ enum GatewaySettlementLineStatus {
 // the run.
 // See `docs/finance/20-ledger/06-integrity-and-reconciliation.md`.
 model LedgerReconciliationReport {
-  id            String   @id @default(uuid())
+  id            String   @id @default(uuid(7)) @db.Uuid
   runAt         DateTime @default(now()) @db.Timestamptz(3)
   // "full" (all orgs / all billing accounts) or "org:<orgId>" for
   // scoped reruns triggered by an operator.
@@ -3108,7 +3110,7 @@ model LedgerReconciliationReport {
   durationMs    Int
   // Optional: the membership id of the admin who triggered the run via
   // /api/admin/reconcile-ledgers, or null for the scheduled cron.
-  triggeredById String?
+  triggeredById String? @db.Uuid
 
   @@index([runAt])
   @@index([ok, runAt])
@@ -3118,8 +3120,8 @@ model LedgerReconciliationReport {
 //////////////////////////////////////////////////// DPDP + HRIS (stubs) ////////////////////////////////////////////////////
 
 model ConsentArtifact {
-  id                    String    @id @default(uuid())
-  userId                String?
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  userId                String? @db.Uuid
   user                  User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   subjectPseudonymousId String?
   dataFiduciary         String
@@ -3138,10 +3140,10 @@ model ConsentArtifact {
 }
 
 model DataBreach {
-  id              String    @id @default(uuid())
+  id              String    @id @default(uuid(7)) @db.Uuid
   detectedAt      DateTime @db.Timestamptz(3)
   reportedAt      DateTime? @db.Timestamptz(3) // Board leg — must be <=72h after detectedAt
-  affectedUserIds String[]
+  affectedUserIds String[] @db.Uuid
   rootCause       String    @db.Text
   dpbReference    String?
 
@@ -3164,8 +3166,8 @@ model DataBreach {
 /// The redressal SLA workflow (assignment, response deadlines, closure audit)
 /// is deferred — this row is the durable intake record.
 model DpdpGrievance {
-  id          String          @id @default(uuid())
-  userId      String
+  id          String          @id @default(uuid(7)) @db.Uuid
+  userId      String @db.Uuid
   user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   subject     String          @db.VarChar(200)
   description String          @db.Text
@@ -3186,7 +3188,7 @@ enum GrievanceStatus {
 //////////////////////////////////////////////////// USER PROFILES and SCHEDULING ////////////////////////////////////////////////////
 
 model ExpertProfile {
-  id          String    @id @default(uuid())
+  id          String    @id @default(uuid(7)) @db.Uuid
   // #781 §B — financial rows Restrict their parents; removal = soft-delete.
   // Hard delete remains possible only while no money row references this.
   deletedAt   DateTime? @db.Timestamptz(3)
@@ -3236,7 +3238,7 @@ model ExpertProfile {
   totalMenteesHelped          Int                          @default(0)
 
   domain     Domain      @relation(fields: [domainId], references: [id])
-  domainId   String
+  domainId   String @db.Uuid
   subDomains SubDomain[] @relation("ExpertProfileToSubDomain")
   tags       Tag[]       @relation("ExpertProfileToTag")
 
@@ -3268,7 +3270,7 @@ model ExpertProfile {
   achievements Achievement[]
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   // Payout relations
   earnings             ExpertEarnings[]
@@ -3336,7 +3338,7 @@ enum BookingMode {
 }
 
 model Domain {
-  id                 String              @id @default(uuid())
+  id                 String              @id @default(uuid(7)) @db.Uuid
   name               String              @unique
   subDomains         SubDomain[]
   tags               Tag[]
@@ -3348,10 +3350,10 @@ model Domain {
 }
 
 model SubDomain {
-  id                 String              @id @default(uuid())
+  id                 String              @id @default(uuid(7)) @db.Uuid
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
-  domainId           String
+  domainId           String @db.Uuid
   expertProfiles ExpertProfile[] @relation("ExpertProfileToSubDomain")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -3362,10 +3364,10 @@ model SubDomain {
 }
 
 model Tag {
-  id                 String              @id @default(uuid())
+  id                 String              @id @default(uuid(7)) @db.Uuid
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
-  domainId           String
+  domainId           String @db.Uuid
   expertProfiles ExpertProfile[] @relation("ExpertProfileToTag")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -3376,15 +3378,15 @@ model Tag {
 }
 
 model ExpertReview {
-  id                String  @id @default(uuid())
+  id                String  @id @default(uuid(7)) @db.Uuid
   rating            Int @db.SmallInt
   reviewDescription String? @db.Text
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  learnerProfileId   String            @map("consulteeProfileId")
+  learnerProfileId   String            @map("consulteeProfileId") @db.Uuid
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
   // renders on their profile; this records which session prompted or last
@@ -3393,7 +3395,7 @@ model ExpertReview {
   // delete published consumer reviews. Nullable only for rows written before
   // the column existed — the API requires it, so NULL means legacy.
   appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  appointmentId String?
+  appointmentId String? @db.Uuid
 
   // #1300 — the GROUP EVENT key ("webinar:<id>" / "class:<id>"); NULL on a 1:1 review.
   // Deliberately not moved on edit: reassigning merges event buckets.
@@ -3494,11 +3496,11 @@ enum ReviewActor {
 /// text stays on ConsultantReview, so a never-edited review has zero rows here and
 /// the "Edited" disclosure is an existence check. See docs/reviews/03-edit-trail-and-disclosure.md.
 model ExpertReviewRevision {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   /// Cascade: the trail is the review's own history, and account erasure reaches the review through two cascades.
   review   ExpertReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
-  reviewId String
+  reviewId String @db.Uuid
 
   /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
   revisionNo Int
@@ -3523,7 +3525,7 @@ model ExpertReviewRevision {
 }
 
 model LearnerProfile {
-  id                String  @id @default(uuid())
+  id                String  @id @default(uuid(7)) @db.Uuid
   aboutMe           String? @db.Text
   preferredLanguage String?
   goals             String? @db.Text
@@ -3540,7 +3542,7 @@ model LearnerProfile {
   trials               Trial[]
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   // Enterprise: optional org memberships as MEMBER/LEARNER role.
   memberships   Membership[] @relation("LearnerMembership")
@@ -3560,12 +3562,12 @@ model LearnerProfile {
 }
 
 model StaffProfile {
-  id         String  @id @default(uuid())
+  id         String  @id @default(uuid(7)) @db.Uuid
   department String?
   position   String?
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3574,11 +3576,11 @@ model StaffProfile {
 }
 
 model AdminProfile {
-  id    String  @id @default(uuid())
+  id    String  @id @default(uuid(7)) @db.Uuid
   notes String? @db.Text
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3597,14 +3599,14 @@ model AdminProfile {
 /// no longer gets routed into the consumer LearnerProfile surface by
 /// default.
 model OrgWorkspaceProfile {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String @unique
+  userId String @unique @db.Uuid
 
   // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
   // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
-  defaultLandingOrganizationId String?
+  defaultLandingOrganizationId String? @db.Uuid
   locale                       String? // BCP-47 (e.g. "en-IN")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -3617,9 +3619,9 @@ model OrgWorkspaceProfile {
 /// Distinct from OrgAuditLog (org-visible, prose-only).
 /// See docs/enterprise/50-operations/04-system-events.md.
 model SystemEvent {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
-  organizationId String? // nullable: platform-wide events have no tenant
+  organizationId String? @db.Uuid // nullable: platform-wide events have no tenant
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   category      String // DATA_EXPORT | HRIS_SYNC | WEBHOOK | PAYOUT | CRON …
@@ -3645,8 +3647,8 @@ enum SystemEventSeverity {
 /// #1771 K-1 — one row per back-office money/support door, written in the
 /// door's own transaction (or right after a gateway call, `after.status`).
 model OpsActionLog {
-  id            String   @id @default(uuid())
-  actorUserId   String?
+  id            String   @id @default(uuid(7)) @db.Uuid
+  actorUserId   String? @db.Uuid
   actor         User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
   actorRole     String // ADMIN | STAFF
   surface       String // a BackofficeSurface key
@@ -3667,7 +3669,7 @@ model OpsActionLog {
 /// A money door above the second-approval threshold, held until a different ADMIN
 /// approves it; one PROPOSED row per (action, target) via the prisma/sql sidecar.
 model OpsActionProposal {
-  id                     String                  @id @default(uuid())
+  id                     String                  @id @default(uuid(7)) @db.Uuid
   /// The door's withOpsAction action slug.
   action                 String
   /// The door's route; the approve door dispatches on it.
@@ -3679,17 +3681,17 @@ model OpsActionProposal {
   /// The validated body the approver's run replays, and the route params it ran under.
   requestBody            Json
   routeParams            Json
-  proposedById           String?
+  proposedById           String? @db.Uuid
   proposedBy             User?                   @relation("OpsProposalProposer", fields: [proposedById], references: [id], onDelete: SetNull)
   reason                 String                  @db.Text
   status                 OpsActionProposalStatus @default(PROPOSED)
-  decidedById            String?
+  decidedById            String? @db.Uuid
   decidedBy              User?                   @relation("OpsProposalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
   decidedAt              DateTime?               @db.Timestamptz(3)
   decisionReason         String?                 @db.Text
   /// A PROPOSED row past this is expired; read-time, so no sweep runs.
   expiresAt              DateTime                @db.Timestamptz(3)
-  executedOpsActionLogId String?                 @unique
+  executedOpsActionLogId String?                 @unique @db.Uuid
   createdAt              DateTime                @default(now()) @db.Timestamptz(3)
 
   @@index([status, createdAt])
@@ -3707,7 +3709,7 @@ enum OpsActionProposalStatus {
 //////////////////////////////////////////////////// PROFESSIONAL BACKGROUND MODELS ////////////////////////////////////////////////////
 
 model WorkExperience {
-  id            String    @id @default(uuid())
+  id            String    @id @default(uuid(7)) @db.Uuid
   company       String
   companyDomain String? // e.g., "google.com" — used by Logo.dev to fetch company logo sticker
   title         String
@@ -3719,7 +3721,7 @@ model WorkExperience {
 
   // Consolidated to User level (was ConsultantProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3729,7 +3731,7 @@ model WorkExperience {
 }
 
 model Certification {
-  id                  String    @id @default(uuid())
+  id                  String    @id @default(uuid(7)) @db.Uuid
   name                String
   issuingOrganization String
   issueDate           DateTime @db.Date
@@ -3745,7 +3747,7 @@ model Certification {
 
   // Consolidated to User level (was ConsultantProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3754,7 +3756,7 @@ model Certification {
 }
 
 model Education {
-  id                String  @id @default(uuid())
+  id                String  @id @default(uuid(7)) @db.Uuid
   institution       String
   institutionDomain String?
   degree            String
@@ -3767,7 +3769,7 @@ model Education {
 
   // Consolidated to User level (was ConsultantProfile/LearnerProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3787,7 +3789,7 @@ enum AchievementType {
 }
 
 model Achievement {
-  id              String          @id @default(uuid())
+  id              String          @id @default(uuid(7)) @db.Uuid
   title           String
   description     String?         @db.Text
   url             String?
@@ -3795,7 +3797,7 @@ model Achievement {
   achievementType AchievementType @default(OTHER)
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3818,7 +3820,7 @@ model Achievement {
 // tombstone belongs on `ConsultantProfile.deletedAt`, which IS written, and one
 // row there already covers "this profile is gone" for every window it owned.
 model AvailabilityWindowWeekly {
-  id                String     @id @default(uuid())
+  id                String     @id @default(uuid(7)) @db.Uuid
   startDay          DayOfWeek
   startTimeUtc      Int        @db.SmallInt // Minutes since midnight UTC (0-1439)
   endDay            DayOfWeek
@@ -3833,7 +3835,7 @@ model AvailabilityWindowWeekly {
   localEndDay       DayOfWeek
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3842,12 +3844,12 @@ model AvailabilityWindowWeekly {
 }
 
 model AvailabilityWindowCustom {
-  id       String   @id @default(uuid())
+  id       String   @id @default(uuid(7)) @db.Uuid
   startsAt DateTime @db.Timestamptz(3)
   endsAt   DateTime @db.Timestamptz(3)
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3861,7 +3863,7 @@ model AvailabilityWindowCustom {
 // 1-1 Consultation
 
 model ConsultationPlan {
-  id              String   @id @default(cuid())
+  id              String   @id @default(uuid(7)) @db.Uuid
   title           String
   // One-line pitch rendered under the title. Distinct from `description`,
   // which is long-form and gets truncated in cards.
@@ -3892,11 +3894,11 @@ model ConsultationPlan {
   topics           Topic[]   @relation("TopicToConsultationPlan")
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   // Enterprise: optional org ownership for catalog plans curated at the org level
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // #726 — marketplace leak guard. PUBLIC for personal plans (the
   // default); org-owned plans default to ORG_AND_PUBLIC and may be
@@ -3925,13 +3927,13 @@ model ConsultationPlan {
 }
 
 model Consultation {
-  id                 String           @id @default(uuid())
+  id                 String           @id @default(uuid(7)) @db.Uuid
   consultationPlan   ConsultationPlan @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultationPlanId String
+  consultationPlanId String @db.Uuid
 
   status                AppointmentStatus   @default(PENDING) @map("requestStatus")
   requestedBy           LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  requestedById         String
+  requestedById         String @db.Uuid
   requestedAt           DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes          String?
   pendingPaymentUrl     String? // Payment link while awaiting payment (cleared after payment)
@@ -3951,7 +3953,7 @@ model Consultation {
   // #1319 — was a bare userId string; the FK makes the actor queryable and
   // survives user deletion as NULL. Column name kept so no writer changes.
   cancelledByUser       User?               @relation("ConsultationCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
-  cancelledBy           String?
+  cancelledBy           String? @db.Uuid
 
   /// Freeze ledger for this pair's DIRECT MESSAGE channel, not for a channel of
   /// this booking's own — see `Webinar.chatFrozenAt` for the group-chat twin.
@@ -3990,7 +3992,7 @@ model Consultation {
 }
 
 model MentorshipPlan {
-  id               String   @id @default(cuid())
+  id               String   @id @default(uuid(7)) @db.Uuid
   title            String
   // See ConsultationPlan.subtitle.
   subtitle         String?  @db.VarChar(160)
@@ -4037,11 +4039,11 @@ model MentorshipPlan {
   trialPricePaise      BigInt  @default(0) @map("trialPriceInPaise") // 0 = free trial
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // #726 — marketplace leak guard. See ConsultationPlan.visibility.
   visibility OrgPlanVisibility @default(PUBLIC)
@@ -4075,7 +4077,7 @@ enum OfferingPlanStatus {
 }
 
 model Mentorship {
-  id                       String    @id @default(cuid())
+  id                       String    @id @default(uuid(7)) @db.Uuid
   schedulingPeriodStartsAt DateTime  @db.Timestamptz(3)
   /// First-cycle end at purchase (exclusive); informational. Never read for
   /// expiry or the live cycle: use subscriptionPlanEnd() and
@@ -4093,7 +4095,7 @@ model Mentorship {
 
   status             AppointmentStatus   @default(PENDING) @map("requestStatus")
   requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  requestedById      String
+  requestedById      String @db.Uuid
   requestedAt        DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes       String?
   pendingPaymentUrl  String? // Legacy APPROVED_PENDING_PAYMENT link only; a plan is paid at purchase (#1775)
@@ -4104,14 +4106,14 @@ model Mentorship {
   cancelledAt        DateTime?           @db.Timestamptz(3)
   // #1319 — see Consultation.cancelledBy.
   cancelledByUser    User?               @relation("MentorshipCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
-  cancelledBy        String?
+  cancelledBy        String? @db.Uuid
 
   /// Freeze ledger for this pair's DM channel. See `Consultation.chatFrozenAt`
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz(3)
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  mentorshipPlanId String         @map("subscriptionPlanId")
+  mentorshipPlanId String         @map("subscriptionPlanId") @db.Uuid
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
   /// never move it. Nullable only for pre-#1766 rows (the resolver falls back
@@ -4135,7 +4137,7 @@ model Mentorship {
   appointment             Appointment?
   convertedFromTrial      Trial?
   // #1743 — nullable-unique continuity link for same-plan re-purchase renewals.
-  renewedFromMentorshipId String?      @unique @map("renewedFromSubscriptionId")
+  renewedFromMentorshipId String?      @unique @map("renewedFromSubscriptionId") @db.Uuid
   renewedFrom             Mentorship?  @relation("MentorshipRenewal", fields: [renewedFromMentorshipId], references: [id], onDelete: SetNull)
   renewal                 Mentorship?  @relation("MentorshipRenewal")
 
@@ -4174,18 +4176,18 @@ enum AppointmentStatus {
 // Trials: the free or paid first call that precedes a subscription
 
 model Trial {
-  id     String      @id @default(cuid())
+  id     String      @id @default(uuid(7)) @db.Uuid
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
-  learnerProfileId   String            @map("consulteeProfileId")
+  learnerProfileId   String            @map("consulteeProfileId") @db.Uuid
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id])
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id])
-  mentorshipPlanId String         @map("subscriptionPlanId")
+  mentorshipPlanId String         @map("subscriptionPlanId") @db.Uuid
 
   /// Trial price (paise) the buyer agreed to at request; plan edits never move
   /// it. Null = read the plan (rows created before the column).
@@ -4193,7 +4195,7 @@ model Trial {
 
   // The held call, once the consultant has picked a time.
   appointment   Appointment? @relation(fields: [appointmentId], references: [id])
-  appointmentId String?      @unique
+  appointmentId String?      @unique @db.Uuid
 
   // #1775 — a paid trial's pay page, minted at request against its placeholder
   // appointment; cleared at capture (paymentId set) or when the trial ends.
@@ -4201,11 +4203,11 @@ model Trial {
 
   // Ledger truth once a paid trial's payment is captured; null means unpaid.
   payment   Payment? @relation("TrialPayment", fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  paymentId String?  @unique
+  paymentId String?  @unique @db.Uuid
 
   // Outcome tracking
   convertedToMentorship   Mentorship? @relation(fields: [convertedToMentorshipId], references: [id])
-  convertedToMentorshipId String?     @unique @map("convertedToSubscriptionId")
+  convertedToMentorshipId String?     @unique @map("convertedToSubscriptionId") @db.Uuid
 
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
   // is a LEARNER of an active org, so analytics can answer "how many
@@ -4215,7 +4217,7 @@ model Trial {
   // integration (sub-trial-pool consumption / org-sponsored trials) is
   // deferred to Programs v2.
   organization   Organization? @relation("TrialsByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   requestedAt DateTime  @default(now()) @db.Timestamptz(3)
   completedAt DateTime? @db.Timestamptz(3)
@@ -4263,7 +4265,7 @@ enum BookingSource {
 // Many-Many Webinar
 
 model WebinarPlan {
-  id                              String    @id @default(cuid())
+  id                              String    @id @default(uuid(7)) @db.Uuid
   title                           String
   // See ConsultationPlan.subtitle.
   subtitle                        String?   @db.VarChar(160)
@@ -4296,11 +4298,11 @@ model WebinarPlan {
   // consultant (the org is the owner), unlike ConsultationPlan/SubscriptionPlan
   // which always name exactly one expert.
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
-  expertProfileId String?        @map("consultantProfileId")
+  expertProfileId String?        @map("consultantProfileId") @db.Uuid
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // #726 — marketplace leak guard. See ConsultationPlan.visibility.
   visibility OrgPlanVisibility @default(PUBLIC)
@@ -4334,7 +4336,7 @@ model WebinarPlan {
 // Appointment (status=CANCELLED) and the wrapper keeps only the aggregate
 // feedbackSummary. Asymmetry is intentional; do not "fix" it with columns.
 model Webinar {
-  id              String        @id @default(cuid())
+  id              String        @id @default(uuid(7)) @db.Uuid
   status          ScheduledEventStatus @default(SCHEDULED)
   feedbackSummary String?
 
@@ -4355,13 +4357,13 @@ model Webinar {
   retimeBy DateTime? @db.Timestamptz(3)
 
   webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  webinarPlanId String
+  webinarPlanId String @db.Uuid
 
   appointment Appointment?
 
   // A past webinar of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Webinar?  @relation("WebinarSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
-  sharedRecordingsFromId String?
+  sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Webinar[] @relation("WebinarSharedRecordings")
 
   materials PlanMaterial[]
@@ -4391,7 +4393,7 @@ enum ScheduledEventStatus {
 // Many-Many Class
 
 model ClassPlan {
-  id                           String           @id @default(cuid())
+  id                           String           @id @default(uuid(7)) @db.Uuid
   title                        String
   // See ConsultationPlan.subtitle.
   subtitle                     String?          @db.VarChar(160)
@@ -4436,11 +4438,11 @@ model ClassPlan {
   // Nullable by design: org-curated catalog plans may have no single owning
   // consultant. See the mirror comment on WebinarPlan.
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
-  expertProfileId String?        @map("consultantProfileId")
+  expertProfileId String?        @map("consultantProfileId") @db.Uuid
 
   // Enterprise: optional org ownership
   organization   Organization? @relation(fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // #726 — marketplace leak guard. See ConsultationPlan.visibility.
   visibility OrgPlanVisibility @default(PUBLIC)
@@ -4474,7 +4476,7 @@ model ClassPlan {
 // Appointment (status=CANCELLED) and the wrapper keeps only the aggregate
 // feedbackSummary. Asymmetry is intentional; do not "fix" it with columns.
 model Class {
-  id                       String      @id @default(cuid())
+  id                       String      @id @default(uuid(7)) @db.Uuid
   // Nullable while a Subscription's window is required: class draft authoring
   // allows saving a plan run with no start date yet (the editor gates publish,
   // not draft, on one). Deliberate asymmetry — do not "fix" it to NOT NULL.
@@ -4497,13 +4499,13 @@ model Class {
   retimeBy DateTime? @db.Timestamptz(3)
 
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  classPlanId String
+  classPlanId String @db.Uuid
 
   appointment Appointment?
 
   // A past class of the same plan whose recordings this one shares.
   sharedRecordingsFrom   Class?  @relation("ClassSharedRecordings", fields: [sharedRecordingsFromId], references: [id], onDelete: SetNull)
-  sharedRecordingsFromId String?
+  sharedRecordingsFromId String? @db.Uuid
   sharedRecordingsTo     Class[] @relation("ClassSharedRecordings")
 
   materials PlanMaterial[]
@@ -4522,7 +4524,7 @@ model Class {
 }
 
 model ClassContent {
-  id            String   @id @default(cuid())
+  id            String   @id @default(uuid(7)) @db.Uuid
   title         String
   description   String   @db.Text
   contentType   String?
@@ -4536,7 +4538,7 @@ model ClassContent {
   outcomes      String[] @default([])
 
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  classPlanId String
+  classPlanId String @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4547,7 +4549,7 @@ model ClassContent {
 // Session-by-session curriculum for subscriptions (similar to ClassContent)
 
 model MentorshipContent {
-  id            String   @id @default(cuid())
+  id            String   @id @default(uuid(7)) @db.Uuid
   title         String
   description   String   @db.Text
   contentType   String? // e.g., "Video Call", "Review Session", "Q&A"
@@ -4559,7 +4561,7 @@ model MentorshipContent {
   outcomes      String[] @default([])
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onDelete: Cascade)
-  mentorshipPlanId String         @map("subscriptionPlanId")
+  mentorshipPlanId String         @map("subscriptionPlanId") @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4569,7 +4571,7 @@ model MentorshipContent {
 }
 
 model Topic {
-  id   String @id @default(cuid())
+  id   String @id @default(uuid(7)) @db.Uuid
   name String @unique
 
   webinarPlans      WebinarPlan[]      @relation("TopicToWebinarPlan")
@@ -4583,7 +4585,7 @@ model Topic {
 
 // The newsletter mailing list: one row per address that asked for product news.
 model NewsletterMailingListMember {
-  id    String  @id @default(uuid())
+  id    String  @id @default(uuid(7)) @db.Uuid
   email String  @unique @db.VarChar(320)
   name  String?
 
@@ -4594,7 +4596,7 @@ model NewsletterMailingListMember {
   // Set when a signed-in user subscribes. SetNull so deleting the account does
   // not resurrect an address that had already been suppressed.
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
-  userId String?
+  userId String? @db.Uuid
 
   confirmedAt    DateTime? @db.Timestamptz(3)
   unsubscribedAt DateTime? @db.Timestamptz(3)
@@ -4634,18 +4636,18 @@ enum NewsletterMailingListMemberSource {
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
 // someone else holds. Notify-only: nothing is reserved; first to book wins.
 model WindowBackupInterest {
-  id String @id @default(cuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   windowStart DateTime         @db.Timestamptz(3)
   windowEnd   DateTime         @db.Timestamptz(3)
   planKind    AppointmentsType
-  planId      String?
+  planId      String? @db.Uuid
 
   status     BackupInterestStatus @default(WAITING)
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
@@ -4659,17 +4661,17 @@ model WindowBackupInterest {
 
 // Notify-only interest in a sold-out webinar or class seat; nothing is reserved.
 model AppointmentWaitlist {
-  id String @id @default(cuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
+  userId String @db.Uuid
 
   // WEBINAR or CLASS (sidecar CHECK); planId is the WebinarPlan or ClassPlan id.
   planKind AppointmentsType
-  planId   String
+  planId   String @db.Uuid
 
   status     BackupInterestStatus @default(WAITING)
   createdAt  DateTime             @default(now()) @db.Timestamptz(3)
@@ -4704,9 +4706,9 @@ model Appointment {
   /// survive its org being torn down, and losing the pointer degrades to the platform
   /// ladder rather than deleting money history.
   cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id], onDelete: SetNull)
-  cancellationPolicyId String?
+  cancellationPolicyId String? @db.Uuid
 
-  id              String                  @id @default(uuid())
+  id              String                  @id @default(uuid(7)) @db.Uuid
   appointmentType AppointmentsType
   occurrences     AppointmentOccurrence[]
 
@@ -4722,18 +4724,18 @@ model Appointment {
   allocationIdempotencyKey String? @unique
 
   consultation   Consultation? @relation(fields: [consultationId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consultationId String?       @unique
+  consultationId String?       @unique @db.Uuid
 
   // #1554 — one Appointment per purchase: a subscription or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
   mentorship   Mentorship? @relation(fields: [mentorshipId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  mentorshipId String?     @unique @map("subscriptionId")
+  mentorshipId String?     @unique @map("subscriptionId") @db.Uuid
 
   webinar   Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  webinarId String?  @unique
+  webinarId String?  @unique @db.Uuid
 
   class   Class?  @relation(fields: [classId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  classId String? @unique
+  classId String? @unique @db.Uuid
 
   trial Trial?
 
@@ -4756,7 +4758,7 @@ model Appointment {
 
   // #674 personal-vs-org scope split — set at checkout for org-context bookings.
   organization   Organization? @relation("AppointmentByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // A10 — soft-delete tombstone (#676). Mirrors Payment.deletedAt; money rows
   // Restrict their parents, so removal is a soft-delete, not a hard delete.
@@ -4803,11 +4805,11 @@ model Appointment {
 /// Payment funded the seat. Written by every creation path in the SAME transaction
 /// (#1544); its unique is the #827 double-booking guard since the per-occurrence m:n went.
 model AppointmentParticipant {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   // Cascade on purpose: a re-plan hard-deletes an appointment left with no session and no payment.
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
 
   /// Restrict, not Cascade. A seat row is the record that a person held a place
   /// on someone's event and that the consultant delivered it — the same class of
@@ -4831,7 +4833,7 @@ model AppointmentParticipant {
   /// survive it. It DOES mean the hard-delete branch of `DELETE /api/user/[id]`
   /// must treat a held seat as money history, which that route now does.
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  userId String
+  userId String @db.Uuid
 
   role   ParticipantRole
   status ParticipantStatus @default(HELD)
@@ -4847,10 +4849,10 @@ model AppointmentParticipant {
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
   /// Payment must not take the participation record with it (#781 §B).
   payment   Payment? @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  paymentId String?
+  paymentId String? @db.Uuid
 
   organization   Organization? @relation("AppointmentParticipantByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // #1780 row 2 — the plan window snapshot at seat creation (null → plan → 24 h)
   refundWindowHours Int?
@@ -4861,7 +4863,7 @@ model AppointmentParticipant {
   /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
   /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.
   removedBy       User?   @relation("AppointmentParticipantRemovedBy", fields: [removedByUserId], references: [id], onDelete: Restrict)
-  removedByUserId String?
+  removedByUserId String? @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4907,22 +4909,22 @@ enum ParticipantStatus {
 /// Append-only: `booking_status_history_immutable` (check-constraints.sql) refuses
 /// DELETE and UPDATE of audit columns; the SetNull FK columns stay writable.
 model BookingStatusHistory {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  appointmentId String?
+  appointmentId String? @db.Uuid
 
   entity     BookingHistoryEntity
-  entityId   String
+  entityId   String @db.Uuid
   fromStatus String
   toStatus   String
 
   actorUser   User?   @relation("BookingStatusHistoryActor", fields: [actorUserId], references: [id], onDelete: SetNull)
-  actorUserId String?
+  actorUserId String? @db.Uuid
   reason      String?
 
   organization   Organization? @relation("BookingStatusHistoryByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
@@ -4967,9 +4969,9 @@ enum AppointmentsType {
 /// partial unique index is staged for the reset in prisma/sql/check-constraints.sql
 /// (doctrine section 6).
 model CancellationPolicy {
-  id                 String                   @id @default(uuid())
+  id                 String                   @id @default(uuid(7)) @db.Uuid
   organization       Organization?            @relation("CancellationPolicyByOrg", fields: [organizationId], references: [id], onDelete: Cascade)
-  organizationId     String?
+  organizationId     String? @db.Uuid
   version            Int                      @default(1)
   status             CancellationPolicyStatus @default(ACTIVE)
   /// Basis points (repo integer convention: RateCard.platformBps, TdsRate.rateBps);
@@ -4981,7 +4983,7 @@ model CancellationPolicy {
   tiers              CancellationPolicyTier[]
   appointments       Appointment[]
   publishedBy        User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
-  publishedByUserId  String?
+  publishedByUserId  String? @db.Uuid
   createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
   archivedAt         DateTime?                @db.Timestamptz(3)
 
@@ -4991,9 +4993,9 @@ model CancellationPolicy {
 /// One rung of a version's notice ladder. Immutable with its parent. The lowest rung is
 /// always hoursBefore 0, so the ladder is total.
 model CancellationPolicyTier {
-  id          String             @id @default(uuid())
+  id          String             @id @default(uuid(7)) @db.Uuid
   policy      CancellationPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
-  policyId    String
+  policyId    String @db.Uuid
   hoursBefore Int
   /// 0-10000. Basis points for the same reason expertInitiatedBps is.
   refundBps   Int
@@ -5016,7 +5018,7 @@ enum CancellationPolicyStatus {
 /// "use the requested times" re-confirmed exactly what the consultee asked to
 /// move away from.
 model RescheduleRequest {
-  id               String    @id @default(uuid())
+  id               String    @id @default(uuid(7)) @db.Uuid
   /// Released sessions as [{ ordinal, startsAt }] written in the release tx; the durable notice source.
   releasedSessions Json?
   /// The parent's status just before this release moved it, written in the release tx; restore reads it.
@@ -5025,7 +5027,7 @@ model RescheduleRequest {
   restoredAt       DateTime? @db.Timestamptz(3)
 
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
 
   /// Load-bearing, not descriptive: only a LEARNER proposal may auto-confirm.
   /// Publishing availability is standing consent to be booked inside it, so
@@ -5033,7 +5035,7 @@ model RescheduleRequest {
   /// hold — a consultee being free at a time is not consent to be moved to it.
   initiatorRole RescheduleInitiatorRole
   initiatedBy   User                    @relation("RescheduleInitiator", fields: [initiatedById], references: [id], onDelete: Cascade)
-  initiatedById String
+  initiatedById String @db.Uuid
 
   status RescheduleRequestStatus @default(PENDING_REVIEW)
   reason String?
@@ -5041,7 +5043,7 @@ model RescheduleRequest {
   /// The occurrences being released. Held as ids rather than a relation because the
   /// rows stay on the appointment (flipped to RESCHEDULED) and are re-confirmed
   /// in place when a proposal is accepted.
-  releasedOccurrenceIds String[]
+  releasedOccurrenceIds String[] @db.Uuid
 
   /// 1 = the opening proposal, 2 = the single permitted counter. There is no
   /// round 3; an unresolved counter falls back to consultant allocation.
@@ -5061,11 +5063,11 @@ model RescheduleRequest {
   /// no times (#1065). It is the only guard there is — the route has no
   /// pre-check and the 409 is a bare P2002 catch — and list-selects, the
   /// withdraw route and occurrencesAllowReschedule all read "at most one" as given.
-  openForAppointmentId String? @unique
+  openForAppointmentId String? @unique @db.Uuid
 
   resolvedAt     DateTime? @db.Timestamptz(3)
   resolvedBy     User?     @relation("RescheduleResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
-  resolvedById   String?
+  resolvedById   String? @db.Uuid
   /// The answering party's reply. `reason` runs consultee -> consultant; this
   /// is the return leg, and it is the difference between "your sessions moved"
   /// and "moved to Thursdays, I have blocked Tuesdays from September".
@@ -5074,7 +5076,7 @@ model RescheduleRequest {
   /// ADR 19/23 — inherits the appointment's org-ness so notifications route and
   /// org dashboards scope correctly.
   organization   Organization? @relation("RescheduleByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   /// #1065 — how the initiator would like the replacement placed when they name
   /// no time at all. Two orthogonal fields rather than one combined enum so
@@ -5108,10 +5110,10 @@ model RescheduleRequest {
 /// One concrete time offered as a replacement, by whichever side proposed it;
 /// it becomes an occurrence only if accepted (#1554).
 model RescheduleProposedTime {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   rescheduleRequest   RescheduleRequest @relation(fields: [rescheduleRequestId], references: [id], onDelete: Cascade)
-  rescheduleRequestId String
+  rescheduleRequestId String @db.Uuid
 
   startsAt DateTime @db.Timestamptz(3)
   endsAt   DateTime @db.Timestamptz(3)
@@ -5120,7 +5122,7 @@ model RescheduleProposedTime {
   round Int @default(1)
 
   proposedBy   User   @relation("ProposedTimeAuthor", fields: [proposedById], references: [id], onDelete: Cascade)
-  proposedById String
+  proposedById String @db.Uuid
 
   // No `deletedAt` tombstone. An offer is live exactly while its parent request
   // is open, and every read scopes through `rescheduleRequest` (and, since the
@@ -5194,7 +5196,7 @@ enum RescheduleRequestStatus {
 // Document Review Models
 
 model AppointmentDocument {
-  id           String  @id @default(uuid())
+  id           String  @id @default(uuid(7)) @db.Uuid
   fileName     String
   originalName String
   fileSize     Int
@@ -5208,14 +5210,14 @@ model AppointmentDocument {
   reviewedAt   DateTime? @db.Timestamptz(3)
   // A8 — FK-ified from a raw `reviewedBy String?` (#676). SetNull keeps the
   // document if the reviewing user is deleted; the review history survives.
-  reviewedById String?
+  reviewedById String? @db.Uuid
   reviewedBy   User?                @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   // Upload role - who uploaded this document
   uploadedByRole DocumentUploadRole @default(LEARNER)
 
   // Response document linking - for consultant responses to consultee submissions
-  responseToDocumentId String?
+  responseToDocumentId String? @db.Uuid
   responseToDocument   AppointmentDocument?  @relation("DocumentResponse", fields: [responseToDocumentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   responseDocuments    AppointmentDocument[] @relation("DocumentResponse")
 
@@ -5224,14 +5226,14 @@ model AppointmentDocument {
   // self-rooted or null). versionNo is the 1-based sequence inside the thread;
   // "current version" is derived as max(versionNo) via the composite index
   // rather than a maintained boolean so concurrent uploads cannot skew it.
-  rootDocumentId String?
+  rootDocumentId String? @db.Uuid
   rootDocument   AppointmentDocument?  @relation("DocumentThreadRoot", fields: [rootDocumentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   threadVersions AppointmentDocument[] @relation("DocumentThreadRoot")
   versionNo      Int                   @default(1)
 
   // Relations
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
 
   // DOC-3 (#694) — reconcile flags rows whose storage object is gone so the UI
   // can badge them and they're held out of review until re-uploaded.
@@ -5241,7 +5243,7 @@ model AppointmentDocument {
   // nightly cleanup job removes the storage object after a grace window and
   // then hard-deletes the row. Only PENDING consultee uploads are deletable.
   deletedAt   DateTime? @db.Timestamptz(3)
-  deletedById String?
+  deletedById String? @db.Uuid
   deletedBy   User?     @relation("DocumentDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
 
   // Removal requests are flagged on the thread root; every tombstone records why it was removed.
@@ -5290,7 +5292,7 @@ enum DocumentRemovalReason {
 // Plan Materials - Consultant-uploaded materials at plan level (shared across all instances)
 
 model PlanMaterial {
-  id           String  @id @default(uuid())
+  id           String  @id @default(uuid(7)) @db.Uuid
   fileName     String
   originalName String
   fileSize     Int
@@ -5300,10 +5302,10 @@ model PlanMaterial {
   order        Int     @default(0) // For ordering materials in display
 
   // Optional foreign keys - exactly one should be set
-  consultationPlanId String?
-  mentorshipPlanId   String? @map("subscriptionPlanId")
-  webinarPlanId      String?
-  classPlanId        String?
+  consultationPlanId String? @db.Uuid
+  mentorshipPlanId   String? @map("subscriptionPlanId") @db.Uuid
+  webinarPlanId      String? @db.Uuid
+  classPlanId        String? @db.Uuid
 
   // Relations
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -5315,9 +5317,9 @@ model PlanMaterial {
   sessionOrdinal Int?
   // Keyed with the plan column, so a narrowing class or webinar is always one of the row's own plan.
   class          Class?   @relation(fields: [classId, classPlanId], references: [id, classPlanId], onUpdate: Cascade, onDelete: Cascade)
-  classId        String?
+  classId        String? @db.Uuid
   webinar        Webinar? @relation(fields: [webinarId, webinarPlanId], references: [id, webinarPlanId], onUpdate: Cascade, onDelete: Cascade)
-  webinarId      String?
+  webinarId      String? @db.Uuid
 
   // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
@@ -5327,7 +5329,7 @@ model PlanMaterial {
   // (non-org) plan material. Management gated via catalog.manage; reads via
   // the Scope system's participant/metadata split.
   organization   Organization? @relation("PlanMaterialByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   uploadedAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @db.Timestamptz(3)
@@ -5345,15 +5347,15 @@ model PlanMaterial {
 // Buyer-facing Q&A on an offering. Polymorphic across the four plan types the
 // same way PlanMaterial is — exactly one FK should be set.
 model PlanFaq {
-  id       String @id @default(cuid())
+  id       String @id @default(uuid(7)) @db.Uuid
   question String @db.Text
   answer   String @db.Text
   order    Int    @default(0)
 
-  consultationPlanId String?
-  mentorshipPlanId   String? @map("subscriptionPlanId")
-  webinarPlanId      String?
-  classPlanId        String?
+  consultationPlanId String? @db.Uuid
+  mentorshipPlanId   String? @map("subscriptionPlanId") @db.Uuid
+  webinarPlanId      String? @db.Uuid
+  classPlanId        String? @db.Uuid
 
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   mentorshipPlan   MentorshipPlan?   @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -5372,7 +5374,7 @@ model PlanFaq {
 /// #1554 — one held call of an appointment. Who attends is AppointmentParticipant
 /// (#827 guard lives on its unique); the overlap guard is the range exclusion sidecar.
 model AppointmentOccurrence {
-  id String @id @default(uuid())
+  id String @id @default(uuid(7)) @db.Uuid
 
   // #705 — the per-call private rating.
   feedback AppointmentFeedback[]
@@ -5389,7 +5391,7 @@ model AppointmentOccurrence {
 
   // Cascade on purpose: a re-plan hard-deletes an appointment left with no session and no payment.
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
 
   /// #440 / #2010 — denormalized host consultant for the DB-level single-active-
   /// session overlap guard across all 5 offering types (Consultation,
@@ -5398,7 +5400,7 @@ model AppointmentOccurrence {
   /// AND deletedAt IS NULL AND completionStatus NOT IN ('CANCELLED', 'RESCHEDULED'))
   /// and CHECK constraint (occurrence_confirmed_requires_consultant_chk) live in
   /// prisma/sql/check-constraints.sql; a violation surfaces as Postgres 23P01 → 409.
-  expertProfileId String? @map("consultantProfileId")
+  expertProfileId String? @map("consultantProfileId") @db.Uuid
 
   meeting     Meeting?
   // #1554 — attendance is keyed to the call itself, so the "were you there"
@@ -5477,7 +5479,7 @@ enum OccurrenceOutcome {
 ////////////////////////////////////////////// MEETINGS FOR STREAM ////////////////////////////////////////////////////
 
 model Meeting {
-  id           String   @id @default(cuid())
+  id           String   @id @default(uuid(7)) @db.Uuid
   streamCallId String   @unique
   platform     Platform @default(STREAM)
 
@@ -5509,7 +5511,7 @@ model Meeting {
   maintenanceChannelFrozenAt    DateTime?          @db.Timestamptz(3)
   /// Recovery includes meetings whose freeze acknowledgement was lost.
   maintenanceChannelRecoveredAt DateTime?          @db.Timestamptz(3)
-  maintenanceWindowId           String?
+  maintenanceWindowId           String? @db.Uuid
   maintenanceWindow             MaintenanceWindow? @relation(fields: [maintenanceWindowId], references: [id], onDelete: Restrict)
 
   recordings        Recording[]
@@ -5517,7 +5519,7 @@ model Meeting {
   presences         MeetingPresence[] // Stream's settled per-device record, written once with attendanceSettledAt
 
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentOccurrenceId String                @unique
+  appointmentOccurrenceId String                @unique @db.Uuid
 
   /// Denormalized from `occurrence.appointment.organizationId` —
   /// the canonical tenant key (#674). Lets org-scoped Stream call audit
@@ -5527,7 +5529,7 @@ model Meeting {
   /// platform calls (personal bookings) have no org context. Written at
   /// Meeting.create time alongside appointmentOccurrenceId; never
   /// updated after.
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation("MeetingByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -5557,9 +5559,9 @@ model Meeting {
 /// `noticeVersion` records which wording the person actually saw, so a later
 /// copy change cannot retroactively reinterpret an old decision.
 model RecordingConsent {
-  id        String  @id @default(uuid())
+  id        String  @id @default(uuid(7)) @db.Uuid
   meeting   Meeting @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  meetingId String
+  meetingId String @db.Uuid
   /// Stream user id, which equals User.id. Stored plain, matching
   /// MeetingPresence.userId and Meeting.recordingStartedBy.
   userId    String
@@ -5589,11 +5591,11 @@ enum RecordingConsentDecision {
 /// #1569 D2 — one row per Stream user_session_id (one device's stay in the call).
 /// The classifier merges a user's rows.
 model MeetingPresence {
-  id                      String                @id @default(cuid())
+  id                      String                @id @default(uuid(7)) @db.Uuid
   meeting                 Meeting               @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  meetingId               String
+  meetingId               String @db.Uuid
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  appointmentOccurrenceId String
+  appointmentOccurrenceId String @db.Uuid
   /// Stream user id, which equals User.id; stored plain like Meeting.recordingStartedBy.
   userId                  String
   userSessionId           String
@@ -5667,12 +5669,12 @@ enum DigitalProductPurchaseStatus {
 
 // A standalone file sale with lifetime access; never an appointment or plan.
 model DigitalProduct {
-  id                 String                 @id @default(cuid())
+  id                 String                 @id @default(uuid(7)) @db.Uuid
   // Exactly one owner: a consultant or an organisation (digital_product_single_owner).
   expertProfile      ExpertProfile?         @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  expertProfileId    String?                @map("consultantProfileId")
+  expertProfileId    String?                @map("consultantProfileId") @db.Uuid
   organization       Organization?          @relation("DigitalProductByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId     String?
+  organizationId     String? @db.Uuid
   visibility         OrgPlanVisibility      @default(PUBLIC)
   title              String
   subtitle           String?
@@ -5682,7 +5684,7 @@ model DigitalProduct {
   pricePaise         BigInt
   status             DigitalProductStatus   @default(DRAFT)
   coverImagePath     String?
-  previewAssetId     String?
+  previewAssetId     String? @db.Uuid
   // Whether a buyer may download a video file as well as stream it.
   allowVideoDownload Boolean                @default(false)
   takenDownAt        DateTime?              @db.Timestamptz(3)
@@ -5706,13 +5708,13 @@ model DigitalProduct {
 
 // One file of a product. Buyers always get the latest VERIFIED version.
 model DigitalProductAsset {
-  id              String                    @id @default(cuid())
+  id              String                    @id @default(uuid(7)) @db.Uuid
   product         DigitalProduct            @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId       String
+  productId       String @db.Uuid
   // R2 key in R2_DIGITAL_PRODUCTS_BUCKET: products/<productId>/<lineageId>/<assetId>.<ext>, written once
   storageKey      String                    @unique
   // Every version of one file shares this; versions are allocated under the product row lock.
-  lineageId       String                    @default(dbgenerated("(gen_random_uuid())::text"))
+  lineageId       String                    @default(uuid(7)) @db.Uuid
   originalName    String
   mimeType        String
   sizeBytes       BigInt
@@ -5720,7 +5722,7 @@ model DigitalProductAsset {
   durationSeconds Int?
   // The heading this file sits under; null lists it outside any section.
   section         DigitalProductSection?    @relation(fields: [sectionId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  sectionId       String?
+  sectionId       String? @db.Uuid
   order           Int                       @default(0)
   version         Int                       @default(1)
   status          DigitalProductAssetStatus @default(PENDING)
@@ -5743,9 +5745,9 @@ model DigitalProductAsset {
 
 // A heading that groups a product's files; a product without sections lists its files flat.
 model DigitalProductSection {
-  id        String         @id @default(cuid())
+  id        String         @id @default(uuid(7)) @db.Uuid
   product   DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId String
+  productId String @db.Uuid
   title     String
   order     Int            @default(0)
   createdAt DateTime       @default(now()) @db.Timestamptz(3)
@@ -5759,9 +5761,9 @@ model DigitalProductSection {
 // The price a published product took from a moment on: one row at each publish and at
 // each price change while published. The struck-through earlier price is read from these.
 model DigitalProductPriceChange {
-  id            String         @id @default(cuid())
+  id            String         @id @default(uuid(7)) @db.Uuid
   product       DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId     String
+  productId     String @db.Uuid
   pricePaise    BigInt
   effectiveFrom DateTime       @default(now()) @db.Timestamptz(3)
 
@@ -5771,16 +5773,16 @@ model DigitalProductPriceChange {
 // One purchase attempt. Entitlement = a SUCCEEDED row for (productId, buyerId),
 // unique through a partial index in prisma/sql/check-constraints.sql.
 model DigitalProductPurchase {
-  id                         String                       @id @default(cuid())
+  id                         String                       @id @default(uuid(7)) @db.Uuid
   product                    DigitalProduct               @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  productId                  String
+  productId                  String @db.Uuid
   buyer                      User                         @relation("DigitalProductPurchaseBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
-  buyerId                    String
+  buyerId                    String @db.Uuid
   // Razorpay order id; null only on a free claim.
   gatewayOrderId             String?                      @unique
   gatewayPaymentId           String?                      @unique
   payment                    Payment?                     @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  paymentId                  String?                      @unique
+  paymentId                  String?                      @unique @db.Uuid
   amountPaise                BigInt
   status                     DigitalProductPurchaseStatus @default(PENDING)
   // Refundable until the first download stamps this.
@@ -5808,11 +5810,11 @@ model DigitalProductPurchase {
 }
 
 model DigitalProductDownload {
-  id         String                 @id @default(cuid())
+  id         String                 @id @default(uuid(7)) @db.Uuid
   purchase   DigitalProductPurchase @relation(fields: [purchaseId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  purchaseId String
+  purchaseId String @db.Uuid
   asset      DigitalProductAsset    @relation(fields: [assetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  assetId    String
+  assetId    String @db.Uuid
   // A playback grant rather than a file download.
   streamed   Boolean                @default(false)
   createdAt  DateTime               @default(now()) @db.Timestamptz(3)
@@ -5822,11 +5824,11 @@ model DigitalProductDownload {
 }
 
 model DigitalProductReport {
-  id         String         @id @default(cuid())
+  id         String         @id @default(uuid(7)) @db.Uuid
   product    DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId  String
+  productId  String @db.Uuid
   reporter   User           @relation("DigitalProductReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  reporterId String
+  reporterId String @db.Uuid
   reason     String         @db.Text
   createdAt  DateTime       @default(now()) @db.Timestamptz(3)
   resolvedAt DateTime?      @db.Timestamptz(3)
@@ -5838,14 +5840,14 @@ model DigitalProductReport {
 // A buyer's rating of a product they have opened: one per buyer and product, kept
 // through a refund and through the buyer's erasure.
 model DigitalProductReview {
-  id               String                  @id @default(cuid())
+  id               String                  @id @default(uuid(7)) @db.Uuid
   product          DigitalProduct          @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productId        String
+  productId        String @db.Uuid
   buyer            User                    @relation("DigitalProductReviewBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
-  buyerId          String
+  buyerId          String @db.Uuid
   // The purchase that earned the review; null once erasure deletes a free claim.
   purchase         DigitalProductPurchase? @relation(fields: [purchaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  purchaseId       String?                 @unique
+  purchaseId       String?                 @unique @db.Uuid
   // 1 to 5 (digital_product_review_rating_range).
   rating           Int                     @db.SmallInt
   body             String?                 @db.Text
@@ -5876,9 +5878,9 @@ model DigitalProductReview {
 
 // One row per superseded version of a review, written in the edit's transaction.
 model DigitalProductReviewRevision {
-  id           String               @id @default(cuid())
+  id           String               @id @default(uuid(7)) @db.Uuid
   review       DigitalProductReview @relation(fields: [reviewId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  reviewId     String
+  reviewId     String @db.Uuid
   // The version this snapshot was, taken from DigitalProductReview.revisionNo.
   revisionNo   Int
   rating       Int                  @db.SmallInt
@@ -5892,7 +5894,7 @@ model DigitalProductReviewRevision {
 // private R2 recordings bucket, or a host upload written straight to that bucket.
 
 model Recording {
-  id                String   @id @default(cuid())
+  id                String   @id @default(uuid(7)) @db.Uuid
   title             String
   recordingUrl      String
   durationInMinutes Int
@@ -5912,7 +5914,7 @@ model Recording {
   // Where the file came from and who uploaded it.
   origin           RecordingOrigin @default(STREAM)
   uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
-  uploadedById     String?
+  uploadedById     String? @db.Uuid
   // The host's consent attestation for a group-session upload.
   uploadAttestedAt DateTime?       @db.Timestamptz(3)
 
@@ -5933,12 +5935,12 @@ model Recording {
   transferFailureAlertedAt DateTime? @db.Timestamptz(3)
 
   meeting   Meeting @relation(fields: [meetingId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  meetingId String
+  meetingId String @db.Uuid
 
   // #674 personal-vs-org scope split — denormalized via parent appointment
   // (Recording → Meeting → AppointmentOccurrence → Appointment.organizationId).
   organization   Organization? @relation("RecordingByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   // Written with EXPIRED so attendees can tell an expert delete from retention, a decline or a lapsed copy.
   removedAt     DateTime?               @db.Timestamptz(3)
@@ -5966,7 +5968,7 @@ enum RecordingRemovalReason {
 
 // A browser upload to R2 in parts; a short-lived session, never the system of record.
 model MultipartUpload {
-  id             String                 @id @default(cuid())
+  id             String                 @id @default(uuid(7)) @db.Uuid
   purpose        MultipartUploadPurpose
   status         MultipartUploadStatus  @default(OPEN)
   storageKey     String                 @unique
@@ -5975,13 +5977,13 @@ model MultipartUpload {
   partSizeBytes  Int
   originalName   String
   uploadedBy     User?                  @relation("MultipartUploadUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  uploadedById   String?
+  uploadedById   String? @db.Uuid
   occurrence     AppointmentOccurrence? @relation(fields: [occurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  occurrenceId   String?
+  occurrenceId   String? @db.Uuid
   // Pre-allocated id the Recording row will take.
-  recordingId    String?
+  recordingId    String? @db.Uuid
   productAsset   DigitalProductAsset?   @relation(fields: [productAssetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  productAssetId String?                @unique
+  productAssetId String?                @unique @db.Uuid
   rejectReason   String?
   expiresAt      DateTime               @db.Timestamptz(3)
   createdAt      DateTime               @default(now()) @db.Timestamptz(3)
@@ -6015,7 +6017,7 @@ enum Platform {
 ////////////////////////////////////////////// PAYMENT STUFF ////////////////////////////////////////////////////
 
 model Payment {
-  id                   String         @id @default(uuid())
+  id                   String         @id @default(uuid(7)) @db.Uuid
   amountPaise          BigInt         @map("amount") // final amount charged to gateway (after discounts + tax - credits)
   originalAmountPaise  BigInt         @map("originalAmount") // original plan price before discounts/credits/tax (for earnings)
   taxAmountPaise       BigInt         @default(0) @map("taxAmount") // GST amount charged
@@ -6059,7 +6061,7 @@ model Payment {
 
   // Who brought this sale, stamped in the order-mint transaction; decides the take rate.
   attributionSource           PaymentAttributionSource?
-  attributionReferralId       String?
+  attributionReferralId       String? @db.Uuid
   attributionReferral         Referral?                    @relation("PaymentAttributionReferral", fields: [attributionReferralId], references: [id], onDelete: SetNull)
   // Platform fee actually charged on this sale, in basis points (0 under a fee waiver).
   platformFeeBps              Int?
@@ -6087,11 +6089,11 @@ model Payment {
   firstPaymentOfRelationships ExpertCustomerRelationship[]
 
   user           User          @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  userId         String
+  userId         String @db.Uuid
   appointment    Appointment?  @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  appointmentId  String?
+  appointmentId  String? @db.Uuid
   discountCode   DiscountCode? @relation(fields: [discountCodeId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  discountCodeId String?
+  discountCodeId String? @db.Uuid
 
   refunds  Refund[] // Refunds associated with this payment
   disputes Dispute[] // Disputes associated with this payment
@@ -6114,18 +6116,18 @@ model Payment {
   // Set on payments made by an org member (fundingSource: PERSONAL/WALLET/INVOICE/LICENSE).
   // HYBRID orgs with canHost=true also trigger a 3-way split via RateCard.
   organization       Organization? @relation("PaymentOrgTag", fields: [organizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  organizationId     String?
+  organizationId     String? @db.Uuid
   hostOrganization   Organization? @relation("PaymentHostOrg", fields: [hostOrganizationId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  hostOrganizationId String?
+  hostOrganizationId String? @db.Uuid
 
   // WALLET/INVOICE funding settlement — which billing account is charged.
-  billingAccountId String?
+  billingAccountId String? @db.Uuid
   billingAccount   BillingAccount? @relation(fields: [billingAccountId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // INVOICED funding: rolled up into this org invoice when the cron runs.
   // null = not yet billed (still in this month's pending charges).
   billableToOrgInvoice   OrganizationInvoice? @relation("PaymentBillableToOrgInvoice", fields: [billableToOrgInvoiceId], references: [id], onUpdate: Cascade, onDelete: SetNull)
-  billableToOrgInvoiceId String?
+  billableToOrgInvoiceId String? @db.Uuid
 
   // Back-relations for org settlement flows
   organizationEarnings       OrganizationEarnings[] // PROVIDER/HYBRID 3-way split (one per org)
@@ -6141,7 +6143,7 @@ model Payment {
 
   // #775 — CHARGE_MEMBER overage side-charge links back to the booking
   // Payment that breached the cap. null on normal bookings.
-  parentPaymentId String?
+  parentPaymentId String? @db.Uuid
   parentPayment   Payment?  @relation("OverageSideCharge", fields: [parentPaymentId], references: [id], onDelete: SetNull)
   childPayments   Payment[] @relation("OverageSideCharge")
 
@@ -6225,8 +6227,8 @@ enum PaymentAttributionSource {
 // *_REVERSAL legs are negative refund counter-entries netting against their
 // original sibling — |reversal| never exceeds the original (#786).
 model PaymentLeg {
-  id          String           @id @default(uuid())
-  paymentId   String
+  id          String           @id @default(uuid(7)) @db.Uuid
+  paymentId   String @db.Uuid
   payment     Payment          @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   source      PaymentLegSource
   amountPaise BigInt
@@ -6275,7 +6277,7 @@ enum PaymentStatus {
 }
 
 model Refund {
-  id                   String         @id @default(uuid())
+  id                   String         @id @default(uuid(7)) @db.Uuid
   amountPaise          BigInt // Amount refunded in paise
   currency             Currency       @default(INR)
   reason               String? // Reason for refund
@@ -6286,7 +6288,7 @@ model Refund {
   metadata             Json? // Additional gateway-specific metadata
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  paymentId String
+  paymentId String @db.Uuid
 
   supportRecommendation SupportFinancialRecommendation?
 
@@ -6330,12 +6332,12 @@ enum RefundStatus {
 /// A gateway capture no booking can take, held until an operator refunds it to its source.
 /// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
 model ParkedCapture {
-  id               String              @id @default(uuid())
+  id               String              @id @default(uuid(7)) @db.Uuid
   gatewayPaymentId String              @unique
   /// Empty when the capture named no order.
   gatewayOrderId   String?
   /// The booking order a capture not in INR named; null when no row names the capture.
-  paymentId        String?
+  paymentId        String? @db.Uuid
   reason           ParkedCaptureReason
   /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
   currency         String @db.VarChar(3)
@@ -6347,7 +6349,7 @@ model ParkedCapture {
   /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
   consoleAttempts  Int                 @default(0)
   /// The console action that reserved the attempt in flight; its requests name it. Set only while REFUND_PENDING.
-  claimOpsActionId String?
+  claimOpsActionId String? @db.Uuid
   /// What the reserved attempt refunds, fixed when it was reserved, so every retry sends the same body.
   claimAmountMinor BigInt?
   claimedAt        DateTime?           @db.Timestamptz(3)
@@ -6362,14 +6364,14 @@ model ParkedCapture {
 
 /// One gateway refund of a parked capture, whoever started it.
 model ParkedCaptureRefund {
-  id              String        @id @default(uuid())
-  parkedCaptureId String
+  id              String        @id @default(uuid(7)) @db.Uuid
+  parkedCaptureId String @db.Uuid
   parkedCapture   ParkedCapture @relation(fields: [parkedCaptureId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   gatewayRefundId String        @unique
   amountMinor     BigInt
   status          RefundStatus
   /// The console action that asked for it; null for a refund made at the gateway dashboard.
-  opsActionId     String?
+  opsActionId     String? @db.Uuid
   createdAt       DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
 
@@ -6388,7 +6390,7 @@ enum ParkedCaptureStatus {
 }
 
 model Dispute {
-  id                  String         @id @default(uuid())
+  id                  String         @id @default(uuid(7)) @db.Uuid
   amountPaise         BigInt // Disputed amount in paise
   /// What the bank took on this dispute, in paise, stored with every terminal
   /// status: 0 when it ended with nothing taken. Null while the dispute is open,
@@ -6419,12 +6421,12 @@ model Dispute {
   isChargeRefundable  Boolean        @default(true)
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  paymentId String
+  paymentId String @db.Uuid
 
   // #269 — operator coordination. SetNull so an admin's departure never
   // strands a dispute row; assignment UI tracked in the residuals register.
   assignedTo       User?   @relation("DisputeAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
-  assignedToUserId String?
+  assignedToUserId String? @db.Uuid
   internalNotes    String? @db.Text
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
@@ -6496,10 +6498,10 @@ enum PayoutAccountType {
 }
 
 model ExpertEarnings {
-  id              String  @id @default(cuid())
-  expertProfileId String  @map("consultantProfileId")
-  paymentId       String
-  payoutId        String?
+  id              String  @id @default(uuid(7)) @db.Uuid
+  expertProfileId String  @map("consultantProfileId") @db.Uuid
+  paymentId       String @db.Uuid
+  payoutId        String? @db.Uuid
 
   // Revenue breakdown (paise)
   grossAmount         BigInt // Total sale price (paise)
@@ -6515,7 +6517,7 @@ model ExpertEarnings {
 
   // #1569 — the paid call, for a per-call fee (consultation, webinar, trial);
   // NULL for a whole-purchase fee (subscription, class) until it is split.
-  appointmentOccurrenceId String?
+  appointmentOccurrenceId String? @db.Uuid
 
   /// #1766 — 0-based earnings tranche of a subscription; NULL for every other row.
   cycleOrdinal Int?
@@ -6532,7 +6534,7 @@ model ExpertEarnings {
   holds                EarningsHold[]
   /// The last payout that released this row back to READY on failure, so a late
   /// gateway completion of that payout can find what it actually paid.
-  releasedFromPayoutId String?
+  releasedFromPayoutId String? @db.Uuid
 
   // Currency (always INR for MVP, extensible for multi-currency)
   currency Currency @default(INR)
@@ -6561,17 +6563,17 @@ model ExpertEarnings {
 /// hold per (earning, reason, sourceRef) (`earnings_hold_active_*_key`), both
 /// in prisma/sql/check-constraints.sql.
 model EarningsHold {
-  id                     String                @id @default(uuid())
-  expertEarningsId       String?               @map("consultantEarningsId")
+  id                     String                @id @default(uuid(7)) @db.Uuid
+  expertEarningsId       String?               @map("consultantEarningsId") @db.Uuid
   expertEarnings         ExpertEarnings?       @relation(fields: [expertEarningsId], references: [id], onDelete: Restrict)
-  organizationEarningsId String?
+  organizationEarningsId String? @db.Uuid
   organizationEarnings   OrganizationEarnings? @relation(fields: [organizationEarningsId], references: [id], onDelete: Restrict)
   reason                 EarningsHoldReason
   /// Dispute row id, banned user id, OpsActionLog id, the overage parent payment id, or the support case id.
   sourceRef              String
   placedAt               DateTime              @default(now()) @db.Timestamptz(3)
   releasedAt             DateTime?             @db.Timestamptz(3)
-  releasedById           String?
+  releasedById           String? @db.Uuid
   note                   String?               @db.Text
 
   @@index([expertEarningsId, releasedAt])
@@ -6592,8 +6594,8 @@ enum EarningsHoldReason {
 /// portion of a 3-way split. Renamed from `Payout` in the v0 lockdown
 /// (#768 Lockdown #8) to make the split explicit.
 model ExpertPayout {
-  id               String         @id @default(cuid())
-  expertProfileId  String         @map("consultantProfileId")
+  id               String         @id @default(uuid(7)) @db.Uuid
+  expertProfileId  String         @map("consultantProfileId") @db.Uuid
   provider         PaymentGateway
   providerPayoutId String?        @unique
   amount           BigInt
@@ -6671,7 +6673,7 @@ model ExpertPayout {
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
   /// The destination snapshotted at mint; processing sends to exactly this account.
-  payoutAccountId String?
+  payoutAccountId String? @db.Uuid
 
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
@@ -6686,8 +6688,8 @@ model ExpertPayout {
 }
 
 model PayoutAccount {
-  id              String            @id @default(cuid())
-  expertProfileId String            @map("consultantProfileId")
+  id              String            @id @default(uuid(7)) @db.Uuid
+  expertProfileId String            @map("consultantProfileId") @db.Uuid
   provider        PaymentGateway
   accountType     PayoutAccountType @default(BANK_ACCOUNT)
 
@@ -6725,8 +6727,8 @@ model PayoutAccount {
 ////////////////////////////////////////// TAX & COMPLIANCE //////////////////////////////////////////
 
 model ExpertTaxInfo {
-  id               String         @id @default(cuid())
-  expertProfileId  String         @unique @map("consultantProfileId")
+  id               String         @id @default(uuid(7)) @db.Uuid
+  expertProfileId  String         @unique @map("consultantProfileId") @db.Uuid
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
   panVerified      Boolean        @default(false)
@@ -6749,12 +6751,12 @@ model ExpertTaxInfo {
 }
 
 model TDSRecord {
-  id              String  @id @default(cuid())
+  id              String  @id @default(uuid(7)) @db.Uuid
   // #1354 — the deductee is a consultant XOR a host organisation. Both are
   // nullable so one table carries both rails; `tds_record_deductee_xor` in
   // prisma/sql/check-constraints.sql is what makes "exactly one" structural.
-  expertProfileId String? @map("consultantProfileId")
-  organizationId  String?
+  expertProfileId String? @map("consultantProfileId") @db.Uuid
+  organizationId  String? @db.Uuid
   financialYear   String // "2026-27" format (Apr-Mar)
   quarter         Int // 1=Apr-Jun, 2=Jul-Sep, 3=Oct-Dec, 4=Jan-Mar
 
@@ -6770,9 +6772,9 @@ model TDSRecord {
   // Link to the payout that triggered this deduction. #1354 — one column per
   // rail rather than a polymorphic id, so both stay real foreign keys;
   // `tds_record_payout_rail_matches` stops a row citing the other rail's payout.
-  payoutId    String?
-  orgPayoutId String?
-  earningsId  String?
+  payoutId    String? @db.Uuid
+  orgPayoutId String? @db.Uuid
+  earningsId  String? @db.Uuid
 
   // Reversal flag (for refund-triggered TDS reversals — negative tdsDeducted)
   isReversal Boolean @default(false)
@@ -6833,7 +6835,7 @@ model TDSRecord {
 // Rows are append-only — a rate change is a new row with a fresh
 // effectiveFrom, never an update to history.
 model TdsRate {
-  id             String     @id @default(cuid())
+  id             String     @id @default(uuid(7)) @db.Uuid
   lawCode        TdsLawCode
   section        String // "194O" | "194J" | "194C" | "393-8(v)" …
   paymentCode    String? // IT2025 challan payment code (1001–1092); null for IT1961 rows
@@ -6874,30 +6876,30 @@ enum CreditNoteStatus {
 }
 
 model CreditNote {
-  id               String @id @default(cuid())
+  id               String @id @default(uuid(7)) @db.Uuid
   // Sequential per-org per CGST Rule 53; mirrors OrganizationInvoice.invoiceNumber.
   creditNoteNumber String @db.VarChar(16)
   fiscalYear       Int    @default(0)
 
-  organizationId  String
+  organizationId  String @db.Uuid
   organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   // Original invoice this CN adjusts (Sec 34 requires the linkage). Nullable for
   // B2C/unregistered cases where no GST invoice was issued.
-  invoiceId       String?
+  invoiceId       String? @db.Uuid
   invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   // Triggering refund, when the CN arises from one. @unique (#776) makes
   // refund-driven minting idempotent: one credit note per refund, so a webhook
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a
   // gapless sequence number. Postgres allows many NULLs, so manual CNs are fine.
-  refundId        String?              @unique
+  refundId        String?              @unique @db.Uuid
   // #738-B — triggering dispute (chargeback LOST), when the CN arises from one.
   // Same idempotency discipline as refundId: one credit note per dispute.
-  disputeId       String?              @unique
+  disputeId       String?              @unique @db.Uuid
   // #1894 — non-refund trigger: an overage base already invoiced and credited
   // back. A statutory document must name its real trigger, not borrow refundId.
-  overageEventId  String?              @unique
+  overageEventId  String?              @unique @db.Uuid
   /// Set when the platform voided the invoice this note cancels; one per invoice.
-  voidedInvoiceId String?              @unique
+  voidedInvoiceId String?              @unique @db.Uuid
   reason          String?
   /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
   isCommercial    Boolean              @default(false)
@@ -6952,18 +6954,18 @@ enum CreditNoteDocType {
 // when previously-withheld TDS is reversed on refund. Schema now; FVU export (§F)
 // deferred.
 model TdsAdjustment {
-  id              String         @id @default(cuid())
+  id              String         @id @default(uuid(7)) @db.Uuid
   // #1354 — deductee is a consultant XOR a host organisation, mirroring
   // TDSRecord. `tds_adjustment_deductee_xor` enforces the "exactly one".
-  expertProfileId String?        @map("consultantProfileId")
+  expertProfileId String?        @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id], onDelete: Restrict)
-  organizationId  String?
+  organizationId  String? @db.Uuid
   organization    Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   // What this adjusts.
-  tdsRecordId     String?
-  payoutId        String?
-  orgPayoutId     String?
-  refundId        String? // triggering refund
+  tdsRecordId     String? @db.Uuid
+  payoutId        String? @db.Uuid
+  orgPayoutId     String? @db.Uuid
+  refundId        String? @db.Uuid // triggering refund
 
   financialYear String // "2026-27"
   quarter       Int // 1-4
@@ -6996,14 +6998,14 @@ model TdsAdjustment {
 /// response. The stored response is replayed verbatim on a repeat, so the
 /// caller sees the original outcome rather than a confusing 409.
 model IdempotencyRecord {
-  id     String @id @default(cuid())
+  id     String @id @default(uuid(7)) @db.Uuid
   /// Route-owned namespace, e.g. "admin.refund" or "org.payout.create".
   scope  String
   /// Caller-supplied `Idempotency-Key` header value.
   key    String
   /// Who the key belongs to — a key from one user must never replay another's
   /// response, even within the same scope.
-  userId String
+  userId String @db.Uuid
 
   /// Hash of the request body. A repeat of the same key with a DIFFERENT body
   /// is a client bug, not a retry, and is rejected rather than silently
@@ -7032,7 +7034,7 @@ model IdempotencyRecord {
 }
 
 model WebhookEvent {
-  id          String    @id @default(cuid())
+  id          String    @id @default(uuid(7)) @db.Uuid
   provider    WebhookProvider
   eventId     String    @unique
   eventType   String
@@ -7069,7 +7071,7 @@ enum WebhookProvider {
 }
 
 model DiscountCode {
-  id               String       @id @default(uuid())
+  id               String       @id @default(uuid(7)) @db.Uuid
   code             String       @unique
   description      String
   discountType     DiscountType
@@ -7100,8 +7102,8 @@ enum DiscountType {
 ////////////////////////////////////////// REFERRAL SYSTEM //////////////////////////////////////////
 
 model ReferralCode {
-  id                  String  @id @default(cuid())
-  userId              String  @unique
+  id                  String  @id @default(uuid(7)) @db.Uuid
+  userId              String  @unique @db.Uuid
   code                String  @unique
   customCode          String? @unique
   totalReferrals      Int     @default(0)
@@ -7125,9 +7127,9 @@ model ReferralCode {
 }
 
 model Referral {
-  id                        String                 @id @default(cuid())
-  referralCodeId            String
-  referredUserId            String                 @unique
+  id                        String                 @id @default(uuid(7)) @db.Uuid
+  referralCodeId            String @db.Uuid
+  referredUserId            String                 @unique @db.Uuid
   status                    ReferralStatus         @default(SIGNED_UP)
   referrerRewardAmountPaise BigInt?                @map("referrerRewardAmount")
   refereeRewardAmountPaise  BigInt?                @map("refereeRewardAmount")
@@ -7135,9 +7137,9 @@ model Referral {
   qualifiedAt               DateTime? @db.Timestamptz(3)
   qualifyingAction          ReferralQualifyingAction?
   // The capture that moved it to QUALIFYING and the session that must be delivered to vest.
-  qualifyingPaymentId       String?
+  qualifyingPaymentId       String? @db.Uuid
   qualifyingPayment         Payment?               @relation("ReferralQualifyingPayment", fields: [qualifyingPaymentId], references: [id], onDelete: SetNull)
-  qualifyingOccurrenceId    String?
+  qualifyingOccurrenceId    String? @db.Uuid
   qualifyingOccurrence      AppointmentOccurrence? @relation("ReferralQualifyingOccurrence", fields: [qualifyingOccurrenceId], references: [id], onDelete: SetNull)
   voidReason                String?
   vestedAt                  DateTime?              @db.Timestamptz(3)
@@ -7157,7 +7159,7 @@ model Referral {
   // Set when the referrer is a member of an active org; no money coupling
   // (org-funded payments still block credit application per #766).
   organization   Organization? @relation("ReferralsByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
-  organizationId String?
+  organizationId String? @db.Uuid
 
   referralCode ReferralCode @relation(fields: [referralCodeId], references: [id])
   referredUser User         @relation("ReferredUser", fields: [referredUserId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -7179,12 +7181,12 @@ enum ReferralQualifyingAction {
 }
 
 model ReferralCredit {
-  id                   String              @id @default(cuid())
-  userId               String
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  userId               String @db.Uuid
   amountPaise          BigInt              @map("amount") // Credit amount
   currency             Currency            @default(INR)
   source               CreditSource
-  referralId           String?
+  referralId           String? @db.Uuid
   usedAmountPaise      BigInt              @default(0) @map("usedAmount")
   remainingAmountPaise BigInt              @map("remainingAmount") // amountPaise - usedAmountPaise
   expiresAt            DateTime? @db.Timestamptz(3)
@@ -7202,7 +7204,7 @@ model ReferralCredit {
   voidedAt             DateTime?           @db.Timestamptz(3)
   configVersion        Int?
   // The expired credit this one was restored from, so a clawback of the original reaches it.
-  sourceCreditId       String?
+  sourceCreditId       String? @db.Uuid
 
   user   User                  @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   usages ReferralCreditUsage[]
@@ -7226,9 +7228,9 @@ enum ReferralCreditState {
 }
 
 model ReferralCreditUsage {
-  id                  String   @id @default(cuid())
-  creditId            String
-  paymentId           String
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  creditId            String @db.Uuid
+  paymentId           String @db.Uuid
   amountPaise         BigInt   @map("amount") // Current remaining usage (decremented on partial refund restores)
   originalAmountPaise BigInt   @map("originalAmount") // Original amount at creation (never changes, used for ratio calculations)
   restoredAmountPaise BigInt   @default(0) @map("restoredAmount") // Cumulative amount restored across partial refunds (drift-free tracking)
@@ -7282,13 +7284,13 @@ model ReferralProgramConfig {
 
 // Buyer ownership per expert: the first paid purchase fixes the source for every later one.
 model ExpertCustomerRelationship {
-  id              String                   @id @default(cuid())
-  expertProfileId String                   @map("consultantProfileId")
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  expertProfileId String                   @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile            @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
-  buyerUserId     String
+  buyerUserId     String @db.Uuid
   buyer           User                     @relation(fields: [buyerUserId], references: [id], onDelete: Cascade)
   source          PaymentAttributionSource
-  firstPaymentId  String
+  firstPaymentId  String @db.Uuid
   firstPayment    Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Cascade)
   createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
 
@@ -7299,12 +7301,12 @@ model ExpertCustomerRelationship {
 
 // Versioned take rates (maker-checker). The active row is the latest approved one with effectiveFrom <= now.
 model PlatformFeeSchedule {
-  id             String    @id @default(cuid())
+  id             String    @id @default(uuid(7)) @db.Uuid
   marketplaceBps Int
   ownLinkBps     Int
   effectiveFrom  DateTime  @db.Timestamptz(3)
-  makerUserId    String
-  checkerUserId  String?
+  makerUserId    String @db.Uuid
+  checkerUserId  String? @db.Uuid
   approvedAt     DateTime? @db.Timestamptz(3)
   reason         String?
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
@@ -7314,14 +7316,14 @@ model PlatformFeeSchedule {
 
 // A 0 % platform fee on the next N sessions, consumed by CAS in the capture transaction.
 model ExpertFeeWaiver {
-  id                String                    @id @default(cuid())
-  expertProfileId   String                    @map("consultantProfileId")
+  id                String                    @id @default(uuid(7)) @db.Uuid
+  expertProfileId   String                    @map("consultantProfileId") @db.Uuid
   expertProfile     ExpertProfile             @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
   reason            ExpertFeeWaiverReason
   sessionsRemaining Int
   expiresAt         DateTime                  @db.Timestamptz(3)
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
-  referralId        String?
+  referralId        String? @db.Uuid
   referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Cascade)
   createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
 
@@ -7390,11 +7392,11 @@ enum CreditSource {
 // Exactly one of webinarPlanId/classPlanId is set; XOR is app-enforced
 // (Postgres CHECKs aren't Prisma-expressible).
 model Collaborator {
-  id               String             @id @default(cuid())
-  expertProfileId  String             @map("consultantProfileId")
+  id               String             @id @default(uuid(7)) @db.Uuid
+  expertProfileId  String             @map("consultantProfileId") @db.Uuid
   collaboratorType CollaboratorType
-  webinarPlanId    String?
-  classPlanId      String?
+  webinarPlanId    String? @db.Uuid
+  classPlanId      String? @db.Uuid
   role             CollaboratorRole
   // What the role grants: PRESENTER (CO_HOST / CO_INSTRUCTOR) sees the roster
   // and holds host controls; CREW does not. Derived from `role` on write.
@@ -7403,13 +7405,13 @@ model Collaborator {
   revenueShareBps  Int
   status           CollaboratorStatus @default(PENDING)
   // SetNull: the inviting profile's departure must not delete the row.
-  invitedById      String?
+  invitedById      String? @db.Uuid
   // One row is one period on the plan's team: on it from `acceptedAt` until
   // `endedAt`. Both are stamped by the collaborator_transition_guard trigger.
   acceptedAt       DateTime?          @db.Timestamptz(3)
   endedAt          DateTime?          @db.Timestamptz(3)
   // Who ended the row; null when the platform did (expiry, lost standing).
-  endedByUserId    String?
+  endedByUserId    String? @db.Uuid
   // When the invitee accepted or declined; kept for the mobile backend's reader.
   respondedAt      DateTime? @db.Timestamptz(3)
 
@@ -7605,7 +7607,7 @@ enum SystemJobStatus {
 // Content Moderation Models
 
 model ModerationReport {
-  id          String                 @id @default(uuid())
+  id          String                 @id @default(uuid(7)) @db.Uuid
   type        ModerationReportType
   status      ModerationReportStatus @default(PENDING)
   reason      String
@@ -7617,22 +7619,22 @@ model ModerationReport {
   contentUrl  String? // For profile URLs, document URLs, etc.
 
   // Reporter
-  reportedById String
+  reportedById String @db.Uuid
   reportedBy   User   @relation("ReportsSubmitted", fields: [reportedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Target user (who is being reported)
-  targetUserId String
+  targetUserId String @db.Uuid
   targetUser   User   @relation("ReportsReceived", fields: [targetUserId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Enterprise tenant attribution when reported inside an org context
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   // Optional entity references
   // #1300 — a real relation, not a bare string. SetNull: a report is a record of what
   // someone objected to even if the row it named is gone.
   review   ExpertReview? @relation(fields: [reviewId], references: [id], onDelete: SetNull)
-  reviewId String?
+  reviewId String? @db.Uuid
 
   // #1270 — a MESSAGE report carried no pointer to the message it was about.
   // CONTENT_REMOVED therefore had nothing to delete (it fell through to the
@@ -7646,7 +7648,7 @@ model ModerationReport {
   supportCase SupportCase?
 
   // Staff assignment
-  assignedToId String?
+  assignedToId String? @db.Uuid
 
   // Resolution
   resolvedAt DateTime? @db.Timestamptz(3)
@@ -7675,22 +7677,22 @@ model ModerationReport {
 }
 
 model ModerationAction {
-  id         String               @id @default(uuid())
+  id         String               @id @default(uuid(7)) @db.Uuid
   actionType ModerationActionType
   notes      String?              @db.Text
 
   // #1562 — nullable: a direct takedown, a reply removal or an exclusion has no report.
   report   ModerationReport? @relation(fields: [reportId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  reportId String?
+  reportId String? @db.Uuid
 
   // #1562 — the content the act was about; a sidecar CHECK requires one of report/review/feedback.
   review     ExpertReview?    @relation(fields: [reviewId], references: [id], onDelete: SetNull)
-  reviewId   String?
+  reviewId   String? @db.Uuid
   feedback   AppointmentFeedback? @relation(fields: [feedbackId], references: [id], onDelete: SetNull)
-  feedbackId String?
+  feedbackId String? @db.Uuid
 
   // Staff who took the action. SetNull: a departed staff member must not delete the record of what they did.
-  takenById String?
+  takenById String? @db.Uuid
   takenBy   User?   @relation(fields: [takenById], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   // Post-hoc record of which side-effects actually executed (sessions
@@ -7712,10 +7714,10 @@ model ModerationAction {
 // Profile Verification Models
 
 model ExpertProfileVerification {
-  id     String                    @id @default(uuid())
+  id     String                    @id @default(uuid(7)) @db.Uuid
   status ProfileVerificationStatus @default(PENDING)
 
-  expertProfileId String        @map("consultantProfileId")
+  expertProfileId String        @map("consultantProfileId") @db.Uuid
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Verification details
@@ -7724,7 +7726,7 @@ model ExpertProfileVerification {
 
   // Staff review
   reviewedAt   DateTime? @db.Timestamptz(3)
-  reviewedById String?
+  reviewedById String? @db.Uuid
   reviewNotes  String?   @db.Text // Internal staff notes (not shown to consultant)
 
   // Feedback to consultant (shown when rejected/needs revision)
@@ -7748,7 +7750,7 @@ model ExpertProfileVerification {
 }
 
 model ProfileVerificationDocument {
-  id           String  @id @default(uuid())
+  id           String  @id @default(uuid(7)) @db.Uuid
   fileName     String
   originalName String
   fileSize     Int
@@ -7764,13 +7766,13 @@ model ProfileVerificationDocument {
 
   // A row exists from upload; null until a submission links it (unlinked rows are swept).
   verification   ExpertProfileVerification? @relation(fields: [verificationId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  verificationId String?
+  verificationId String? @db.Uuid
   linkedAt       DateTime?                      @db.Timestamptz(3)
 
   // The uploader: ownership proof for linking (#1224) and the per-user byte quota.
   // Null only on rows written before this column existed.
   uploadedBy       User?   @relation("VerificationDocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Cascade)
-  uploadedByUserId String?
+  uploadedByUserId String? @db.Uuid
 
   uploadedAt DateTime @default(now()) @db.Timestamptz(3)
 
@@ -7791,7 +7793,7 @@ enum VerificationDocumentIssue {
 // System Jobs Models
 
 model SystemJobExecution {
-  id        String          @id @default(uuid())
+  id        String          @id @default(uuid(7)) @db.Uuid
   jobId     String // Maps to job configuration ID
   jobName   String
   status    SystemJobStatus
@@ -7800,7 +7802,7 @@ model SystemJobExecution {
 
   // Execution details
   trigger           JobTrigger
-  triggeredByUserId String? // the admin who ran it; set only when trigger is ADMIN
+  triggeredByUserId String? @db.Uuid // the admin who ran it; set only when trigger is ADMIN
   environment       String?     @db.VarChar(32) // the deployment that ran it (jobEnvironment())
   outcome           RunOutcome? // null while RUNNING
   result            Json? // the run's free payload: summary, counters, ids
@@ -7843,7 +7845,7 @@ enum RunOutcome {
 /// retries it until DONE or FAILED. One open request per job via the prisma/sql sidecar.
 model AdminRunRequest {
   /// Also the id of the request's OpsActionLog row, which every run of it records.
-  id             String                @id @default(uuid())
+  id             String                @id @default(uuid(7)) @db.Uuid
   /// The cleanup registry slug.
   job            String
   status         AdminRunRequestStatus @default(REQUESTED)
@@ -7859,7 +7861,7 @@ model AdminRunRequest {
   claimedAt      DateTime? @db.Timestamptz(3)
   finishedAt     DateTime? @db.Timestamptz(3)
   /// The SystemJobExecution row of the attempt that settled it.
-  runId          String?
+  runId          String? @db.Uuid
   /// One per "Run now" click, reused by its retries; a retry returns this request.
   idempotencyKey String?
 
@@ -7878,7 +7880,7 @@ enum AdminRunRequestStatus {
 //////////////////////////////////////////////////// ANNOUNCEMENT SYSTEM ////////////////////////////////////////////////////
 
 model Announcement {
-  id              String    @id @default(cuid())
+  id              String    @id @default(uuid(7)) @db.Uuid
   title           String
   content         String    @db.Text
   isActive        Boolean   @default(true)
@@ -7918,7 +7920,7 @@ enum MaintenancePhase {
 }
 
 model MaintenanceWindow {
-  id                    String                   @id @default(cuid())
+  id                    String                   @id @default(uuid(7)) @db.Uuid
   phase                 MaintenancePhase         @default(OFF)
   reason                String?
   scheduledAt           DateTime? @db.Timestamptz(3)
@@ -7940,7 +7942,7 @@ model MaintenanceWindow {
   /// Novu workflow scoping that uses this column land post-MVP in
   /// #730 — the column exists today so the migration doesn't have
   /// to ship with the feature work.
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -7952,8 +7954,8 @@ model MaintenanceWindow {
 
 /// Explicitly confirmed booking cancellations, separate from the maintenance gate.
 model MaintenanceRemediation {
-  id             String                       @id @default(cuid())
-  windowId       String
+  id             String                       @id @default(uuid(7)) @db.Uuid
+  windowId       String @db.Uuid
   window         MaintenanceWindow            @relation(fields: [windowId], references: [id], onDelete: Restrict)
   startsAt       DateTime @db.Timestamptz(3)
   endsAt         DateTime @db.Timestamptz(3)
@@ -7967,10 +7969,10 @@ model MaintenanceRemediation {
 }
 
 model MaintenanceRemediationItem {
-  id            String                 @id @default(cuid())
-  remediationId String
+  id            String                 @id @default(uuid(7)) @db.Uuid
+  remediationId String @db.Uuid
   remediation   MaintenanceRemediation @relation(fields: [remediationId], references: [id], onDelete: Cascade)
-  appointmentId String
+  appointmentId String @db.Uuid
   completedAt   DateTime? @db.Timestamptz(3)
   attempts      Int                    @default(0)
   lastError     String?
@@ -7982,12 +7984,12 @@ model MaintenanceRemediationItem {
 /// A platform outage window ops declared; never auto-declared and never edited.
 /// Every booked session overlapping it voids as PLATFORM_OUTAGE. CHECK endsAt > startsAt lives in prisma/sql.
 model PlatformIncident {
-  id               String    @id @default(uuid())
+  id               String    @id @default(uuid(7)) @db.Uuid
   startsAt         DateTime  @db.Timestamptz(3)
   endsAt           DateTime  @db.Timestamptz(3)
   reason           String    @db.Text
   declaredByUser   User?     @relation(fields: [declaredByUserId], references: [id], onDelete: SetNull)
-  declaredByUserId String?
+  declaredByUserId String? @db.Uuid
   /// Every overlapping session has been voided and given its remedy rows.
   enumeratedAt     DateTime? @db.Timestamptz(3)
   /// The ops report has been staged.
@@ -8005,15 +8007,15 @@ model PlatformIncident {
 
 /// One learner's remedy for one incident-voided session; the settle sweep applies it at dueAt.
 model IncidentRemedy {
-  id                   String                 @id @default(uuid())
+  id                   String                 @id @default(uuid(7)) @db.Uuid
   incident             PlatformIncident       @relation(fields: [incidentId], references: [id], onDelete: Restrict)
-  incidentId           String
+  incidentId           String @db.Uuid
   occurrence           AppointmentOccurrence  @relation("IncidentRemedyVoided", fields: [occurrenceId], references: [id], onDelete: Restrict)
-  occurrenceId         String
+  occurrenceId         String @db.Uuid
   user                 User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
-  userId               String
+  userId               String @db.Uuid
   payment              Payment?               @relation(fields: [paymentId], references: [id], onDelete: SetNull)
-  paymentId            String?
+  paymentId            String? @db.Uuid
   kind                 IncidentRemedyKind
   dueAt                DateTime               @db.Timestamptz(3)
   doneAt               DateTime?              @db.Timestamptz(3)
@@ -8022,7 +8024,7 @@ model IncidentRemedy {
   lastError            String?                @db.Text
   /// The free session the learner rebooked instead of the refund; set with doneAt.
   rebookedOccurrence   AppointmentOccurrence? @relation("IncidentRemedyRebooked", fields: [rebookedOccurrenceId], references: [id], onDelete: SetNull)
-  rebookedOccurrenceId String?                @unique
+  rebookedOccurrenceId String?                @unique @db.Uuid
   createdAt            DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
 
@@ -8049,16 +8051,16 @@ enum IncidentRemedyKind {
 }
 
 model SsoProvider {
-  id             String        @id
+  id             String        @id @default(uuid(7)) @db.Uuid
   issuer         String
   oidcConfig     String?
   samlConfig     String?
   // Org-scoped rows leave userId null; SetNull so deleting the creating
   // user can never take an org's SSO down with it.
-  userId         String?
+  userId         String? @db.Uuid
   user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   providerId     String
-  organizationId String?
+  organizationId String? @db.Uuid
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   domain         String
   // Read by the sso() plugin (domainVerification.enabled): sign-in and the
@@ -8069,7 +8071,7 @@ model SsoProvider {
   // First successful SSO sign-in through this provider by an org OWNER.
   // Turning enforceSSO on requires it, so a broken IdP cannot lock the org out.
   provenAt       DateTime?     @db.Timestamptz(3)
-  provenByUserId String?
+  provenByUserId String? @db.Uuid
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -8104,8 +8106,8 @@ model SsoProvider {
 /// every delivery body. See lib/enterprise/outbound-webhooks/* + docs at
 /// docs/enterprise/40-compliance-and-data/04-outbound-webhooks.md.
 model WebhookEndpoint {
-  id                    String                @id @default(cuid())
-  organizationId        String
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  organizationId        String @db.Uuid
   organization          Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   url                   String                @db.VarChar(2048)
   secret                String
@@ -8148,8 +8150,8 @@ enum WebhookEndpointStatus {
 /// stores the `t=...,v1=...` envelope so re-deliveries can reproduce the
 /// same header for the receiver's idempotency key.
 model WebhookOutbox {
-  id                String          @id @default(cuid())
-  webhookEndpointId String
+  id                String          @id @default(uuid(7)) @db.Uuid
+  webhookEndpointId String @db.Uuid
   endpoint          WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Cascade)
   eventType         String
   payload           Json
@@ -8192,7 +8194,7 @@ enum DeliveryStatus {
 /// Single-use credential mail (verification code, reset link) is stored with a
 /// redacted body and dead-lettered without a resend (lib/email/classify.ts).
 model EmailOutbox {
-  id          String              @id @default(cuid())
+  id          String              @id @default(uuid(7)) @db.Uuid
   recipient   String
   fromAddress String?
   replyTo     String?
@@ -8211,7 +8213,7 @@ model EmailOutbox {
   entityRef   String?
 
   /// Account whose current preferences gate each attempt; null for direct-address mail.
-  deliveryUserId   String?
+  deliveryUserId   String? @db.Uuid
   /// Preference category for that account; null with a user means a required notice.
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
@@ -8229,7 +8231,7 @@ model EmailOutbox {
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
 /// replays the serialized batch under `idempotencyKey`, the same way EmailOutbox replays one message.
 model EmailBatchOutbox {
-  id             String              @id @default(cuid())
+  id             String              @id @default(uuid(7)) @db.Uuid
   idempotencyKey String              @unique
   emailType      String
   payload        Json
@@ -8252,7 +8254,7 @@ model EmailBatchOutbox {
 /// #1654 — the Novu trigger outbox: written where the business change commits, drained by
 /// the relay; `workflowId` is the EVENT id from lib/novu/workflows.ts (`toWire()` maps it to the family).
 model NotificationOutbox {
-  id             String                 @id @default(cuid())
+  id             String                 @id @default(uuid(7)) @db.Uuid
   workflowId     String
   kind           NotificationOutboxKind
   // Subscriber ids.
@@ -8311,7 +8313,7 @@ enum EmailDeliveryStatus {
 /// #1647 — one row per Resend webhook event (`email.delivered`, `email.bounced`, ...);
 /// `svixId` is unique so a redelivery or dashboard replay is a no-op.
 model EmailEvent {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid(7)) @db.Uuid
   svixId     String   @unique
   resendId   String
   type       String
@@ -8329,7 +8331,7 @@ model EmailEvent {
 model EmailSuppression {
   email         String                 @id @db.VarChar(320)
   reason        EmailSuppressionReason
-  sourceEventId String?
+  sourceEventId String? @db.Uuid
   createdAt     DateTime               @default(now()) @db.Timestamptz(3)
 }
 
@@ -8342,10 +8344,10 @@ enum EmailSuppressionReason {
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a
 /// passkey sign-in satisfies the operator second-factor gate.
 model Passkey {
-  id           String    @id @default(cuid())
+  id           String    @id @default(uuid(7)) @db.Uuid
   name         String?
   publicKey    String
-  userId       String
+  userId       String @db.Uuid
   credentialID String    @unique
   counter      Int
   deviceType   String
@@ -8371,10 +8373,10 @@ model Passkey {
 // Physical table name is lowercase to match the rest of the auth cluster
 // (`sessions`, `accounts`, `verifications`, `ssoProvider`).
 model TwoFactor {
-  id     String @id @default(cuid())
+  id     String @id @default(uuid(7)) @db.Uuid
   // One row per user: the plugin looks the row up by userId, and an admin
   // 2FA reset deletes it by userId.
-  userId String @unique
+  userId String @unique @db.Uuid
 
   // XChaCha20-Poly1305 encrypted with BETTER_AUTH_SECRET by the plugin. Never selected.
   secret      String
@@ -8400,8 +8402,8 @@ model TwoFactor {
 /// migration — Prisma 7's `partialIndexes` is still preview and the DB
 /// is the authoritative gate for "at most one open request per user".
 model ErasureRequest {
-  id                      String                  @id @default(cuid())
-  userId                  String
+  id                      String                  @id @default(uuid(7)) @db.Uuid
+  userId                  String @db.Uuid
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
   requestedAt             DateTime                @default(now()) @db.Timestamptz(3)
   completedAt             DateTime? @db.Timestamptz(3)
@@ -8412,7 +8414,7 @@ model ErasureRequest {
   /// survives — the regulatory evidence-of-erasure trail must outlive
   /// staff turnover. The processor's role is verified at the route
   /// layer; no DB-side enum constraint.
-  processedByAdminId      String?
+  processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
@@ -8428,17 +8430,17 @@ model ErasureRequest {
 /// `planId` is the kind's target: the plan for ERASURE_REVOKE and COLLAB_REVOKE, the webinar or
 /// class for EVENT_CHANNEL_REMOVE, the DM channel id for DM_REMOVE and the organization for ORG_REVOKE.
 model StreamRevocationOutbox {
-  id                String               @id @default(cuid())
+  id                String               @id @default(uuid(7)) @db.Uuid
   kind              StreamRevocationKind @default(ERASURE_REVOKE)
   erasureRequest    ErasureRequest?      @relation(fields: [erasureRequestId], references: [id], onDelete: Cascade)
   /// Set exactly on ERASURE_REVOKE rows, which read the user from the request.
-  erasureRequestId  String?
+  erasureRequestId  String? @db.Uuid
   /// The user losing access; every kind except ERASURE_REVOKE carries it.
-  userId            String?
+  userId            String? @db.Uuid
   /// DM_REMOVE only: the other member of the pair, needed to re-check eligibility.
-  counterpartUserId String?
+  counterpartUserId String? @db.Uuid
   planType          CollaboratorType?
-  planId            String
+  planId            String @db.Uuid
   status            RetryStatus          @default(PENDING)
   attempts          Int                  @default(0)
   nextRetryAt       DateTime?            @db.Timestamptz(3)
@@ -8478,9 +8480,9 @@ enum ErasureVendor {
 /// RazorpayX contact/fund-account/customer, Stream principal) staged inside
 /// scrubUserInTransaction before local vendor identifiers are cleared.
 model VendorErasureOutbox {
-  id               String         @id @default(cuid())
+  id               String         @id @default(uuid(7)) @db.Uuid
   erasureRequest   ErasureRequest @relation(fields: [erasureRequestId], references: [id], onDelete: Cascade)
-  erasureRequestId String
+  erasureRequestId String @db.Uuid
   vendor           ErasureVendor
   vendorRef        String
   payload          Json?
@@ -8520,10 +8522,10 @@ enum ErasureStatus {
 /// emails the requester. One-export-per-org-per-24h is enforced by
 /// the `orgDataExportLimiter` rate limiter, not by a DB constraint.
 model OrgDataExportJob {
-  id                      String              @id @default(cuid())
-  organizationId          String
+  id                      String              @id @default(uuid(7)) @db.Uuid
+  organizationId          String @db.Uuid
   organization            Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  requestedByMembershipId String
+  requestedByMembershipId String @db.Uuid
   /// #1527 decision 4 — which bundle this job builds. FULL = a job from
   /// before the people/finance split; only a holder of every kind may see it.
   kind                    OrgDataExportKind   @default(FULL)
@@ -8542,7 +8544,7 @@ model OrgDataExportJob {
 /// Exact vendor object ownership for a single immutable export attempt.
 /// Deliberately has no parent FK so erasing an org/job cannot erase deletion work.
 model OrgDataExportArtifact {
-  exportJobId           String
+  exportJobId           String @db.Uuid
   attemptStartedAt      DateTime  @db.Timestamptz(3)
   bucket                String
   storagePath           String
@@ -8576,7 +8578,7 @@ enum OrgDataExportKind {
 /// resident; mirrors ConsultantProfile + OrgWorkspaceProfile pattern).
 /// 1:1 with Organization; row created lazily on first branding edit.
 model OrgBrandingProfile {
-  organizationId String       @id
+  organizationId String       @id @db.Uuid
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   logo           String?
@@ -8615,10 +8617,10 @@ enum OrgDirectoryType {
 /// CHARGE_ORG rows accumulate until the cycle-close cron rolls them
 /// into a single InvoiceLineItem on the org's renewal invoice.
 model OverageEvent {
-  id                   String              @id @default(cuid())
-  programAssignmentId  String
+  id                   String              @id @default(uuid(7)) @db.Uuid
+  programAssignmentId  String @db.Uuid
   programAssignment    ProgramAssignment   @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
-  bookingUtilizationId String
+  bookingUtilizationId String @db.Uuid
   bookingUtilization   BookingUtilization  @relation(fields: [bookingUtilizationId], references: [id], onDelete: Restrict)
   /// The UsageLedgerEntry id of the metered batch that went over cap: one event per batch.
   batchKey             String?
@@ -8638,13 +8640,13 @@ model OverageEvent {
   /// CHARGE_ORG: Payment row of the rolled-up cycle invoice, or — on the WALLET
   /// rail (#1458) — the booking Payment whose WALLET leg already collected the
   /// marginal, in which case the event is born CHARGED with no invoiceLineItemId.
-  paymentId            String?
+  paymentId            String? @db.Uuid
   // #781 §B — SetNull kept deliberately: the abandoned-side-charge sweep
   // deletes never-captured PENDING payments; the event row (and its
   // chargeStatus history) must survive that. #782 invariants guard state.
   payment              Payment?            @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   /// CHARGE_ORG: the InvoiceLineItem the cycle-close cron emitted.
-  invoiceLineItemId    String?
+  invoiceLineItemId    String? @db.Uuid
   invoiceLineItem      InvoiceLineItem?    @relation(fields: [invoiceLineItemId], references: [id], onDelete: SetNull)
   settledAt            DateTime? @db.Timestamptz(3)
   /// #715/#716 — set when a CHARGED overage is credited back because its parent
@@ -8688,7 +8690,7 @@ enum TaxJurisdiction {
 // #1132 blocker-6 class). Status flows NEW → CONTACTED → QUALIFIED →
 // CLOSED_WON / CLOSED_LOST; admin surface lands with wave-4c.
 model Lead {
-  id             String     @id @default(cuid())
+  id             String     @id @default(uuid(7)) @db.Uuid
   // SHA-256 over a canonical-JSON payload of every persisted field PLUS a
   // UTC day bucket — retries within the day are idempotent at the DB layer
   // (CR #1243); later genuine inquiries hash differently and create new

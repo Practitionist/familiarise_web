@@ -399,13 +399,8 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
       prisma.user.findMany({
         where: {
           AND: [
+            // Stream's system and recording users live only in Stream, never in this table.
             { id: { not: validatedUserId } },
-            {
-              NOT: [
-                { id: { startsWith: "recording-egress-" } },
-                { id: { startsWith: "system-" } },
-              ],
-            },
             {
               OR: [
                 { name: { contains: validatedTerm, mode: "insensitive" } },

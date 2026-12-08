@@ -13,14 +13,20 @@ export async function createReferralCodes() {
     create: { id: "singleton", monthlyBudgetPaise: 3_000_000 },
     update: {},
   });
-  if ((await prisma.platformFeeSchedule.count()) === 0) {
+  // Maker and checker are real accounts: both columns hold user ids.
+  const [maker, checker] = await prisma.user.findMany({
+    select: { id: true },
+    orderBy: { email: "asc" },
+    take: 2,
+  });
+  if (maker && checker && (await prisma.platformFeeSchedule.count()) === 0) {
     await prisma.platformFeeSchedule.create({
       data: {
         marketplaceBps: 2000,
         ownLinkBps: 1000,
         effectiveFrom: new Date("2026-01-01T00:00:00Z"),
-        makerUserId: "seed-maker",
-        checkerUserId: "seed-checker",
+        makerUserId: maker.id,
+        checkerUserId: checker.id,
         approvedAt: new Date("2026-01-01T00:00:00Z"),
         reason: "Launch take rates",
       },

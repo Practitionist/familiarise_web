@@ -3,7 +3,7 @@ import { z } from "zod";
 import { OrgInvoiceStatus, type Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { searchId, searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
@@ -34,7 +34,6 @@ export async function GET(request: NextRequest) {
     const scope = sp.get("scope") ?? sp.get("tab") ?? "b2b";
     const q = sp.get("q")?.trim() ?? sp.get("search")?.trim() ?? "";
     const qId = searchId(q);
-    const qUserId = searchUserId(q);
     const rawStatus = sp.get("status")?.trim() ?? "";
     // An unknown status is a 400, as on the other money lists.
     const b2cStatus = B2C_STATUS.safeParse(rawStatus);
@@ -58,7 +57,7 @@ export async function GET(request: NextRequest) {
             { buyerName: { contains: q, mode: "insensitive" } },
             { buyerEmail: { contains: q, mode: "insensitive" } },
             ...(qId ? [{ paymentId: qId }] : []),
-            ...(qUserId ? [{ userId: qUserId }] : []),
+            ...(qId ? [{ userId: qId }] : []),
           ],
         });
       }

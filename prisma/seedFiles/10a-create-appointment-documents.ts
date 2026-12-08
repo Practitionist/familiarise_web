@@ -1,5 +1,6 @@
 import { faker } from "@faker-js/faker";
 import { DocumentReviewStatus } from "@prisma/client";
+import { newId } from "../../lib/ids/new-id";
 import prisma from "../../lib/prisma";
 
 // Document types with associated details
@@ -203,7 +204,7 @@ export async function createAppointmentDocuments(): Promise<void> {
         appointment.mentorship?.requestedById ??
         "seed";
       const storagePath = `appointments/${appointment.id}/consultee-${consulteeId}/${fileName}`;
-      const docId = faker.string.uuid();
+      const docId = newId();
 
       let reviewedBy: string | null = null;
       let reviewedAt: Date | null = null;

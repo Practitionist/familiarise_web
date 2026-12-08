@@ -70,6 +70,10 @@ import prisma from "../../lib/prisma";
 import { POST as acceptInvitation } from "../../app/api/organizations/invitations/accept/route";
 import { requireNotOnboarded, requireOnboarded } from "../../lib/auth-guard";
 import { canAddConsultantIdentity } from "../../utils/onboarding-shared";
+import {
+  InvitationAcceptBodySchema,
+  invitationAcceptBody,
+} from "../../schemas/organizations";
 
 const mockInvitation = prisma.invitation.findUnique as unknown as jest.Mock;
 const mockMembership = prisma.membership.findFirst as unknown as jest.Mock;
@@ -94,12 +98,29 @@ function sessionUser(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const INVITATION_ID = "01a25518-8500-7000-8000-0000000000a1";
+const TOKEN = "3f1c2b9a-8e4d-4f30-92ab-45cd6f1c2b9a";
+
+it("the invite page's accept body is what the accept route parses: the token, never the id", () => {
+  for (const consent of [false, true]) {
+    const sent = JSON.parse(
+      JSON.stringify(invitationAcceptBody(TOKEN, consent)),
+    );
+    expect(InvitationAcceptBodySchema.parse(sent)).toEqual(sent);
+    expect(sent.token).toBe(TOKEN);
+  }
+  expect(
+    InvitationAcceptBodySchema.safeParse({ invitationId: INVITATION_ID })
+      .success,
+  ).toBe(false);
+});
+
 function acceptRequest() {
   return new NextRequest(
     "https://x.test/api/organizations/invitations/accept",
     {
       method: "POST",
-      body: JSON.stringify({ invitationId: "inv_1" }),
+      body: JSON.stringify(invitationAcceptBody(TOKEN, false)),
     },
   );
 }
@@ -116,7 +137,8 @@ describe.each(["MANAGER", "EXPERT"])(
   (role) => {
     beforeEach(() => {
       mockInvitation.mockResolvedValue({
-        id: "inv_1",
+        id: INVITATION_ID,
+        token: TOKEN,
         organizationId: "org_1",
         email: EMAIL,
         role,
@@ -134,7 +156,10 @@ describe.each(["MANAGER", "EXPERT"])(
       const body = await res.json();
       expect(body.code).toBe("ONBOARDING_REQUIRED");
       expect(body.gateHref).toBe(
-        `/onboarding/gate?callbackUrl=${encodeURIComponent("/organizations/invite/inv_1")}`,
+        `/onboarding/gate?callbackUrl=${encodeURIComponent(`/organizations/invite/${TOKEN}`)}`,
+      );
+      expect(mockInvitation).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { token: TOKEN } }),
       );
       expect(mockTransaction).not.toHaveBeenCalled();
     });

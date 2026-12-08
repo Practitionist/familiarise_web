@@ -318,6 +318,9 @@ export const auth = betterAuth({
     // because `lib/auth-session-lookup.ts` hardcodes both names when it has to
     // clear a stale cookie, and a prefix change would silently desync the two.
     cookiePrefix: "better-auth",
+    // Better Auth omits every id and Prisma's @default(uuid(7)) fills it. Only "uuid" also formats
+    // the reserved verification ids as uuids, which the uuid `verifications.id` column requires.
+    database: { generateId: "uuid" },
     defaultCookieAttributes: {
       // `lax` still sends the cookie on a top-level GET navigation, which is
       // what the OAuth and SSO callbacks are. `strict` would drop the session
