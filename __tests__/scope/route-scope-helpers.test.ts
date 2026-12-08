@@ -22,7 +22,10 @@ import {
   readEventListQuery,
   occurrenceBetween,
 } from "@/lib/api/bookings/event-list-query";
-import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import {
+  bookingListOrgFilter,
+  resolveCallerScope,
+} from "@/lib/api/scope/caller-scope";
 import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
 
 beforeEach(() => {
@@ -246,5 +249,44 @@ describe("openConsulteeRead", () => {
       where: { id: "ce-1" },
       select: { userId: true },
     });
+  });
+});
+
+describe("bookingListOrgFilter", () => {
+  const PERSONAL = {
+    OR: [{ appointment: null }, { appointment: { organizationId: null } }],
+  };
+  const filter = (rawOrgScope: string | null, role = "LEARNER") =>
+    bookingListOrgFilter({ rawOrgScope, user: { id: "u1", role } });
+
+  it("is personal for `mine`, `personal` and an absent scope of a role that is not privileged", async () => {
+    for (const raw of ["mine", "personal", null]) {
+      expect(await filter(raw)).toEqual({ ok: true, where: PERSONAL });
+    }
+    expect(mockFindMemberships).not.toHaveBeenCalled();
+  });
+
+  it("filters nothing for an absent scope of ADMIN or STAFF, and for `all`", async () => {
+    expect(await filter(null, "ADMIN")).toEqual({ ok: true, where: {} });
+    expect(await filter("all")).toEqual({ ok: true, where: {} });
+  });
+
+  it("pins the org of a member and refuses an org the caller is not in", async () => {
+    mockFindMemberships.mockResolvedValue([
+      {
+        organizationId: "org-1",
+        status: "ACTIVE",
+        role: "OWNER",
+        organization: { status: "ACTIVE" },
+      },
+    ]);
+    expect(await filter("org-1")).toEqual({
+      ok: true,
+      where: { appointment: { organizationId: "org-1" } },
+    });
+
+    const refused = await filter("org-9");
+    if (refused.ok) throw new Error("expected a refusal");
+    expect(refused.response.status).toBe(403);
   });
 });

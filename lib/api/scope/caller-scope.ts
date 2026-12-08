@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { resolveOrgScope, type Scope } from "./parse";
+import { isPrivileged } from "@/lib/auth-helpers";
+import { resolveOrgScope, scopeOrgId, type Scope } from "./parse";
 
 /** The orgs a user may address through `?orgScope=`: their active memberships, with each org's status. */
 export function readScopeMemberships(userId: string) {
@@ -46,5 +47,53 @@ export async function resolveCallerScope(input: {
       { error: resolution.message, code: resolution.code },
       { status: resolution.status },
     ),
+  };
+}
+
+/**
+ * The `where` fragment that splits a consultation or mentorship list by
+ * organisation, through the stamp on its appointment wrapper. An absent
+ * `?orgScope=` means personal for every role but ADMIN/STAFF, who oversee all;
+ * `mine` and `personal` are the rows with no org stamp (a request with no
+ * wrapper yet is personal); an org pins that org, and `all` filters nothing.
+ */
+export async function bookingListOrgFilter(input: {
+  rawOrgScope: string | null;
+  user: { id: string; role: string | null | undefined };
+}): Promise<
+  | {
+      ok: true;
+      where: {
+        OR?: (
+          { appointment: null } | { appointment: { organizationId: null } }
+        )[];
+        appointment?: { organizationId: string };
+      };
+    }
+  | { ok: false; response: NextResponse }
+> {
+  const { rawOrgScope, user } = input;
+  if (
+    rawOrgScope === "mine" ||
+    rawOrgScope === "personal" ||
+    (!rawOrgScope && !isPrivileged(user.role))
+  ) {
+    return {
+      ok: true,
+      where: {
+        OR: [{ appointment: null }, { appointment: { organizationId: null } }],
+      },
+    };
+  }
+  if (!rawOrgScope) return { ok: true, where: {} };
+
+  const resolved = await resolveCallerScope({ rawOrgScope, user });
+  if (!resolved.ok) return resolved;
+  // `orgMember` pins its org exactly as `org` does, so the pin is read through
+  // scopeOrgId, which alone knows which kinds pin.
+  const pinnedOrgId = scopeOrgId(resolved.scope);
+  return {
+    ok: true,
+    where: pinnedOrgId ? { appointment: { organizationId: pinnedOrgId } } : {},
   };
 }
