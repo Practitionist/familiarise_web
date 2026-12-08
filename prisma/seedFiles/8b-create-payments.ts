@@ -164,11 +164,12 @@ export async function createPayments(users: UserWithProfiles[]) {
         currency: Currency.INR,
         description,
         receiptUrl: faker.internet.url(),
+        // The upper-case values the capture webhook stores for a gateway charge.
         paymentMethod: faker.helpers.arrayElement([
-          "credit_card",
-          "debit_card",
-          "bank_transfer",
-          "wallet",
+          "CARD",
+          "UPI",
+          "NETBANKING",
+          "GATEWAY_WALLET",
         ]),
         paymentIntent,
         paymentGateway: faker.helpers.arrayElement<PaymentGateway>(

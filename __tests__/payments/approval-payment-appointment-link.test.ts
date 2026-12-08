@@ -441,6 +441,14 @@ describe("the approval mint is durable before the gateway call", () => {
     expect(notes.familiarisePaymentId).toBe("pay-new");
   });
 
+  it("records the gateway charge as CARD, the value every other writer stores", async () => {
+    await createApprovalPaymentIntent(mintParams());
+
+    expect(mockedPaymentCreate.mock.calls[0][0].data.paymentMethod).toBe(
+      "CARD",
+    );
+  });
+
   it("a gateway failure after the row write expires the pre-mint row", async () => {
     mockCreatePaymentIntent.mockRejectedValueOnce(new Error("gateway down"));
 

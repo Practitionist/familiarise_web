@@ -193,7 +193,7 @@ import p from '@/lib/prisma';
   await p.consultation.update({ where: { id: appt!.consultation!.id }, data: { status: 'APPROVED_PENDING_PAYMENT' } });
   await p.appointmentOccurrence.updateMany({ where: { appointmentId: appt!.id }, data: { isTentative: true } });
   const pay = await p.payment.create({ data: {
-    amount: 10000, originalAmount: 10000, paymentMethod: 'card',
+    amount: 10000, originalAmount: 10000, paymentMethod: 'CARD',
     paymentIntent: 'order_manual_race_' + Date.now(), paymentGateway: 'RAZORPAY',
     paymentStatus: 'PENDING', isMockPayment: true,
     userId: appt!.consultation!.requestedBy.user.id, appointmentId: appt!.id,
