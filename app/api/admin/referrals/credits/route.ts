@@ -43,6 +43,32 @@ const GetQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+/** A credit matches a search on its whole id, its user's whole id, or the user's email, name or referral code. */
+function creditSearchWhere(q: string): Prisma.ReferralCreditWhereInput {
+  const qId = searchId(q);
+  const qUserId = searchUserId(q);
+  return {
+    OR: [
+      ...(qId ? [{ id: qId }] : []),
+      ...(qUserId ? [{ userId: qUserId }] : []),
+      { user: { email: { contains: q, mode: "insensitive" } } },
+      { user: { name: { contains: q, mode: "insensitive" } } },
+      {
+        user: {
+          referralCode: {
+            is: {
+              OR: [
+                { code: { contains: q, mode: "insensitive" } },
+                { customCode: { contains: q, mode: "insensitive" } },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("referrals.read");
   if (auth.error) return auth.error;
@@ -77,28 +103,7 @@ export async function GET(req: NextRequest) {
     andConditions.push({ source });
   }
   if (q) {
-    const qId = searchId(q);
-    const qUserId = searchUserId(q);
-    andConditions.push({
-      OR: [
-        ...(qId ? [{ id: qId }] : []),
-        ...(qUserId ? [{ userId: qUserId }] : []),
-        { user: { email: { contains: q, mode: "insensitive" } } },
-        { user: { name: { contains: q, mode: "insensitive" } } },
-        {
-          user: {
-            referralCode: {
-              is: {
-                OR: [
-                  { code: { contains: q, mode: "insensitive" } },
-                  { customCode: { contains: q, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-        },
-      ],
-    });
+    andConditions.push(creditSearchWhere(q));
   }
 
   const now = new Date();
