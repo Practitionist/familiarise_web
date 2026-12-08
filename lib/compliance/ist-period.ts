@@ -94,6 +94,18 @@ export function istFilingDate(
   return value.trim() <= istDateKey(now) ? filed : null;
 }
 
+/**
+ * 00:00 IST of a day typed as `YYYY-MM-DD`, the instant a date-only term starts
+ * or ends at; null when it is not a real date.
+ */
+export function istDayStartOfKey(dayKey: string): Date | null {
+  const match = DATE_KEY.exec(dayKey.trim());
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const start = new Date(Date.UTC(year, month - 1, day) - IST_OFFSET_MS);
+  return istDateKey(start) === dayKey.trim() ? start : null;
+}
+
 /** The IST calendar month holding `at`, as `YYYY-MM`. */
 export function istMonthKey(at: Date): string {
   return istDateKey(at).slice(0, 7);

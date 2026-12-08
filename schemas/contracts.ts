@@ -43,3 +43,22 @@ export const CreateContractBodySchema = z
     licenseCycle: LicenseCycleSchema.optional(),
   })
   .superRefine(validateContractLicenseInput);
+
+/** `POST /api/organizations/[orgId]/contracts/[contractId]/supersede`. */
+export const SupersedeContractBodySchema = z
+  .object({
+    reason: z.enum(["AMENDMENT", "RENEWAL"]),
+    // New terms — anything omitted carries over from the old contract.
+    effectiveFrom: z.coerce.date().optional(),
+    effectiveTo: z.coerce.date().nullable().optional(),
+    paymentTermsDays: z.coerce.number().int().min(1).max(120).optional(),
+    autoRenew: z.coerce.boolean().optional(),
+    rateCardId: z.string().min(1).nullable().optional(),
+    // License overrides: when present, the carried-over
+    // BillingSubscription is re-priced with these instead of the old terms.
+    licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
+    licenseCycle: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]).optional(),
+    licenseFeePaise: z.coerce.number().int().positive().optional(),
+    licenseRatePerSeatPaise: z.number().int().min(1).optional(),
+  })
+  .superRefine(validateContractLicenseInput);

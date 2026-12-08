@@ -227,6 +227,10 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
   gate (`ageInYears`), the default dates of the PO and contract dialogs
   (`istDateKey()`). A plan's weeks are cut in its own `schedulingTimezone`
   (`countWeeks`), which defaults to `Asia/Kolkata`.
+- **A contract term day is an instant at 00:00 IST** (`istDayStartOfKey`), not
+  UTC midnight, because checkout compares `effectiveFrom` with now: a term
+  started "today" at 01:30 IST must already be in force. Read it back as its
+  IST day (`timeZone: "Asia/Kolkata"`).
 - **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
   `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
   server.

@@ -38,7 +38,7 @@ import {
 } from "@/lib/labels/org-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { istDateKey } from "@/lib/compliance/ist-period";
+import { istDateKey, istDayStartOfKey } from "@/lib/compliance/ist-period";
 import {
   Card,
   CardContent,
@@ -281,13 +281,18 @@ async function editContract(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** A contract term's day: its boundaries are 00:00 IST, so it is read in IST. */
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
 }
+
+/** The IST day (`YYYY-MM-DD`) a stored term boundary falls on, for a date input. */
+const termDay = (iso: string) => istDateKey(new Date(iso));
 
 // #1762-4 — labels + tones instead of the raw enum.
 const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: Tone }> = {
@@ -365,12 +370,13 @@ type ContractFinancialPayload = {
 function parseContractTermWindow(
   draft: Pick<ContractFinancialDraft, "effectiveFrom" | "effectiveTo">,
 ): { fromDate: Date; toDate: Date | null } | { error: string } {
-  const fromDate = new Date(draft.effectiveFrom);
-  if (!draft.effectiveFrom || Number.isNaN(fromDate.getTime())) {
+  // A term day starts at 00:00 IST, so a term set today is already in force.
+  const fromDate = istDayStartOfKey(draft.effectiveFrom);
+  if (!fromDate) {
     return { error: "Start date is required." };
   }
-  const toDate = draft.effectiveTo ? new Date(draft.effectiveTo) : null;
-  if (toDate && Number.isNaN(toDate.getTime())) {
+  const toDate = draft.effectiveTo ? istDayStartOfKey(draft.effectiveTo) : null;
+  if (draft.effectiveTo && !toDate) {
     return { error: "End date is invalid." };
   }
   if (toDate && toDate <= fromDate) {
@@ -855,7 +861,7 @@ function SupersedeContractDialog({
   const [reason, setReason] = useState<"AMENDMENT" | "RENEWAL">("AMENDMENT");
   const [effectiveFrom, setEffectiveFrom] = useState(today);
   const [effectiveTo, setEffectiveTo] = useState(
-    contract.effectiveTo ? contract.effectiveTo.slice(0, 10) : "",
+    contract.effectiveTo ? termDay(contract.effectiveTo) : "",
   );
   const [paymentTermsDays, setPaymentTermsDays] = useState(
     String(contract.paymentTermsDays),
@@ -891,7 +897,7 @@ function SupersedeContractDialog({
     const current = contractRef.current;
     setReason("AMENDMENT");
     setEffectiveFrom(istDateKey());
-    setEffectiveTo(current.effectiveTo ? current.effectiveTo.slice(0, 10) : "");
+    setEffectiveTo(current.effectiveTo ? termDay(current.effectiveTo) : "");
     setPaymentTermsDays(String(current.paymentTermsDays));
     setAutoRenew(current.autoRenew);
     setLicenseModel(current.subscription?.model ?? "FLAT_FEE");
@@ -997,8 +1003,7 @@ function SupersedeContractDialog({
                   onClick={() => {
                     setReason(r.value);
                     if (r.value === "RENEWAL" && contract.effectiveTo) {
-                      const nextStartIso = contract.effectiveTo.slice(0, 10);
-                      setEffectiveFrom(nextStartIso);
+                      setEffectiveFrom(termDay(contract.effectiveTo));
                       const oldFromMs = new Date(
                         contract.effectiveFrom,
                       ).getTime();
@@ -1009,15 +1014,13 @@ function SupersedeContractDialog({
                           ? oldToMs - oldFromMs
                           : 365 * 86_400_000,
                       );
-                      const nextEnd = new Date(
-                        new Date(nextStartIso).getTime() + durationMs,
-                      );
-                      setEffectiveTo(nextEnd.toISOString().slice(0, 10));
+                      const nextEnd = new Date(oldToMs + durationMs);
+                      setEffectiveTo(termDay(nextEnd.toISOString()));
                     } else {
                       setEffectiveFrom(today);
                       setEffectiveTo(
                         contract.effectiveTo
-                          ? contract.effectiveTo.slice(0, 10)
+                          ? termDay(contract.effectiveTo)
                           : "",
                       );
                     }
@@ -1272,8 +1275,8 @@ function EditContractDialog({
   useEffect(() => {
     if (!c) return;
     setAutoRenew(c.autoRenew);
-    setEffectiveFrom(c.effectiveFrom.slice(0, 10));
-    setEffectiveTo(c.effectiveTo ? c.effectiveTo.slice(0, 10) : "");
+    setEffectiveFrom(termDay(c.effectiveFrom));
+    setEffectiveTo(c.effectiveTo ? termDay(c.effectiveTo) : "");
     setPaymentTermsDays(String(c.paymentTermsDays));
     setError(null);
   }, [c]);
@@ -1301,15 +1304,14 @@ function EditContractDialog({
     // when unlocked — the server is the final authority either way.
     const body: Parameters<typeof editContract>[2] = { autoRenew };
     if (!locked) {
-      // A cleared/garbled date input is an empty string — new Date("") is an
-      // Invalid Date and .toISOString() on it throws. Validate before use.
-      const fromDate = new Date(effectiveFrom);
-      if (!effectiveFrom || Number.isNaN(fromDate.getTime())) {
+      // A cleared or garbled date input reads as null: validate before use.
+      const fromDate = istDayStartOfKey(effectiveFrom);
+      if (!fromDate) {
         setError("Start date is required.");
         return;
       }
-      const toDate = effectiveTo ? new Date(effectiveTo) : null;
-      if (toDate && Number.isNaN(toDate.getTime())) {
+      const toDate = effectiveTo ? istDayStartOfKey(effectiveTo) : null;
+      if (effectiveTo && !toDate) {
         setError("End date is invalid.");
         return;
       }
