@@ -15,25 +15,25 @@ Two rules decide who gets what from a sponsored booking. A **rate card** splits 
 
 The split depends on whether the expert settles through a host organisation.
 
-| Case                                                                             | Platform cut                           | Organisation share                       | Expert share               |
-| -------------------------------------------------------------------------------- | -------------------------------------- | ---------------------------------------- | -------------------------- |
-| Independent expert (no `ACTIVE` `EXPERT` membership at a `canHost` organisation) | The payment's stamped `platformFeeBps` | none                                     | the rest                   |
-| Expert at a host organisation, `payoutRecipient = SELF`                          | The resolved rate card's `platformBps` | The card's `orgBps`                      | The card's `consultantBps` |
-| Expert at a host organisation, `payoutRecipient = ORGANIZATION` (salaried)       | The card's `platformBps`               | The card's `orgBps` plus `consultantBps` | none                       |
-| Plan owned by an organisation with no expert split                               | The org-scoped card's `platformBps`    | The rest                                 | none                       |
+| Case                                                                             | Platform cut                           | Organisation share                   | Expert share           |
+| -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------ | ---------------------- |
+| Independent expert (no `ACTIVE` `EXPERT` membership at a `canHost` organisation) | The payment's stamped `platformFeeBps` | none                                 | the rest               |
+| Expert at a host organisation, `payoutRecipient = SELF`                          | The resolved rate card's `platformBps` | The card's `orgBps`                  | The card's `expertBps` |
+| Expert at a host organisation, `payoutRecipient = ORGANIZATION` (salaried)       | The card's `platformBps`               | The card's `orgBps` plus `expertBps` | none                   |
+| Plan owned by an organisation with no expert split                               | The org-scoped card's `platformBps`    | The rest                             | none                   |
 
 The stamped `platformFeeBps` comes from the latest approved `PlatformFeeSchedule` (`readActiveFeeSchedule`, `lib/payments/pricing/platform-fee.ts`): `marketplaceBps` for a marketplace sale and `ownLinkBps` for an expert's own link. It is stamped on the `Payment` at checkout by `resolveCheckoutAttribution`, so a later schedule change never rewrites a sale. When no schedule has been approved the fallback is 20 % (`PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`), not a fixed rule. A new schedule needs a different admin to approve it, or the single active admin once it is 24 hours old (`feeScheduleApprovalRefusal`, `SELF_APPROVAL_WAIT_MS`). A host organisation's rate card, not the stamped figure, sets the cut for a host-organisation expert. See [checkout and pricing](../10-money-in/01-checkout-and-pricing.md) for how the fee interacts with discounts and referral credit.
 
 ## The rate card
 
-A `RateCard` holds three basis-point numbers that sum to 10,000: `platformBps`, `orgBps`, `consultantBps`. It is owned by an organisation (`ownerOrgId`) or by one contract (`ownerContractId`), and optionally narrowed to a plan type (`planType`) or one plan (`planId`). Basis points are integers, so there is no float drift.
+A `RateCard` holds three basis-point numbers that sum to 10,000: `platformBps`, `orgBps`, `expertBps`. It is owned by an organisation (`ownerOrgId`) or by one contract (`ownerContractId`), and optionally narrowed to a plan type (`planType`) or one plan (`planId`). Basis points are integers, so there is no float drift.
 
 | Rule                                                                                                                     | Enforcer                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The three numbers are non-negative and sum to exactly 10,000                                                             | `rate_card_bps_sum_is_whole` CHECK (`prisma/sql/check-constraints.sql`)                                                                                                                                                                                                     |
 | A card is never edited. A change closes the old card (`effectiveTo = now`) and inserts a new one in the same transaction | `bumpRateCard` (`lib/api/organizations/rate-card.ts`)                                                                                                                                                                                                                       |
 | At most one open card per scope                                                                                          | `rate_card_one_open_window`, a partial unique index declared `NULLS NOT DISTINCT` over owner, contract, plan type and plan; the POST route also runs the bump at Serializable isolation with a retry, and a residual collision answers 409 `RATE_CARD_OPEN_WINDOW_CONFLICT` |
-| A booking is split on the card that was effective at the payment's creation time, snapshotted onto the earnings row      | `resolveEffectiveRateCard` is called with `at = payment.createdAt`; the earnings rows store `platformBpsApplied`, `orgBpsApplied`, `consultantBpsApplied`                                                                                                                   |
+| A booking is split on the card that was effective at the payment's creation time, snapshotted onto the earnings row      | `resolveEffectiveRateCard` is called with `at = payment.createdAt`; the earnings rows store `platformBpsApplied`, `orgBpsApplied`, `expertBpsApplied`                                                                                                                       |
 
 **Resolution order** (`resolveEffectiveRateCard`), most specific first:
 
@@ -54,11 +54,11 @@ Which of these a settling booking can reach depends on one setting. Settlement a
 
 ```
 platformFee     = floor(gross x platformBps / 10000)
-consultantShare = floor(gross x consultantBps / 10000)
+consultantShare = floor(gross x expertBps / 10000)
 orgShare        = gross - platformFee - consultantShare
 ```
 
-For a salaried expert the organisation absorbs the consultant slice, and the persisted basis points say so (`orgBps + consultantBps`, `consultantBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
+For a salaried expert the organisation absorbs the consultant slice, and the persisted basis points say so (`orgBps + expertBps`, `expertBps = 0`). If a malformed card ever yields a negative organisation share, the split clamps it to zero and gives the remainder to the expert, and reports to Sentry; the CHECK above makes that unreachable for a card created today.
 
 Worked example, LearnPro Academy (seeded card 10 / 10 / 80) on a ₹8,000 session (800,000 paise):
 

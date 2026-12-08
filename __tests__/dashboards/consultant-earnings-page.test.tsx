@@ -36,7 +36,7 @@ const earning = (
   payoutId: null,
   grossAmount: 100_000,
   platformFeePaise: 20_000,
-  consultantSharePaise: 80_000,
+  expertSharePaise: 80_000,
   refundedShareAmount: 0,
   role: "OWNER",
   shareBps: 10_000,

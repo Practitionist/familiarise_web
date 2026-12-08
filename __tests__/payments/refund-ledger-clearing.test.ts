@@ -144,7 +144,7 @@ it("a booked payment keeps the fee, GST and payable reversal and never reads the
       {
         id: "earn-1",
         expertProfileId: "cp-1",
-        consultantSharePaise: 80_000,
+        expertSharePaise: 80_000,
         refundedShareAmount: 0,
         status: "PENDING",
         payoutId: null,

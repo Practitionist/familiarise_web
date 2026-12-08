@@ -137,7 +137,7 @@ async function seedPlanPaidInTwoPayouts() {
         payoutId: cycleOrdinal < 2 ? firstPayoutId : secondPayoutId,
         grossAmount: BigInt(earning.grossPaise),
         platformFeePaise: BigInt(earning.feePaise),
-        consultantSharePaise: BigInt(earning.sharePaise),
+        expertSharePaise: BigInt(earning.sharePaise),
         cycleOrdinal,
         status: "PAID",
         paidAt: new Date(),

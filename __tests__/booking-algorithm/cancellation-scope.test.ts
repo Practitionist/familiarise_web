@@ -72,7 +72,7 @@ function policyRow(
     id,
     organizationId: null,
     version: 1,
-    consultantInitiatedBps: 10_000,
+    expertInitiatedBps: 10_000,
     tiers,
   };
 }

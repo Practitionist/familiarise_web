@@ -30,7 +30,7 @@ model User {
   role                PlatformRole @default(LEARNER)
 
   // New fields for enhanced user profile
-  dateOfBirth         DateTime?
+  dateOfBirth         DateTime? @db.Date
   gender              Gender?
   city                String?
   country             String?
@@ -39,10 +39,10 @@ model User {
   profileDisplayImage String? // Square profile image for Explore Experts page
 
   // Consent timestamps
-  termsAcceptedAt   DateTime?
-  privacyAcceptedAt DateTime?
+  termsAcceptedAt   DateTime? @db.Timestamptz(3)
+  privacyAcceptedAt DateTime? @db.Timestamptz(3)
   /// Server time the user confirmed they are 18 or older when completing onboarding.
-  adultConfirmedAt  DateTime?
+  adultConfirmedAt  DateTime? @db.Timestamptz(3)
 
   // Professional background (consolidated from profile level)
   workExperiences WorkExperience[]
@@ -121,7 +121,7 @@ model User {
   // (invoices, payouts, ledger entries) are intentionally retained per
   // IT Act 5–7y obligations — the erasure is selective, not destructive.
   // JIT re-creation paths must return 410 Gone when erasedAt is set.
-  erasedAt       DateTime?
+  erasedAt       DateTime? @db.Timestamptz(3)
   // SHA-256(userId + salt) — opaque stable id used to rewrite audit-log
   // JSON references after scrub so historical investigations still trace
   // events back to a (deterministic) actor without exposing PII.
@@ -133,15 +133,15 @@ model User {
   // lives in ModerationAction, not here.
   banned     Boolean   @default(false)
   banReason  String?
-  banExpires DateTime? @db.Timestamptz
+  banExpires DateTime? @db.Timestamptz(3)
 
   // BetterAuth two-factor plugin. Mandatory for STAFF/ADMIN: lib/auth.ts
   // limits their sessions to credential + TOTP sign-in, and until this is true
   // the API and page guards only let them reach /auth/two-factor/setup.
   twoFactorEnabled Boolean @default(false)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   invitations                    Invitation[]
   twoFactor                      TwoFactor?
@@ -278,8 +278,8 @@ model OnboardingDraft {
   /// overwrite.
   version Int @default(0)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("onboarding_drafts")
 }
@@ -297,8 +297,8 @@ model PlatformFeedback {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
 }
@@ -307,7 +307,7 @@ model PlatformFeedback {
 model SupportCaseCounter {
   year      Int      @id
   nextSeq   Int      @default(1)
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("support_case_counters")
 }
@@ -354,7 +354,7 @@ model SupportFlowOutcome {
   // See docs/support/01-intake-and-flows.md.
   helpfulRating Int? @db.SmallInt
 
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   // The deflection rate itself, and the per-flow breakdown behind it.
   @@index([createdAt, outcome])
@@ -388,7 +388,7 @@ model SupportCase {
   /// The no-show flow terminal's reason (SupportFlowReasonEnum); a reason that counts for a verdict is never replaced.
   flowReason      String?           @db.VarChar(64)
   /// When `flowReason` was answered; it moves only with the reason, and the report window is judged on it.
-  flowReasonAt    DateTime?         @db.Timestamptz
+  flowReasonAt    DateTime?         @db.Timestamptz(3)
   activeChannel   SupportChannel    @default(SELF_SERVE)
   issueType       SupportIssueType?
   priority        SupportPriority   @default(MEDIUM)
@@ -418,35 +418,35 @@ model SupportCase {
   callbackPhone  String? @db.VarChar(32)
   callbackWindow String? @db.VarChar(64)
 
-  ackDueAt               DateTime? @db.Timestamptz
-  acknowledgedAt         DateTime? @db.Timestamptz
-  resolutionDueAt        DateTime? @db.Timestamptz
-  resolvedAt             DateTime? @db.Timestamptz
+  ackDueAt               DateTime? @db.Timestamptz(3)
+  acknowledgedAt         DateTime? @db.Timestamptz(3)
+  resolutionDueAt        DateTime? @db.Timestamptz(3)
+  resolvedAt             DateTime? @db.Timestamptz(3)
   /// When the case was last reopened; null = never. A reopen after `statutoryDueAt`
   /// works to its new resolution target instead of the passed statutory date.
-  reopenedAt             DateTime? @db.Timestamptz
-  autoCloseLastAttemptAt DateTime? @db.Timestamptz
-  closedAt               DateTime? @db.Timestamptz
-  deletedAt              DateTime? @db.Timestamptz
-  firstAgentReplyAt      DateTime? @db.Timestamptz
-  awaitingUserSince      DateTime? @db.Timestamptz
+  reopenedAt             DateTime? @db.Timestamptz(3)
+  autoCloseLastAttemptAt DateTime? @db.Timestamptz(3)
+  closedAt               DateTime? @db.Timestamptz(3)
+  deletedAt              DateTime? @db.Timestamptz(3)
+  firstAgentReplyAt      DateTime? @db.Timestamptz(3)
+  awaitingUserSince      DateTime? @db.Timestamptz(3)
   pausedSeconds          Int       @default(0)
 
   messageSeq    Int       @default(0)
-  lastMessageAt DateTime? @db.Timestamptz
+  lastMessageAt DateTime? @db.Timestamptz(3)
 
   csatRating Int?      @db.SmallInt
-  csatAt     DateTime? @db.Timestamptz
+  csatAt     DateTime? @db.Timestamptz(3)
 
   /// Set by an admin; blocks the 180-day post-closure evidence purge.
-  legalHoldAt DateTime? @db.Timestamptz
+  legalHoldAt DateTime? @db.Timestamptz(3)
 
   externalRequesterEmail     String?                          @db.VarChar(320)
   externalRequesterName      String?                          @db.VarChar(200)
   ownershipScope             SupportCaseOwnership             @default(PERSONAL)
   scopeKey                   String                           @default("ACCOUNT") @db.VarChar(200)
-  receivedAt                 DateTime?                        @db.Timestamptz
-  statutoryDueAt             DateTime?                        @db.Timestamptz
+  receivedAt                 DateTime?                        @db.Timestamptz(3)
+  statutoryDueAt             DateTime?                        @db.Timestamptz(3)
   deadlinePolicy             String?                          @db.VarChar(64)
   appealOfDecisionId         String?
   appealOfDecision           SupportCaseDecision?             @relation("CaseDecisionAppeals", fields: [appealOfDecisionId], references: [id], onDelete: Restrict)
@@ -465,8 +465,8 @@ model SupportCase {
   messages SupportCaseMessage[]
   events   SupportCaseEvent[]
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([submitterUserId, clientIntakeId])
   @@unique([appealOfDecisionId, submitterUserId])
@@ -493,7 +493,7 @@ model SupportCaseSubject {
   subjectType SupportSubjectType
   subjectId   String
   isPrimary   Boolean            @default(false)
-  createdAt   DateTime           @default(now()) @db.Timestamptz
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
 
   @@unique([caseId, subjectType, subjectId])
   @@index([subjectType, subjectId])
@@ -511,7 +511,7 @@ model SupportCaseMessage {
   metadata     Json?
   authorUserId String?
   authorUser   User?                @relation("SupportCaseMessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
-  createdAt    DateTime             @default(now()) @db.Timestamptz
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
 
   attachments SupportCaseAttachment[]
 
@@ -530,7 +530,7 @@ model SupportCaseEvent {
   fromValue   String?
   toValue     String?
   note        String?              @db.Text
-  createdAt   DateTime             @default(now()) @db.Timestamptz
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
 
   @@index([caseId, createdAt])
   @@index([actorId])
@@ -552,12 +552,12 @@ model SupportCaseEvidenceRequest {
   requestedBy      User                    @relation("SupportEvidenceRequester", fields: [requestedById], references: [id], onDelete: Restrict)
   clientActionId   String                  @db.VarChar(128)
   prompt           String                  @db.Text
-  dueAt            DateTime                @db.Timestamptz
+  dueAt            DateTime                @db.Timestamptz(3)
   responseBody     String?                 @db.Text
   responseClientId String?                 @db.VarChar(128)
-  respondedAt      DateTime?               @db.Timestamptz
-  cancelledAt      DateTime?               @db.Timestamptz
-  createdAt        DateTime                @default(now()) @db.Timestamptz
+  respondedAt      DateTime?               @db.Timestamptz(3)
+  cancelledAt      DateTime?               @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
   attachments      SupportCaseAttachment[]
 
   @@unique([caseId, clientActionId])
@@ -575,8 +575,8 @@ model SupportCaseDecision {
   outcome              String               @db.VarChar(32)
   explanation          String               @db.Text
   privateRationale     String?              @db.Text
-  appealUntil          DateTime             @db.Timestamptz
-  createdAt            DateTime             @default(now()) @db.Timestamptz
+  appealUntil          DateTime             @db.Timestamptz(3)
+  createdAt            DateTime             @default(now()) @db.Timestamptz(3)
   appeals              SupportCase[]        @relation("CaseDecisionAppeals")
   /// A correcting decision names the one it replaces; one original per case is a sidecar partial index.
   supersedesDecisionId String?              @unique
@@ -599,7 +599,7 @@ model SupportFinancialRecommendation {
   clientActionId  String      @db.VarChar(128)
   amountPaise     BigInt
   reason          String      @db.Text
-  decidedAt       DateTime?   @db.Timestamptz
+  decidedAt       DateTime?   @db.Timestamptz(3)
   decidedById     String?
   decidedBy       User?       @relation("SupportRecommendationDecider", fields: [decidedById], references: [id], onDelete: Restrict)
   decisionReason  String?     @db.Text
@@ -610,11 +610,11 @@ model SupportFinancialRecommendation {
   /// (Subscription.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
   /// An approval withdrawn because its refund never went live (null or FAILED).
-  voidedAt        DateTime?   @db.Timestamptz
+  voidedAt        DateTime?   @db.Timestamptz(3)
   voidedById      String?
   refundId        String?     @unique
   refund          Refund?     @relation(fields: [refundId], references: [id], onDelete: Restrict)
-  createdAt       DateTime    @default(now()) @db.Timestamptz
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
 
   @@unique([caseId, clientActionId])
   @@index([caseId, decidedAt])
@@ -637,9 +637,9 @@ model SupportCaseAttachment {
   mimeType          String
   fileSize          Int
   storagePath       String                      @unique
-  completedAt       DateTime?                   @db.Timestamptz
-  deletedAt         DateTime?                   @db.Timestamptz
-  createdAt         DateTime                    @default(now()) @db.Timestamptz
+  completedAt       DateTime?                   @db.Timestamptz(3)
+  deletedAt         DateTime?                   @db.Timestamptz(3)
+  createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
 
   @@index([caseId])
   @@index([messageId])
@@ -719,20 +719,20 @@ model SupportCaseChatAccess {
   channelId       String                      @db.VarChar(64)
   /// Whose messages the grant covers: both members of a DM, or the reporter and target(s) in a group channel.
   scopeUserIds    String[]
-  windowStart     DateTime                    @db.Timestamptz
+  windowStart     DateTime                    @db.Timestamptz(3)
   /// Tenants that received an OrgAuditLog row for this grant.
   organizationIds String[]
   /// Skips the post-decision "we reviewed messages" notice when telling would create risk.
   withholdNotice  Boolean                     @default(false)
-  expiresAt       DateTime                    @db.Timestamptz
-  endedAt         DateTime?                   @db.Timestamptz
+  expiresAt       DateTime                    @db.Timestamptz(3)
+  endedAt         DateTime?                   @db.Timestamptz(3)
   endedById       String?
   endReason       SupportChatAccessEndReason?
-  streamJoinedAt  DateTime?                   @db.Timestamptz
-  streamLeftAt    DateTime?                   @db.Timestamptz
+  streamJoinedAt  DateTime?                   @db.Timestamptz(3)
+  streamLeftAt    DateTime?                   @db.Timestamptz(3)
   /// Set once the post-decision notice for this grant was sent or withheld.
-  reviewNoticeAt  DateTime?                   @db.Timestamptz
-  createdAt       DateTime                    @default(now()) @db.Timestamptz
+  reviewNoticeAt  DateTime?                   @db.Timestamptz(3)
+  createdAt       DateTime                    @default(now()) @db.Timestamptz(3)
 
   // Live-grant, sweep and one-live-per-channel indexes are partial; they live in prisma/sql.
   @@index([caseId, createdAt])
@@ -764,7 +764,7 @@ enum SupportChatAccessEndReason {
 // feeds the org-level quality signal. One per (appointment, user).
 model AppointmentFeedback {
   id        String    @id @default(uuid())
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
   // #1554 — the held call being rated; NULL means the rating is about the
   // whole appointment (a subscription or class as a purchase).
@@ -798,16 +798,16 @@ model AppointmentFeedback {
   // closed.
   raterRole AppointmentFeedbackRole?
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   // #1300 — NULL = never edited since it was written. NOT @updatedAt: Prisma stamps
   // that on create too; the feedback route sets this only when rating or comment change.
-  updatedAt DateTime? @db.Timestamptz
+  updatedAt DateTime? @db.Timestamptz(3)
 
   // #1300 — the rater's CLAIM of cause, and the staff-only adjudication that removes
   // the row from every aggregate. Same taxonomy as ConsultantReview; the actor is on ModerationAction.
   ratingCause             RatingCause?
-  excludedFromAggregateAt DateTime?          @db.Timestamptz
+  excludedFromAggregateAt DateTime?          @db.Timestamptz(3)
   moderationActions       ModerationAction[]
 
   // One rating per person per call AND one per person per whole appointment:
@@ -991,8 +991,8 @@ model CookiePreference {
   functional Boolean @default(false)
 
   // Consent timestamps for GDPR compliance
-  consentGivenAt   DateTime @default(now())
-  consentUpdatedAt DateTime @updatedAt
+  consentGivenAt   DateTime @default(now()) @db.Timestamptz(3)
+  consentUpdatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("cookie_preferences")
 }
@@ -1048,16 +1048,16 @@ model Account {
   providerId            String
   accessToken           String?   @db.Text
   refreshToken          String?   @db.Text
-  accessTokenExpiresAt  DateTime? @db.Timestamptz
-  refreshTokenExpiresAt DateTime? @db.Timestamptz
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
   scope                 String?
   idToken               String?   @db.Text
   password              String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([providerId, accountId])
   @@index([userId])
@@ -1068,14 +1068,14 @@ model Session {
   id        String   @id @default(cuid())
   token     String   @unique
   userId    String
-  expiresAt DateTime @db.Timestamptz
+  expiresAt DateTime @db.Timestamptz(3)
   ipAddress String?
   userAgent String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Required by the BetterAuth admin plugin's generated queries; impersonation
   // itself is not enabled (#693).
@@ -1083,7 +1083,7 @@ model Session {
 
   // Last successful re-authentication (password, TOTP or passkey) in this
   // session; sensitive actions require it, or createdAt, within 15 minutes.
-  reauthenticatedAt DateTime? @db.Timestamptz
+  reauthenticatedAt DateTime? @db.Timestamptz(3)
 
   // Device list (newest first per user) and the expired-row sweep.
   @@index([userId, createdAt])
@@ -1095,10 +1095,10 @@ model Verification {
   id         String   @id @default(cuid())
   identifier String
   value      String
-  expiresAt  DateTime @db.Timestamptz
+  expiresAt  DateTime @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([identifier])
   // lib/auth/cleanup-auth-tokens.ts deletes by expiresAt.
@@ -1114,8 +1114,8 @@ model SessionAccessLog {
   userId    String?
   ipAddress String?
   userAgent String?
-  startedAt DateTime          @db.Timestamptz
-  endedAt   DateTime?         @db.Timestamptz
+  startedAt DateTime          @db.Timestamptz(3)
+  endedAt   DateTime?         @db.Timestamptz(3)
   endReason SessionEndReason?
 
   // The 180-day prune (ended rows, then never-stamped rows by start).
@@ -1177,7 +1177,7 @@ model Organization {
   version   Int       @default(1)
   // #781 §B — financial rows Restrict their parents; removal = soft-delete.
   // Hard delete remains possible only while no money row references this.
-  deletedAt DateTime?
+  deletedAt DateTime? @db.Timestamptz(3)
 
   /// #779 §A — PENDING_VERIFICATION self-serve resubmit. When an admin rejects,
   /// verificationReason explains why so the OWNER can fix + resubmit (bumps
@@ -1185,8 +1185,8 @@ model Organization {
   /// PENDING_VERIFICATION through the loop; these carry the sub-state the banner
   /// renders.
   verificationReason      String?   @db.VarChar(500)
-  verificationSubmittedAt DateTime?
-  verificationRejectedAt  DateTime?
+  verificationSubmittedAt DateTime? @db.Timestamptz(3)
+  verificationRejectedAt  DateTime? @db.Timestamptz(3)
 
   // Capabilities (replace OrganizationKind enum).
   // An org can sponsor (pays for its members' sessions), host (hosts consultants
@@ -1390,12 +1390,12 @@ model Organization {
   // to the IRP. Flag frozen now; enforcement deferred.
   aatoAboveEinvoiceThreshold Boolean @default(false)
 
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
   supportFlowOutcomes SupportFlowOutcome[]
 
   // Rotate examined accrual rollups without changing organization aging.
-  lastAccrualRollupAt DateTime? @db.Timestamptz
+  lastAccrualRollupAt DateTime? @db.Timestamptz(3)
 
   @@index([status])
   @@index([canSponsor, canHost])
@@ -1416,13 +1416,13 @@ model Invitation {
   email          String
   role           OrgRole
   status         InvitationStatus @default(PENDING)
-  expiresAt      DateTime
+  expiresAt      DateTime @db.Timestamptz(3)
   inviterId      String
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   inviter      User         @relation("InvitationsSent", fields: [inviterId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   user      User?    @relation(fields: [userId], references: [id])
   userId    String?
 
@@ -1492,8 +1492,8 @@ model Membership {
   // Entitlement tracking
   programAssignments ProgramAssignment[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([userId, organizationId])
   @@index([organizationId, role, status])
@@ -1641,7 +1641,7 @@ model OrganizationMsmeInfo {
 model OrgKybVerification {
   organizationId    String       @id
   organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  kybVerifiedAt     DateTime?
+  kybVerifiedAt     DateTime? @db.Timestamptz(3)
   sumsubApplicantId String?
 }
 
@@ -1663,15 +1663,15 @@ model BillingAccount {
 
   /// Notify-only floor: the wallet-low-balance cron alerts finance below it.
   minBalancePaise      BigInt?
-  autoTopUpLastFiredAt DateTime? // low-balance alert cooldown, CAS-stamped by the cron
+  autoTopUpLastFiredAt DateTime? @db.Timestamptz(3) // low-balance alert cooldown, CAS-stamped by the cron
 
   invoices     OrganizationInvoice[]
   contracts    Contract[]
   payments     Payment[]
   subscription BillingSubscription?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([fundingSource])
 }
@@ -1693,9 +1693,9 @@ model Contract {
   purchaseOrder    PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
 
   status           ContractStatus @default(DRAFT)
-  signedAt         DateTime?
-  effectiveFrom    DateTime
-  effectiveTo      DateTime?
+  signedAt         DateTime? @db.Timestamptz(3)
+  effectiveFrom    DateTime @db.Timestamptz(3)
+  effectiveTo      DateTime? @db.Timestamptz(3)
   paymentTermsDays Int            @default(60)
   autoRenew        Boolean        @default(false)
 
@@ -1716,13 +1716,13 @@ model Contract {
   supersededByContractId String?                     @unique
   supersededByContract   Contract?                   @relation("ContractSupersession", fields: [supersededByContractId], references: [id], onDelete: SetNull)
   supersededContract     Contract?                   @relation("ContractSupersession")
-  supersededAt           DateTime?
+  supersededAt           DateTime? @db.Timestamptz(3)
   supersessionReason     ContractSupersessionReason?
   /// #779 §A — set by the auto-renew cron so renewal is idempotent (claim gate).
-  autoRenewedAt          DateTime?
+  autoRenewedAt          DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([organizationId, status])
   @@index([effectiveFrom, effectiveTo])
@@ -1757,20 +1757,20 @@ model BillingSubscription {
   flatFeePaise     BigInt?
   activeSeatCount  Int               @default(0)
 
-  currentCycleStart DateTime
-  currentCycleEnd   DateTime
+  currentCycleStart DateTime @db.Timestamptz(3)
+  currentCycleEnd   DateTime @db.Timestamptz(3)
   // #1132 — this model carried no index at all while the cycle-close and
   // invoice-generation crons scan it by nextInvoiceDate / currentCycleEnd on
   // every run, so each run was a sequential scan. See @@index below.
-  nextInvoiceDate   DateTime
-  startsAt          DateTime
-  endsAt            DateTime?
+  nextInvoiceDate   DateTime @db.Timestamptz(3)
+  startsAt          DateTime @db.Timestamptz(3)
+  endsAt            DateTime? @db.Timestamptz(3)
 
   /// Stamped when renewal-upcoming reminder fires; cleared on cycle advance (#746).
-  renewalReminderSentAt DateTime?
+  renewalReminderSentAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([nextInvoiceDate])
   @@index([currentCycleEnd])
@@ -1822,16 +1822,16 @@ model WalletTopUp {
   status            WalletTopUpStatus @default(PENDING)
   notes             String?
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  confirmedAt DateTime?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  confirmedAt DateTime? @db.Timestamptz(3)
   // #785 — stamped OUTSIDE confirmTopUp's tx on gateway capture so it survives a
   // ledger-post rollback; the cleanup cron skips capturedAt-set rows and the
   // sweep-orphaned-topup-captures reconciler re-credits them.
-  capturedAt  DateTime?
+  capturedAt  DateTime? @db.Timestamptz(3)
 
   // Polling progress is separate from business modification and aging.
-  lastReconciledAt DateTime? @db.Timestamptz
+  lastReconciledAt DateTime? @db.Timestamptz(3)
 
   @@index([billingAccountId, createdAt])
   @@index([status, createdAt])
@@ -1878,19 +1878,19 @@ model Program {
   /// is still fixable). Non-null ⇒ LOCKED_PROGRAM_FIELDS are read-only — locked
   /// is locked; changing money terms = archive this program + create a new one
   /// (mirrors the RateCard bump / contract supersession immutable pattern).
-  configLockedAt DateTime?
+  configLockedAt DateTime? @db.Timestamptz(3)
 
   /// #777 §B — archive/soft-delete. Never hard-delete once configLockedAt is
   /// set (financial history rides on it); archivedAt hides from active lists.
-  archivedAt DateTime?
+  archivedAt DateTime? @db.Timestamptz(3)
 
   assignments ProgramAssignment[]
 
   /// ADR 18 — optional curated panel, ENFORCED at checkout (#971); empty = open network.
   expertAllowlist ProgramExpertAllowlist[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([contractId, type, status])
 }
@@ -1964,8 +1964,8 @@ model ProgramAssignment {
 
   // #1554 — timestamptz so the ACTIVE-overlap exclusion below can index tstzrange()
   // (the timestamp→timestamptz cast is only STABLE and Postgres refuses it, 42P17).
-  periodStart DateTime @db.Timestamptz
-  periodEnd   DateTime @db.Timestamptz
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
 
   /// Engagements consumed in the current cycle (1 per Appointment).
   /// Atomically incremented by recordBookingUtilization, decremented by
@@ -1992,12 +1992,12 @@ model ProgramAssignment {
   rolledToAssignment   ProgramAssignment? @relation("AssignmentRollover", fields: [rolledToAssignmentId], references: [id], onDelete: SetNull)
   rolledFromAssignment ProgramAssignment? @relation("AssignmentRollover")
   /// #779 §A — set when the cycle engine processed this row (idempotency gate).
-  rolledAt             DateTime?
+  rolledAt             DateTime? @db.Timestamptz(3)
 
   utilizations BookingUtilization[]
 
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
   overageEvents OverageEvent[]
 
   @@unique([programId, membershipId, periodStart])
@@ -2030,15 +2030,15 @@ model BookingUtilization {
   // NOT the current RateCard — so a retroactively-changed rate card
   // doesn't rewrite history. A booking made yesterday at 85/10/5 still
   // settles at 85/10/5 even if the card was bumped to 80/15/5 today.
-  platformBpsAtBooking   Int?
-  orgBpsAtBooking        Int?
-  consultantBpsAtBooking Int?
+  platformBpsAtBooking Int?
+  orgBpsAtBooking      Int?
+  expertBpsAtBooking   Int? @map("consultantBpsAtBooking")
 
   // Reversal marker — set on refund. The row is never deleted; reversal
   // is expressed as an opposing UsageLedgerEntry plus this timestamp.
   // This keeps history queryable ("was this member using a seat on
   // 2026-04-10?") and makes partial reversals auditable.
-  reversedAt     DateTime? @db.Timestamptz
+  reversedAt     DateTime? @db.Timestamptz(3)
   reversalReason String?
 
   /// PR-1e (G3): tracks which Appointment IDs have already been counted
@@ -2052,9 +2052,9 @@ model BookingUtilization {
   appointmentIds String[] @default([])
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
-  createdAt     DateTime       @default(now()) @db.Timestamptz
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
   overageEvents OverageEvent[]
 
   // #781 §D — createdAt-ordered utilization scans (statements / reconcile). The
@@ -2074,7 +2074,7 @@ model ProgramExpertAllowlist {
   expertProfileId String        @map("consultantProfileId")
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([programId, expertProfileId])
   @@index([expertProfileId])
@@ -2164,9 +2164,9 @@ model RateCard {
   maxGrossPaise BigInt?
 
   // Basis points (sum = 10000). Integer math; no float drift.
-  platformBps   Int
-  orgBps        Int
-  consultantBps Int
+  platformBps Int
+  orgBps      Int
+  expertBps   Int @map("consultantBps")
 
   // Time-scoping: rate changes are modeled as a NEW RateCard row with
   // `effectiveFrom = now()` and a closing UPDATE on the previous card's
@@ -2175,14 +2175,14 @@ model RateCard {
   // old split, new earnings at the new one. See
   // lib/api/organizations/rate-card.ts#resolveEffectiveRateCard for the
   // lookup and #bumpRateCard for the atomic two-step rotation.
-  effectiveFrom DateTime  @default(now())
-  effectiveTo   DateTime?
+  effectiveFrom DateTime  @default(now()) @db.Timestamptz(3)
+  effectiveTo   DateTime? @db.Timestamptz(3)
 
   membershipOverrides Membership[] @relation("MembershipRateCardOverride")
   contracts           Contract[]   @relation("ContractRateCard")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([ownerOrgId, effectiveFrom])
   @@index([ownerContractId, effectiveFrom])
@@ -2209,17 +2209,17 @@ model OrganizationPayoutAccount {
   razorpayFundAccountId String?
 
   status     OrgPayoutAccountStatus @default(PENDING_VERIFICATION)
-  verifiedAt DateTime?
+  verifiedAt DateTime? @db.Timestamptz(3)
   /// Optimistic-lock clock — same CAS contract as Organization.version.
   version    Int                    @default(1)
 
   /// Mint skips this account until then; stamped when the destination changes.
-  payoutsAllowedAfter DateTime? @db.Timestamptz
+  payoutsAllowedAfter DateTime? @db.Timestamptz(3)
   /// The org froze payouts from the change email; only an admin clears it.
-  payoutsFrozenAt     DateTime? @db.Timestamptz
+  payoutsFrozenAt     DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   payouts OrganizationPayout[]
 }
@@ -2244,25 +2244,25 @@ model OrganizationEarnings {
   role            EarningRole    @default(OWNER)
   cycleOrdinal    Int?
 
-  grossAmountPaise     BigInt
-  platformFeePaise     BigInt
-  orgSharePaise        BigInt
-  consultantSharePaise BigInt
-  refundedAmountPaise  BigInt   @default(0)
-  currency             Currency @default(INR)
+  grossAmountPaise    BigInt
+  platformFeePaise    BigInt
+  orgSharePaise       BigInt
+  expertSharePaise    BigInt   @map("consultantSharePaise")
+  refundedAmountPaise BigInt   @default(0)
+  currency            Currency @default(INR)
 
   // Rate-card snapshot applied at earnings creation. We persist both the
   // rate-card id and the exact bps used, so that a later bump to the card
   // (or a card deletion) cannot rewrite the split that was actually
   // applied. Payout reconciliation reads these fields, never the live
   // RateCard table.
-  rateCardIdApplied    String?
-  platformBpsApplied   Int?
-  orgBpsApplied        Int?
-  consultantBpsApplied Int?
+  rateCardIdApplied  String?
+  platformBpsApplied Int?
+  orgBpsApplied      Int?
+  expertBpsApplied   Int?    @map("consultantBpsApplied")
 
   status        EarningStatus
-  holdUntil     DateTime?      @db.Timestamptz
+  holdUntil     DateTime?      @db.Timestamptz(3)
   // The status the first active EarningsHold froze; the last release restores it.
   preHoldStatus EarningStatus? @map("preDisputeStatus")
   holds         EarningsHold[]
@@ -2274,8 +2274,8 @@ model OrganizationEarnings {
   releasedFromPayoutId String?
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // One row per (payment, organization, consultant, role, cycle): the NULLS NOT
   // DISTINCT sidecar unique organization_earnings_split_key in prisma/sql;
@@ -2300,8 +2300,8 @@ model OrganizationPayout {
   status         PayoutStatus
   paymentGateway PaymentGateway
 
-  periodStart DateTime @db.Timestamptz
-  periodEnd   DateTime @db.Timestamptz
+  periodStart DateTime @db.Timestamptz(3)
+  periodEnd   DateTime @db.Timestamptz(3)
 
   grossRevenuePaise BigInt
   platformFeePaise  BigInt
@@ -2324,19 +2324,19 @@ model OrganizationPayout {
   tdsAmountPaise        BigInt?
   /// The TDS deduction date: stamped by the claim that first submits the payout, never moved by a
   /// retry. The completion files the TDS record under this date's financial year and quarter.
-  tdsDeductedAt         DateTime?           @db.Timestamptz
+  tdsDeductedAt         DateTime?           @db.Timestamptz(3)
   /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
   /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
   /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
   /// or by the gateway's own terminal answer for the payout.
-  needsReconciliationAt DateTime?           @db.Timestamptz
+  needsReconciliationAt DateTime?           @db.Timestamptz(3)
   /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
   /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
   /// Fund account the first send was addressed to, stamped once with debitAccountHash by its transaction;
   /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
-  mustPayByDate         DateTime?           @db.Timestamptz // derived from MSME 15/45-day rule
+  mustPayByDate         DateTime?           @db.Timestamptz(3) // derived from MSME 15/45-day rule
   // #781 §A — rail the batch was (or will be) submitted on.
   paRouteProvider       PayoutRailProvider?
   paReferenceId         String?
@@ -2357,17 +2357,17 @@ model OrganizationPayout {
   /// record each retry in place; the stuck-payout job reads it against
   /// PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS and parks the payout for an operator at the ceiling.
   retryCount                 Int       @default(0)
-  processedAt                DateTime? @db.Timestamptz
-  failedAt                   DateTime? @db.Timestamptz
+  processedAt                DateTime? @db.Timestamptz(3)
+  failedAt                   DateTime? @db.Timestamptz(3)
   createdBy                  String?
-  approvedAt                 DateTime? @db.Timestamptz
+  approvedAt                 DateTime? @db.Timestamptz(3)
   approvedBy                 String?
   /// The org member (user id) whose approval moved this payout on.
   orgApprovedBy              String?
   /// Set when the org approved a payout that still needs a Familiarise admin's co-approval; it stays PENDING until then.
-  platformApprovalRequiredAt DateTime? @db.Timestamptz
+  platformApprovalRequiredAt DateTime? @db.Timestamptz(3)
   /// A Familiarise hold: processing never sends this payout while set.
-  platformHeldAt             DateTime? @db.Timestamptz
+  platformHeldAt             DateTime? @db.Timestamptz(3)
 
   /// A1: live RazorpayX submission response.
   /// `gatewayPayoutId` is the RazorpayX payout id. UTR — Unique Transaction Reference; the bank/RBI
@@ -2383,7 +2383,7 @@ model OrganizationPayout {
   /// rolled into this payout is later refunded. Netted from the org's next
   /// payouts (clawback-recovery.ts); admin sees this in the payout-detail page.
   clawbackAmountPaise BigInt    @default(0)
-  clawbackInitiatedAt DateTime? @db.Timestamptz
+  clawbackInitiatedAt DateTime? @db.Timestamptz(3)
 
   /// Cron-driven duplicate-guard key. The weekly batch cron derives a
   /// deterministic key from (organizationId, periodStart) so a retried
@@ -2400,11 +2400,11 @@ model OrganizationPayout {
   tdsRecords TDSRecord[]
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   /// Last gateway poll by a payout reconciler; written by raw SQL so `updatedAt` aging is untouched.
-  lastReconciledAt DateTime? @db.Timestamptz
+  lastReconciledAt DateTime? @db.Timestamptz(3)
 
   @@index([organizationId, status])
   @@index([periodStart, periodEnd])
@@ -2494,24 +2494,24 @@ model OrganizationInvoice {
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
   irn              String?   @db.VarChar(64)
   ackNumber        String?
-  ackDate          DateTime?
+  ackDate          DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
   irpStatus        IrpStatus @default(PENDING)
-  irpUploadedAt    DateTime?
+  irpUploadedAt    DateTime? @db.Timestamptz(3)
   // Retry telemetry for the IRP uploader cron. `irpLastError` carries
   // the provider's failure reason (truncated to 500 chars), and
   // `irpRetryCount` is incremented on each failed attempt. Once
   // `irpRetryCount` reaches the cron's cap, `irpStatus` flips from
   // PENDING → FAILED and operators are paged via the admin dashboard.
   irpLastError     String?   @db.VarChar(500)
-  irpLastAttemptAt DateTime?
+  irpLastAttemptAt DateTime? @db.Timestamptz(3)
   irpRetryCount    Int       @default(0)
 
   // Lifecycle
-  billingCycleStart DateTime?
-  billingCycleEnd   DateTime?
+  billingCycleStart DateTime? @db.Timestamptz(3)
+  billingCycleEnd   DateTime? @db.Timestamptz(3)
   autoGenerated     Boolean   @default(false)
-  issuedAt          DateTime?
+  issuedAt          DateTime? @db.Timestamptz(3)
 
   // PDF rendering cache. Populated lazily on first GET to
   // /billing-account/invoices/[id]/pdf — subsequent requests within the
@@ -2519,9 +2519,9 @@ model OrganizationInvoice {
   // changes to REFUNDED / VOID / CANCELLED so the regeneration reflects
   // the new state.
   pdfStoragePath String?
-  pdfGeneratedAt DateTime?
-  dueDate        DateTime
-  paidAt         DateTime?
+  pdfGeneratedAt DateTime? @db.Timestamptz(3)
+  dueDate        DateTime @db.Timestamptz(3)
+  paidAt         DateTime? @db.Timestamptz(3)
   pdfUrl         String?
 
   providerPaymentId      String?
@@ -2545,19 +2545,19 @@ model OrganizationInvoice {
   /// #779 §A — DUNNING lifecycle. The dunning cron flips ISSUED→OVERDUE when
   /// dueDate passes (no new status value — OVERDUE exists), then escalates.
   /// Each stamp is an idempotency gate (claim-UPDATE on the prior being null).
-  markedOverdueAt       DateTime?
+  markedOverdueAt       DateTime? @db.Timestamptz(3)
   dunningReminderCount  Int       @default(0)
-  lastDunningReminderAt DateTime?
+  lastDunningReminderAt DateTime? @db.Timestamptz(3)
   /// set when overdue triggered the (config-gated) booking-suspend cascade.
-  dunningSuspendedAt    DateTime?
+  dunningSuspendedAt    DateTime? @db.Timestamptz(3)
 
   /// #1370 — stamped by the monthly outward-supplies register export so a
   /// re-run does not re-stamp an already-reported document. The CSV is always
   /// a full-period snapshot, so this is a reporting marker, not a filter.
-  gstr1ExportedAt DateTime? @db.Timestamptz
+  gstr1ExportedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([organizationId, invoiceNumber])
   @@index([gstr1ExportedAt])
@@ -2586,7 +2586,7 @@ model OrganizationInvoiceReceipt {
   receivedOn     DateTime             @db.Date
   /// The admin who recorded a bank transfer; null for a gateway capture.
   recordedById   String?
-  createdAt      DateTime             @default(now()) @db.Timestamptz
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
 
   @@unique([organizationId, reference])
   @@index([invoiceId])
@@ -2622,7 +2622,7 @@ model InvoiceLineItem {
   paymentId      String?
   payment        Payment?            @relation(fields: [paymentId], references: [id], onDelete: SetNull)
 
-  createdAt     DateTime       @default(now())
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
   overageEvents OverageEvent[]
 
   @@index([invoiceId, position])
@@ -2639,7 +2639,7 @@ model OrgInvoiceCounter {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   fiscalYear     Int
   nextSeq        Int          @default(1)
-  updatedAt      DateTime     @updatedAt
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
   @@id([organizationId, fiscalYear])
   @@map("org_invoice_counters")
@@ -2653,7 +2653,7 @@ model OrgCreditNoteCounter {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   fiscalYear     Int
   nextSeq        Int          @default(1)
-  updatedAt      DateTime     @updatedAt
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
 
   @@id([organizationId, fiscalYear])
   @@map("org_credit_note_counters")
@@ -2713,14 +2713,14 @@ model ConsumerInvoice {
   /// never re-derived from it.
   taxRateBps Int      @default(1800)
 
-  supplyDate DateTime @db.Timestamptz
-  issuedAt   DateTime @db.Timestamptz
+  supplyDate DateTime @db.Timestamptz(3)
+  issuedAt   DateTime @db.Timestamptz(3)
 
   pdfStoragePath  String?
-  pdfGeneratedAt  DateTime? @db.Timestamptz
+  pdfGeneratedAt  DateTime? @db.Timestamptz(3)
   /// Stamped by the monthly outward-supplies register export so a re-run does
   /// not re-stamp; the CSV itself is always a full-period snapshot.
-  gstr1ExportedAt DateTime? @db.Timestamptz
+  gstr1ExportedAt DateTime? @db.Timestamptz(3)
 
   /// Rule 46 requires the recipient's name, address and state on a B2C invoice
   /// of ₹50,000 or more. We still mint the invoice — a missing address is not a
@@ -2729,8 +2729,8 @@ model ConsumerInvoice {
 
   creditNotes ConsumerCreditNote[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId, issuedAt])
   @@index([fiscalYear, issuedAt])
@@ -2767,14 +2767,14 @@ model ConsumerCreditNote {
   igstPaise         BigInt @default(0)
   totalPaise        BigInt
 
-  issuedAt DateTime @db.Timestamptz
+  issuedAt DateTime @db.Timestamptz(3)
 
   pdfStoragePath  String?
-  pdfGeneratedAt  DateTime? @db.Timestamptz
-  gstr1ExportedAt DateTime? @db.Timestamptz
+  pdfGeneratedAt  DateTime? @db.Timestamptz(3)
+  gstr1ExportedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([consumerInvoiceId])
   @@index([fiscalYear, issuedAt])
@@ -2793,7 +2793,7 @@ model ConsumerCreditNote {
 model PlatformInvoiceCounter {
   fiscalYear Int      @id
   nextSeq    Int      @default(1)
-  updatedAt  DateTime @updatedAt
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("platform_invoice_counters")
 }
@@ -2803,7 +2803,7 @@ model PlatformInvoiceCounter {
 model PlatformCreditNoteCounter {
   fiscalYear Int      @id
   nextSeq    Int      @default(1)
-  updatedAt  DateTime @updatedAt
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("platform_credit_note_counters")
 }
@@ -2824,8 +2824,8 @@ model PurchaseOrder {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   poNumber             String
-  poDate               DateTime
-  validUntil           DateTime?
+  poDate               DateTime @db.Date
+  validUntil           DateTime? @db.Date
   totalAmountPaise     BigInt
   remainingAmountPaise BigInt
   currency             Currency  @default(INR)
@@ -2835,8 +2835,8 @@ model PurchaseOrder {
   contracts Contract[]
   invoices  OrganizationInvoice[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([organizationId, poNumber])
 }
@@ -2880,8 +2880,8 @@ model OrganizationSSOSettings {
   /// Optimistic-lock clock — same CAS contract as Organization.version.
   version Int @default(1)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model OrgDomainClaim {
@@ -2889,7 +2889,7 @@ model OrgDomainClaim {
   domain         String
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  claimedAt      DateTime     @default(now())
+  claimedAt      DateTime     @default(now()) @db.Timestamptz(3)
 
   // DNS TXT verification. `verificationToken` is handed to the caller
   // on POST and must be placed at `_familiarise-verify.<domain>` as a
@@ -2902,7 +2902,7 @@ model OrgDomainClaim {
   // skip verification during staging) keep working. The migration is
   // additive — existing rows get NULLs, which is the "unverified" state.
   verificationToken String?
-  verifiedAt        DateTime?
+  verifiedAt        DateTime? @db.Timestamptz(3)
 
   @@unique([organizationId, domain])
   @@index([domain])
@@ -2929,7 +2929,7 @@ model OrgAuditLog {
   description String
   details     Json?
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([organizationId, createdAt])
   @@index([organizationId, category, createdAt])
@@ -2978,7 +2978,7 @@ model UsageLedgerEntry {
   wasOverage          Boolean @default(false)
   notes               String?
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([membershipId, createdAt])
   @@index([programAssignmentId, createdAt])
@@ -3048,7 +3048,7 @@ model LedgerAccount {
   currency        Currency          @default(INR)
   entries         LedgerEntry[]
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([organizationId, expertProfileId, kind, currency])
   @@index([kind])
@@ -3094,7 +3094,7 @@ model LedgerTransaction {
 
   entries LedgerEntry[]
 
-  postedAt DateTime @default(now())
+  postedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([postedAt])
   @@index([paymentId])
@@ -3113,7 +3113,7 @@ model LedgerEntry {
   direction     LedgerDirection
   amountPaise   BigInt
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([accountId, createdAt])
   @@index([transactionId])
@@ -3130,7 +3130,7 @@ model GatewaySettlementLine {
   type          String
   settlementId  String?
   settlementUtr String?
-  settledAt     DateTime?
+  settledAt     DateTime? @db.Timestamptz(3)
   amountPaise   BigInt
   feePaise      BigInt
   taxPaise      BigInt
@@ -3143,7 +3143,7 @@ model GatewaySettlementLine {
   matchedId     String?
   status        GatewaySettlementLineStatus
   note          String?
-  fetchedAt     DateTime                    @default(now())
+  fetchedAt     DateTime                    @default(now()) @db.Timestamptz(3)
 
   @@unique([provider, entityId, type])
   @@index([status, fetchedAt])
@@ -3186,7 +3186,7 @@ enum GatewaySettlementLineStatus {
 // See `docs/finance/20-ledger/06-integrity-and-reconciliation.md`.
 model LedgerReconciliationReport {
   id            String   @id @default(uuid())
-  runAt         DateTime @default(now())
+  runAt         DateTime @default(now()) @db.Timestamptz(3)
   // "full" (all orgs / all billing accounts) or "org:<orgId>" for
   // scoped reruns triggered by an operator.
   scope         String
@@ -3226,13 +3226,13 @@ model ConsentArtifact {
   subjectPseudonymousId String?
   dataFiduciary         String
   purposeCodes          String[]
-  grantedAt             DateTime
-  withdrawnAt           DateTime?
+  grantedAt             DateTime @db.Timestamptz(3)
+  withdrawnAt           DateTime? @db.Timestamptz(3)
   language              String // one of 22 Schedule VIII languages
   consentManager        String?
   version               Int
   hash                  String // tamper-evident
-  auditRetainedUntil    DateTime // grantedAt + 7y
+  auditRetainedUntil    DateTime @db.Timestamptz(3) // grantedAt + 7y
 
   @@index([userId, grantedAt])
   @@index([subjectPseudonymousId])
@@ -3240,8 +3240,8 @@ model ConsentArtifact {
 
 model DataBreach {
   id              String    @id @default(uuid())
-  detectedAt      DateTime
-  reportedAt      DateTime? // Board leg — must be <=72h after detectedAt
+  detectedAt      DateTime @db.Timestamptz(3)
+  reportedAt      DateTime? @db.Timestamptz(3) // Board leg — must be <=72h after detectedAt
   affectedUserIds String[]
   rootCause       String    @db.Text
   dpbReference    String?
@@ -3249,7 +3249,7 @@ model DataBreach {
   // #778 §D — DPDP requires notifying affected data principals as well as the
   // Board (dual 72-hour duty under the 2025 Rules). reportedAt alone only
   // proves the Board leg; these prove the principal leg.
-  principalsNotifiedAt         DateTime?
+  principalsNotifiedAt         DateTime? @db.Timestamptz(3)
   principalNotificationChannel String? // EMAIL | IN_APP | SMS — free-form until a channel enum earns its keep
   principalNotificationNote    String?   @db.Text
 
@@ -3267,8 +3267,8 @@ model DpdpGrievance {
   subject     String          @db.VarChar(200)
   description String          @db.Text
   status      GrievanceStatus @default(OPEN)
-  createdAt   DateTime        @default(now()) @db.Timestamptz
-  resolvedAt  DateTime?       @db.Timestamptz
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  resolvedAt  DateTime?       @db.Timestamptz(3)
 
   @@index([status, createdAt])
   // Postgres does not auto-index FKs; the Cascade delete scans by userId.
@@ -3286,12 +3286,12 @@ model ExpertProfile {
   id          String    @id @default(uuid())
   // #781 §B — financial rows Restrict their parents; removal = soft-delete.
   // Hard delete remains possible only while no money row references this.
-  deletedAt   DateTime?
+  deletedAt   DateTime? @db.Timestamptz(3)
   description String?   @db.Text
   experience  Float?
 
   // #1300 — stamped by every recompute; a drift audit, since a score only moves on a review mutation (#1566).
-  ratingAggregatedAt DateTime? @db.Timestamptz
+  ratingAggregatedAt DateTime? @db.Timestamptz(3)
 
   // #1300 — TWO published scores, never blended. NULL = suppressed: fewer rated
   // clients/events than the floor in lib/reviews.ts, so one review cannot define a
@@ -3421,8 +3421,8 @@ model ExpertProfile {
   // #778 §D — a 197 certificate is rate-and-period-scoped; the engine must
   // stop honouring it outside [validFrom, validTo] and use the cert's own
   // rate rather than re-purposing the consultant default.
-  tdsLowerRateCertValidFrom       DateTime?
-  tdsLowerRateCertValidTo         DateTime?
+  tdsLowerRateCertValidFrom       DateTime? @db.Timestamptz(3)
+  tdsLowerRateCertValidTo         DateTime? @db.Timestamptz(3)
   tdsLowerRateCertRateBps         Int?
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
@@ -3436,8 +3436,8 @@ model ExpertProfile {
   // #1778 — learners waiting on one of this consultant's held windows.
   windowBackupInterests WindowBackupInterest[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
   @@index([domainId])
@@ -3466,8 +3466,8 @@ model Domain {
   tags               Tag[]
   expertProfiles ExpertProfile[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([name])
 }
@@ -3479,8 +3479,8 @@ model SubDomain {
   domainId           String
   expertProfiles ExpertProfile[] @relation("ConsultantProfileToSubDomain")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([name, domainId])
   @@index([domainId])
@@ -3493,8 +3493,8 @@ model Tag {
   domainId           String
   expertProfiles ExpertProfile[] @relation("ConsultantProfileToTag")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([name, domainId])
   @@index([domainId])
@@ -3534,16 +3534,16 @@ model ExpertReview {
 
   // #1300 — when the review TEXT last changed; NULL = never edited. `updatedAt`
   // cannot answer this, because a consultant's reply moves it too.
-  editedAt DateTime? @db.Timestamptz
+  editedAt DateTime? @db.Timestamptz(3)
 
   // #1300 — the reviewer's CLAIM of cause, and the staff ADJUDICATION that removes the
   // row from both scores. Who and why live on ModerationAction (#1562).
   ratingCause             RatingCause?
-  excludedFromAggregateAt DateTime?    @db.Timestamptz
+  excludedFromAggregateAt DateTime?    @db.Timestamptz(3)
 
   // #1300 — the rated OCCURRENCE's clock for recency decay, stamped from its endsAt;
   // an edit must not refresh it. NULL = legacy or unbounded offline; falls back to createdAt.
-  ratedOccurrenceAt DateTime? @db.Timestamptz
+  ratedOccurrenceAt DateTime? @db.Timestamptz(3)
 
   // #1300 — the append-only edit trail.
   revisions ExpertReviewRevision[]
@@ -3556,8 +3556,8 @@ model ExpertReview {
   // replyDeletedAt is separate from the review's own deletedAt so staff can
   // remove an abusive reply without erasing the consumer review beneath it.
   replyBody      String?      @db.Text
-  repliedAt      DateTime?    @db.Timestamptz
-  replyDeletedAt DateTime?    @db.Timestamptz
+  repliedAt      DateTime?    @db.Timestamptz(3)
+  replyDeletedAt DateTime?    @db.Timestamptz(3)
   // #1562 — set with replyDeletedAt (sidecar CHECK): the consultant may write again after
   // their own withdrawal, never after a takedown. The staff actor is the ModerationAction row.
   replyRemovedBy ReviewActor?
@@ -3571,15 +3571,15 @@ model ExpertReview {
 
   // Moderation CONTENT_REMOVED soft-delete (#693); public reads filter on
   // null, staff moderation surfaces keep seeing the row.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
   // #1562 — set with deletedAt (sidecar CHECK): the author may revive their own withdrawal,
   // nobody revives a moderation removal. The staff actor is the ModerationAction row.
   removedBy         ReviewActor?
   moderationActions ModerationAction[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // ONE review per consultee per consultant, ever — Practo's model. A reader
   // wants one considered opinion of a person, not four near-identical ones from
@@ -3634,7 +3634,7 @@ model ExpertReviewRevision {
   reviewDescription String? @db.Text
 
   /// When this text stopped being the live text.
-  supersededAt DateTime @default(now()) @db.Timestamptz
+  supersededAt DateTime @default(now()) @db.Timestamptz(3)
 
   /// STORED, not derived: `repliedAt` is mutable. Moderation context only — every edit
   /// is marked regardless, or a reply would become the consultant's switch.
@@ -3678,8 +3678,8 @@ model LearnerProfile {
   /// which is the statutory default, not a missing value to chase.
   billingStateCode String? @db.VarChar(2)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
   @@index([careerStage])
@@ -3694,8 +3694,8 @@ model StaffProfile {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String @unique
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
   @@index([department])
@@ -3708,8 +3708,8 @@ model AdminProfile {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String @unique
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
 }
@@ -3739,8 +3739,8 @@ model OrgWorkspaceProfile {
   locale                       String? // BCP-47 (e.g. "en-IN")
   currencyDisplayCode          String? // ISO 4217 (e.g. "INR")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@map("org_workspace_profiles")
 }
@@ -3768,7 +3768,7 @@ model SystemEvent {
   message       String              @db.Text
   context       Json? // stack trace + request id + related row ids
   correlationId String? // parent job id; groups events for one invocation
-  createdAt     DateTime            @default(now())
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
 
   @@index([organizationId, createdAt])
   @@index([category, createdAt])
@@ -3798,7 +3798,7 @@ model OpsActionLog {
   before        Json?
   after         Json?
   correlationId String?
-  createdAt     DateTime @default(now()) @db.Timestamptz
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([targetKind, targetId])
   @@index([actorUserId, createdAt])
@@ -3826,12 +3826,12 @@ model OpsActionProposal {
   status                 OpsActionProposalStatus @default(PROPOSED)
   decidedById            String?
   decidedBy              User?                   @relation("OpsProposalDecider", fields: [decidedById], references: [id], onDelete: SetNull)
-  decidedAt              DateTime?               @db.Timestamptz
+  decidedAt              DateTime?               @db.Timestamptz(3)
   decisionReason         String?                 @db.Text
   /// A PROPOSED row past this is expired; read-time, so no sweep runs.
-  expiresAt              DateTime                @db.Timestamptz
+  expiresAt              DateTime                @db.Timestamptz(3)
   executedOpsActionLogId String?                 @unique
-  createdAt              DateTime                @default(now()) @db.Timestamptz
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
 
   @@index([status, createdAt])
   @@map("ops_action_proposals")
@@ -3853,8 +3853,8 @@ model WorkExperience {
   companyDomain String? // e.g., "google.com" — used by Logo.dev to fetch company logo sticker
   title         String
   location      String?
-  startDate     DateTime
-  endDate       DateTime?
+  startDate     DateTime @db.Date
+  endDate       DateTime? @db.Date
   isCurrent     Boolean   @default(false)
   description   String?   @db.Text
 
@@ -3862,8 +3862,8 @@ model WorkExperience {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
   @@index([isCurrent])
@@ -3873,8 +3873,8 @@ model Certification {
   id                  String    @id @default(uuid())
   name                String
   issuingOrganization String
-  issueDate           DateTime
-  expiryDate          DateTime?
+  issueDate           DateTime @db.Date
+  expiryDate          DateTime? @db.Date
   credentialId        String?
   credentialUrl       String?
 
@@ -3888,8 +3888,8 @@ model Certification {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
 }
@@ -3910,8 +3910,8 @@ model Education {
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId])
 }
@@ -3938,8 +3938,8 @@ model Achievement {
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   expertProfileId String        @map("consultantProfileId")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
 }
@@ -3982,22 +3982,22 @@ model AvailabilityWindowWeekly {
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   expertProfileId String        @map("consultantProfileId")
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
 }
 
 model AvailabilityWindowCustom {
   id       String   @id @default(uuid())
-  startsAt DateTime @db.Timestamptz
-  endsAt   DateTime @db.Timestamptz
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
 
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   expertProfileId String        @map("consultantProfileId")
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
   // CA-1 — availability-window range scans by consultant (#676).
@@ -4054,7 +4054,7 @@ model ConsultationPlan {
   // #catalog-archive — see WebinarPlan.archivedAt. A plan row is the TERMS of
   // every sale made against it, so retirement is a soft withdrawal, never a
   // delete. Null means live; set means withdrawn, and it is reversible.
-  archivedAt DateTime?
+  archivedAt DateTime? @db.Timestamptz(3)
 
   // #1527 Q4 — a DRAFT is invisible to buyers and refused at checkout; existing
   // bookings and their pay-links are unaffected.
@@ -4064,8 +4064,8 @@ model ConsultationPlan {
   materials     PlanMaterial[]
   faqs          PlanFaq[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([organizationId])
   @@index([visibility, organizationId])
@@ -4080,7 +4080,7 @@ model Consultation {
   status                AppointmentStatus   @default(PENDING) @map("requestStatus")
   requestedBy           LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
   requestedById         String
-  requestedAt           DateTime            @default(now()) @db.Timestamptz
+  requestedAt           DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes          String?
   pendingPaymentUrl     String? // Payment link while awaiting payment (cleared after payment)
   /// Client-minted `Idempotency-Key` of the request that created this row; a retry with it replays this row.
@@ -4095,7 +4095,7 @@ model Consultation {
   // Cancellation tracking
   cancellationReason    CancellationReason?
   cancellationNotes     String?             @db.Text
-  cancelledAt           DateTime?           @db.Timestamptz
+  cancelledAt           DateTime?           @db.Timestamptz(3)
   // #1319 — was a bare userId string; the FK makes the actor queryable and
   // survives user deletion as NULL. Column name kept so no writer changes.
   cancelledByUser       User?               @relation("ConsultationCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
@@ -4111,7 +4111,7 @@ model Consultation {
   /// MAX(chatFrozenAt) across every booking the pair shares, and cleared across
   /// all of them when they book again. Stamping one row would let a second
   /// booking in the pair look unfrozen while the channel was not.
-  chatFrozenAt DateTime? @db.Timestamptz
+  chatFrozenAt DateTime? @db.Timestamptz(3)
 
   appointment Appointment?
 
@@ -4123,8 +4123,8 @@ model Consultation {
   // readers were `deletedAt: null` filters in lib/data/requests-inbox.ts, which
   // were tautologies.
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Requests-tab hot path: all consultations for a plan filtered by status,
   // newest first — without this the planner-side list falls back to the
@@ -4197,7 +4197,7 @@ model MentorshipPlan {
   visibility OrgPlanVisibility @default(PUBLIC)
 
   // #catalog-archive — see ConsultationPlan.archivedAt.
-  archivedAt DateTime?
+  archivedAt DateTime? @db.Timestamptz(3)
 
   // #1527 Q4 — see ConsultationPlan.status.
   status OfferingPlanStatus @default(PUBLISHED)
@@ -4208,8 +4208,8 @@ model MentorshipPlan {
   materials          PlanMaterial[]
   faqs               PlanFaq[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([organizationId])
   @@index([visibility, organizationId])
@@ -4226,15 +4226,15 @@ enum OfferingPlanStatus {
 
 model Mentorship {
   id                       String    @id @default(cuid())
-  schedulingPeriodStartsAt DateTime  @db.Timestamptz
+  schedulingPeriodStartsAt DateTime  @db.Timestamptz(3)
   /// First-cycle end at purchase (exclusive); informational. Never read for
   /// expiry or the live cycle: use subscriptionPlanEnd() and
   /// subscriptionEntitlement().cycle.
-  schedulingPeriodEndsAt   DateTime  @db.Timestamptz
+  schedulingPeriodEndsAt   DateTime  @db.Timestamptz(3)
   /// Fixed plan end (exclusive): start + durationInWeeks × 7 zone-days, or +
   /// durationInMonths (month-end clamped), on the consultant's calendar.
   /// Null rows derive it from the start.
-  planEndsAt               DateTime? @db.Timestamptz
+  planEndsAt               DateTime? @db.Timestamptz(3)
   // #1076 — stamped from the owning consultant's user.timezone at creation, so
   // the per-day/week caps bucket on the consultant's days. Pinned at creation
   // rather than followed live: moving it would shift an existing booking's day
@@ -4244,21 +4244,21 @@ model Mentorship {
   status             AppointmentStatus   @default(PENDING) @map("requestStatus")
   requestedBy        LearnerProfile      @relation(fields: [requestedById], references: [id], onUpdate: Cascade, onDelete: Cascade)
   requestedById      String
-  requestedAt        DateTime            @default(now()) @db.Timestamptz
+  requestedAt        DateTime            @default(now()) @db.Timestamptz(3)
   requestNotes       String?
   pendingPaymentUrl  String? // Legacy APPROVED_PENDING_PAYMENT link only; a plan is paid at purchase (#1775)
   bookingSource      BookingSource       @default(REQUEST_SUBMITTED)
   // Cancellation tracking
   cancellationReason CancellationReason?
   cancellationNotes  String?             @db.Text
-  cancelledAt        DateTime?           @db.Timestamptz
+  cancelledAt        DateTime?           @db.Timestamptz(3)
   // #1319 — see Consultation.cancelledBy.
   cancelledByUser    User?               @relation("SubscriptionCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
   cancelledBy        String?
 
   /// Freeze ledger for this pair's DM channel. See `Consultation.chatFrozenAt`
   /// for why it is read as a MAX across the pair rather than per row.
-  chatFrozenAt DateTime? @db.Timestamptz
+  chatFrozenAt DateTime? @db.Timestamptz(3)
 
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   mentorshipPlanId String         @map("subscriptionPlanId")
@@ -4283,9 +4283,9 @@ model Mentorship {
   sessionsRefunded Int @default(0)
 
   /// Roll-forward fair rotation: the last time the Regular-time job filled it.
-  lastRolledAt DateTime? @db.Timestamptz
+  lastRolledAt DateTime? @db.Timestamptz(3)
   /// Set when the roll-forward pauses after 3 plan weeks with nothing placed.
-  rollPausedAt DateTime? @db.Timestamptz
+  rollPausedAt DateTime? @db.Timestamptz(3)
 
   regularTimes  RegularTime[]
   planEndChoice PlanEndChoice?
@@ -4298,10 +4298,10 @@ model Mentorship {
   renewal                 Mentorship?  @relation("SubscriptionRenewal")
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Requests-tab hot path — mirror of the Consultation composite.
   @@index([mentorshipPlanId, status, requestedAt])
@@ -4332,11 +4332,11 @@ model RegularTime {
   /// The subscription's schedulingTimezone when the row was set.
   timezone          String
   /// First plan-week start this row applies to.
-  validFrom         DateTime   @db.Timestamptz
+  validFrom         DateTime   @db.Timestamptz(3)
   /// Set when a newer Regular time supersedes this row.
-  validUntil        DateTime?  @db.Timestamptz
+  validUntil        DateTime?  @db.Timestamptz(3)
   createdByUserId   String
-  createdAt         DateTime   @default(now()) @db.Timestamptz
+  createdAt         DateTime   @default(now()) @db.Timestamptz(3)
 
   @@index([mentorshipId, validUntil])
 }
@@ -4359,12 +4359,12 @@ model PlanEndChoice {
   unusedAtOffer      Int
   /// Null = refund only.
   extraWeeksOffered  Int?
-  offeredAt          DateTime            @db.Timestamptz
-  deadline           DateTime            @db.Timestamptz
-  decidedAt          DateTime?           @db.Timestamptz
+  offeredAt          DateTime            @db.Timestamptz(3)
+  deadline           DateTime            @db.Timestamptz(3)
+  decidedAt          DateTime?           @db.Timestamptz(3)
   decidedByUserId    String?
   /// The plan end before the extension; restored on EXPERT_DECLINED.
-  previousPlanEndsAt DateTime?           @db.Timestamptz
+  previousPlanEndsAt DateTime?           @db.Timestamptz(3)
 
   @@index([status, deadline])
 }
@@ -4427,12 +4427,12 @@ model Trial {
   organization   Organization? @relation("TrialsByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
   organizationId String?
 
-  requestedAt DateTime  @default(now()) @db.Timestamptz
-  completedAt DateTime? @db.Timestamptz
+  requestedAt DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
 
   /// Deadline for a paid trial's pay link: request + the 24 h pay window (#1775).
   /// The expiry job cancels an AWAITING_PAYMENT trial still unpaid past it.
-  paymentDueAt DateTime? @db.Timestamptz
+  paymentDueAt DateTime? @db.Timestamptz(3)
 
   // No `deletedAt` tombstone. TrialStatus already has a value for every terminal
   // outcome — COMPLETED / CONVERTED / CANCELLED — and each is written
@@ -4442,8 +4442,8 @@ model Trial {
   // only readers were `deletedAt: null` entries in the requests-inbox cohort
   // builders, which were tautologies against the status filter beside them.
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // A pair keeps every trial; at most one blocks a new request, enforced by
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
@@ -4523,15 +4523,15 @@ model WebinarPlan {
   // which past appointments, invoices and earnings still resolve. Archiving
   // keeps the history intact and only withdraws the plan from booking and
   // discovery. Null means live; set means withdrawn, and it is reversible.
-  archivedAt DateTime?
+  archivedAt DateTime? @db.Timestamptz(3)
 
   webinars      Webinar[]
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
   @@index([organizationId])
@@ -4555,7 +4555,7 @@ model Webinar {
   // no-op still burned one Stream API call until the app-wide 300/min cap
   // tripped. Null = not yet frozen; the stamp is written after the freeze call
   // succeeds, so a crash between the two costs one redundant call next day.
-  chatFrozenAt DateTime? @db.Timestamptz
+  chatFrozenAt DateTime? @db.Timestamptz(3)
 
   // Per-instance capacity. Null inherits WebinarPlan.maxParticipants, so the
   // plan value is the default for new instances and the organizer can retune a
@@ -4563,7 +4563,7 @@ model Webinar {
   maxParticipants Int?
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
-  retimeBy DateTime? @db.Timestamptz
+  retimeBy DateTime? @db.Timestamptz(3)
 
   webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlanId String
@@ -4578,10 +4578,10 @@ model Webinar {
   materials PlanMaterial[]
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([id, webinarPlanId])
   @@index([webinarPlanId])
@@ -4664,15 +4664,15 @@ model ClassPlan {
   // which past appointments, invoices and earnings still resolve. Archiving
   // keeps the history intact and only withdraws the plan from booking and
   // discovery. Null means live; set means withdrawn, and it is reversible.
-  archivedAt DateTime?
+  archivedAt DateTime? @db.Timestamptz(3)
 
   classes       Class[]
   materials     PlanMaterial[]
   collaborators Collaborator[]
   faqs          PlanFaq[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
   @@index([organizationId])
@@ -4690,15 +4690,15 @@ model Class {
   // Nullable while a Subscription's window is required: class draft authoring
   // allows saving a plan run with no start date yet (the editor gates publish,
   // not draft, on one). Deliberate asymmetry — do not "fix" it to NOT NULL.
-  schedulingPeriodStartsAt DateTime?   @db.Timestamptz
-  schedulingPeriodEndsAt   DateTime?   @db.Timestamptz
+  schedulingPeriodStartsAt DateTime?   @db.Timestamptz(3)
+  schedulingPeriodEndsAt   DateTime?   @db.Timestamptz(3)
   // #1076 — stamped from the host consultant's user.timezone at creation. See
   // Subscription.schedulingTimezone for why it is pinned, not followed.
   schedulingTimezone       String      @default("Asia/Kolkata")
   status                   ClassStatus @default(SCHEDULED)
 
   // Freeze ledger — see Webinar.chatFrozenAt.
-  chatFrozenAt DateTime? @db.Timestamptz
+  chatFrozenAt DateTime? @db.Timestamptz(3)
 
   // Per-instance capacity. See Webinar.maxParticipants.
   maxParticipants Int?
@@ -4706,7 +4706,7 @@ model Class {
   feedbackSummary String? @db.Text
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
-  retimeBy DateTime? @db.Timestamptz
+  retimeBy DateTime? @db.Timestamptz(3)
 
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlanId String
@@ -4721,10 +4721,10 @@ model Class {
   materials PlanMaterial[]
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([id, classPlanId])
   @@index([classPlanId])
@@ -4750,8 +4750,8 @@ model ClassContent {
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlanId String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([classPlanId])
   @@index([classPlanId, order])
@@ -4774,8 +4774,8 @@ model MentorshipContent {
   mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onDelete: Cascade)
   mentorshipPlanId String         @map("subscriptionPlanId")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([mentorshipPlanId])
   @@index([mentorshipPlanId, order])
@@ -4799,8 +4799,8 @@ model Topic {
   consultationPlans ConsultationPlan[] @relation("TopicToConsultationPlan")
   mentorshipPlans   MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 // The newsletter mailing list: one row per address that asked for product news.
@@ -4818,8 +4818,8 @@ model NewsletterMailingListMember {
   user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
   userId String?
 
-  confirmedAt    DateTime?
-  unsubscribedAt DateTime?
+  confirmedAt    DateTime? @db.Timestamptz(3)
+  unsubscribedAt DateTime? @db.Timestamptz(3)
 
   // Consent proof under DPDP. The IP is hashed, never stored raw.
   consentIpHash    String?
@@ -4827,8 +4827,8 @@ model NewsletterMailingListMember {
   // Pseudonymous ConsentArtifact subject written at confirm; read back so a key rotation cannot orphan it.
   consentSubjectId String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Broadcast hot path: SUBSCRIBED rows ordered by signup.
   @@index([status, createdAt])
@@ -4867,15 +4867,15 @@ model WindowBackupInterest {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId String
 
-  windowStart DateTime         @db.Timestamptz
-  windowEnd   DateTime         @db.Timestamptz
+  windowStart DateTime         @db.Timestamptz(3)
+  windowEnd   DateTime         @db.Timestamptz(3)
   planKind    AppointmentsType
   planId      String?
 
   status     BackupInterestStatus @default(WAITING)
-  createdAt  DateTime             @default(now()) @db.Timestamptz
-  notifiedAt DateTime?            @db.Timestamptz
-  bookedAt   DateTime?            @db.Timestamptz
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  notifiedAt DateTime?            @db.Timestamptz(3)
+  bookedAt   DateTime?            @db.Timestamptz(3)
 
   @@unique([expertProfileId, userId, windowStart])
   @@index([expertProfileId, windowStart, status])
@@ -4897,11 +4897,11 @@ model AppointmentWaitlist {
   planId   String
 
   status     BackupInterestStatus @default(WAITING)
-  createdAt  DateTime             @default(now()) @db.Timestamptz
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
   // Drives the 30-day purge of EXPIRED and BOOKED rows.
-  updatedAt  DateTime             @updatedAt @db.Timestamptz
-  notifiedAt DateTime?            @db.Timestamptz
-  bookedAt   DateTime?            @db.Timestamptz
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+  notifiedAt DateTime?            @db.Timestamptz(3)
+  bookedAt   DateTime?            @db.Timestamptz(3)
 
   @@unique([appointmentId, userId])
   @@index([appointmentId, status, createdAt])
@@ -4985,7 +4985,7 @@ model Appointment {
 
   // A10 — soft-delete tombstone (#676). Mirrors Payment.deletedAt; money rows
   // Restrict their parents, so removal is a soft-delete, not a hard delete.
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
   /// #1356 — state-as-outbox stamp for the post-payment chat leg. Creating the
   /// buyer's Stream channel happens after the confirmation transaction commits,
@@ -4995,11 +4995,11 @@ model Appointment {
   /// `NULL` on a confirmed appointment the exact work queue the reconcile sweep
   /// re-drives — no separate outbox table, because the appointment row already
   /// is the durable record of the work.
-  chatChannelEnsuredAt DateTime?     @db.Timestamptz
+  chatChannelEnsuredAt DateTime?     @db.Timestamptz(3)
   supportCases         SupportCase[] @relation("SupportCaseByAppointment")
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([consultationId])
   @@index([webinarId])
@@ -5069,7 +5069,7 @@ model AppointmentParticipant {
   /// Read through seatJoinedAt / seatHeldSession(Where) (lib/booking/seat-session.ts) by report intake
   /// and judgement, void settlement, the class seat ledger, leave quotes, incident remedies and notices.
   /// Null on rows older than the column; readers then use createdAt.
-  holdStartedAt DateTime? @db.Timestamptz
+  holdStartedAt DateTime? @db.Timestamptz(3)
 
   /// Which money row funded this seat. SetNull, not Cascade: a soft-deleted
   /// Payment must not take the participation record with it (#781 §B).
@@ -5090,8 +5090,8 @@ model AppointmentParticipant {
   removedBy       User?   @relation("AppointmentParticipantRemovedBy", fields: [removedByUserId], references: [id], onDelete: Restrict)
   removedByUserId String?
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([appointmentId, userId])
   @@index([appointmentId, status])
@@ -5151,7 +5151,7 @@ model BookingStatusHistory {
   organization   Organization? @relation("BookingStatusHistoryByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
   organizationId String?
 
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([entityId, createdAt])
   @@index([appointmentId, createdAt])
@@ -5194,23 +5194,23 @@ enum AppointmentsType {
 /// partial unique index is staged for the reset in prisma/sql/check-constraints.sql
 /// (doctrine section 6).
 model CancellationPolicy {
-  id                     String                   @id @default(uuid())
-  organization           Organization?            @relation("CancellationPolicyByOrg", fields: [organizationId], references: [id], onDelete: Cascade)
-  organizationId         String?
-  version                Int                      @default(1)
-  status                 CancellationPolicyStatus @default(ACTIVE)
+  id                 String                   @id @default(uuid())
+  organization       Organization?            @relation("CancellationPolicyByOrg", fields: [organizationId], references: [id], onDelete: Cascade)
+  organizationId     String?
+  version            Int                      @default(1)
+  status             CancellationPolicyStatus @default(ACTIVE)
   /// Basis points (repo integer convention: RateCard.platformBps, TdsRate.rateBps);
   /// the API speaks percent.
-  consultantInitiatedBps Int                      @default(10000)
+  expertInitiatedBps Int                      @default(10000) @map("consultantInitiatedBps")
   /// The org's prose policy at publication time, for the support trail; never read by
   /// the maths.
-  policyText             String?                  @db.Text
-  tiers                  CancellationPolicyTier[]
-  appointments           Appointment[]
-  publishedBy            User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
-  publishedByUserId      String?
-  createdAt              DateTime                 @default(now()) @db.Timestamptz
-  archivedAt             DateTime?                @db.Timestamptz
+  policyText         String?                  @db.Text
+  tiers              CancellationPolicyTier[]
+  appointments       Appointment[]
+  publishedBy        User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
+  publishedByUserId  String?
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+  archivedAt         DateTime?                @db.Timestamptz(3)
 
   @@unique([organizationId, version])
   @@index([organizationId, status])
@@ -5223,7 +5223,7 @@ model CancellationPolicyTier {
   policy      CancellationPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
   policyId    String
   hoursBefore Int
-  /// 0-10000. Basis points for the same reason consultantInitiatedBps is.
+  /// 0-10000. Basis points for the same reason expertInitiatedBps is.
   refundBps   Int
 
   @@unique([policyId, hoursBefore])
@@ -5251,7 +5251,7 @@ model RescheduleRequest {
   /// The parent's status just before this release moved it, written in the release tx; restore reads it.
   originStatus     String?   @db.VarChar(32)
   /// Stamped in the tx that puts the booking back as it was (withdraw, decline, expiry); a restored request costs no reschedule.
-  restoredAt       DateTime? @db.Timestamptz
+  restoredAt       DateTime? @db.Timestamptz(3)
 
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   appointmentId String
@@ -5279,7 +5279,7 @@ model RescheduleRequest {
   /// min(now + 72h, first released occurrence − 24h). A proposal on a call three
   /// months out can wait days; one on a session this week has to resolve before
   /// the session itself arrives, so a single fixed timer gets one case wrong.
-  expiresAt DateTime @db.Timestamptz
+  expiresAt DateTime @db.Timestamptz(3)
 
   /// Set to the appointment id while the request is open, NULL once resolved.
   /// The @unique is a DB-level guarantee of at most one live reschedule per
@@ -5292,7 +5292,7 @@ model RescheduleRequest {
   /// withdraw route and occurrencesAllowReschedule all read "at most one" as given.
   openForAppointmentId String? @unique
 
-  resolvedAt     DateTime? @db.Timestamptz
+  resolvedAt     DateTime? @db.Timestamptz(3)
   resolvedBy     User?     @relation("RescheduleResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
   resolvedById   String?
   /// The answering party's reply. `reason` runs consultee -> consultant; this
@@ -5326,8 +5326,8 @@ model RescheduleRequest {
   // column and no path wrote it; `lib/data/consultant-needs-you.ts` filtered
   // `deletedAt: null` on it, which was a tautology.
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([appointmentId, status])
   @@index([status, expiresAt])
@@ -5342,8 +5342,8 @@ model RescheduleProposedTime {
   rescheduleRequest   RescheduleRequest @relation(fields: [rescheduleRequestId], references: [id], onDelete: Cascade)
   rescheduleRequestId String
 
-  startsAt DateTime @db.Timestamptz
-  endsAt   DateTime @db.Timestamptz
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt   DateTime @db.Timestamptz(3)
 
   /// Which round offered this; round 2 rows are the counter-offer.
   round Int @default(1)
@@ -5357,7 +5357,7 @@ model RescheduleProposedTime {
   // this row. A row that loses its proposal is CASCADEd with the request, which
   // is the right destruction: an offer is not a record of anything.
 
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([rescheduleRequestId, round])
 }
@@ -5435,7 +5435,7 @@ model AppointmentDocument {
   // Review fields
   reviewStatus DocumentReviewStatus @default(PENDING)
   reviewNotes  String?
-  reviewedAt   DateTime?
+  reviewedAt   DateTime? @db.Timestamptz(3)
   // A8 — FK-ified from a raw `reviewedBy String?` (#676). SetNull keeps the
   // document if the reviewing user is deleted; the review history survives.
   reviewedById String?
@@ -5466,22 +5466,22 @@ model AppointmentDocument {
   // DOC-3 (#694) — reconcile flags rows whose storage object is gone so the UI
   // can badge them and they're held out of review until re-uploaded.
   isStorageMissing  Boolean   @default(false)
-  missingDetectedAt DateTime? @db.Timestamptz
+  missingDetectedAt DateTime? @db.Timestamptz(3)
 
   // Soft delete — rows are tombstoned first (hidden from lists/review); the
   // nightly cleanup job removes the storage object after a grace window and
   // then hard-deletes the row. Only PENDING consultee uploads are deletable.
-  deletedAt   DateTime?
+  deletedAt   DateTime? @db.Timestamptz(3)
   deletedById String?
   deletedBy   User?     @relation("DocumentDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
 
   // Removal requests are flagged on the thread root; every tombstone records why it was removed.
-  removalRequestedAt DateTime?              @db.Timestamptz
+  removalRequestedAt DateTime?              @db.Timestamptz(3)
   removalReason      DocumentRemovalReason?
 
   // Metadata
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([appointmentId])
   @@index([appointmentId, deletedAt, uploadedAt(sort: Desc)])
@@ -5554,7 +5554,7 @@ model PlanMaterial {
 
   // The storage object is gone; set and cleared by reconcile-document-storage.
   isStorageMissing  Boolean   @default(false)
-  missingDetectedAt DateTime?
+  missingDetectedAt DateTime? @db.Timestamptz(3)
 
   // Denormalized org tag mirrored from the owning plan's organizationId so org
   // dashboards can scope materials without polymorphic joins. Null = personal
@@ -5563,8 +5563,8 @@ model PlanMaterial {
   organization   Organization? @relation("PlanMaterialByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
   organizationId String?
 
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([consultationPlanId])
   @@index([mentorshipPlanId])
@@ -5597,8 +5597,8 @@ model PlanFaq {
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([consultationPlanId, order])
   @@index([mentorshipPlanId, order])
@@ -5617,12 +5617,12 @@ model AppointmentOccurrence {
   // #1554 — 1-based position; a replacement after a reschedule inherits it, the
   // partial unique in prisma/sql ignores dead rows.
   ordinal     Int
-  startsAt    DateTime @db.Timestamptz
-  endsAt      DateTime @db.Timestamptz
+  startsAt    DateTime @db.Timestamptz(3)
+  endsAt      DateTime @db.Timestamptz(3)
   isTentative Boolean  @default(false)
 
   completionStatus OccurrenceCompletionStatus @default(SCHEDULED)
-  completedAt      DateTime?                  @db.Timestamptz
+  completedAt      DateTime?                  @db.Timestamptz(3)
 
   // Cascade on purpose: a re-plan hard-deletes an appointment left with no session and no payment.
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -5646,29 +5646,29 @@ model AppointmentOccurrence {
   qualifyingReferrals Referral[] @relation("ReferralQualifyingOccurrence")
 
   // A10 — soft-delete tombstone (#676). Mirrors Appointment.deletedAt.
-  deletedAt       DateTime? @db.Timestamptz
-  movedAt         DateTime? @db.Timestamptz // #1780 decision 9 — stamped when the host moves this session; waives the leave window
-  hostCancelledAt DateTime? @db.Timestamptz // #1780 row 4 — the host cancelled this one session (a miss; no deletedAt)
-  seatsSettledAt  DateTime? @db.Timestamptz // #1780 row 4 — its make-up happened or every seat got its unit back
+  deletedAt       DateTime? @db.Timestamptz(3)
+  movedAt         DateTime? @db.Timestamptz(3) // stamped when the host moves this session; waives the leave window
+  hostCancelledAt DateTime? @db.Timestamptz(3) // the host cancelled this one session (a miss; no deletedAt)
+  seatsSettledAt  DateTime? @db.Timestamptz(3) // its make-up happened or every seat got its unit back
 
   // Stored on the missed session (voided or host-cancelled), never on its make-up;
   // occurrence_replacement_stamps_on_miss in prisma/sql/check-constraints.sql holds that.
-  replacementRefundChosenAt DateTime? @db.Timestamptz // the host side chose a refund for this missed session instead of a make-up
-  replacementMovedAt        DateTime? @db.Timestamptz // this missed session's make-up was moved; set once from null, so at most once
+  replacementRefundChosenAt DateTime? @db.Timestamptz(3) // the host side chose a refund for this missed session instead of a make-up
+  replacementMovedAt        DateTime? @db.Timestamptz(3) // this missed session's make-up was moved; set once from null, so at most once
 
   // #1569 — the end + 1 h sweep is the one writer of these. A void is a miss like a
   // host cancel: the row keeps its ordinal history and the make-up machine owes it.
-  voidedAt           DateTime?          @db.Timestamptz
+  voidedAt           DateTime?          @db.Timestamptz(3)
   outcome            OccurrenceOutcome?
-  outcomeAt          DateTime?          @db.Timestamptz
+  outcomeAt          DateTime?          @db.Timestamptz(3)
   /// A negative verdict (host or learner absent, cut short) confirmed by the window pass or ops; set once from null.
-  outcomeConfirmedAt DateTime?          @db.Timestamptz
+  outcomeConfirmedAt DateTime?          @db.Timestamptz(3)
   deliveredMinutes   Int?
   lostMinutes        Int?
   presences          MeetingPresence[]
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   supportCases SupportCase[] @relation("SupportCaseByOccurrence")
 
@@ -5728,11 +5728,11 @@ model Meeting {
 
   // Recording state
   isRecording        Boolean   @default(false)
-  recordingStartedAt DateTime?
+  recordingStartedAt DateTime? @db.Timestamptz(3)
   recordingStartedBy String? // userId who started recording
 
   // Session lifecycle
-  endedAt     DateTime? // When session actually ended
+  endedAt     DateTime? @db.Timestamptz(3) // When session actually ended
   endedReason String? // One of MEETING_END_REASONS (lib/meetings/end-reasons.ts); sidecar CHECK meeting_ended_reason_known
 
   // Room time: the booked end is AppointmentOccurrence.endsAt; the room closes at endsAt + extendedSeconds
@@ -5740,7 +5740,7 @@ model Meeting {
   extensionsUsed  Int @default(0)
 
   /// When Stream's final participant record was stored as this room's MeetingPresence rows; set once, by compare-and-set.
-  attendanceSettledAt              DateTime? @db.Timestamptz
+  attendanceSettledAt              DateTime? @db.Timestamptz(3)
   /// Stream sessions of this occurrence whose stats report Stream announced ready (`call.stats_report_ready`); attendance settles only after them.
   streamReportReadySessionIds      String[]  @default([])
   /// Sessions the settled read accepted without Stream's ready announcement; written with attendanceSettledAt.
@@ -5748,12 +5748,12 @@ model Meeting {
   /// The latest Stream session the room-state webhooks (join, session end, call end) saw on the room's call.
   lastStreamSessionId              String?
   /// The latest participant join a webhook reported on the room's call; a non-deliberate end older than it never stamps.
-  lastJoinedAt                     DateTime? @db.Timestamptz
+  lastJoinedAt                     DateTime? @db.Timestamptz(3)
 
   /// Set after a maintenance channel freeze succeeds; cleared after unfreeze succeeds.
-  maintenanceChannelFrozenAt    DateTime?          @db.Timestamptz
+  maintenanceChannelFrozenAt    DateTime?          @db.Timestamptz(3)
   /// Recovery includes meetings whose freeze acknowledgement was lost.
-  maintenanceChannelRecoveredAt DateTime?          @db.Timestamptz
+  maintenanceChannelRecoveredAt DateTime?          @db.Timestamptz(3)
   maintenanceWindowId           String?
   maintenanceWindow             MaintenanceWindow? @relation(fields: [maintenanceWindowId], references: [id], onDelete: Restrict)
 
@@ -5776,8 +5776,8 @@ model Meeting {
   organizationId String?
   organization   Organization? @relation("MeetingByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([isRecording])
   @@index([endedAt])
@@ -5817,13 +5817,13 @@ model RecordingConsent {
   userId    String
 
   decision      RecordingConsentDecision
-  decidedAt     DateTime                 @db.Timestamptz
+  decidedAt     DateTime                 @db.Timestamptz(3)
   /// Which notice text was shown. Bump RECORDING_NOTICE_VERSION when the wording
   /// changes materially.
   noticeVersion Int                      @default(1)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   /// One standing decision per person per meeting; changing your mind updates it.
   @@unique([meetingId, userId])
@@ -5846,12 +5846,12 @@ model MeetingAttendance {
   occurrence              AppointmentOccurrence @relation(fields: [appointmentOccurrenceId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentOccurrenceId String
   userId                  String
-  firstJoinedAt           DateTime              @db.Timestamptz
-  lastLeftAt              DateTime?             @db.Timestamptz
+  firstJoinedAt           DateTime              @db.Timestamptz(3)
+  lastLeftAt              DateTime?             @db.Timestamptz(3)
   joinCount               Int                   @default(1)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([meetingId, userId])
   @@index([meetingId])
@@ -5872,13 +5872,13 @@ model MeetingPresence {
   userSessionId           String
   /// The Stream call this device stay belongs to; set on every settled row.
   streamCallId            String?
-  joinedAt                DateTime              @db.Timestamptz
-  leftAt                  DateTime?             @db.Timestamptz
+  joinedAt                DateTime              @db.Timestamptz(3)
+  leftAt                  DateTime?             @db.Timestamptz(3)
   /// Retired: always false on a settled row; dropped at the next schema step.
   closedByEnd             Boolean               @default(false)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([meetingId, userSessionId])
   @@index([appointmentOccurrenceId])
@@ -5953,10 +5953,10 @@ model RecordingPurchase {
   amountPaise      BigInt
   status           RecordingPurchaseStatus @default(PENDING)
   // Last gateway check by the recovery sweep; its rotation key, never the expiry clock.
-  reconciledAt     DateTime?
+  reconciledAt     DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([recordingId, buyerId, status])
   @@index([buyerId])
@@ -6013,12 +6013,12 @@ model DigitalProduct {
   previewAssetId     String?
   // Whether a buyer may download a video file as well as stream it.
   allowVideoDownload Boolean                @default(false)
-  takenDownAt        DateTime?              @db.Timestamptz
+  takenDownAt        DateTime?              @db.Timestamptz(3)
   takedownReason     String?
-  publishedAt        DateTime?              @db.Timestamptz
-  archivedAt         DateTime?              @db.Timestamptz
-  createdAt          DateTime               @default(now()) @db.Timestamptz
-  updatedAt          DateTime               @updatedAt @db.Timestamptz
+  publishedAt        DateTime?              @db.Timestamptz(3)
+  archivedAt         DateTime?              @db.Timestamptz(3)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
 
   assets       DigitalProductAsset[]
   sections     DigitalProductSection[]
@@ -6054,11 +6054,11 @@ model DigitalProductAsset {
   status          DigitalProductAssetStatus @default(PENDING)
   rejectReason    String?
   sha256          String?
-  verifiedAt      DateTime?                 @db.Timestamptz
-  supersededAt    DateTime?                 @db.Timestamptz
+  verifiedAt      DateTime?                 @db.Timestamptz(3)
+  supersededAt    DateTime?                 @db.Timestamptz(3)
   // When the storage sweep deleted this row's object; the row stays as download evidence.
-  purgedAt        DateTime?                 @db.Timestamptz
-  createdAt       DateTime                  @default(now()) @db.Timestamptz
+  purgedAt        DateTime?                 @db.Timestamptz(3)
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
 
   downloads       DigitalProductDownload[]
   multipartUpload MultipartUpload?
@@ -6076,8 +6076,8 @@ model DigitalProductSection {
   productId String
   title     String
   order     Int            @default(0)
-  createdAt DateTime       @default(now()) @db.Timestamptz
-  updatedAt DateTime       @updatedAt @db.Timestamptz
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
 
   assets DigitalProductAsset[]
 
@@ -6091,7 +6091,7 @@ model DigitalProductPriceChange {
   product       DigitalProduct @relation(fields: [productId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   productId     String
   pricePaise    BigInt
-  effectiveFrom DateTime       @default(now()) @db.Timestamptz
+  effectiveFrom DateTime       @default(now()) @db.Timestamptz(3)
 
   @@index([productId, effectiveFrom])
 }
@@ -6112,19 +6112,19 @@ model DigitalProductPurchase {
   amountPaise                BigInt
   status                     DigitalProductPurchaseStatus @default(PENDING)
   // Refundable until the first download stamps this.
-  firstDownloadedAt          DateTime?                    @db.Timestamptz
+  firstDownloadedAt          DateTime?                    @db.Timestamptz(3)
   // When the buyer of a paid purchase confirmed that first access ends the refund window; null on a free claim and on rows older than the column.
-  refundWindowAcknowledgedAt DateTime?                    @db.Timestamptz
+  refundWindowAcknowledgedAt DateTime?                    @db.Timestamptz(3)
   // Last check by the recovery sweep (gateway or owed receipt); its rotation key, never the expiry clock.
-  reconciledAt               DateTime?                    @db.Timestamptz
+  reconciledAt               DateTime?                    @db.Timestamptz(3)
   // Set when the receipt is staged or deliberately skipped; null on a SUCCEEDED row means it is still owed.
-  receiptStagedAt            DateTime?                    @db.Timestamptz
+  receiptStagedAt            DateTime?                    @db.Timestamptz(3)
   // How the buyer reached the seller, fixed when the order is created; null prices the sale at the marketplace rate.
   attributionSource          PaymentAttributionSource?
   // Set when the one review reminder is staged or deliberately skipped.
-  reviewReminderSentAt       DateTime?                    @db.Timestamptz
-  createdAt                  DateTime                     @default(now()) @db.Timestamptz
-  updatedAt                  DateTime                     @updatedAt @db.Timestamptz
+  reviewReminderSentAt       DateTime?                    @db.Timestamptz(3)
+  createdAt                  DateTime                     @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime                     @updatedAt @db.Timestamptz(3)
 
   downloads DigitalProductDownload[]
   review    DigitalProductReview?
@@ -6143,7 +6143,7 @@ model DigitalProductDownload {
   assetId    String
   // A playback grant rather than a file download.
   streamed   Boolean                @default(false)
-  createdAt  DateTime               @default(now()) @db.Timestamptz
+  createdAt  DateTime               @default(now()) @db.Timestamptz(3)
 
   @@index([purchaseId, createdAt])
   @@index([assetId])
@@ -6156,8 +6156,8 @@ model DigitalProductReport {
   reporter   User           @relation("DigitalProductReporter", fields: [reporterId], references: [id], onDelete: Cascade)
   reporterId String
   reason     String         @db.Text
-  createdAt  DateTime       @default(now()) @db.Timestamptz
-  resolvedAt DateTime?      @db.Timestamptz
+  createdAt  DateTime       @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime?      @db.Timestamptz(3)
 
   @@index([productId, resolvedAt])
   @@index([reporterId])
@@ -6179,20 +6179,20 @@ model DigitalProductReview {
   body             String?                 @db.Text
   // Version of the live rating and text; 1 means never edited. Allocates the revision numbers.
   revisionNo       Int                     @default(1)
-  editedAt         DateTime?               @db.Timestamptz
+  editedAt         DateTime?               @db.Timestamptz(3)
   // The seller's one reply. A reply staff removed stays on the row and cannot be rewritten.
   replyBody        String?                 @db.Text
-  repliedAt        DateTime?               @db.Timestamptz
-  replyRemovedAt   DateTime?               @db.Timestamptz
+  repliedAt        DateTime?               @db.Timestamptz(3)
+  replyRemovedAt   DateTime?               @db.Timestamptz(3)
   // The seller's one report of this review, and when staff settled it.
   reportReason     String?                 @db.Text
-  reportedAt       DateTime?               @db.Timestamptz
-  reportResolvedAt DateTime?               @db.Timestamptz
+  reportedAt       DateTime?               @db.Timestamptz(3)
+  reportResolvedAt DateTime?               @db.Timestamptz(3)
   // Staff removal for a policy breach, always with a reason; public reads filter on null.
-  removedAt        DateTime?               @db.Timestamptz
+  removedAt        DateTime?               @db.Timestamptz(3)
   removalReason    String?
-  createdAt        DateTime                @default(now()) @db.Timestamptz
-  updatedAt        DateTime                @updatedAt @db.Timestamptz
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
 
   revisions DigitalProductReviewRevision[]
 
@@ -6211,7 +6211,7 @@ model DigitalProductReviewRevision {
   revisionNo   Int
   rating       Int                  @db.SmallInt
   body         String?              @db.Text
-  supersededAt DateTime             @default(now()) @db.Timestamptz
+  supersededAt DateTime             @default(now()) @db.Timestamptz(3)
 
   @@unique([reviewId, revisionNo])
 }
@@ -6224,7 +6224,7 @@ model Recording {
   title             String
   recordingUrl      String
   durationInMinutes Int
-  recordedAt        DateTime
+  recordedAt        DateTime @db.Timestamptz(3)
 
   // Stream-specific identifiers
   streamRecordingId String? @unique
@@ -6242,7 +6242,7 @@ model Recording {
   uploadedBy       User?           @relation("RecordingUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
   uploadedById     String?
   // The host's consent attestation for a group-session upload.
-  uploadAttestedAt DateTime?       @db.Timestamptz
+  uploadAttestedAt DateTime?       @db.Timestamptz(3)
 
   // Media metadata
   thumbnailUrl String?
@@ -6255,14 +6255,14 @@ model Recording {
   previewClipDuration Int? // Duration in seconds
 
   // Expiration tracking
-  streamUrlExpiresAt DateTime? // Stream deletes its copy 14 days after the recording ends
-  transferredAt      DateTime? // When copied to our bucket
+  streamUrlExpiresAt DateTime? @db.Timestamptz(3) // Stream deletes its copy 14 days after the recording ends
+  transferredAt      DateTime? @db.Timestamptz(3) // When copied to our bucket
 
   // Copy health: a failed copy stays READY and retries until the attempt cap;
   // transferFailureAlertedAt dedupes the engineering alert.
   transferAttempts         Int       @default(0)
   lastTransferError        String?
-  transferFailureAlertedAt DateTime? @db.Timestamptz
+  transferFailureAlertedAt DateTime? @db.Timestamptz(3)
 
   // Curated marketplace listing, opt-in per recording. Publishing requires the
   // copy in our bucket, a webinar/class plan and consultant consent attestation.
@@ -6272,8 +6272,8 @@ model Recording {
   listingDescription String?                @db.Text
   tags               String[]
   slug               String?                @unique
-  publishedAt        DateTime?
-  unpublishedAt      DateTime?
+  publishedAt        DateTime? @db.Timestamptz(3)
+  unpublishedAt      DateTime? @db.Timestamptz(3)
 
   // Required when publishing a recording with previewClipUrl so speech clips expose a text transcript.
   previewTranscript String? @db.Text
@@ -6284,7 +6284,7 @@ model Recording {
 
   // Publish-time attestation that attendees consented to the replay being
   // resold (registration checkbox + publish checkbox; see publish route).
-  consentAttestedAt   DateTime?
+  consentAttestedAt   DateTime? @db.Timestamptz(3)
   consentAttestedById String?
   consentAttestedBy   User?     @relation("RecordingConsentAttestor", fields: [consentAttestedById], references: [id], onDelete: SetNull)
 
@@ -6300,11 +6300,11 @@ model Recording {
   organizationId String?
 
   // Written with EXPIRED so attendees can tell an expert delete from retention, a decline or a lapsed copy.
-  removedAt     DateTime?               @db.Timestamptz
+  removedAt     DateTime?               @db.Timestamptz(3)
   removalReason RecordingRemovalReason?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([meetingId])
   @@index([organizationId, createdAt])
@@ -6344,9 +6344,9 @@ model MultipartUpload {
   productAsset   DigitalProductAsset?   @relation(fields: [productAssetId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   productAssetId String?                @unique
   rejectReason   String?
-  expiresAt      DateTime               @db.Timestamptz
-  createdAt      DateTime               @default(now()) @db.Timestamptz
-  updatedAt      DateTime               @updatedAt @db.Timestamptz
+  expiresAt      DateTime               @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(3)
 
   // SHA-256 hex digest over the file's size and the SHA-256 of every part, set at open; a resumed upload must match it before sending parts.
   contentFingerprint String?
@@ -6408,9 +6408,9 @@ model Payment {
   requestFingerprint   String?        @db.VarChar(64)
   // #781 §B — financial rows Restrict their parents; removal = soft-delete.
   // Hard delete remains possible only while no money row references this.
-  deletedAt            DateTime?      @db.Timestamptz
-  expiresAt            DateTime?      @db.Timestamptz // For tracking payment intent expiration
-  capturedAt           DateTime?      @db.Timestamptz // #1775 — capture time; the 48 h allocate-or-refund clock (null → createdAt)
+  deletedAt            DateTime?      @db.Timestamptz(3)
+  expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
+  capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
   isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
 
   // International payment tracking
@@ -6435,16 +6435,16 @@ model Payment {
   welcomeDiscountPaise        BigInt?
   // Set when an expert or platform cancellation returned this order's referral to SIGNED_UP:
   // the order no longer counts as the referee's first purchase or holds the welcome-discount slot.
-  referralReleasedAt          DateTime?                    @db.Timestamptz
+  referralReleasedAt          DateTime?                    @db.Timestamptz(3)
   // A refund a door owes, stamped in its commit and cleared by the drive that settles it.
   // Null paise = the full remaining balance; the attempt count retires the marker to a human.
   refundOwedPaise             BigInt?
   refundOwedKey               String?                      @unique
   refundOwedReason            String?
-  refundOwedAt                DateTime?                    @db.Timestamptz
+  refundOwedAt                DateTime?                    @db.Timestamptz(3)
   refundOwedAttempts          Int                          @default(0)
   // The sweep's next drive after a failed one (backoff); null = due now.
-  refundOwedNextAt            DateTime?
+  refundOwedNextAt            DateTime? @db.Timestamptz(3)
   // HMACs of the payer's UPI address and phone from the capture webhook; never the raw values.
   payerVpaHash                String?                      @db.VarChar(64)
   payerPhoneHash              String?                      @db.VarChar(64)
@@ -6517,11 +6517,11 @@ model Payment {
   childPayments   Payment[] @relation("OverageSideCharge")
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt        DateTime       @default(now()) @db.Timestamptz
-  updatedAt        DateTime       @updatedAt @db.Timestamptz
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
   overageEvents    OverageEvent[]
   // Polling progress is separate from business modification and aging.
-  lastReconciledAt DateTime?      @db.Timestamptz
+  lastReconciledAt DateTime?      @db.Timestamptz(3)
 
   // Allow multiple users to pay for same appointment (webinars/classes)
   @@unique([userId, appointmentId])
@@ -6592,7 +6592,7 @@ model PaymentLeg {
   source      PaymentLegSource
   amountPaise BigInt
   sourceRef   String? // see header — kind depends on `source`
-  createdAt   DateTime         @default(now())
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
 
   // Source-uniqueness invariant: at most one leg of a given source per
   // payment. Today's checkout always writes ≤1 leg per source (one CARD
@@ -6665,25 +6665,25 @@ model Refund {
 
   // Idempotency stamp for applyRefundCascade, claimed once by whichever path runs it.
   // reconcile-pending-refunds re-drives SUCCEEDED rows still null after 10 minutes.
-  cascadedAt DateTime? @db.Timestamptz
+  cascadedAt DateTime? @db.Timestamptz(3)
 
   /// #779 §A — gateway-failure capture for FAILED refunds. `reason` above is the
   /// OPERATOR's reason for refunding; `failureReason` is WHY the gateway rejected
   /// it. failedAt drives the "refund failed, action needed" notify; the reconcile
   /// cron selects FAILED refunds where failedNotifiedAt is null.
   failureReason    String?   @db.VarChar(500)
-  failedAt         DateTime? @db.Timestamptz
-  failedNotifiedAt DateTime? @db.Timestamptz
+  failedAt         DateTime? @db.Timestamptz(3)
+  failedNotifiedAt DateTime? @db.Timestamptz(3)
 
   // A10 — soft-delete tombstone (#676).
-  deletedAt DateTime? @db.Timestamptz
+  deletedAt DateTime? @db.Timestamptz(3)
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // Polling progress is separate from business modification and aging.
-  lastReconciledAt DateTime? @db.Timestamptz
+  lastReconciledAt DateTime? @db.Timestamptz(3)
 
   @@index([paymentId])
   @@index([status])
@@ -6719,16 +6719,16 @@ model ParkedCapture {
   /// What SUCCEEDED refunds returned; equals amountMinor exactly when the row is REFUNDED.
   refundedMinor    BigInt              @default(0)
   status           ParkedCaptureStatus @default(OPEN)
-  closedAt         DateTime?           @db.Timestamptz
+  closedAt         DateTime?           @db.Timestamptz(3)
   /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
   consoleAttempts  Int                 @default(0)
   /// The console action that reserved the attempt in flight; its requests name it. Set only while REFUND_PENDING.
   claimOpsActionId String?
   /// What the reserved attempt refunds, fixed when it was reserved, so every retry sends the same body.
   claimAmountMinor BigInt?
-  claimedAt        DateTime?           @db.Timestamptz
-  createdAt        DateTime            @default(now()) @db.Timestamptz
-  updatedAt        DateTime            @updatedAt @db.Timestamptz
+  claimedAt        DateTime?           @db.Timestamptz(3)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
 
   refunds ParkedCaptureRefund[]
 
@@ -6746,8 +6746,8 @@ model ParkedCaptureRefund {
   status          RefundStatus
   /// The console action that asked for it; null for a refund made at the gateway dashboard.
   opsActionId     String?
-  createdAt       DateTime      @default(now()) @db.Timestamptz
-  updatedAt       DateTime      @updatedAt @db.Timestamptz
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
 
   @@index([parkedCaptureId, status])
 }
@@ -6778,7 +6778,7 @@ model Dispute {
   /// figure from it, and the settlement that fills the figure nets only an owed
   /// refund stamped before it. Null while the dispute is live, and on a row decided
   /// before the stamp existed (readers then fall back to `updatedAt`).
-  decidedAt           DateTime?      @db.Timestamptz
+  decidedAt           DateTime?      @db.Timestamptz(3)
   currency            Currency       @default(INR)
   reason              String // Dispute reason from gateway
   status              DisputeStatus
@@ -6790,8 +6790,8 @@ model Dispute {
   // had evidence. Nullable and not backfilled: rows written before this stamp
   // genuinely do not know their submission time, and the UI says so rather
   // than inventing one.
-  evidenceSubmittedAt DateTime?      @db.Timestamptz
-  dueBy               DateTime?      @db.Timestamptz // Deadline to respond to dispute
+  evidenceSubmittedAt DateTime?      @db.Timestamptz(3)
+  dueBy               DateTime?      @db.Timestamptz(3) // Deadline to respond to dispute
   isChargeRefundable  Boolean        @default(true)
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
@@ -6804,8 +6804,8 @@ model Dispute {
   internalNotes    String? @db.Text
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([paymentId])
   @@index([status])
@@ -6880,10 +6880,10 @@ model ExpertEarnings {
   payoutId        String?
 
   // Revenue breakdown (paise)
-  grossAmount          BigInt // Total sale price (paise)
-  platformFeePaise     BigInt // Platform cut (20%)
-  consultantSharePaise BigInt // Consultant cut (80%)
-  refundedShareAmount  BigInt @default(0) // Cumulative refunded amount in paise
+  grossAmount         BigInt // Total sale price (paise)
+  platformFeePaise    BigInt // Platform cut (20%)
+  expertSharePaise    BigInt @map("consultantSharePaise") // Consultant cut (80%)
+  refundedShareAmount BigInt @default(0) // Cumulative refunded amount in paise
 
   // Collaborator support
   role     EarningRole @default(OWNER)
@@ -6903,8 +6903,8 @@ model ExpertEarnings {
   /// #1569 — max(capture time, last live occurrence endsAt) + the hold hours;
   /// recomputed when a reschedule moves the call. #1766 — NULL = tranche not
   /// yet delivered; stamped by the completion path.
-  holdUntil            DateTime?      @db.Timestamptz
-  paidAt               DateTime?      @db.Timestamptz
+  holdUntil            DateTime?      @db.Timestamptz(3)
+  paidAt               DateTime?      @db.Timestamptz(3)
   // The status the first active EarningsHold froze; the last release restores it.
   preHoldStatus        EarningStatus? @map("preDisputeStatus")
   holds                EarningsHold[]
@@ -6916,8 +6916,8 @@ model ExpertEarnings {
   currency Currency @default(INR)
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
@@ -6947,8 +6947,8 @@ model EarningsHold {
   reason                 EarningsHoldReason
   /// Dispute row id, banned user id, OpsActionLog id, the overage parent payment id, or the support case id.
   sourceRef              String
-  placedAt               DateTime              @default(now()) @db.Timestamptz
-  releasedAt             DateTime?             @db.Timestamptz
+  placedAt               DateTime              @default(now()) @db.Timestamptz(3)
+  releasedAt             DateTime?             @db.Timestamptz(3)
   releasedById           String?
   note                   String?               @db.Text
 
@@ -6988,12 +6988,12 @@ model ExpertPayout {
   tdsFinancialYear      String? // FY when TDS was calculated (e.g. "2026-27"). Persisted to avoid FY-boundary drift.
   /// The TDS deduction date: stamped with the staged body at the first submission, never moved by
   /// a retry. The completion files the TDS record under this date's financial year and quarter.
-  tdsDeductedAt         DateTime? @db.Timestamptz
+  tdsDeductedAt         DateTime? @db.Timestamptz(3)
   /// Set when a payout that may have been sent is parked for a person (the retry ceiling,
   /// an unknown gateway id, a changed debit account). The park sets it by compare-and-set; while
   /// it is set no job retries, judges or fails the payout. Cleared by the operator's resolution,
   /// or by the gateway's own terminal answer for the payout.
-  needsReconciliationAt DateTime? @db.Timestamptz
+  needsReconciliationAt DateTime? @db.Timestamptz(3)
   /// Hash of the RazorpayX debit account and key of the first send, stamped once by its transaction;
   /// each reference lookup and retry requires it to equal the configured one, else the payout parks.
   debitAccountHash      String?
@@ -7010,13 +7010,13 @@ model ExpertPayout {
   // MSME 43B(h) settlement deadline; mirrors OrganizationPayout. #776 — the
   // consultant is the supplier here, so the deadline derives from the
   // consultant's own msmeStatus/writtenAgreement, not the buyer org's.
-  mustPayByDate DateTime? @db.Timestamptz
+  mustPayByDate DateTime? @db.Timestamptz(3)
 
   // Processing
   failureReason String?
   retryCount    Int       @default(0)
-  processedAt   DateTime? @db.Timestamptz
-  approvedAt    DateTime? @db.Timestamptz
+  processedAt   DateTime? @db.Timestamptz(3)
+  approvedAt    DateTime? @db.Timestamptz(3)
   approvedBy    String?
   createdBy     String?
 
@@ -7038,14 +7038,14 @@ model ExpertPayout {
   // of TDS: the transfer was net, `recordTdsReversal` owns the tax leg, and
   // clawing back gross would take back tax the platform never disbursed.
   clawbackAmountPaise BigInt    @default(0)
-  clawbackInitiatedAt DateTime? @db.Timestamptz
+  clawbackInitiatedAt DateTime? @db.Timestamptz(3)
 
   // A6/A7/PM-16 — Timestamptz on the money models (#676).
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   /// Last gateway poll by a payout reconciler; written by raw SQL so `updatedAt` aging is untouched.
-  lastReconciledAt DateTime? @db.Timestamptz
+  lastReconciledAt DateTime? @db.Timestamptz(3)
 
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String?
@@ -7086,12 +7086,12 @@ model PayoutAccount {
   isDefault  Boolean @default(false)
 
   /// Mint skips this account as the default until then; stamped when the default changes.
-  payoutsAllowedAfter DateTime? @db.Timestamptz
+  payoutsAllowedAfter DateTime? @db.Timestamptz(3)
   /// The payee froze payouts from the change email; only an admin clears it.
-  payoutsFrozenAt     DateTime? @db.Timestamptz
+  payoutsFrozenAt     DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payouts           ExpertPayout[]
@@ -7113,7 +7113,7 @@ model ExpertTaxInfo {
   country          String         @default("IN") // ISO 3166-1 alpha-2
   isIndianResident Boolean        @default(true)
   lutNumber        String? // Letter of Undertaking for export zero-rating
-  lutValidUntil    DateTime?
+  lutValidUntil    DateTime? @db.Timestamptz(3)
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
   /// threshold, everyone else is withheld from the first rupee. Nullable and
   /// read as ineligible when absent — under-withholding is our s.201 liability,
@@ -7122,8 +7122,8 @@ model ExpertTaxInfo {
 
   expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
   @@map("ConsultantTaxInfo")
@@ -7160,7 +7160,7 @@ model TDSRecord {
 
   // Filing status
   reportedInForm26Q Boolean   @default(false)
-  form26QFilingDate DateTime?
+  form26QFilingDate DateTime? @db.Date
 
   // PM-24 — TRACES filing artifacts (#676). Schema frozen now; population
   // (challan recon, Form 16A cert + ack capture) deferred to #738.
@@ -7173,8 +7173,8 @@ model TDSRecord {
   payout            ExpertPayout?   @relation(fields: [payoutId], references: [id])
   orgPayout         OrganizationPayout? @relation(fields: [orgPayoutId], references: [id])
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   /// Statutory withholding rows had NO unique constraint at all, so a retried
   /// payout, a replayed webhook, or a re-run reconciler could write a second
@@ -7223,9 +7223,9 @@ model TdsRate {
   rateBps        Int
   noPanRateBps   Int? // 206AA punitive rate where it differs from rateBps
   thresholdPaise BigInt? // FY threshold below which no withholding (null = none)
-  effectiveFrom  DateTime
-  effectiveTo    DateTime?
-  createdAt      DateTime   @default(now())
+  effectiveFrom  DateTime @db.Timestamptz(3)
+  effectiveTo    DateTime? @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
 
   @@unique([lawCode, section, effectiveFrom])
   @@index([section, effectiveFrom])
@@ -7298,25 +7298,25 @@ model CreditNote {
   totalPaise    BigInt
 
   status   CreditNoteStatus @default(DRAFT)
-  issuedAt DateTime?
+  issuedAt DateTime? @db.Timestamptz(3)
 
   // E-invoice (IRN) — schema final per the freeze; live IRP upload of CRN/DBN
   // stays stubbed with the invoice uploader (#778 §D / ENABLE_IRP_UPLOADER).
   irn              String?   @db.VarChar(64)
   ackNumber        String?
-  ackDate          DateTime?
+  ackDate          DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
   irpStatus        IrpStatus @default(PENDING)
-  irpUploadedAt    DateTime?
+  irpUploadedAt    DateTime? @db.Timestamptz(3)
   irpLastError     String?   @db.VarChar(500)
-  irpLastAttemptAt DateTime?
+  irpLastAttemptAt DateTime? @db.Timestamptz(3)
   irpRetryCount    Int       @default(0)
 
   /// #1370 — see OrganizationInvoice.gstr1ExportedAt.
-  gstr1ExportedAt DateTime? @db.Timestamptz
+  gstr1ExportedAt DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([organizationId, creditNoteNumber])
   @@index([organizationId, fiscalYear])
@@ -7356,7 +7356,7 @@ model TdsAdjustment {
 
   reportedInForm26Q Boolean @default(false)
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([expertProfileId, financialYear])
   @@index([organizationId, financialYear])
@@ -7400,15 +7400,15 @@ model IdempotencyRecord {
   /// Set when the first call completes. A row that exists with this still null
   /// means a request is in flight; a concurrent duplicate gets a 409 rather
   /// than racing it.
-  completedAt DateTime? @db.Timestamptz
+  completedAt DateTime? @db.Timestamptz(3)
   /// Lease on an in-flight key. Reserved: nothing writes or reads it yet; the
   /// claim still uses expiresAt.
-  lockedUntil DateTime? @db.Timestamptz
+  lockedUntil DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   /// Swept by the cleanup-auth-tokens cron; 24h is longer than any client
   /// retry window and short enough that the table stays small.
-  expiresAt DateTime @db.Timestamptz
+  expiresAt DateTime @db.Timestamptz(3)
 
   @@unique([scope, key, userId])
   @@index([expiresAt])
@@ -7422,14 +7422,14 @@ model WebhookEvent {
   payload     Json
   signature   String?
   processed   Boolean   @default(false)
-  processedAt DateTime?
+  processedAt DateTime? @db.Timestamptz(3)
   error       String?
-  receivedAt  DateTime  @default(now())
+  receivedAt  DateTime  @default(now()) @db.Timestamptz(3)
   // #1205-triage — sweeper claim stamp, SEPARATE from receivedAt: bumping
   // receivedAt on every re-drive used to reset the event's age and let a
   // permanently-failing row dodge the give-up cap forever. The stale selector
   // reads (receivedAt, claimedAt) together; giveUp aging stays on receivedAt.
-  claimedAt   DateTime?
+  claimedAt   DateTime? @db.Timestamptz(3)
   /// #1356 6.2 — how many times a handler answered this event with a
   /// DeferSignal instead of processing it. A deferral is invisible on the row
   /// itself (it deliberately looks identical to "crashed before recording
@@ -7453,7 +7453,7 @@ model DiscountCode {
   discountValue    Int // For PERCENTAGE: whole number (10 = 10%). For FIXED_AMOUNT: in paise
   currency         Currency     @default(INR) // Currency for FIXED_AMOUNT discounts
   isActive         Boolean      @default(true)
-  expiresAt        DateTime?
+  expiresAt        DateTime? @db.Timestamptz(3)
   maxUses          Int?
   currentUses      Int          @default(0)
   /// In paise. Caps a PERCENTAGE discount only; FIXED_AMOUNT is capped by the
@@ -7462,8 +7462,8 @@ model DiscountCode {
 
   Payment Payment[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([isActive])
   @@index([expiresAt])
@@ -7499,8 +7499,8 @@ model ReferralCode {
   user      User       @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   referrals Referral[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([code])
   @@index([customCode])
@@ -7513,10 +7513,10 @@ model Referral {
   status                    ReferralStatus         @default(SIGNED_UP)
   referrerRewardAmountPaise BigInt?                @map("referrerRewardAmount")
   refereeRewardAmountPaise  BigInt?                @map("refereeRewardAmount")
-  referrerRewardPaidAt      DateTime?
-  refereeRewardPaidAt       DateTime?
-  signedUpAt                DateTime               @default(now())
-  qualifiedAt               DateTime?
+  referrerRewardPaidAt      DateTime? @db.Timestamptz(3)
+  refereeRewardPaidAt       DateTime? @db.Timestamptz(3)
+  signedUpAt                DateTime               @default(now()) @db.Timestamptz(3)
+  qualifiedAt               DateTime? @db.Timestamptz(3)
   qualifyingAction          String?
   // The capture that moved it to QUALIFYING and the session that must be delivered to vest.
   qualifyingPaymentId       String?
@@ -7524,16 +7524,16 @@ model Referral {
   qualifyingOccurrenceId    String?
   qualifyingOccurrence      AppointmentOccurrence? @relation("ReferralQualifyingOccurrence", fields: [qualifyingOccurrenceId], references: [id], onDelete: SetNull)
   voidReason                String?
-  vestedAt                  DateTime?              @db.Timestamptz
+  vestedAt                  DateTime?              @db.Timestamptz(3)
   // ReferralProgramConfig.version the referral was applied under.
   configVersion             Int?
   // Apply-time request signals: HMAC of the client IP and the truncated user agent.
   ipHash                    String?                @db.VarChar(64)
   userAgent                 String?                @db.VarChar(256)
   // Review hold: set on QUALIFYING -> HELD; a release stamps reviewReleasedAt so the rules skip it.
-  heldAt                    DateTime?              @db.Timestamptz
+  heldAt                    DateTime?              @db.Timestamptz(3)
   heldReason                String?
-  reviewReleasedAt          DateTime?              @db.Timestamptz
+  reviewReleasedAt          DateTime?              @db.Timestamptz(3)
   attributedPayments        Payment[]              @relation("PaymentAttributionReferral")
   feeWaivers                ExpertFeeWaiver[]
 
@@ -7546,8 +7546,8 @@ model Referral {
   referralCode ReferralCode @relation(fields: [referralCodeId], references: [id])
   referredUser User         @relation("ReferredUser", fields: [referredUserId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([referralCodeId])
   @@index([status])
@@ -7565,19 +7565,19 @@ model ReferralCredit {
   referralId           String?
   usedAmountPaise      BigInt              @default(0) @map("usedAmount")
   remainingAmountPaise BigInt              @map("remainingAmount") // amountPaise - usedAmountPaise
-  expiresAt            DateTime?
-  usedAt               DateTime?
+  expiresAt            DateTime? @db.Timestamptz(3)
+  usedAt               DateTime? @db.Timestamptz(3)
   // #1839 — backoffice manual/compensation issuance & reversal audit fields.
   idempotencyKey       String?             @unique
   reason               String?
   issuedBy             String?
-  reversedAt           DateTime?           @db.Timestamptz
+  reversedAt           DateTime?           @db.Timestamptz(3)
   reversedBy           String?
   reversedReason       String?
   // Only VESTED is spendable; vestedAt is set only when the vest journal posted the liability.
   state                ReferralCreditState @default(VESTED)
-  vestedAt             DateTime?           @db.Timestamptz
-  voidedAt             DateTime?           @db.Timestamptz
+  vestedAt             DateTime?           @db.Timestamptz(3)
+  voidedAt             DateTime?           @db.Timestamptz(3)
   configVersion        Int?
   // The expired credit this one was restored from, so a clawback of the original reaches it.
   sourceCreditId       String?
@@ -7585,7 +7585,7 @@ model ReferralCredit {
   user   User                  @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   usages ReferralCreditUsage[]
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   // One credit per referral event. NULL referralIds never collide, so admin-issued
   // credits deduplicate on idempotencyKey instead.
@@ -7611,7 +7611,7 @@ model ReferralCreditUsage {
   amountPaise         BigInt   @map("amount") // Current remaining usage (decremented on partial refund restores)
   originalAmountPaise BigInt   @map("originalAmount") // Original amount at creation (never changes, used for ratio calculations)
   restoredAmountPaise BigInt   @default(0) @map("restoredAmount") // Cumulative amount restored across partial refunds (drift-free tracking)
-  createdAt           DateTime @default(now())
+  createdAt           DateTime @default(now()) @db.Timestamptz(3)
 
   credit  ReferralCredit @relation(fields: [creditId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   payment Payment        @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -7655,8 +7655,8 @@ model ReferralProgramConfig {
   holdSameDeviceReferrals   Int?
   holdWindowDays            Int?
   version                   Int      @default(1)
-  createdAt                 DateTime @default(now())
-  updatedAt                 DateTime @updatedAt
+  createdAt                 DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime @updatedAt @db.Timestamptz(3)
 }
 
 // Buyer ownership per expert: the first paid purchase fixes the source for every later one.
@@ -7669,7 +7669,7 @@ model ExpertCustomerRelationship {
   source          PaymentAttributionSource
   firstPaymentId  String
   firstPayment    Payment                  @relation(fields: [firstPaymentId], references: [id], onDelete: Cascade)
-  createdAt       DateTime                 @default(now()) @db.Timestamptz
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
 
   @@unique([expertProfileId, buyerUserId])
   @@index([buyerUserId])
@@ -7681,12 +7681,12 @@ model PlatformFeeSchedule {
   id             String    @id @default(cuid())
   marketplaceBps Int
   ownLinkBps     Int
-  effectiveFrom  DateTime  @db.Timestamptz
+  effectiveFrom  DateTime  @db.Timestamptz(3)
   makerUserId    String
   checkerUserId  String?
-  approvedAt     DateTime? @db.Timestamptz
+  approvedAt     DateTime? @db.Timestamptz(3)
   reason         String?
-  createdAt      DateTime  @default(now()) @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   @@index([approvedAt, effectiveFrom])
 }
@@ -7698,11 +7698,11 @@ model ExpertFeeWaiver {
   expertProfile     ExpertProfile             @relation(fields: [expertProfileId], references: [id], onDelete: Cascade)
   reason            ConsultantFeeWaiverReason
   sessionsRemaining Int
-  expiresAt         DateTime                  @db.Timestamptz
+  expiresAt         DateTime                  @db.Timestamptz(3)
   // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
   referralId        String?
   referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Cascade)
-  createdAt         DateTime                  @default(now()) @db.Timestamptz
+  createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
 
   @@unique([referralId, expertProfileId])
   @@index([expertProfileId, expiresAt])
@@ -7722,8 +7722,8 @@ enum ConsultantFeeWaiverReason {
 model PlatformPricingConfig {
   id                 String   @id @default("singleton")
   minTrialPricePaise BigInt   @default(0) @map("minTrialPriceInPaise")
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
 }
 
 // Staff-editable video quality applied to every call at creation. Values are
@@ -7734,8 +7734,8 @@ model PlatformVideoConfig {
   recordingQuality            String   @default("720p")
   screenshareTargetResolution String   @default("1080p")
   updatedById                 String?
-  createdAt                   DateTime @default(now())
-  updatedAt                   DateTime @updatedAt
+  createdAt                   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime @updatedAt @db.Timestamptz(3)
 }
 
 enum ReferralStatus {
@@ -7780,15 +7780,15 @@ model Collaborator {
   invitedById      String?
   // One row is one period on the plan's team: on it from `acceptedAt` until
   // `endedAt`. Both are stamped by the collaborator_transition_guard trigger.
-  acceptedAt       DateTime?          @db.Timestamptz
-  endedAt          DateTime?          @db.Timestamptz
+  acceptedAt       DateTime?          @db.Timestamptz(3)
+  endedAt          DateTime?          @db.Timestamptz(3)
   // Who ended the row; null when the platform did (expiry, lost standing).
   endedByUserId    String?
   // When the invitee accepted or declined; kept for the mobile backend's reader.
-  respondedAt      DateTime?
+  respondedAt      DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile  @relation("Collaborator", fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan       WebinarPlan?       @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -8023,17 +8023,17 @@ model ModerationReport {
   assignedToId String?
 
   // Resolution
-  resolvedAt DateTime?
+  resolvedAt DateTime? @db.Timestamptz(3)
   resolvedBy String? // Staff user ID
 
-  acknowledgementDueAt DateTime? @db.Timestamptz
-  resolutionDueAt      DateTime? @db.Timestamptz
+  acknowledgementDueAt DateTime? @db.Timestamptz(3)
+  resolutionDueAt      DateTime? @db.Timestamptz(3)
   deadlinePolicy       String?   @db.VarChar(64)
 
   actions ModerationAction[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([status])
   @@index([type])
@@ -8074,7 +8074,7 @@ model ModerationAction {
 
   supportAppeals SupportCase[]
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([reportId])
   @@index([reviewId])
@@ -8093,11 +8093,11 @@ model ExpertProfileVerification {
   expertProfile   ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
   // Verification details
-  submittedAt DateTime @default(now())
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
   notes       String?  @db.Text // Applicant notes when submitting
 
   // Staff review
-  reviewedAt   DateTime?
+  reviewedAt   DateTime? @db.Timestamptz(3)
   reviewedById String?
   reviewNotes  String?   @db.Text // Internal staff notes (not shown to consultant)
 
@@ -8107,12 +8107,12 @@ model ExpertProfileVerification {
 
   // Day-7 reminder stamp for an unanswered NEEDS_INFO; the day-14 sweep closes it.
   // See docs/onboarding/05-schema-reference.md.
-  reminderSentAt DateTime? @db.Timestamptz
+  reminderSentAt DateTime? @db.Timestamptz(3)
 
   documents ProfileVerificationDocument[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
   @@index([status])
@@ -8140,14 +8140,14 @@ model ProfileVerificationDocument {
   // A row exists from upload; null until a submission links it (unlinked rows are swept).
   verification   ExpertProfileVerification? @relation(fields: [verificationId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   verificationId String?
-  linkedAt       DateTime?                      @db.Timestamptz
+  linkedAt       DateTime?                      @db.Timestamptz(3)
 
   // The uploader: ownership proof for linking (#1224) and the per-user byte quota.
   // Null only on rows written before this column existed.
   uploadedBy       User?   @relation("VerificationDocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Cascade)
   uploadedByUserId String?
 
-  uploadedAt DateTime @default(now())
+  uploadedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([verificationId])
   @@index([uploadedByUserId])
@@ -8170,8 +8170,8 @@ model SystemJobExecution {
   jobId     String // Maps to job configuration ID
   jobName   String
   status    SystemJobStatus
-  startedAt DateTime        @default(now())
-  endedAt   DateTime?
+  startedAt DateTime        @default(now()) @db.Timestamptz(3)
+  endedAt   DateTime? @db.Timestamptz(3)
 
   // Execution details
   triggeredBy String? // User ID if manual, null if cron
@@ -8183,7 +8183,7 @@ model SystemJobExecution {
   errorCount     Int?
   durationMs     Int?
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([jobId])
   @@index([status])
@@ -8207,11 +8207,11 @@ model AdminRunRequest {
   attempts       Int                   @default(0)
   lastError      String?               @db.Text
   /// The calendar window fixed at admission, so a late attempt repeats the same slice.
-  windowStart    DateTime?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  claimedAt      DateTime?
-  finishedAt     DateTime?
+  windowStart    DateTime? @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+  claimedAt      DateTime? @db.Timestamptz(3)
+  finishedAt     DateTime? @db.Timestamptz(3)
   /// The SystemJobExecution row of the attempt that settled it.
   runId          String?
   /// One per "Run now" click, reused by its retries; a retry returns this request.
@@ -8236,16 +8236,16 @@ model Announcement {
   title           String
   content         String    @db.Text
   isActive        Boolean   @default(true)
-  startDate       DateTime?
-  endDate         DateTime?
+  startDate       DateTime? @db.Timestamptz(3)
+  endDate         DateTime? @db.Timestamptz(3)
   backgroundColor String?   @default("#000000")
   textColor       String?   @default("#FFFFFF")
   linkUrl         String?
   linkText        String?
   createdBy       String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([isActive])
   @@index([startDate, endDate])
@@ -8273,15 +8273,15 @@ model MaintenanceWindow {
   id                    String                   @id @default(cuid())
   phase                 MaintenancePhase         @default(OFF)
   reason                String?
-  scheduledAt           DateTime?
-  startedAt             DateTime?
-  endedAt               DateTime?
-  estimatedEnd          DateTime?
+  scheduledAt           DateTime? @db.Timestamptz(3)
+  startedAt             DateTime? @db.Timestamptz(3)
+  endedAt               DateTime? @db.Timestamptz(3)
+  estimatedEnd          DateTime? @db.Timestamptz(3)
   startedBy             String?
   endedBy               String?
   bypassSecret          String?
   betterstackIncidentId String?
-  offlineActivatedAt    DateTime?
+  offlineActivatedAt    DateTime? @db.Timestamptz(3)
   remediations          MaintenanceRemediation[]
   drainedMeetings       Meeting[]
 
@@ -8295,8 +8295,8 @@ model MaintenanceWindow {
   organizationId String?
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([organizationId, phase])
   @@map("maintenance_windows")
@@ -8307,13 +8307,13 @@ model MaintenanceRemediation {
   id             String                       @id @default(cuid())
   windowId       String
   window         MaintenanceWindow            @relation(fields: [windowId], references: [id], onDelete: Restrict)
-  startsAt       DateTime
-  endsAt         DateTime
+  startsAt       DateTime @db.Timestamptz(3)
+  endsAt         DateTime @db.Timestamptz(3)
   appointmentIds String[]
   requestedBy    String
   reason         String
-  completedAt    DateTime?
-  createdAt      DateTime                     @default(now())
+  completedAt    DateTime? @db.Timestamptz(3)
+  createdAt      DateTime                     @default(now()) @db.Timestamptz(3)
   items          MaintenanceRemediationItem[]
 
   @@index([windowId, createdAt])
@@ -8324,7 +8324,7 @@ model MaintenanceRemediationItem {
   remediationId String
   remediation   MaintenanceRemediation @relation(fields: [remediationId], references: [id], onDelete: Cascade)
   appointmentId String
-  completedAt   DateTime?
+  completedAt   DateTime? @db.Timestamptz(3)
   attempts      Int                    @default(0)
   lastError     String?
 
@@ -8336,18 +8336,18 @@ model MaintenanceRemediationItem {
 /// Every booked session overlapping it voids as PLATFORM_OUTAGE. CHECK endsAt > startsAt lives in prisma/sql.
 model PlatformIncident {
   id               String    @id @default(uuid())
-  startsAt         DateTime  @db.Timestamptz
-  endsAt           DateTime  @db.Timestamptz
+  startsAt         DateTime  @db.Timestamptz(3)
+  endsAt           DateTime  @db.Timestamptz(3)
   reason           String    @db.Text
   declaredByUser   User?     @relation(fields: [declaredByUserId], references: [id], onDelete: SetNull)
   declaredByUserId String?
   /// Every overlapping session has been voided and given its remedy rows.
-  enumeratedAt     DateTime? @db.Timestamptz
+  enumeratedAt     DateTime? @db.Timestamptz(3)
   /// The ops report has been staged.
-  reportedAt       DateTime? @db.Timestamptz
+  reportedAt       DateTime? @db.Timestamptz(3)
   /// Every remedy is done or dead-lettered.
-  settledAt        DateTime? @db.Timestamptz
-  createdAt        DateTime  @default(now()) @db.Timestamptz
+  settledAt        DateTime? @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
 
   remedies IncidentRemedy[]
 
@@ -8368,16 +8368,16 @@ model IncidentRemedy {
   payment              Payment?               @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   paymentId            String?
   kind                 IncidentRemedyKind
-  dueAt                DateTime               @db.Timestamptz
-  doneAt               DateTime?              @db.Timestamptz
-  notifiedAt           DateTime?              @db.Timestamptz
+  dueAt                DateTime               @db.Timestamptz(3)
+  doneAt               DateTime?              @db.Timestamptz(3)
+  notifiedAt           DateTime?              @db.Timestamptz(3)
   attempts             Int                    @default(0)
   lastError            String?                @db.Text
   /// The free session the learner rebooked instead of the refund; set with doneAt.
   rebookedOccurrence   AppointmentOccurrence? @relation("IncidentRemedyRebooked", fields: [rebookedOccurrenceId], references: [id], onDelete: SetNull)
   rebookedOccurrenceId String?                @unique
-  createdAt            DateTime               @default(now()) @db.Timestamptz
-  updatedAt            DateTime               @updatedAt @db.Timestamptz
+  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
 
   @@unique([incidentId, occurrenceId, userId])
   /// One remedy per seat and session, even where two declared windows overlap it.
@@ -8421,11 +8421,11 @@ model SsoProvider {
   domainVerified Boolean       @default(false)
   // First successful SSO sign-in through this provider by an org OWNER.
   // Turning enforceSSO on requires it, so a broken IdP cannot lock the org out.
-  provenAt       DateTime?     @db.Timestamptz
+  provenAt       DateTime?     @db.Timestamptz(3)
   provenByUserId String?
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   // `providerId` is globally unique (BetterAuth uses it as the URL
   // slug for /api/auth/sso/.../{providerId}/...). The composite below
@@ -8468,8 +8468,8 @@ model WebhookEndpoint {
   /// (useful for staging a paused endpoint before flipping subscriptions on).
   eventSubscriptions    String[]              @default([])
   failureCount          Int                   @default(0)
-  lastSuccessAt         DateTime?
-  lastFailureAt         DateTime?
+  lastSuccessAt         DateTime? @db.Timestamptz(3)
+  lastFailureAt         DateTime? @db.Timestamptz(3)
   /// Rotation grace columns: when the operator rotates the secret via
   /// /rotate-secret, we stamp `secretRotatedAt` and stash the prior
   /// HMAC into `previousSecretHash` so the worker can verify deliveries
@@ -8478,11 +8478,11 @@ model WebhookEndpoint {
   /// rotation cutover. The rotate route stamps both columns and the worker
   /// dual-signs inside that window (the old "still overwrites directly"
   /// comment predates the #812 fix).
-  secretRotatedAt       DateTime?
+  secretRotatedAt       DateTime? @db.Timestamptz(3)
   previousSecretHash    String?
   createdByMembershipId String?
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
+  createdAt             DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @db.Timestamptz(3)
 
   deliveries WebhookOutbox[]
 
@@ -8511,12 +8511,12 @@ model WebhookOutbox {
   status            DeliveryStatus  @default(PENDING)
   httpStatusCode    Int?
   attempts          Int             @default(0)
-  nextRetryAt       DateTime?
+  nextRetryAt       DateTime? @db.Timestamptz(3)
   lastError         String?         @db.Text
-  createdAt         DateTime        @default(now())
+  createdAt         DateTime        @default(now()) @db.Timestamptz(3)
   // #812 — the reaper keys stale-IN_FLIGHT detection on last-touch, not enqueue.
-  updatedAt         DateTime        @updatedAt
-  deliveredAt       DateTime?
+  updatedAt         DateTime        @updatedAt @db.Timestamptz(3)
+  deliveredAt       DateTime? @db.Timestamptz(3)
 
   @@index([status, nextRetryAt])
   @@index([webhookEndpointId, createdAt])
@@ -8556,9 +8556,9 @@ model EmailOutbox {
   emailType   String
   status      EmailDeliveryStatus @default(PENDING)
   attempts    Int                 @default(0)
-  nextRetryAt DateTime?           @db.Timestamptz
+  nextRetryAt DateTime?           @db.Timestamptz(3)
   lastError   String?             @db.Text
-  sentAt      DateTime?           @db.Timestamptz
+  sentAt      DateTime?           @db.Timestamptz(3)
   // #1654 — provider id once SENT, so support can trace a message to Resend's log.
   resendId    String?
   // Business anchor (`payment:<id>`, `user:<id>`, `newsletter:<email>`) for support and tracing.
@@ -8569,10 +8569,10 @@ model EmailOutbox {
   /// Preference category for that account; null with a user means a required notice.
   deliveryCategory NotificationCategory?
   /// Set once, immediately before the first provider call; anchors the idempotency window.
-  firstAttemptAt   DateTime?             @db.Timestamptz
+  firstAttemptAt   DateTime?             @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
@@ -8589,14 +8589,14 @@ model EmailBatchOutbox {
   payload        Json
   status         EmailDeliveryStatus @default(PENDING)
   attempts       Int                 @default(0)
-  nextRetryAt    DateTime?           @db.Timestamptz
+  nextRetryAt    DateTime?           @db.Timestamptz(3)
   lastError      String?             @db.Text
-  sentAt         DateTime?           @db.Timestamptz
+  sentAt         DateTime?           @db.Timestamptz(3)
   /// Set once, immediately before the first provider call; anchors the idempotency window.
-  firstAttemptAt DateTime?           @db.Timestamptz
+  firstAttemptAt DateTime?           @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
@@ -8616,17 +8616,17 @@ model NotificationOutbox {
   transactionId  String                 @unique
   entityRef      String?
   // #1654 — quiet-hours / zoned deferral: the relay skips the row until this instant.
-  notBefore      DateTime?              @db.Timestamptz
+  notBefore      DateTime?              @db.Timestamptz(3)
   status         EmailDeliveryStatus    @default(PENDING)
   attempts       Int                    @default(0)
-  nextRetryAt    DateTime?              @db.Timestamptz
+  nextRetryAt    DateTime?              @db.Timestamptz(3)
   lastError      String?                @db.Text
-  sentAt         DateTime?              @db.Timestamptz
+  sentAt         DateTime?              @db.Timestamptz(3)
   /// Set once, immediately before the first provider call; anchors the idempotency window.
-  firstAttemptAt DateTime?              @db.Timestamptz
+  firstAttemptAt DateTime?              @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @db.Timestamptz
-  updatedAt DateTime @updatedAt @db.Timestamptz
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
@@ -8672,7 +8672,7 @@ model EmailEvent {
   type       String
   recipient  String
   payload    Json
-  receivedAt DateTime @default(now()) @db.Timestamptz
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([resendId])
   @@index([recipient, receivedAt])
@@ -8685,7 +8685,7 @@ model EmailSuppression {
   email         String                 @id
   reason        EmailSuppressionReason
   sourceEventId String?
-  createdAt     DateTime               @default(now()) @db.Timestamptz
+  createdAt     DateTime               @default(now()) @db.Timestamptz(3)
 }
 
 enum EmailSuppressionReason {
@@ -8707,7 +8707,7 @@ model Passkey {
   backedUp     Boolean
   transports   String?
   aaguid       String?
-  createdAt    DateTime? @default(now()) @db.Timestamptz
+  createdAt    DateTime? @default(now()) @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -8741,7 +8741,7 @@ model TwoFactor {
   // TOTP code proves enrolment; the counter and lock throttle code guessing.
   verified                Boolean   @default(true)
   failedVerificationCount Int       @default(0)
-  lockedUntil             DateTime? @db.Timestamptz
+  lockedUntil             DateTime? @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -8758,8 +8758,8 @@ model ErasureRequest {
   id                      String                  @id @default(cuid())
   userId                  String
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
-  requestedAt             DateTime                @default(now())
-  completedAt             DateTime?
+  requestedAt             DateTime                @default(now()) @db.Timestamptz(3)
+  completedAt             DateTime? @db.Timestamptz(3)
   status                  ErasureStatus           @default(PENDING)
   reason                  String?                 @db.Text
   /// FK to the admin (User row with role=ADMIN) who processed or
@@ -8796,13 +8796,13 @@ model StreamRevocationOutbox {
   planId            String
   status            RetryStatus          @default(PENDING)
   attempts          Int                  @default(0)
-  nextRetryAt       DateTime?            @db.Timestamptz
+  nextRetryAt       DateTime?            @db.Timestamptz(3)
   lastError         String?              @db.Text
-  completedAt       DateTime?            @db.Timestamptz
+  completedAt       DateTime?            @db.Timestamptz(3)
   /// SEAT_ACCESS_REVOKE and CONDUCT_CALL_BLOCK: the last Meeting id, in (createdAt, id) order, up to which every room is done for the user.
   resumeAfter       String?
-  createdAt         DateTime             @default(now()) @db.Timestamptz
-  updatedAt         DateTime             @updatedAt @db.Timestamptz
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
 
   @@unique([erasureRequestId, planType, planId])
   @@index([status, nextRetryAt])
@@ -8841,11 +8841,11 @@ model VendorErasureOutbox {
   payload          Json?
   status           RetryStatus    @default(PENDING)
   attempts         Int            @default(0)
-  nextRetryAt      DateTime?      @db.Timestamptz
+  nextRetryAt      DateTime?      @db.Timestamptz(3)
   lastError        String?        @db.Text
-  completedAt      DateTime?      @db.Timestamptz
-  createdAt        DateTime       @default(now()) @db.Timestamptz
-  updatedAt        DateTime       @updatedAt @db.Timestamptz
+  completedAt      DateTime?      @db.Timestamptz(3)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
 
   @@unique([erasureRequestId, vendor, vendorRef])
   @@index([status, nextRetryAt])
@@ -8885,11 +8885,11 @@ model OrgDataExportJob {
   status                  OrgDataExportStatus @default(PENDING)
   fileUrl                 String?
   fileSizeBytes           BigInt?
-  expiresAt               DateTime?
+  expiresAt               DateTime? @db.Timestamptz(3)
   error                   String?             @db.Text
-  createdAt               DateTime            @default(now())
-  startedAt               DateTime?
-  completedAt             DateTime?
+  createdAt               DateTime            @default(now()) @db.Timestamptz(3)
+  startedAt               DateTime? @db.Timestamptz(3)
+  completedAt             DateTime? @db.Timestamptz(3)
 
   @@index([organizationId, createdAt(sort: Desc)])
 }
@@ -8949,8 +8949,8 @@ model OrgBrandingProfile {
   /// this is market identity a visitor understands. Null = untyped, still listed.
   directoryType OrgDirectoryType?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 /// Public-directory taxonomy for organisations. Replaces nothing — the deleted
@@ -9001,22 +9001,22 @@ model OverageEvent {
   /// CHARGE_ORG: the InvoiceLineItem the cycle-close cron emitted.
   invoiceLineItemId    String?
   invoiceLineItem      InvoiceLineItem?    @relation(fields: [invoiceLineItemId], references: [id], onDelete: SetNull)
-  settledAt            DateTime?
+  settledAt            DateTime? @db.Timestamptz(3)
   /// #715/#716 — set when a CHARGED overage is credited back because its parent
   /// booking was fully refunded (CHARGE_MEMBER side-payment refunded / CHARGE_ORG
   /// invoice netted by the refund credit note). Uncollected reversals reuse the
   /// existing chargeStatus history; this stamp marks the post-collection case.
-  reversedAt           DateTime?           @db.Timestamptz
+  reversedAt           DateTime?           @db.Timestamptz(3)
 
   /// #779 §A — CHARGE_MEMBER timeout telemetry. A member-pays overage sits
   /// PENDING until the side-payment SUCCEEDS; if abandoned it must time out →
   /// FAILED. The sweep cron gates on these (mirrors the IRP retry fields).
   chargeAttemptCount  Int       @default(0)
-  lastChargeAttemptAt DateTime?
+  lastChargeAttemptAt DateTime? @db.Timestamptz(3)
   chargeFailureReason String?   @db.VarChar(500)
-  chargeTimedOutAt    DateTime?
+  chargeTimedOutAt    DateTime? @db.Timestamptz(3)
 
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([bookingUtilizationId, batchKey])
   @@index([programAssignmentId, createdAt])
@@ -9060,8 +9060,8 @@ model Lead {
   subject        String
   message        String     @db.Text
   status         LeadStatus @default(NEW)
-  createdAt      DateTime   @default(now()) @db.Timestamptz
-  updatedAt      DateTime   @updatedAt @db.Timestamptz
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
 
   @@index([status, createdAt])
   @@index([contactEmail])

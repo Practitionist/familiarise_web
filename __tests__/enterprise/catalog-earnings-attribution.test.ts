@@ -147,7 +147,7 @@ beforeEach(() => {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
     ownerOrgId: params.orgId,
     ownerContractId: null,
   })) as unknown as typeof resolveEffectiveRateCard);

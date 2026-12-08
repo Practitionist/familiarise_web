@@ -31,7 +31,7 @@ value and never as a decimal type. One rupee is one hundred paise;
 a `BigInt` so a balance can exceed the safe-integer range without losing
 precision. All splits are stored as integer basis points (`bps`), where
 10000 bps equals 100%. The rate-card model carries `platformBps`,
-`orgBps`, and `consultantBps` as three `Int` columns
+`orgBps`, and `expertBps` as three `Int` columns
 (`prisma/schema.prisma`, the rate-card split model), and the earnings
 split computes each leg by integer arithmetic: `Math.floor((grossAmount *
 resolved.platformBps) / 10_000)` and the same for the consultant share
@@ -41,12 +41,12 @@ with `Math.round((split.share / totalConsultantPool) * 10_000)` and
 persisted as `shareBps` so the applied split is itself an integer
 (`lib/payments/payouts/earnings-service.ts`; `CollaboratorSplit.shareBps
 Int @default(10000)` in the schema). Every earnings row also snapshots the
-exact `platformBpsApplied` / `orgBpsApplied` / `consultantBpsApplied` it
+exact `platformBpsApplied` / `orgBpsApplied` / `expertBpsApplied` it
 was computed with, so payout reconciliation reads the frozen split off the
 row rather than re-resolving the live card.
 
 The reason bps wins over float percents is that `platformBps + orgBps +
-consultantBps === 10000` is an _integer_ equality that the system can
+expertBps === 10000` is an _integer_ equality that the system can
 assert and that always holds, whereas the float equivalent `0.1 + 0.1 +
 0.8 === 1.0` can quietly evaluate false. #772 deleted the old `Float
 sharePercentage` columns for exactly this reason.

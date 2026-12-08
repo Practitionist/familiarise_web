@@ -174,7 +174,7 @@ async function paidSeat(price = SEAT) {
       paymentId: payment.id,
       grossAmount: BigInt(price),
       platformFeePaise: BigInt(price / 5),
-      consultantSharePaise: BigInt(price - price / 5),
+      expertSharePaise: BigInt(price - price / 5),
       cycleOrdinal: 0,
       status: "PENDING",
       holdUntil: null,

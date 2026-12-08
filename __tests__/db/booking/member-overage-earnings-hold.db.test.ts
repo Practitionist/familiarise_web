@@ -109,7 +109,7 @@ const amountsOf = (rows: Awaited<ReturnType<typeof earningsOf>>) =>
   rows.map((r) => ({
     grossAmount: r.grossAmount,
     platformFeePaise: r.platformFeePaise,
-    consultantSharePaise: r.consultantSharePaise,
+    expertSharePaise: r.expertSharePaise,
     refundedShareAmount: r.refundedShareAmount,
     role: r.role,
     shareBps: r.shareBps,
@@ -428,7 +428,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
       grossAmountPaise: BigInt(400_000),
       platformFeePaise: BigInt(80_000),
       orgSharePaise: BigInt(40_000),
-      consultantSharePaise: BigInt(280_000),
+      expertSharePaise: BigInt(280_000),
       status: "PENDING",
       holdUntil: null,
     },

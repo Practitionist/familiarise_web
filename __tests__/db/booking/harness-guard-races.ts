@@ -39,7 +39,7 @@ export async function classSeat() {
       paymentId: bought.paymentId,
       grossAmount: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),
-      consultantSharePaise: BigInt(640_000),
+      expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
       holdUntil: null,

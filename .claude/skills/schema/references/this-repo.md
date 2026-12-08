@@ -11,8 +11,9 @@ There is no `prisma/migrations` directory. The schema is managed with
 migration history, and there is therefore no `_prisma_migrations` table, no
 baseline, and nothing for `prisma migrate deploy` to apply. This is a deliberate
 pre-launch choice rather than an oversight: the shape is still being finalised,
-the live database is baselined at the freeze rather than reset, and versioned
-migrations before the shape settles would be maintenance with no payoff.
+at the cutover the history is built for real (a new production project, and
+today's project rebuilt and reseeded as dev), and versioned migrations before
+the shape settles would be maintenance with no payoff.
 
 Three consequences follow, and they are the reason this file exists.
 
@@ -151,20 +152,18 @@ run 5.5 hours late; a `Date` the application writes, including a
 `@default(now())` that Prisma fills in, is stored 5.5 hours early; and
 `SELECT now()` reads 5.5 hours late. The application reads its own writes back
 unchanged, so nothing looks wrong until a value meets the database's own clock
-or a row another session wrote. Plain `timestamp(3)` columns survive the round
-trip but compare wrongly with `now()`, a `timestamptz`, because Postgres
-converts between the two in the session zone: a plain timestamp an hour ahead
-reads as already past. Join loading
+or a row another session wrote. Every time column is a `timestamptz(3)` or a
+`date`, so every instant column is exposed this way. Join loading
 (`relationLoadStrategy: "join"`) reads nested rows from JSON that keeps the
 offset, so on a non-UTC session it disagrees with query loading for the same
 column. `__tests__/db/session-time-zone.db.test.ts` asserts each of these on a
 private connection to the disposable database.
 
-Raw SQL that names a calendar day must not depend on the column's type. The
-shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
-column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
-Go through the epoch instead, as `istDayOf` in `lib/db/sql-instants.ts`
-does, so the reader survives the `timestamptz` cutover unchanged.
+Raw SQL that names a calendar day goes through the epoch, as `istDayOf` in
+`lib/db/sql-instants.ts` does, so it gives the same day for any expression type
+and on any session zone. The shape
+`(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is 11 hours early on a
+`timestamptz`.
 
 Three pieces set and check it.
 
@@ -231,10 +230,17 @@ traffic reaches it.
 
 ## Calendar days and instants
 
-Every `DateTime` is an instant or a calendar day, and code must read it the same
-way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
-`timestamptz(3)` or `date`. The decision record is
-`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md`.
+Every `DateTime` is an instant, `@db.Timestamptz(3)`, or one of nine calendar
+days, `@db.Date`. `__tests__/schema/datetime-columns.test.ts` fails on any other
+native type and on a `@db.Date` outside the nine, so a new field picks one on
+purpose. An instant holds milliseconds, as a `Date` does, so a cursor carries
+the exact key and a plain `(timestamp, id)` comparison pages without a gap; a
+value Postgres stamps itself (`now()`) is rounded to the millisecond. The
+decision records are
+`docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md` (the
+types and the in-place conversion recipe) and
+`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md` (the
+readers and writers).
 
 - **Instants in raw SQL are compared as epoch seconds.** Use `epochOf(col)` and
   `epochParam(now)` from `lib/db/sql-instants.ts`. Never write
@@ -246,8 +252,9 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
 - **A calendar day is UTC midnight of that day.** The nine calendar fields are
   `User.dateOfBirth`, `WorkExperience.startDate`/`endDate`,
   `Certification.issueDate`/`expiryDate`, `PurchaseOrder.poDate`/`validUntil`,
-  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`; they
-  become `@db.Date` at the cutover. API bodies parse them with
+  `TDSRecord.form26QFilingDate` and `OrganizationInvoiceReceipt.receivedOn`.
+  Prisma writes a `Date` to them as its UTC date and reads them back as UTC
+  midnight. API bodies parse them with
   `CalendarDaySchema` (`schemas/calendar-day.ts`); "today in India" is
   `istCalendarDay(now)` (`lib/compliance/ist-period.ts`); screens read them with
   `utils/calendar-day.ts`, which formats in UTC; seeds write them with
@@ -269,10 +276,10 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
 - **Reporting months are IST months** (`istMonthKey`, `istMonthKeys`,
   `istMonthStart`), never `setUTCDate(1)` or date-fns `startOfMonth` on the
   server.
-- **Prove both types in the database tier** by converting the column inside a
-  rolled-back transaction (`toTimestamptz` and `toDate` in
-  `__tests__/db/rollback-harness.ts`), then reading on a non-UTC session with
-  `SET LOCAL TIME ZONE` after the fixtures are written.
+- **Prove a raw-SQL reader on a non-UTC session in the database tier**: write
+  the fixtures on the UTC session inside `inRolledBackTransaction`
+  (`__tests__/db/rollback-harness.ts`), then `SET LOCAL TIME ZONE` and read
+  (`__tests__/db/cron/pending-ages-session-zone.db.test.ts`).
 
 ## Row ids
 
@@ -409,12 +416,16 @@ disposable. The moment real customer data lands, `db push` stops being
 acceptable, because it has no history, no review surface for generated SQL, and
 no way to apply a change to one environment and not another.
 
-The cutover is the baselining procedure from `prisma-mechanics.md`, with one
-addition specific to this repository: the sidecars are not in the Prisma schema,
+The cutover is a rebuild from the baseline (`migrate deploy` on an empty
+project; `prisma-mechanics.md` covers baselining a database that already holds
+data, which this repository does not do), with one addition specific to this
+repository: the sidecars are not in the Prisma schema,
 so a baseline generated by `migrate diff --from-empty` will not contain them,
 and a database rebuilt from that baseline would come up without the money
 invariants or the overlap constraint. The three SQL files must be appended to
 the baseline migration, or committed as a migration that immediately follows it.
+
+The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
 
 The full ordered plan, including the freeze table it depends on, is
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The operational
@@ -433,4 +444,4 @@ schema in the first place.
 
 Under `docs/prisma/`, the general reference is `01-migrations-guide.md`, the
 freeze and cutover plan is `02-schema-freeze-and-migration-cutover.md`, and the
-model-by-model diagrams are in `00-schema-map.md`.
+model-by-model diagrams are in `00-schema-map.md`. The per-change specification of the schema-audit changes that land in the baseline (what is dropped, added, retyped or constrained, with live counts) is `03-baseline-changes-overview.md` to `06-baseline-accepted-items.md`: open the entry before dropping or retyping a column, and use the live table and column names in SQL until the baseline removes the `@@map`s.

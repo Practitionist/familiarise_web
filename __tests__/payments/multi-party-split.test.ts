@@ -91,7 +91,7 @@ interface MockEarningRow {
   expertProfileId: string;
   grossAmount: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   role: string;
   shareBps: number;
 }
@@ -104,7 +104,7 @@ interface MockOrgEarningRow {
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 }
 
 function assertJournalBalanced(postings: Posting[]) {
@@ -167,7 +167,7 @@ function makeRateCard(id: string, platformBps: number, orgBps: number) {
     id,
     platformBps,
     orgBps,
-    consultantBps: 10_000 - platformBps - orgBps,
+    expertBps: 10_000 - platformBps - orgBps,
   };
 }
 
@@ -382,9 +382,9 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
 
     // Single 20% fee applied per slice (never double-deducted)
     expect(ownerRow.platformFeePaise).toBe(1334);
-    expect(ownerRow.consultantSharePaise).toBe(5336);
+    expect(ownerRow.expertSharePaise).toBe(5336);
     expect(collabRow.platformFeePaise).toBe(666);
-    expect(collabRow.consultantSharePaise).toBe(2667);
+    expect(collabRow.expertSharePaise).toBe(2667);
 
     // The new-expert hold is judged per payee, not from the owner alone.
     const { withNewExpertHold } = jest.requireMock(
@@ -458,12 +458,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expect(ownerRow).toMatchObject({
       grossAmount: 70_000,
       platformFeePaise: 10_500,
-      consultantSharePaise: 52_500,
+      expertSharePaise: 52_500,
     });
     expect(collabRow).toMatchObject({
       grossAmount: 30_000,
       platformFeePaise: 3_600,
-      consultantSharePaise: 24_000,
+      expertSharePaise: 24_000,
     });
 
     expect(createdOrgRows).toHaveLength(2);
@@ -513,7 +513,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       role: "COLLABORATOR",
       grossAmount: 30_000,
       platformFeePaise: 6_000,
-      consultantSharePaise: 24_000,
+      expertSharePaise: 24_000,
     });
 
     expect(createdOrgRows).toHaveLength(1);
@@ -524,7 +524,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       grossAmountPaise: 70_000,
       platformFeePaise: 7_000,
       orgSharePaise: 63_000,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
     });
 
     expectBalancedJournalWithDebits(100_000);
@@ -571,14 +571,14 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       role: "OWNER",
       grossAmount: 800_000,
       platformFeePaise: 160_000,
-      consultantSharePaise: 640_000,
+      expertSharePaise: 640_000,
     });
     expect(createdConsultantRows[1]).toMatchObject({
       expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
       grossAmount: 200_000,
       platformFeePaise: 40_000,
-      consultantSharePaise: 160_000,
+      expertSharePaise: 160_000,
     });
 
     expectBalancedJournalWithDebits(1_000_000);

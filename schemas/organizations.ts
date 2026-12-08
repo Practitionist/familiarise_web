@@ -118,9 +118,9 @@ export const CreateRateCardPayloadSchema = z
   .object({
     platformBps: z.number().int().min(0).max(10000),
     orgBps: z.number().int().min(0).max(10000),
-    consultantBps: z.number().int().min(0).max(10000),
+    expertBps: z.number().int().min(0).max(10000),
   })
-  .refine((v) => v.platformBps + v.orgBps + v.consultantBps === 10000, {
+  .refine((v) => v.platformBps + v.orgBps + v.expertBps === 10000, {
     message: "Revenue split must add up to 100%",
   });
 
