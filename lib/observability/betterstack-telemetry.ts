@@ -55,6 +55,8 @@ const telemetryEventSchema = z
     rejected: count.optional(),
     // The ticker's per-tick summary.
     tickId: z.string().uuid().optional(),
+    skewMs: z.number().int().optional(),
+    claim: z.enum(["owned", "duplicate", "uncertain", "unclaimed"]).optional(),
     durationMs: count.optional(),
     okCount: count.optional(),
     acceptedCount: count.optional(),
@@ -66,9 +68,13 @@ const telemetryEventSchema = z
       .max(100)
       .optional(),
     skippedIdleCount: count.optional(),
+    deferred: targetNames.optional(),
     fleetSwitch: fleetSwitchReadSchema.optional(),
     error: z.string().max(MESSAGE_MAX_CHARS).optional(),
     oldestPendingAgeS: pendingAgesSchema.optional(),
+    pendingAgesSampledAt: z.string().datetime().optional(),
+    // True when the tick has no fresh gauge sample, so an alert can tell unknown from zero.
+    pendingAgesUnknown: z.boolean().optional(),
   })
   .strict();
 

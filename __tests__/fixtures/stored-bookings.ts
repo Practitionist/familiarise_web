@@ -173,7 +173,7 @@ export function storedTrial(open: boolean) {
     pendingPaymentUrl: null,
     paymentDueAt: open ? later(15 * 60_000) : later(-60_000),
     consultantProfileId: "cp-1",
-    consulteeProfileId: "cee-1",
+    learnerProfileId: "cee-1",
     subscriptionPlan: {
       id: "plan-1",
       title: "Mentorship",

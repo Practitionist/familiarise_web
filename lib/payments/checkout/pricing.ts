@@ -230,7 +230,7 @@ export async function calculateAmountAndValidate(
           {
             schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
             renewsSubscriptionId: validatedData.renewsSubscriptionId,
-            consulteeProfileId: user.learnerProfile.id,
+            learnerProfileId: user.learnerProfile.id,
             plan,
             schedulingTimezone: resolveSchedulingTimezone(
               plan.consultantProfile?.user?.timezone,
@@ -544,7 +544,7 @@ export async function calculateAmountAndValidate(
       taxAmount,
       currency,
       discountCodeId,
-      consulteeProfileId: user.learnerProfile.id,
+      learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,

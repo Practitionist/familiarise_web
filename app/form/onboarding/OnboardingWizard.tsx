@@ -1021,11 +1021,9 @@ export function OnboardingWizard({
         );
       } else if (
         finalData.role === "CONSULTEE" &&
-        result.user.consulteeProfileId
+        result.user.learnerProfileId
       ) {
-        router.replace(
-          `/dashboard/consultee/${String(result.user.consulteeProfileId)}`,
-        );
+        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }

@@ -380,7 +380,7 @@ export async function learnerLeaves(seat: ClassSeat, exit = false) {
     {
       id: seat.userId,
       role: "CONSULTEE",
-      consulteeProfileId: profile.id,
+      learnerProfileId: profile.id,
       consultantProfileId: null,
       name: "Learner",
     },
@@ -396,7 +396,7 @@ export function organiserRemoves(seat: ClassSeat) {
       id: seat.host.userId,
       role: "CONSULTANT",
       consultantProfileId: seat.host.consultantProfileId,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       name: "Host",
     },
     {},

@@ -36,7 +36,7 @@ Key characteristics:
 | `id`                        | `String` (cuid)    | auto     | Primary key                                                                 |
 | `status`                    | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
 | `notes`                     | `String?` (Text)   | null     | Consultee's questions or goals for the trial                                |
-| `consulteeProfileId`        | `String`           | required | FK to LearnerProfile                                                        |
+| `learnerProfileId`          | `String`           | required | FK to LearnerProfile                                                        |
 | `consultantProfileId`       | `String`           | required | FK to ConsultantProfile                                                     |
 | `subscriptionPlanId`        | `String`           | required | FK to SubscriptionPlan (must have trial enabled)                            |
 | `agreedPricePaise`          | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |
@@ -63,11 +63,11 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 
 ### Indexes
 
-| Index                                       | Purpose                                     |
-| ------------------------------------------- | ------------------------------------------- |
-| `[consulteeProfileId, consultantProfileId]` | Read a pair's trials (eligibility, history) |
-| `consultantProfileId`                       | Filter trials by consultant                 |
-| `subscriptionPlanId`                        | Filter trials by plan                       |
+| Index                                     | Purpose                                     |
+| ----------------------------------------- | ------------------------------------------- |
+| `[learnerProfileId, consultantProfileId]` | Read a pair's trials (eligibility, history) |
+| `consultantProfileId`                     | Filter trials by consultant                 |
+| `subscriptionPlanId`                      | Filter trials by plan                       |
 
 ### TrialStatus Enum
 

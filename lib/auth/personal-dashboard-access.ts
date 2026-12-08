@@ -43,8 +43,8 @@ export async function requirePersonalProfileAccess(
   // role, ban state and profile ids need no second read.
   if (session.user.banned === true) redirect("/auth/signin");
 
-  const { role, consulteeProfileId, consultantProfileId } = session.user;
-  const owned = kind === "consultee" ? consulteeProfileId : consultantProfileId;
+  const { role, learnerProfileId, consultantProfileId } = session.user;
+  const owned = kind === "consultee" ? learnerProfileId : consultantProfileId;
 
   if (owned === profileId) {
     return { userId: session.user.id, isInspecting: false };
@@ -67,7 +67,7 @@ export async function viewerOwnsPersonalProfile(
   if (!session?.user?.id || session.user.banned === true) return false;
   const owned =
     kind === "consultee"
-      ? session.user.consulteeProfileId
+      ? session.user.learnerProfileId
       : session.user.consultantProfileId;
   return Boolean(owned) && owned === profileId;
 }

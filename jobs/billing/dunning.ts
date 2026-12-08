@@ -255,13 +255,16 @@ export async function runDunning(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<DunningStats> {
-  return withCronLock("dunning", { failMode: "closed" }, () => dunning(opts));
+  return withCronLock("dunning", { failMode: "closed" }, ({ signal }) =>
+    dunning({ ...opts, signal }),
+  );
 }
 
 /** `limit` caps the claims attempted across all three stages. */
 async function dunning(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<DunningStats> {
   const stats: DunningStats = {
     scannedStage1: 0,
@@ -310,6 +313,7 @@ async function dunning(opts: {
   stats.scannedStage1 = newlyOverdue.length;
 
   for (const inv of newlyOverdue) {
+    if (opts.signal.aborted) break;
     const pre = await prepareOverdueEmail(inv, 0, now);
     // #1132 follow-up — transient P2034 aborts are retried by the house
     // helper; persistent failures skip this invoice so one bad row can't
@@ -386,6 +390,7 @@ async function dunning(opts: {
   stats.scannedStage2 = dueForReminder.length;
 
   for (const inv of dueForReminder) {
+    if (opts.signal.aborted) break;
     // The lastDunningReminderAt the claim must still match — the same value
     // we read selected the row, so a concurrent reminder loses the race.
     const priorReminderAt = inv.lastDunningReminderAt;
@@ -472,6 +477,7 @@ async function dunning(opts: {
             take: suspendTake,
           });
     for (const inv of toSuspend) {
+      if (opts.signal.aborted) break;
       if (Date.now() >= suspensionDeadline) {
         stats.failed += 1;
         break;

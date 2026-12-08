@@ -77,31 +77,45 @@ function latestByJob(rows: readonly JobCompletion[]): Map<string, Date> {
 
 /**
  * Only paging requirements decide `healthy`; pass `tier` to report one tier alone.
- * A config skip proves the job is scheduled and reached, so it is not overdue.
+ * A completed run, a partial run or an idle skip is activity; a config skip proves
+ * the job is reached, so it is not overdue. Each kind is published apart, so
+ * activity is never read as completed work; backlog age is judged by the gauges.
  */
 export function assessOperationalCompletions(args: {
   completions: readonly JobCompletion[];
+  partials?: readonly JobCompletion[];
+  idleSkips?: readonly JobCompletion[];
   configSkips?: readonly JobCompletion[];
   now?: Date;
   tier?: SloTier;
 }) {
   const { now = new Date(), tier } = args;
   const completed = latestByJob(args.completions);
+  const partial = latestByJob(args.partials ?? []);
+  const idle = latestByJob(args.idleSkips ?? []);
   const skipped = latestByJob(args.configSkips ?? []);
+  const iso = (at: Date | undefined) => at?.toISOString() ?? null;
   const fresh = (at: Date | undefined, maxAgeMinutes: number) =>
     at !== undefined &&
     now.getTime() - at.getTime() <= maxAgeMinutes * MINUTE_MS;
   const jobs = OPERATIONAL_COMPLETION_REQUIREMENTS.filter(
     (requirement) => tier === undefined || requirement.tier === tier,
   ).map((requirement) => {
-    const endedAt = completed.get(requirement.jobName);
-    const skippedAt = skipped.get(requirement.jobName);
+    const { jobName } = requirement;
+    const activity = [completed, partial, idle]
+      .map((byJob) => byJob.get(jobName))
+      .filter((at): at is Date => at !== undefined)
+      .sort((a, b) => b.getTime() - a.getTime())[0];
+    const skippedAt = skipped.get(jobName);
     return {
       ...requirement,
-      lastCompletedAt: endedAt?.toISOString() ?? null,
-      lastConfigSkipAt: skippedAt?.toISOString() ?? null,
+      lastActivityAt: iso(activity),
+      lastCompletedAt: iso(completed.get(jobName)),
+      lastPartialAt: iso(partial.get(jobName)),
+      lastIdleAt: iso(idle.get(jobName)),
+      lastConfigSkipAt: iso(skippedAt),
       overdue:
-        !fresh(endedAt, requirement.maxAgeMinutes) &&
+        !fresh(activity, requirement.maxAgeMinutes) &&
         !fresh(skippedAt, requirement.maxAgeMinutes),
     };
   });

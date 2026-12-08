@@ -56,10 +56,15 @@ jest.mock("../../lib/auth-helpers", () => ({
     org: { slug: "acme" },
   })),
 }));
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   // The job has recorded the debit account configured now.
   readJobCheckpoint: jest.fn(async () => "debit-account:test"),
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/redis", () => ({
@@ -82,8 +87,23 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 }));
 jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  reportPayoutBalance: jest.fn(),
 }));
 const createPayout = jest.fn(async () => ({ id: "pout_1" }));
+let onProxyAgent: () => void = () => {};
+const egressFetch = jest.fn();
+jest.mock(
+  "undici",
+  () => ({
+    ProxyAgent: class {
+      constructor() {
+        onProxyAgent();
+      }
+    },
+    fetch: (...a: unknown[]) => egressFetch(...a),
+  }),
+  { virtual: true },
+);
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
@@ -119,7 +139,13 @@ const db = {
     updateMany: jest.fn(
       async ({ where, data }: { where: Where; data: Row }) => {
         if (!matches(payout, where)) return { count: 0 };
-        Object.assign(payout, data);
+        for (const [k, v] of Object.entries(data)) {
+          const inc = v as { increment?: number } | null;
+          payout[k] =
+            inc && typeof inc === "object" && "increment" in inc
+              ? (payout[k] as number) + (inc.increment ?? 0)
+              : v;
+        }
         return { count: 1 };
       },
     ),
@@ -181,8 +207,11 @@ import { POST as verifyOrg } from "../../app/api/admin/organizations/[orgId]/ver
 import {
   createOrgPayoutBatches,
   processOrgPayout,
+  processPendingOrgPayouts,
+  retryStagedOrgPayout as retryStagedOrgPayoutForReal,
 } from "../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../scripts/payouts/handle-stuck-payouts";
+import { RazorpayPayoutsService } from "../../lib/payments/payouts/razorpay-payouts";
 
 const req = (body: unknown) =>
   new NextRequest("https://x.test/api", {
@@ -266,6 +295,129 @@ it("a platform hold blocks processing and its release unblocks it", async () => 
     submittedToGateway: true,
   });
   expect(createPayout).toHaveBeenCalledTimes(1);
+});
+
+it("a lease lost while the claim commits sends nothing and leaves the payout claimed for the stuck-payout job", async () => {
+  payout.status = "APPROVED";
+  const lease = new AbortController();
+  const write = db.organizationPayout.updateMany.getMockImplementation();
+  db.organizationPayout.updateMany.mockImplementationOnce(async (args) => {
+    lease.abort();
+    return write!(args);
+  });
+
+  await processPendingOrgPayouts({ signal: lease.signal });
+
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout.status).toBe("PROCESSING");
+  expect(payout.gatewayPayoutId ?? null).toBeNull();
+});
+
+/** A takeover found by the transport after its egress setup: it throws the lease's reason and sends nothing. */
+const refuseAtTransport = (
+  lease: AbortController,
+  onRefuse: () => Promise<unknown> = async () => undefined,
+) =>
+  createPayout.mockImplementationOnce(async (...a: unknown[]) => {
+    await onRefuse();
+    lease.abort();
+    (a[0] as { signal?: AbortSignal }).signal?.throwIfAborted();
+    return { id: "pout_late" };
+  });
+
+it("a lease lost before the transport starts the first send sends nothing: the claimed payout stays unsent for the stuck-payout job", async () => {
+  payout.status = "APPROVED";
+  const lease = new AbortController();
+  refuseAtTransport(lease);
+
+  const run = await processPendingOrgPayouts({ signal: lease.signal });
+
+  expect(createPayout).toHaveBeenCalledWith(
+    expect.objectContaining({ signal: lease.signal }),
+  );
+  expect(run.errors).toEqual([]);
+  expect(payout.status).toBe("PROCESSING");
+  expect(payout.gatewayPayoutId ?? null).toBeNull();
+});
+
+describe("a staged org payout's retry refused at the transport", () => {
+  beforeEach(() => {
+    Object.assign(payout, {
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      retryCount: 1,
+      tdsDeductedAt: new Date(Date.now() - 3_600_000),
+      debitAccountHash: "debit-account:test",
+      sentFundAccountId: "fa_1",
+      needsReconciliationAt: null,
+      organization: { name: "Acme" },
+    });
+    (payout.orgPayoutAccount as Row).updatedAt = new Date(0);
+  });
+
+  it("keeps its attempt: at the last attempt the payout is sent next time, not parked", async () => {
+    const lease = new AbortController();
+    refuseAtTransport(lease);
+
+    const refused = await retryStagedOrgPayoutForReal("op_1", {
+      signal: lease.signal,
+    });
+
+    expect(refused).toEqual({ kind: "moved" });
+    expect(payout).toMatchObject({ gatewayPayoutId: null, retryCount: 1 });
+    expect(await retryStagedOrgPayoutForReal("op_1")).toMatchObject({
+      kind: "sent",
+    });
+    expect(payout).toMatchObject({
+      gatewayPayoutId: "pout_1",
+      retryCount: 2,
+      needsReconciliationAt: null,
+    });
+  });
+
+  it("a retry that read the count before this one took its attempt is still fenced", async () => {
+    const lease = new AbortController();
+    let fenced: unknown;
+    refuseAtTransport(lease, async () => {
+      // A second retry read the row before this one took its attempt.
+      db.organizationPayout.findUnique.mockImplementationOnce(async () => ({
+        ...payout,
+        retryCount: 1,
+      }));
+      fenced = await retryStagedOrgPayoutForReal("op_1");
+    });
+
+    await retryStagedOrgPayoutForReal("op_1", { signal: lease.signal });
+
+    expect(fenced).toEqual({ kind: "moved" });
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(payout).toMatchObject({ gatewayPayoutId: null, retryCount: 1 });
+  });
+});
+
+it("a lease lost while the re-drive reads its batch looks up nothing", async () => {
+  Object.assign(payout, {
+    status: "PROCESSING",
+    gatewayPayoutId: "pout_9",
+    updatedAt: new Date(0),
+  });
+  const lease = new AbortController();
+  const read = db.organizationPayout.findMany.getMockImplementation();
+  // The stale batch read is the re-drive's; the takeover lands while it runs.
+  db.organizationPayout.findMany.mockImplementation(async (args) => {
+    if (!("updatedAt" in args.where)) return read!(args);
+    lease.abort();
+    return [payout];
+  });
+  const { getRazorpayPayoutStatus } = jest.requireMock(
+    "../../lib/payments/payouts/payout-gateway-lookup",
+  ) as { getRazorpayPayoutStatus: jest.Mock };
+
+  await processPendingOrgPayouts({ signal: lease.signal });
+
+  db.organizationPayout.findMany.mockImplementation(read!);
+  expect(getRazorpayPayoutStatus).not.toHaveBeenCalled();
+  expect(findByReference).not.toHaveBeenCalled();
 });
 
 it("verifying sponsor X releases only earnings whose payment X sponsored", async () => {
@@ -376,4 +528,58 @@ it("retries a stuck org payout in place only when the gateway confirms it holds 
   expect(retryStagedOrgPayout).toHaveBeenCalledWith("op_s", expect.anything());
   expect(payout.status).toBe("PROCESSING");
   expect(second.retriedCount).toBe(1);
+});
+
+it("a stuck org payout whose lease is lost during the reference lookup is not retried, and stays as it was", async () => {
+  payout = {
+    id: "op_s",
+    status: "PROCESSING",
+    gatewayPayoutId: null,
+    retryCount: 0,
+    debitAccountHash: "debit-account:test",
+    updatedAt: new Date(0),
+  };
+  const before = { ...payout };
+  mockLease.controller = new AbortController();
+  findByReference.mockImplementationOnce(async () => {
+    mockLease.controller.abort();
+    return { kind: "none" };
+  });
+
+  await handleStuckPayouts();
+  mockLease.controller = new AbortController();
+
+  expect(retryStagedOrgPayout).not.toHaveBeenCalled();
+  expect(createPayout).not.toHaveBeenCalled();
+  expect(payout).toEqual(before);
+});
+
+it("the RazorpayX transport checks the run's lease after its egress setup: a takeover found while it loads sends nothing", async () => {
+  process.env.RAZORPAYX_EGRESS_PROXY_URL = "http://proxy.test:3128";
+  const lease = new AbortController();
+  onProxyAgent = () => lease.abort();
+  let stopped: unknown;
+  try {
+    await new RazorpayPayoutsService({
+      keyId: "rzp_live_x",
+      keySecret: "s",
+      accountNumber: "acc",
+    })
+      .createPayout({
+        fundAccountId: "fa_1",
+        amount: 10_000,
+        currency: "INR",
+        mode: "IMPS",
+        purpose: "payout",
+        idempotencyKey: "idem_op_1",
+        signal: lease.signal,
+      })
+      .catch((error: unknown) => (stopped = error));
+  } finally {
+    onProxyAgent = () => {};
+    delete process.env.RAZORPAYX_EGRESS_PROXY_URL;
+  }
+  expect(lease.signal.aborted).toBe(true);
+  expect(stopped).toBe(lease.signal.reason);
+  expect(egressFetch).not.toHaveBeenCalled();
 });

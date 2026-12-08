@@ -39,7 +39,11 @@ import {
   stampConsultantPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -146,7 +150,7 @@ export async function reconcilePayoutStatus(
   return withCronLock(
     "reconcile-payout-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePayoutStatusUnlocked(limit, startedAt),
+    ({ signal }) => reconcilePayoutStatusUnlocked(limit, startedAt, signal),
   );
 }
 
@@ -196,11 +200,15 @@ function noteOtherDebitAccount(
 async function reconcilePayoutStatusUnlocked(
   limit: number,
   startedAt: number,
+  signal: AbortSignal,
 ): Promise<PayoutReconciliationResult> {
   // Held payouts stay in the stale cohort, so it stops starting rows at half the run's budget:
   // the completed-payout reversal checks always get the rest.
-  const staleDeadline = startDeadlineShare(0.5, startedAt);
-  const pastDeadline = startDeadline(startedAt);
+  const staleDeadline = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   const errors: string[] = [];
   const discrepancies: string[] = [];
   let reconciledCount = 0;

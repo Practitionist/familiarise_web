@@ -24,6 +24,18 @@ export function startDeadlineShare(
   return Object.assign(() => Date.now() >= until, { until });
 }
 
+/** The deadline, also true once `signal` aborts (a lost lease), so the core stops starting rows. */
+export function untilAborted(
+  deadline: RunDeadline,
+  signal: AbortSignal | undefined,
+): RunDeadline {
+  if (!signal) return deadline;
+  const stop = () => signal.aborted || deadline();
+  return deadline.until === undefined
+    ? stop
+    : Object.assign(stop, { until: deadline.until });
+}
+
 /** Preserve committed deletes even when the continuation probe fails. */
 export async function deleteBoundedPage({
   outOfTime,

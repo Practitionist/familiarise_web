@@ -165,7 +165,7 @@ erDiagram
         boolean onboardingCompleted
         string timezone
         string consultantProfileId
-        string consulteeProfileId
+        string learnerProfileId
         string orgWorkspaceProfileId
     }
     Account {
@@ -244,7 +244,7 @@ erDiagram
         string id
         UserRole role
         string consultantProfileId
-        string consulteeProfileId
+        string learnerProfileId
         string staffProfileId
         string adminProfileId
         string orgWorkspaceProfileId
@@ -324,7 +324,7 @@ erDiagram
     ConsultantReview {
         string id
         string consultantProfileId
-        string consulteeProfileId
+        string learnerProfileId
         int rating
     }
 
@@ -687,7 +687,7 @@ erDiagram
     }
     Trial {
         string id
-        string consulteeProfileId
+        string learnerProfileId
         string consultantProfileId
         string subscriptionPlanId
         string appointmentId
@@ -1275,7 +1275,7 @@ erDiagram
         string id
         string userId
         string organizationId
-        string consulteeProfileId
+        string learnerProfileId
         string consultantProfileId
         MemberRole role
         MemberStatus status

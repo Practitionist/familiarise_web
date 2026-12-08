@@ -1933,6 +1933,7 @@ function mergePageFindings(findings: Finding[], pageFindings: Finding[]): void {
 
 async function runReconcileLedgersUnlocked(
   opts: ReconcileScope,
+  signal: AbortSignal,
 ): Promise<ReconcileReport> {
   const invocationStartedAt = Date.now();
   const { row, completedToday } = await loadReconciliationReport(opts);
@@ -2012,15 +2013,22 @@ async function runReconcileLedgersUnlocked(
         nextCursor: undefined,
       };
       await runComparisonPage(page, nextStep, row.id, ctx.findings);
+      // A run that lost its lease saves nothing more: the report now belongs to the taker.
+      signal.throwIfAborted();
       ctx.counts = page.counts;
       mergePageFindings(ctx.findings, page.findings);
       cursor = page.nextCursor;
       if (!cursor) nextStep++;
       if (nextStep === STEPS.length) return save("COMPLETED");
       await save("RUNNING");
-    } while (Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS);
+    } while (
+      Date.now() - invocationStartedAt < SLICE_START_BUDGET_MS &&
+      !signal.aborted
+    );
+    signal.throwIfAborted();
     return save("RUNNING");
   } catch (error) {
+    if (signal.aborted) throw error;
     try {
       await save(
         "FAILED",
@@ -2044,6 +2052,6 @@ export async function runReconcileLedgers(
   return withCronLock(
     "reconcile-ledgers",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => runReconcileLedgersUnlocked(opts),
+    ({ signal }) => runReconcileLedgersUnlocked(opts, signal),
   );
 }

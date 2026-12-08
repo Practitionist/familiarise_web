@@ -32,9 +32,9 @@ export async function getMyProgramData(params: {
   orgId: string;
   membershipId: string;
   userId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }) {
-  const { orgId, membershipId, userId, consulteeProfileId } = params;
+  const { orgId, membershipId, userId, learnerProfileId } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -101,11 +101,11 @@ export async function getMyProgramData(params: {
       organizationId: orgId,
       occurrences: { some: { endsAt: { gte: now } } },
       OR: [
-        ...(consulteeProfileId
+        ...(learnerProfileId
           ? [
-              { consultation: { requestedById: consulteeProfileId } },
-              { subscription: { requestedById: consulteeProfileId } },
-              { trial: { consulteeProfileId } },
+              { consultation: { requestedById: learnerProfileId } },
+              { subscription: { requestedById: learnerProfileId } },
+              { trial: { learnerProfileId } },
             ]
           : []),
         {
