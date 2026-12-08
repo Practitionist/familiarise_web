@@ -122,7 +122,7 @@ describe("the 30-day APPROVED-unallocated arm", () => {
     await prisma.rescheduleRequest.create({
       data: {
         appointmentId: plan.appointmentId,
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: plan.subscriber.userId,
         status: "DECLINED",
         releasedOccurrenceIds: [row.id],

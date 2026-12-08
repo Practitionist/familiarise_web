@@ -72,7 +72,7 @@ let viewerId = HOST;
 const user = (id: string, name: string) => ({ id, name, image: null });
 const seat = (id: string, name: string) => ({
   userId: id,
-  role: "CONSULTEE",
+  role: "LEARNER",
   user: user(id, name),
 });
 

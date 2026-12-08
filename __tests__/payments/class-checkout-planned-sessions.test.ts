@@ -169,7 +169,7 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
     expect.objectContaining({
       appointmentId: "appt-class",
       userId: "buyer-1",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
     }),
   ]);

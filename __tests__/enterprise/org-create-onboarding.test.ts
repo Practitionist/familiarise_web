@@ -70,7 +70,7 @@ const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 
 const newUser = {
   id: "user-1",
-  role: "CONSULTEE",
+  role: "LEARNER",
   onboardingCompleted: false,
 };
 
@@ -183,7 +183,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(res.status).toBe(400);
   });
 
-  it("a not-yet-onboarded CONSULTEE without the onboarding block cannot create an org", async () => {
+  it("a not-yet-onboarded LEARNER without the onboarding block cannot create an org", async () => {
     const res = await POST(
       createRequest({ canSponsor: true, canHost: false, gstStateCode: "29" }),
     );

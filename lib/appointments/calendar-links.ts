@@ -21,7 +21,7 @@ export interface CalendarLinks {
 export function calendarSeatWhere(
   userId: string,
 ): Prisma.AppointmentParticipantWhereInput {
-  return { ...paidParticipant(userId), role: "CONSULTEE" };
+  return { ...paidParticipant(userId), role: "LEARNER" };
 }
 
 /**

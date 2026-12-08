@@ -41,7 +41,7 @@ function resolveAsLearner() {
   const resolution = resolveOrgScope({
     raw: ORG,
     memberships: learnerAt(ORG) as never,
-    userRole: "CONSULTEE",
+    userRole: "LEARNER",
     userId: USER,
   });
   if (!resolution.ok) throw new Error("expected the scope to resolve");
@@ -134,7 +134,7 @@ describe("fall-through 3 — the trial list", () => {
       getSession: jest.fn(async () => ({
         user: {
           id: USER,
-          role: "CONSULTEE",
+          role: "LEARNER",
           learnerProfileId: "consultee-1",
         },
       })),
@@ -178,7 +178,7 @@ describe("fall-through 4 — the consultation request list", () => {
         session: {
           user: {
             id: USER,
-            role: "CONSULTEE",
+            role: "LEARNER",
             learnerProfileId: "consultee-1",
           },
         },
@@ -220,7 +220,7 @@ describe("fall-through 5 — the consultant appointments list", () => {
         session: {
           user: {
             id: USER,
-            role: "CONSULTEE",
+            role: "LEARNER",
             learnerProfileId: "consultee-1",
           },
         },

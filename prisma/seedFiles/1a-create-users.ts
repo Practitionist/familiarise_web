@@ -576,7 +576,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       userRole = "CONSULTANT";
       consultantIndex++;
     } else if (consulteeIndex < NUM_CONSULTEES) {
-      userRole = "CONSULTEE";
+      userRole = "LEARNER";
       consulteeIndex++;
     } else if (staffIndex < NUM_STAFF) {
       userRole = "STAFF";
@@ -594,7 +594,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
 
     const roleOrdinal = {
       CONSULTANT: consultantIndex,
-      CONSULTEE: consulteeIndex,
+      LEARNER: consulteeIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
       ORG_WORKSPACE: 0,
@@ -674,7 +674,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         userData.consultantProfile = {
           create: consultantProfileData,
         };
-      } else if (userRole === "CONSULTEE") {
+      } else if (userRole === "LEARNER") {
         userData.learnerProfile = {
           create: createConsulteeProfileData(),
         };
@@ -735,7 +735,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       });
 
       // For consultees, add a WorkExperience or Education record at User level
-      if (userRole === "CONSULTEE") {
+      if (userRole === "LEARNER") {
         const consulteeStage = user.learnerProfile?.careerStage;
         if (consulteeStage === "STUDENT") {
           await prisma.education.create({

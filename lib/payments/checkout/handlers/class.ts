@@ -166,7 +166,7 @@ export async function handleClassCheckout(
   // Class participants attend every session on the consultant's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
   // #1852 — the seat carries its own payer org (see handleWebinarCheckout).
-  await recordParticipants(tx, wrapper.id, [{ userId, role: "CONSULTEE" }], {
+  await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {
     holdStartedAt: heldAt,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     organizationId: payerOrganizationId,

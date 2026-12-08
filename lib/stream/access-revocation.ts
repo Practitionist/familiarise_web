@@ -343,7 +343,7 @@ async function admittedSeatHolders(
     where: {
       appointmentId,
       ...(isGroupEvent ? paidParticipant() : liveParticipant()),
-      role: "CONSULTEE",
+      role: "LEARNER",
       userId: { in: userIds },
     },
     select: { userId: true },
@@ -1084,7 +1084,7 @@ export async function fenceSeatGrants(
     if (!ctx) return { verified: true, lost: [] };
     const [seatHolders, admitted, staff] = await Promise.all([
       prisma.appointmentParticipant.findMany({
-        where: { appointmentId, role: "CONSULTEE", userId: { in: ids } },
+        where: { appointmentId, role: "LEARNER", userId: { in: ids } },
         select: { userId: true },
       }),
       admittedSeatHolders(appointmentId, ctx, ids),

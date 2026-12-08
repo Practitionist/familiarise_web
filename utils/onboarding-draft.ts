@@ -47,7 +47,7 @@ export const ONBOARDING_DRAFT_MAX_BYTES = 64 * 1024;
  * must travel with the blob (a column could disagree with the bytes next to
  * it after a partial write, and a column would need a migration to add).
  */
-export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 1;
+export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 2;
 
 /** Where the marker lives inside the payload. */
 export const ONBOARDING_DRAFT_VERSION_KEY = "__v";
@@ -188,7 +188,7 @@ export interface OnboardingDraftSnapshot {
  *  signal for a privileged surface. */
 const DraftableRoleSchema = z.union([
   z.literal(PlatformRole.CONSULTANT),
-  z.literal(PlatformRole.CONSULTEE),
+  z.literal(PlatformRole.LEARNER),
   z.literal(PlatformRole.ORG_WORKSPACE),
 ]);
 

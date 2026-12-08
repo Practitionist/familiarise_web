@@ -233,7 +233,7 @@ async function collectConsulteeWork(
         appointment: {
           OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
           participants: {
-            some: { ...liveParticipant(targetUserId), role: "CONSULTEE" },
+            some: { ...liveParticipant(targetUserId), role: "LEARNER" },
           },
         },
       },

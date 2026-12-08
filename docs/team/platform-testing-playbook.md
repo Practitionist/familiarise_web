@@ -80,12 +80,12 @@ graph TB
         ADMIN["ADMIN<br/>Full platform control<br/>Configuration, maintenance,<br/>tax management"]
         STAFF["STAFF<br/>Day-to-day operations<br/>Payments, moderation,<br/>support, payouts"]
         CONSULTANT["CONSULTANT<br/>Service provider<br/>Creates services, manages<br/>appointments, earns money"]
-        CONSULTEE["CONSULTEE<br/>Service consumer<br/>Books sessions, attends<br/>calls, leaves reviews"]
+        LEARNER["LEARNER<br/>Service consumer<br/>Books sessions, attends<br/>calls, leaves reviews"]
     end
 
     ADMIN --> STAFF
     STAFF --> CONSULTANT
-    STAFF --> CONSULTEE
+    STAFF --> LEARNER
 ```
 
 | Role           | Who They Are                       | What They Can Do                                                                 |

@@ -890,7 +890,7 @@ function collectHostedRowDmPairs(
   const orgId = resolveNormalizedEventOrgId(row);
   const pairs: DmPair[] = [];
   for (const p of row.appointment?.participants ?? []) {
-    if (p.role === "CONSULTEE" && p.userId && p.userId !== userId) {
+    if (p.role === "LEARNER" && p.userId && p.userId !== userId) {
       pairs.push({
         consultantUserId: userId,
         consulteeUserId: p.userId,
@@ -908,7 +908,7 @@ function buildAttendedRowDmPairs(
 ): DmPair[] {
   if (!isRowOpenableForDm(row)) return [];
   const hasSeat = (row.appointment?.participants ?? []).some(
-    (p) => p.userId === userId && (!p.role || p.role === "CONSULTEE"),
+    (p) => p.userId === userId && (!p.role || p.role === "LEARNER"),
   );
   if (requireConsulteeSeatCheck && !hasSeat) return [];
 

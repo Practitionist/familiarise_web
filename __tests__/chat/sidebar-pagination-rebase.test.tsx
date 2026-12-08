@@ -59,10 +59,10 @@ jest.mock("../../hooks/useOrgScope", () => ({
   useOrgScope: () => ({ scope: mockScope }),
 }));
 jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({ data: { user: { role: "CONSULTEE" } } }),
+  useSession: () => ({ data: { user: { role: "LEARNER" } } }),
 }));
 jest.mock("../../components/dashboard/ServerUserId", () => ({
-  useServerSessionFacts: () => ({ role: "CONSULTEE" }),
+  useServerSessionFacts: () => ({ role: "LEARNER" }),
 }));
 jest.mock("next/navigation", () => ({ useSearchParams: () => null }));
 jest.mock("../../components/ui/use-toast", () => ({

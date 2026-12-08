@@ -78,7 +78,7 @@ function findLearnerSeat(
     where: {
       appointmentId: args.appointmentId,
       userId: args.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: { appointmentType: { in: ["WEBINAR", "CLASS"] } },
     },
     select: SEAT_SELECT,

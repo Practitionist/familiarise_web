@@ -294,7 +294,7 @@ it("offers a learner only the ended sessions their seat held, and a host every o
   expect(select.participants).toEqual({
     where: {
       userId: "u-late",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
     select: {

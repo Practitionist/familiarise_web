@@ -82,7 +82,7 @@ const captureFor = (
 
 const seatOf = (appointmentId: string, userId: string) =>
   prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId, userId, role: "CONSULTEE" },
+    where: { appointmentId, userId, role: "LEARNER" },
   });
 
 it("sizes the hold as the gateway window plus the capture grace", () => {

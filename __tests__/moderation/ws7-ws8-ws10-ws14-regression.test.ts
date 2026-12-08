@@ -299,7 +299,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
 
   test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "CONSULTEE" },
+      user: { id: "outsider-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -685,7 +685,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: {
         user: {
           id: "consultee-user-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
           learnerProfileId: "consultee-profile-1",
         },
       },

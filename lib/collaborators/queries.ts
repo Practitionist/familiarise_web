@@ -140,7 +140,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                       _count: {
                         select: {
                           participants: {
-                            where: { ...liveParticipant(), role: "CONSULTEE" },
+                            where: { ...liveParticipant(), role: "LEARNER" },
                           },
                         },
                       },
@@ -214,7 +214,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                       _count: {
                         select: {
                           participants: {
-                            where: { ...liveParticipant(), role: "CONSULTEE" },
+                            where: { ...liveParticipant(), role: "LEARNER" },
                           },
                         },
                       },
@@ -340,7 +340,7 @@ async function hostedCollaborationsWhere(
                 _count: {
                   select: {
                     participants: {
-                      where: { ...liveParticipant(), role: "CONSULTEE" },
+                      where: { ...liveParticipant(), role: "LEARNER" },
                     },
                   },
                 },
@@ -394,7 +394,7 @@ async function hostedCollaborationsWhere(
                 _count: {
                   select: {
                     participants: {
-                      where: { ...liveParticipant(), role: "CONSULTEE" },
+                      where: { ...liveParticipant(), role: "LEARNER" },
                     },
                   },
                 },

@@ -1,32 +1,15 @@
-import { Client } from "pg";
-import { assertDisposableDatabase } from "./guard";
+import { randomUUID } from "node:crypto";
+import type { DisputeStatus } from "@prisma/client";
+import { isCheckViolation } from "../../lib/db/pg-errors";
+import prisma from "../../lib/prisma";
+import { seedUser } from "./seed";
 
-// The cap function reads "Payment", "Refund" and "Dispute" by bare name, so
-// session temp tables stand in for them and the installed function is what runs.
-let client: Client;
+// The cap function pins search_path to public, so each case writes real rows and
+// rolls them back after calling the installed function.
+let buyerId: string;
 
 beforeAll(async () => {
-  assertDisposableDatabase();
-  client = new Client({ connectionString: process.env.DATABASE_URL });
-  await client.connect();
-  await client.query(`
-    CREATE TEMP TABLE "Payment" ("id" text PRIMARY KEY, "amount" bigint);
-    CREATE TEMP TABLE "Refund" ("paymentId" text, "amountPaise" bigint, "status" text);
-    CREATE TEMP TABLE "Dispute" (
-      "paymentId" text,
-      "amountPaise" bigint,
-      "deductedAmountPaise" bigint,
-      "status" text
-    );
-  `);
-});
-
-afterAll(async () => {
-  await client?.end();
-});
-
-beforeEach(async () => {
-  await client.query(`TRUNCATE "Payment", "Refund", "Dispute"`);
+  ({ userId: buyerId } = await seedUser());
 });
 
 const rupees = (r: number): number => Math.round(r * 100);
@@ -34,7 +17,7 @@ const rupees = (r: number): number => Math.round(r * 100);
 type DisputeRow = {
   amountPaise: number;
   deductedAmountPaise: number | null;
-  status: string;
+  status: DisputeStatus;
 };
 
 type Case = {
@@ -43,24 +26,60 @@ type Case = {
   refundsPaise: number[];
 };
 
-async function seed({ paidPaise, disputes, refundsPaise }: Case) {
-  await client.query(`INSERT INTO "Payment" VALUES ('p', $1)`, [paidPaise]);
-  for (const d of disputes) {
-    await client.query(`INSERT INTO "Dispute" VALUES ('p', $1, $2, $3)`, [
-      d.amountPaise,
-      d.deductedAmountPaise,
-      d.status,
-    ]);
-  }
-  for (const amount of refundsPaise) {
-    await client.query(`INSERT INTO "Refund" VALUES ('p', $1, 'PENDING')`, [
-      amount,
-    ]);
-  }
-}
+const ROLLBACK = Symbol("rollback");
 
-const cap = () =>
-  client.query(`SELECT assert_payment_refunds_within_amount('p')`);
+/** Runs the installed cap on the case's rows inside a transaction that never commits; returns its error, or null. */
+async function capOn({ paidPaise, disputes, refundsPaise }: Case) {
+  let outcome: unknown = null;
+  await prisma
+    .$transaction(async (tx) => {
+      const payment = await tx.payment.create({
+        data: {
+          amountPaise: BigInt(paidPaise),
+          originalAmountPaise: BigInt(paidPaise),
+          paymentMethod: "card",
+          paymentIntent: `order_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          paymentStatus: "SUCCEEDED",
+          userId: buyerId,
+        },
+        select: { id: true },
+      });
+      await tx.dispute.createMany({
+        data: disputes.map((d) => ({
+          paymentId: payment.id,
+          amountPaise: BigInt(d.amountPaise),
+          deductedAmountPaise:
+            d.deductedAmountPaise === null
+              ? null
+              : BigInt(d.deductedAmountPaise),
+          status: d.status,
+          reason: "fraud",
+          disputeId: `disp_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        })),
+      });
+      await tx.refund.createMany({
+        data: refundsPaise.map((amount) => ({
+          paymentId: payment.id,
+          amountPaise: BigInt(amount),
+          status: "PENDING",
+          refundId: `rfnd_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        })),
+      });
+      outcome =
+        await tx.$executeRaw`SELECT assert_payment_refunds_within_amount(${payment.id})`.then(
+          () => null,
+          (e: unknown) => e,
+        );
+      throw ROLLBACK;
+    })
+    .catch((e: unknown) => {
+      if (e !== ROLLBACK) throw e;
+    });
+  return outcome;
+}
 
 const closedNoFigure: DisputeRow = {
   amountPaise: rupees(8_000),
@@ -157,8 +176,7 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
       },
     ],
   ])("allows the refund when %s", async (_name, c) => {
-    await seed(c);
-    await expect(cap()).resolves.toBeDefined();
+    expect(await capOn(c)).toBeNull();
   });
 
   it.each<[string, Case]>([
@@ -203,7 +221,6 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
       },
     ],
   ])("refuses the refund when %s", async (_name, c) => {
-    await seed(c);
-    await expect(cap()).rejects.toMatchObject({ code: "23514" });
+    expect(isCheckViolation(await capOn(c))).toBe(true);
   });
 });

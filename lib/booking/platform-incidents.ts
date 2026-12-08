@@ -156,7 +156,7 @@ const RETRO_SELECT = {
         },
       },
       participants: {
-        where: { role: "CONSULTEE", status: { in: LIVE_PARTICIPANT_STATUSES } },
+        where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
           userId: true,
           paymentId: true,
@@ -335,7 +335,7 @@ async function stampSettledParentRefunds(
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       OR: [
         { paymentId: { in: payments.map((p) => p.id) } },
         { paymentId: null, userId: { in: payments.map((p) => p.userId) } },

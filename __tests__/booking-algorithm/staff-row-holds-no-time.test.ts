@@ -49,7 +49,7 @@ describe("a staff participant row holds no time", () => {
   it("still holds the time of a learner seat", () => {
     const seated = cohostedWebinar("REMOVED");
     seated.participants = [
-      { userId: USER, role: "CONSULTEE", status: "CONFIRMED", payment: null },
+      { userId: USER, role: "LEARNER", status: "CONFIRMED", payment: null },
     ];
     expect(busy(seated)).toBe(true);
   });

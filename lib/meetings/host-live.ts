@@ -56,7 +56,7 @@ export async function stageHostLiveBell(
             organizationId: true,
             appointmentType: true,
             participants: {
-              where: { ...paidParticipant(), role: "CONSULTEE" },
+              where: { ...paidParticipant(), role: "LEARNER" },
               select: { userId: true, organizationId: true },
             },
             consultation: { select: { consultationPlan: NAMED_PLAN } },

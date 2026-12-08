@@ -46,7 +46,7 @@ interface Props {
   lockedRole?: "CONSULTANT";
 }
 
-// User-facing copy avoids internal role jargon (#onboarding-ux): "CONSULTEE"
+// User-facing copy avoids internal role jargon (#onboarding-ux): "LEARNER"
 // means nothing to a new visitor — the picker answers "what do you want to
 // do?" instead. Enum VALUES are unchanged; only labels/descriptions differ.
 const ROLE_INFO: Record<string, { title: string; description: string }> = {
@@ -55,7 +55,7 @@ const ROLE_INFO: Record<string, { title: string; description: string }> = {
     description:
       "Create a consultant profile, get verified, and start taking sessions",
   },
-  CONSULTEE: {
+  LEARNER: {
     title: "I want expert guidance",
     description: "Find experienced professionals and book your first session",
   },
@@ -167,7 +167,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       email: session?.user?.email || "",
       onlineStatus: false,
       onboardingCompleted: false,
-      role: lockedRole ?? PlatformRole.CONSULTEE,
+      role: lockedRole ?? PlatformRole.LEARNER,
       gender: null,
       city: "",
       country: "",
@@ -190,7 +190,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           email: session?.user?.email || "",
           onlineStatus: false,
           onboardingCompleted: false,
-          role: lockedRole ?? PlatformRole.CONSULTEE,
+          role: lockedRole ?? PlatformRole.LEARNER,
           gender: null,
           city: "",
           country: "",
@@ -625,7 +625,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                 consultees who need your expertise.
               </>
             )}
-            {selectedRole === "CONSULTEE" && (
+            {selectedRole === "LEARNER" && (
               <>
                 As a <strong>Consultee</strong>, you'll be able to browse
                 consultants, book sessions, and get personalized guidance from

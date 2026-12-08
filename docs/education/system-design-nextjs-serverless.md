@@ -348,7 +348,7 @@ model User {
   phone                 String?
   image                 String?
   timezone              String    @default("Asia/Kolkata")
-  role                  PlatformRole  @default(CONSULTEE)
+  role                  PlatformRole  @default(LEARNER)
 
   // Novu integration
   novuSubscriberId      String?   @unique
@@ -504,21 +504,21 @@ export const notificationRateLimit = new Ratelimit({
 
 ## 9. Security Architecture
 
-| Security Layer       | Implementation                            |
-| -------------------- | ----------------------------------------- |
-| DDoS Protection      | Cloudflare (via Vercel)                   |
-| WAF                  | Vercel Firewall                           |
-| TLS                  | Automatic (Vercel)                        |
-| Authentication       | NextAuth.js + JWT                         |
-| Authorization        | Role-based (CONSULTEE, CONSULTANT, ADMIN) |
-| API Authentication   | Bearer tokens / Session cookies           |
-| Webhook Verification | HMAC signatures                           |
-| Rate Limiting        | Upstash Redis                             |
-| Input Validation     | Zod schemas                               |
-| SQL Injection        | Prisma (parameterized queries)            |
-| XSS                  | React (auto-escaping) + CSP headers       |
-| CSRF                 | SameSite cookies + CSRF tokens            |
-| Secrets Management   | Vercel Environment Variables              |
+| Security Layer       | Implementation                          |
+| -------------------- | --------------------------------------- |
+| DDoS Protection      | Cloudflare (via Vercel)                 |
+| WAF                  | Vercel Firewall                         |
+| TLS                  | Automatic (Vercel)                      |
+| Authentication       | NextAuth.js + JWT                       |
+| Authorization        | Role-based (LEARNER, CONSULTANT, ADMIN) |
+| API Authentication   | Bearer tokens / Session cookies         |
+| Webhook Verification | HMAC signatures                         |
+| Rate Limiting        | Upstash Redis                           |
+| Input Validation     | Zod schemas                             |
+| SQL Injection        | Prisma (parameterized queries)          |
+| XSS                  | React (auto-escaping) + CSP headers     |
+| CSRF                 | SameSite cookies + CSRF tokens          |
+| Secrets Management   | Vercel Environment Variables            |
 
 ---
 

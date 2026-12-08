@@ -48,7 +48,7 @@ export async function POST(request: Request, { params }: RouteContext) {
           id: parentDocumentId,
           appointmentId,
           deletedAt: null,
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
         },
       });
       if (parent === 0) throw new FileRouteError("INVALID_THREAD_PARENT");
@@ -56,7 +56,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const slot = await checkDocumentThreadSlot(prisma, {
         appointmentId,
         parentDocumentId,
-        uploadedByRole: party.role === "expert" ? "CONSULTANT" : "CONSULTEE",
+        uploadedByRole: party.role === "expert" ? "CONSULTANT" : "LEARNER",
       });
       if (!slot.ok) throw new FileRouteError(slot.code);
     }

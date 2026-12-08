@@ -7,7 +7,7 @@ import {
   type CreateSupportCaseInput,
 } from "../../lib/support/case-service";
 
-export async function seedUser(role: PlatformRole = "CONSULTEE") {
+export async function seedUser(role: PlatformRole = "LEARNER") {
   const id = randomUUID();
   await prisma.user.create({
     data: {

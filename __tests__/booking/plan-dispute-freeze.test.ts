@@ -393,7 +393,7 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
     expect(releaseParticipant).toHaveBeenCalledWith(
       expect.anything(),
-      { id: "seat-1", role: "CONSULTEE" },
+      { id: "seat-1", role: "LEARNER" },
       {
         fromIn: ["CONFIRMED"],
         history: {

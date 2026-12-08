@@ -22,7 +22,7 @@ jest.mock("../../lib/trials/pay-link", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
-      user: { id: "u-buyer", role: "CONSULTEE", learnerProfileId: "cp-b" },
+      user: { id: "u-buyer", role: "LEARNER", learnerProfileId: "cp-b" },
     },
   }),
 }));

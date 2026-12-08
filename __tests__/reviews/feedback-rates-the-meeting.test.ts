@@ -115,7 +115,7 @@ beforeEach(() => {
     organizationId: null,
     detail: {},
   });
-  mockedRaterRole.mockReturnValue("CONSULTEE");
+  mockedRaterRole.mockReturnValue("LEARNER");
   mockedFindMany.mockResolvedValue(RUN);
   // jest.clearAllMocks keeps the factory implementations; only per-test
   // overrides (mockResolvedValue) need resetting between cases.
@@ -182,7 +182,7 @@ describe("#1540 — one read for the whole booking", () => {
     await get(`http://x/api/appointments/${APPT}/feedback`);
     expect(mockedFeedbackFindMany.mock.calls[1][0].where).toMatchObject({
       deletedAt: null,
-      raterRole: "CONSULTEE",
+      raterRole: "LEARNER",
     });
     expect(mockedFeedbackFindMany.mock.calls[1][0].select).toMatchObject({
       comment: false,

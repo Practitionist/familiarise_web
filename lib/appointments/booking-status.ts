@@ -44,7 +44,7 @@ export const BOOKING_WORDS = [
 ] as const;
 export type BookingWord = (typeof BOOKING_WORDS)[number];
 
-export type StatusViewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN" | "STAFF";
+export type StatusViewer = "CONSULTANT" | "LEARNER" | "ORG_ADMIN" | "STAFF";
 
 /** One lifecycle edge; `by` is the side that wrote it, null for the system. */
 export type HistoryEdgeInput = {
@@ -369,7 +369,7 @@ function reasonOf(
   const consultant = f.names?.consultant ?? "the expert";
   const payer = f.names?.payer ?? "the learner";
   const isExpert = viewer === "CONSULTANT";
-  const isLearner = viewer === "CONSULTEE";
+  const isLearner = viewer === "LEARNER";
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
   const deadline = asDate(f.payDeadline);
@@ -484,7 +484,7 @@ function endedReason(
   day: (d: Date) => string,
 ): string {
   const isExpert = viewer === "CONSULTANT";
-  const isLearner = viewer === "CONSULTEE";
+  const isLearner = viewer === "LEARNER";
   switch (cause) {
     case "DECLINED":
       return isExpert

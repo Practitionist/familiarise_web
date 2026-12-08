@@ -30,9 +30,7 @@ export async function assertHeldTimesStillFree(
   });
   const host = appointment?.participants.find((p) => p.role === "CONSULTANT");
   if (!appointment || !host) return;
-  const consultee = appointment.participants.find(
-    (p) => p.role === "CONSULTEE",
-  );
+  const consultee = appointment.participants.find((p) => p.role === "LEARNER");
   const slots = appointment.occurrences.flatMap((o) => {
     const starts: Date[] = [];
     for (

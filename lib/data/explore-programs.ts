@@ -443,7 +443,7 @@ export const getProgramCounts = unstable_cache(
         prisma.webinarPlan.count({ where: listedProgramWhere() }),
         prisma.appointmentParticipant.findMany({
           where: {
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: { in: ["CONFIRMED", "ATTENDED"] },
             appointment: {
               appointmentType: { in: ["WEBINAR", "CLASS"] },

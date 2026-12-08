@@ -40,7 +40,7 @@ const nonDmDirectBooking = {
     {
       appointment: {
         is: {
-          participants: { some: { role: "CONSULTEE", status: "REFUNDED" } },
+          participants: { some: { role: "LEARNER", status: "REFUNDED" } },
         },
       },
     },

@@ -45,7 +45,7 @@ function paidSeatWhere(userId?: string) {
         participants: {
           some: {
             ...(userId ? { userId } : {}),
-            role: "CONSULTEE" as const,
+            role: "LEARNER" as const,
             status: { in: [...LIVE_SEAT_STATUSES] },
           },
         },

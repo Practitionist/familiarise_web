@@ -156,7 +156,7 @@ async function seatBuyer(
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment?.id ?? null,
     },
@@ -1191,7 +1191,7 @@ describe("a removal's refund belongs to the order it ended", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "HELD",
         paymentId: payment.id,
       },

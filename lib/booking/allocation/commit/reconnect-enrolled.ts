@@ -37,7 +37,7 @@ export async function reconnectEnrolledUsers(
       appointment.id,
       userIdsToConnect.map((userId) => ({
         userId,
-        role: "CONSULTEE" as const,
+        role: "LEARNER" as const,
       })),
       // Same org tag as the consultant row createAppointments wrote, so an
       // org-scoped read of the participants never sees a half-tagged seat.
