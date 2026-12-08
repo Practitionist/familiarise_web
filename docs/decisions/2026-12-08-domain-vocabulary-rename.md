@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions 2026-12-07). Built one word at a time; word 1 (the newsletter list) was the first pull request, and each later word fills its own section when it merges. Words 2 (the learner) and 3 (the mentorship) are each split into four pull requests by Prisma surface.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: issue #3034 (the vocabulary rename); issue #3265 (the infrastructure tracker); issue #3156 (the mobile repository, which reads our JSON); `docs/decisions/2026-12-07-money-fields-paise-suffix.md` (rename B, whose mechanism this record reuses); `prisma/AGENTS.md`
+- **Related**: issue #3034 (the vocabulary rename); issue #3265 (the infrastructure tracker); issue #3156 (the mobile repository, which reads our JSON); `docs/api/wire-change-ledger.md` (every wire change in one place); `docs/decisions/2026-12-07-money-fields-paise-suffix.md` (rename B, whose mechanism this record reuses); `prisma/AGENTS.md`
 
 ## Context
 
@@ -30,6 +30,10 @@ Each renamed model and enum carries `@@map("<old name>")`, and each renamed fiel
 ### Wire keys move with their schema fields; URLs wait for the sweep
 
 For every word, a JSON or query key that mirrors a Prisma field, enum value or model is renamed in the same pull request as that schema-visible name, with its zod schema or hand-written type and every caller; where one word spans several pull requests, each key moves with its own field. URL paths and route params (`consulteeId`, `/dashboard/consultee/...`) are not schema-visible and wait for the post-cutover sweep. There is no alias and no redirect, the same rule as rename B, and URLs are not redirected: the platform is pre-launch. Each pull request posts an old-to-new table for the mobile repository in its body.
+
+### The wire ledger is the one place the mobile repository reads
+
+Each pull request used to post its own old-to-new table in its body, which left the mobile team reading about fifteen bodies. `docs/api/wire-change-ledger.md` now holds every JSON key, query parameter, enum value, stored string and mapped database name that rename B, rename C and rename D1 changed. A pull request that changes any of these adds its rows to that page in the same pull request, with its PR number, the expected merge date in UTC, the route, the old and the new spelling, and a note; a rename pull request also adds its `@@map` and `@map` names to the page's mapped-name tables. The body table stays as a summary, and the ledger wins when the two disagree. Review enforces this; no script checks it.
 
 ### Vendor ids are renamed and re-synced by the owner
 

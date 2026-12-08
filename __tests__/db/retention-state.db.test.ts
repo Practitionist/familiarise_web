@@ -59,6 +59,31 @@ it("keeps a capture parked 401 days ago listed for an operator after the event p
   ).not.toBeNull();
 });
 
+it("keeps a row-failure report Sentry never accepted, however old, and prunes a sent one", async () => {
+  const key = randomUUID();
+  const finding = (category: string) =>
+    prisma.systemEvent.create({
+      data: {
+        category,
+        severity: "WARN",
+        message: "Database tier row failure",
+        correlationId: `standing:retry-auto-refunds:row-failure:${key}-${category}`,
+        context: { rowId: "pay-1", kind: "hold failed", error: "hold failed" },
+        createdAt: daysAgo(401),
+      },
+    });
+  const pending = await finding("STANDING_FINDING_PENDING");
+  const sent = await finding("STANDING_FINDING");
+
+  await pruneSystemEvents({ limit: 500 });
+
+  const left = await prisma.systemEvent.findMany({
+    where: { id: { in: [pending.id, sent.id] } },
+    select: { id: true },
+  });
+  expect(left.map((row) => row.id)).toEqual([pending.id]);
+});
+
 it("prunes a terminal booking's history after three years but never a live one's", async () => {
   const host = await seedHost();
   const consultee = await seedConsultee();
