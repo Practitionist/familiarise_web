@@ -265,7 +265,7 @@ async function classifyOpenOrders(
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
     case "SUBSCRIPTION":
-      planScope = { mentorship: { subscriptionPlanId: params.planId } };
+      planScope = { mentorship: { mentorshipPlanId: params.planId } };
       break;
     case "WEBINAR":
       planScope = params.eventId ? { webinarId: params.eventId } : null;
