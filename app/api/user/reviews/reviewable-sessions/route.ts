@@ -36,8 +36,8 @@ export async function GET(req: NextRequest) {
         context: { route: ROUTE },
       });
     }
-    const consulteeProfileId = session.user.consulteeProfileId;
-    if (!consulteeProfileId) {
+    const learnerProfileId = session.user.learnerProfileId;
+    if (!learnerProfileId) {
       return NextResponse.json({ data: [] });
     }
 
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
 
     if (consultantProfileId) {
       const items = await listReviewableSessions(
-        consulteeProfileId,
+        learnerProfileId,
         session.user.id,
         consultantProfileId,
         { unreviewedOnly: onlyUnreviewed },
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
 
     if (appointmentId) {
       const one = await resolveReviewableSession(
-        consulteeProfileId,
+        learnerProfileId,
         session.user.id,
         appointmentId,
       );
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
     }
 
     const items = await listReviewableSessions(
-      consulteeProfileId,
+      learnerProfileId,
       session.user.id,
       undefined,
       { unreviewedOnly: onlyUnreviewed },

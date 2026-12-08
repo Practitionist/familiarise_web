@@ -488,7 +488,7 @@ erDiagram
         string       userId             FK
         MemberRole   role
         MemberStatus status
-        string       consulteeProfileId FK
+        string       learnerProfileId FK
         string       consultantProfileId FK
         string       rateCardOverrideId FK
         PayoutRecipient payoutRecipient
@@ -795,7 +795,7 @@ directly — labels come from `lib/labels/org-labels.ts`.
 
 At the user level (outside the `organizationMemberships[]` list) the
 session also carries the four profile-id FKs — `consultantProfileId`,
-`consulteeProfileId`, `staffProfileId`, `adminProfileId`,
+`learnerProfileId`, `staffProfileId`, `adminProfileId`,
 `orgWorkspaceProfileId` — surfaced from `lib/auth.ts` so client code can
 resolve the "Personal Dashboard" href via
 `resolvePersonalDashboardHref` without re-querying the DB.

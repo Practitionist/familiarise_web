@@ -33,7 +33,11 @@ import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import {
   discoverGatewayDisputes,
   type DisputeDiscoveryRun,
@@ -191,18 +195,21 @@ export async function reconcileDisputes(
   return withCronLock(
     "reconcile-disputes",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcileDisputesUnlocked(opts),
+    ({ signal }) => reconcileDisputesUnlocked(opts, signal),
   );
 }
 
-async function reconcileDisputesUnlocked(opts: {
-  limit?: number;
-  startedAt?: number;
-}): Promise<DisputeReconciliationResult> {
+async function reconcileDisputesUnlocked(
+  opts: { limit?: number; startedAt?: number },
+  signal: AbortSignal,
+): Promise<DisputeReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   // The poll stops starting disputes at half the run's start budget, so it never starves discovery.
-  const pollOutOfTime = startDeadlineShare(0.5, startedAt);
+  const pollOutOfTime = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
   const approachingDeadline = new Date(Date.now() + APPROACHING_DEADLINE_MS);
   const staleThreshold = new Date(Date.now() - STALE_THRESHOLD_MS);
   const urgentThreshold = new Date(Date.now() + 48 * 60 * 60 * 1000);

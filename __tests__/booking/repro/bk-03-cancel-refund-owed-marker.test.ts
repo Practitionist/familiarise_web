@@ -78,7 +78,7 @@ jest.mock("../../../lib/auth-helpers", () => ({
       user: {
         id: "u-consultee",
         role: "CONSULTEE",
-        consulteeProfileId: "consultee-profile",
+        learnerProfileId: "consultee-profile",
         consultantProfileId: null,
         name: "E",
       },

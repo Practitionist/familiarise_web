@@ -41,7 +41,7 @@ jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
 
 const applyMembershipRoleEffects = jest.fn(
   async (_tx: unknown, _input: unknown) => ({
-    consulteeProfileId: "consultee_1",
+    learnerProfileId: "consultee_1",
     consultantProfileId: null,
     payoutRecipient: "SELF" as const,
   }),
@@ -91,7 +91,7 @@ beforeEach(() => {
 it("creates an ACTIVE membership with the org's auto-join role in a Serializable transaction", async () => {
   db.organization.findUnique.mockResolvedValue(org("ACTIVE", "EXPERT"));
   applyMembershipRoleEffects.mockResolvedValueOnce({
-    consulteeProfileId: null,
+    learnerProfileId: null,
     consultantProfileId: "consultant_1",
     payoutRecipient: "SELF",
   } as never);
@@ -115,7 +115,7 @@ it("creates an ACTIVE membership with the org's auto-join role in a Serializable
       organizationId: "org_1",
       role: "EXPERT",
       status: "ACTIVE",
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId: "consultant_1",
       payoutRecipient: "SELF",
     },

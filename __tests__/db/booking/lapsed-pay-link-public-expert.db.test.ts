@@ -62,8 +62,8 @@ describe("the lapsed pay-link reader", () => {
       deleted: true,
     });
 
-    const links = async (c: { consulteeProfileId: string }) =>
-      (await readLapsedPayLinks(c.consulteeProfileId)).map((l) => l.id);
+    const links = async (c: { learnerProfileId: string }) =>
+      (await readLapsedPayLinks(c.learnerProfileId)).map((l) => l.id);
     expect(await links(shown.consultee)).toEqual([
       shown.request.consultationId,
     ]);

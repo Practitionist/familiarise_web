@@ -86,7 +86,11 @@ import {
   reportNewRowFailures,
   type RowFailure,
 } from "@/lib/observability/row-failures";
-import { startDeadline, startDeadlineShare } from "@/lib/cron/run-deadline";
+import {
+  startDeadline,
+  startDeadlineShare,
+  untilAborted,
+} from "@/lib/cron/run-deadline";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 
 export interface RetryAutoRefundsResult {
@@ -205,12 +209,17 @@ export async function hasAutoRefundRetryWork(
 export async function retryAutoRefunds(
   opts: { limit?: number } = {},
 ): Promise<RetryAutoRefundsResult> {
-  return withCronLock("retry-auto-refunds", { failMode: "closed" }, () =>
-    retryUnlocked(opts.limit ?? DEFAULT_LIMIT),
+  return withCronLock(
+    "retry-auto-refunds",
+    { failMode: "closed" },
+    ({ signal }) => retryUnlocked(opts.limit ?? DEFAULT_LIMIT, signal),
   );
 }
 
-async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
+async function retryUnlocked(
+  limit: number,
+  signal: AbortSignal,
+): Promise<RetryAutoRefundsResult> {
   const now = new Date();
   const result: RetryAutoRefundsResult = {
     success: true,
@@ -239,8 +248,11 @@ async function retryUnlocked(limit: number): Promise<RetryAutoRefundsResult> {
   // One deadline for the run: a slow gateway cuts it between rows, never mid-row.
   // Auto-refunds stop at half of it, so they never starve the owed markers.
   const startedAt = Date.now();
-  const outOfTime = startDeadline(startedAt);
-  const autoRefundsOutOfTime = startDeadlineShare(0.5, startedAt);
+  const outOfTime = untilAborted(startDeadline(startedAt), signal);
+  const autoRefundsOutOfTime = untilAborted(
+    startDeadlineShare(0.5, startedAt),
+    signal,
+  );
 
   const due = await prisma.payment.findMany({
     where: autoRefundDueWhere(now),

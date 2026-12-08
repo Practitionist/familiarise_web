@@ -53,7 +53,7 @@ export default function HomePageClient({
         // Nullable by design: events paint first, the greeting fills in when
         // the layout's profile fetch lands.
         learner={learner}
-        viewerOwnsProfile={userDetails?.consulteeProfileId === consulteeId}
+        viewerOwnsProfile={userDetails?.learnerProfileId === consulteeId}
         consulteeId={consulteeId}
       />
     </DashboardErrorBoundary>

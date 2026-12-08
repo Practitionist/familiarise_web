@@ -69,7 +69,7 @@ describe("GET /api/user/dashboard-facets", () => {
         role,
         onboardingCompleted: true,
         consultantProfileId: "c2",
-        consulteeProfileId: "l2",
+        learnerProfileId: "l2",
         staffProfileId: "s2",
       },
     });

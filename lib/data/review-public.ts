@@ -25,7 +25,7 @@ import {
 /**
  * Everything a public review surface is allowed to see.
  *
- * Deliberately absent: `consulteeProfileId` (an enumerable id nothing renders),
+ * Deliberately absent: `learnerProfileId` (an enumerable id nothing renders),
  * `revisionNo`, `ratedOccurrenceAt`, `ratingCause`,
  * `removedBy`, `replyRemovedBy` (staff moderation material), and
  * `updatedAt` (which moves when the consultant replies, so it cannot be read as

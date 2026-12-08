@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   const type = searchParams.get("type")?.toUpperCase();
   const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   const userId = searchParams.get("userId");
 
   // Get specific event IDs for filtering
@@ -50,14 +50,14 @@ export async function GET(request: NextRequest) {
     const hasOwnFilter =
       (consultantProfileId &&
         consultantProfileId === session.user.consultantProfileId) ||
-      (consulteeProfileId &&
-        consulteeProfileId === session.user.consulteeProfileId) ||
+      (learnerProfileId &&
+        learnerProfileId === session.user.learnerProfileId) ||
       (userId && userId === session.user.id);
     const allowed =
       hasOwnFilter ||
       (await canReadEventSlots({
         userId: session.user.id,
-        filter: { consultantProfileId, consulteeProfileId },
+        filter: { consultantProfileId, learnerProfileId },
         eventIds: { webinarId, classId, consultationId, subscriptionId },
       }));
     if (!allowed) {
@@ -168,7 +168,7 @@ export async function GET(request: NextRequest) {
     const { rows, nextCursor } = await readConsultantAppointmentsPage({
       type: type as AppointmentsType | undefined,
       consultantProfileId,
-      consulteeProfileId,
+      learnerProfileId,
       userId,
       statuses: {
         consultation: consultationStatus || undefined,

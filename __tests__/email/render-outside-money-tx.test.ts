@@ -76,7 +76,7 @@ jest.mock("@/lib/novu/service", () => ({
   notifyPayoutProcessed: jest.fn(async () => null),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, run: () => unknown) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),

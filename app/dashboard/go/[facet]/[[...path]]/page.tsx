@@ -48,7 +48,7 @@ export default async function GoPage({
     {
       role: user.role,
       consultantProfileId: user.consultantProfileId,
-      consulteeProfileId: user.consulteeProfileId,
+      learnerProfileId: user.learnerProfileId,
       orgWorkspaceProfileId: user.orgWorkspaceProfileId,
       organizationIds: (user.organizationMemberships ?? []).map(
         (m) => m.organizationId,

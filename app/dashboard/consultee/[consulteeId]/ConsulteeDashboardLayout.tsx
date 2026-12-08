@@ -79,11 +79,11 @@ function ConsulteeLayoutInner({ children, params }: Readonly<PageProps>) {
         !!user &&
         (user.role === "ADMIN" ||
           user.role === "STAFF" ||
-          user.consulteeProfileId === consulteeId)
+          user.learnerProfileId === consulteeId)
       }
       resolveRedirectTarget={(user) =>
-        user.consulteeProfileId && user.consulteeProfileId !== consulteeId
-          ? `/dashboard/consultee/${user.consulteeProfileId}/home`
+        user.learnerProfileId && user.learnerProfileId !== consulteeId
+          ? `/dashboard/consultee/${user.learnerProfileId}/home`
           : "/dashboard"
       }
       prefetchSuffixes={PREFETCH_SUFFIXES}

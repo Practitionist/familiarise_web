@@ -241,7 +241,7 @@ export function ContextSwitcher({
           })
         : false,
       consultantProfileId: user?.consultantProfileId,
-      consulteeProfileId: user?.consulteeProfileId,
+      learnerProfileId: user?.learnerProfileId,
       orgWorkspaceProfileId: user?.orgWorkspaceProfileId,
       staffProfileId: user?.staffProfileId,
       memberships: allMemberships ?? sessionMemberships,
