@@ -7,7 +7,8 @@ export interface AfterCallViewer extends PersonaSource {
 
 /**
  * Where leaving a call lands: the org's appointments for an org call, else the
- * home of the viewer's side in this call (host: expert, participant: learner).
+ * home of the viewer's side in this call (host: expert, participant: learner),
+ * else the other persona's home when the viewer holds only that one.
  */
 export function afterCallHref(
   viewer: AfterCallViewer | null | undefined,
@@ -17,7 +18,10 @@ export function afterCallHref(
   if (call.organizationId) {
     return `/dashboard/organization/${call.organizationId}/appointments`;
   }
-  const sideHome = personaHomeHref(call.isHost ? "EXPERT" : "LEARNER", viewer);
+  const side = call.isHost ? "EXPERT" : "LEARNER";
+  const sideHome =
+    personaHomeHref(side, viewer) ??
+    personaHomeHref(side === "EXPERT" ? "LEARNER" : "EXPERT", viewer);
   if (sideHome) return sideHome;
   if (viewer.role === "STAFF" && viewer.staffProfileId) {
     return "/dashboard/staff/support";

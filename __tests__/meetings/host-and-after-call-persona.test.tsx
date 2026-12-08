@@ -56,6 +56,16 @@ describe("afterCallHref", () => {
     ).toBe("/dashboard/consultee/ce-1/home");
   });
 
+  it("falls back to the persona the viewer holds when the call side has no home", () => {
+    // An expert guest speaker joins as a participant and holds no learner profile.
+    expect(
+      afterCallHref(
+        { role: "CONSULTANT", expertProfileId: "cp-2" },
+        { isHost: false, organizationId: null },
+      ),
+    ).toBe("/dashboard/consultant/cp-2/home");
+  });
+
   it("keeps the org call's appointments, the staff inbox and the signed-out root", () => {
     expect(afterCallHref(dual, { isHost: true, organizationId: "o1" })).toBe(
       "/dashboard/organization/o1/appointments",
