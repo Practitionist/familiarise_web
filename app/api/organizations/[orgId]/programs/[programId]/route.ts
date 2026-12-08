@@ -45,7 +45,6 @@ const PatchBodySchema = z
     // #777 §B — archive/unarchive (soft-hide; never hard-delete once in use).
     archived: z.boolean().optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     // Money config — locked once the program is in use (#777 §B). Type isn't
     // editable post-create (it picks which config table exists); the per-type
     // money fields below route to licensedSeatConfig / creditPoolConfig.
@@ -159,7 +158,7 @@ async function applyProgramPatch(
   },
 ) {
   const { orgId, programId, actorMembershipId, body } = ctx;
-  // `name`/`status`/`allowedCategories` stay editable on a program in use.
+  // `name`/`status` stay editable on a program in use.
   const touchesMoney = MONEY_FIELDS.some((f) => body[f] !== undefined);
   const current = await tx.program.findFirst({
     where: { id: programId, contract: { organizationId: orgId } },
@@ -255,9 +254,6 @@ async function applyProgramPatch(
     }),
     ...(body.coveredPlanTypes !== undefined && {
       coveredPlanTypes: body.coveredPlanTypes,
-    }),
-    ...(body.allowedCategories !== undefined && {
-      allowedCategories: body.allowedCategories,
     }),
   };
 

@@ -100,7 +100,6 @@ export async function POST(request: NextRequest) {
             windowId: confirmed.windowId,
             startsAt: new Date(confirmed.startsAt),
             endsAt: new Date(confirmed.endsAt),
-            appointmentIds: confirmed.appointmentIds,
             requestedBy: auth.session.user.id,
             reason: body.data.reason,
           },

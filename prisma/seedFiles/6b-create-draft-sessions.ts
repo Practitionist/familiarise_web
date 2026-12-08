@@ -2,7 +2,7 @@ import prisma from "../../lib/prisma";
 import { config } from "./config";
 
 /**
- * Authored-but-not-live group sessions — WebinarStatus/ClassStatus DRAFT.
+ * Authored-but-not-live group sessions — ScheduledEventStatus DRAFT.
  *
  * A draft is defined by the absence of a session, not by a flag: the authoring
  * route creates the instance without an appointment when no scheduled time was

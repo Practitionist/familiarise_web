@@ -42,7 +42,7 @@ export async function lockMemberOveragesForSend(
       chargeStatus: "FAILED",
       payment: { parentPayment: earningsPayment },
     },
-    data: { chargeAttemptCount: { increment: 0 } },
+    data: { basePaise: { increment: 0 } },
   });
 }
 

@@ -129,7 +129,6 @@ const SETTING_LABEL: Readonly<Record<string, string>> = {
   msmeStatus: "MSME status",
   msmeWrittenAgreementOnFile: "MSME agreement",
   defaultCancellationPolicy: "cancellation policy",
-  defaultRefundPolicy: "refund policy",
   isPublic: "public listing",
   streamRecordingRetentionDays: "recording retention",
 };

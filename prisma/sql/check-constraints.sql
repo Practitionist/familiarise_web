@@ -125,16 +125,6 @@ ALTER TABLE "AppointmentOccurrence"
   VALIDATE CONSTRAINT "occurrence_confirmed_requires_consultant_chk";
 
 -- SPLIT
--- The refund choice and the one move of a make-up are recorded on the missed
--- session: a row that was neither voided nor host-cancelled carries neither.
-ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_replacement_stamps_on_miss";
--- SPLIT
-ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_replacement_stamps_on_miss"
-  CHECK (("replacementRefundChosenAt" IS NULL AND "replacementMovedAt" IS NULL)
-    OR "voidedAt" IS NOT NULL
-    OR "hostCancelledAt" IS NOT NULL);
-
--- SPLIT
 -- #747 / #685 — DB-enforced "at most one pending invite per (org, email)".
 -- Prisma's `partialIndexes` is still preview at 7.7.0 (drift bugs
 -- prisma/prisma#29263 / #29415), so the partial unique index ships via this
@@ -1352,36 +1342,17 @@ ALTER TABLE "PlanMaterial"
 ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
--- Recording storage and marketplace listing invariants:
--- Active PLATFORM rows require a storagePath; AVAILABLE rows require PLATFORM
--- storage + storagePath; PUBLISHED listings require PLATFORM storage, storagePath,
--- positive listPricePaise, and explicit consent attestation.
-ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_and_publish_check";
+-- Recording storage invariant: an active PLATFORM row requires a storagePath;
+-- an AVAILABLE row requires PLATFORM storage.
+ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_check";
 -- SPLIT
-ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_and_publish_check"
+ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
   CHECK (
-    (
-      "storageType" = 'PLATFORM'
-      AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL)
-      AND (
-        "listingStatus" <> 'PUBLISHED'
-        OR (
-          "storagePath" IS NOT NULL
-          AND "listPricePaise" IS NOT NULL
-          AND "listPricePaise" > 0
-          AND "consentAttestedAt" IS NOT NULL
-          AND "consentAttestedById" IS NOT NULL
-        )
-      )
-    )
-    OR (
-      "storageType" <> 'PLATFORM'
-      AND "status" <> 'AVAILABLE'
-      AND "listingStatus" <> 'PUBLISHED'
-    )
+    ("storageType" = 'PLATFORM' AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL))
+    OR ("storageType" <> 'PLATFORM' AND "status" <> 'AVAILABLE')
   ) NOT VALID;
 -- SPLIT
-ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_and_publish_check";
+ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_check";
 
 -- SPLIT
 -- Partial indexes backing active outbox relay scans and the 7-day SENT body scrub sweep.
@@ -1456,35 +1427,6 @@ ALTER TABLE "Subscription" DROP CONSTRAINT IF EXISTS "subscription_frozen_terms_
 ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_frozen_terms_positive"
   CHECK (("sessionsPerWeek" IS NULL OR "sessionsPerWeek" >= 1)
     AND ("sessionMinutes" IS NULL OR "sessionMinutes" >= 1));
--- SPLIT
--- A Regular-time slot is an ISO weekday and a minute of the local day.
-ALTER TABLE "RegularTime" DROP CONSTRAINT IF EXISTS "regular_time_ranges";
--- SPLIT
-ALTER TABLE "RegularTime" ADD CONSTRAINT "regular_time_ranges"
-  CHECK ("weekday" BETWEEN 1 AND 7 AND "localStartMinutes" BETWEEN 0 AND 1439);
--- SPLIT
--- One live row per plan slot; superseded rows keep their validUntil as history.
-DROP INDEX IF EXISTS "regular_time_one_live_slot";
--- SPLIT
-CREATE UNIQUE INDEX IF NOT EXISTS "regular_time_one_live_slot"
-  ON "RegularTime" ("subscriptionId", "weekday", "localStartMinutes")
-  WHERE "validUntil" IS NULL;
--- SPLIT
--- An open plan-end choice has no decision; every other status has one.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_shape";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_shape"
-  CHECK (("status" = 'OFFERED' AND "decidedAt" IS NULL)
-    OR ("status" <> 'OFFERED' AND "decidedAt" IS NOT NULL));
--- SPLIT
--- An extension adds 1..4 weeks and remembers the plan end it replaced.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_extended";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_extended"
-  CHECK ("status" NOT IN ('EXTENDED', 'EXPERT_DECLINED')
-    OR ("extraWeeksOffered" IS NOT NULL
-      AND "extraWeeksOffered" BETWEEN 1 AND 4
-      AND "previousPlanEndsAt" IS NOT NULL));
 -- SPLIT
 -- A declared platform incident is a real window.
 ALTER TABLE "PlatformIncident" DROP CONSTRAINT IF EXISTS "platform_incident_time_order";

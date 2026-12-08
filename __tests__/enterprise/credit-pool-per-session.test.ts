@@ -286,10 +286,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       aggregate: jest.fn(async () => ({
         _sum: {
           basePaise: s.events
-            .filter(
-              (e) =>
-                !["REVERSED", "BLOCKED", "FAILED"].includes(e.chargeStatus),
-            )
+            .filter((e) => !["REVERSED", "FAILED"].includes(e.chargeStatus))
             .reduce((a, e) => a + e.basePaise, 0),
           surchargePaise: 0,
         },

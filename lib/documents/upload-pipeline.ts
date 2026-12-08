@@ -25,7 +25,6 @@ import {
   withVersionConflictRetry,
 } from "./document-review";
 import { MAX_FILE_BYTES, validateUploadFile } from "./file-policy";
-import { getDocumentViewerUrl } from "./urls";
 import { newId } from "@/lib/ids/new-id";
 
 /**
@@ -167,7 +166,7 @@ export async function requireWritableParty(
   return party;
 }
 
-/** The row for a verified object; `fileUrl` holds the canonical viewer path, never a signed link. */
+/** The row for a verified object; the viewer path is derived from its id at read time. */
 export function documentRowData(args: {
   appointmentId: string;
   party: DocumentParty;
@@ -188,7 +187,6 @@ export function documentRowData(args: {
     originalName: args.originalName,
     fileSize: args.stored.fileSize,
     mimeType: args.stored.mimeType,
-    fileUrl: getDocumentViewerUrl(id),
     storagePath: args.storagePath,
     description: args.description,
     uploadedByRole: byExpert ? ("CONSULTANT" as const) : ("LEARNER" as const),

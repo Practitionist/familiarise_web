@@ -29,12 +29,7 @@ import { z } from "zod";
 const adminDisputesQuerySchema = z.object({
   status: disputeStatusFilterSchema.optional(),
   gateway: z
-    .enum([
-      "STRIPE",
-      "RAZORPAY",
-      "DODO_PAYMENTS",
-      "CARD",
-    ] as const satisfies readonly PaymentGateway[])
+    .enum(["STRIPE", "RAZORPAY"] as const satisfies readonly PaymentGateway[])
     .optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce

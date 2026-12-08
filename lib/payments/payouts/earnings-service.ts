@@ -1081,7 +1081,7 @@ async function orgOverageSurchargeOnPayment(
     where: {
       bookingUtilization: { paymentId },
       overageBehavior: "CHARGE_ORG",
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     select: { surchargePaise: true },
   });

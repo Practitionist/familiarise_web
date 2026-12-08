@@ -52,8 +52,6 @@ model OrgWorkspaceProfile {
   // Operator preferences. Per-field docs: docs/enterprise/40-compliance-and-data/05-workspace-preferences.md.
   // Soft FK on default-landing org (plain String) so org deletes don't cascade here.
   defaultLandingOrganizationId String?
-  /// Unread: personal NotificationPreference switches gate every channel; slated for drop with the next schema batch.
-  notificationRoutingMode      NotificationRoutingMode @default(BELL_AND_EMAIL)
   locale                       String? // BCP-47 (e.g. "en-IN")
   currencyDisplayCode          String? // ISO 4217 (e.g. "INR")
 
@@ -64,10 +62,9 @@ model OrgWorkspaceProfile {
 }
 ```
 
-`notificationRoutingMode` and its `NotificationRoutingMode` enum stay in
-the database only until the owner's next schema batch drops them. No code
-reads or writes the column, the settings API does not return it, and
-`PATCH` rejects it.
+The workspace profile has no routing column: the personal
+`NotificationPreference` switches gate every channel, and `PATCH` rejects a
+`notificationRoutingMode` key.
 
 ## Field-by-field
 
@@ -190,4 +187,4 @@ on `Organization` (or the relevant org-scoped sub-model).
 
 ## Deprecated & Superseded Approaches
 
-- **Workspace notification routing (removed 2026-11-07).** `notificationRoutingMode` (`BELL_AND_EMAIL`, `BELL_ONLY`, `EMAIL_ONLY`, `NEITHER`) was an account-wide channel gate ANDed with the personal switches. The profile is one-to-one with the operator's own user, so it duplicated those switches; see decision 12 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`. The column is unread until the next schema batch drops it.
+- **Workspace notification routing (removed 2026-11-07).** `notificationRoutingMode` (`BELL_AND_EMAIL`, `BELL_ONLY`, `EMAIL_ONLY`, `NEITHER`) was an account-wide channel gate ANDed with the personal switches. The profile is one-to-one with the operator's own user, so it duplicated those switches; see decision 12 of `docs/decisions/2026-11-06-notification-single-preference-owner.md`. The column is gone from the baseline schema.

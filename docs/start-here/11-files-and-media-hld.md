@@ -8,7 +8,7 @@ last-reviewed: 2026-11-29
 
 # Files and Media — High-Level Design
 
-This page explains where every file in Familiarise lives, how a file gets there, who can open it again, and what happens to it when its owner is erased. You can read it without the code open. Everything on it describes the code as it is built. Two things are decided but not built: the removal of the unused replay-sale columns from the schema, and the open question of playing a recording from Stream's own link before the copy to R2. Both are labelled **(planned)** in the section "What is decided but not built".
+This page explains where every file in Familiarise lives, how a file gets there, who can open it again, and what happens to it when its owner is erased. You can read it without the code open. Everything on it describes the code as it is built. One thing is decided but not built: the open question of playing a recording from Stream's own link before the copy to R2. It is labelled **(planned)** in the section "What is decided but not built".
 
 Reading time is about 25 minutes. The decisions behind the design, with the alternatives that were rejected and the places where building changed a decided rule, are in [Files and media](../decisions/2026-11-29-files-and-media.md). The depth pages are [Storage map and buckets](../storage/01-storage-map-and-buckets.md), [Browser multipart upload](../storage/02-browser-multipart-upload.md), [Uploaded recordings](../stream/20-uploaded-recordings.md) and the operator steps in [File runbooks](../storage/03-file-runbooks.md). The domain pages are [Session documents and plan materials](../documents/README.md), [Digital products](../digital-products/01-architecture.md), [Recordings: lifecycle, retention and access](../stream/19-recordings-lifecycle-and-access.md), [Onboarding system reference](../onboarding/01-system-reference.md) (certificate files and profile media) and [DPDP and privacy](../compliance/02-dpdp-and-privacy.md).
 
@@ -259,7 +259,6 @@ Edge case: a signed upload link was issued before the erasure and is still usabl
 
 ## What is decided but not built
 
-- **(planned) Dropping the unused replay-sale columns.** The `Recording` listing, preview and consent-attestation columns, the `RecordingPurchase` model and its two enums, the `recordings-previews` entry in `lib/storage/bucket-policies.ts`, and the publish arm of the `Recording_storage_and_publish_check` constraint are still in the schema and the registry. Nothing reads or writes them (`__tests__/stream/replay-sale-columns-unread.test.ts` fails if production code names one). The removal waits until no released code on `prod` reads them, and is tracked in the decision record.
 - **(planned) Whether a recording may play from Stream's own link before the copy to R2.** `getBestRecordingUrl` returns Stream's signed URL while a row is `READY` or `TRANSFERRING`. The decision is open and tracked in the decision record.
 
 ## Steps only the owner can do

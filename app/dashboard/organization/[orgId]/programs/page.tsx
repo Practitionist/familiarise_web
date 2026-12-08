@@ -106,7 +106,6 @@ interface ProgramListItem {
   name: string;
   status: ProgramStatus;
   coveredPlanTypes: string[];
-  allowedCategories: string[];
   createdAt: string;
   licensedSeatConfig: {
     ratePerSeatPaise: number;
@@ -206,17 +205,6 @@ function formatContractLabel(c: ContractListItem): string {
   return `${funding} · ${from} → ${to} · ${suffix}`;
 }
 
-function parseCategoriesInput(raw: string): string[] {
-  return Array.from(
-    new Set(
-      raw
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0),
-    ),
-  );
-}
-
 // ---------------------------------------------------------------------------
 // API layer
 // ---------------------------------------------------------------------------
@@ -258,7 +246,6 @@ type CreateProgramBody =
       contractId: string;
       name: string;
       coveredPlanTypes: CoveredPlanType[];
-      allowedCategories: string[];
       licensedSeatConfig: {
         ratePerSeatPaise: number;
         cycle: BillingCycle;
@@ -274,7 +261,6 @@ type CreateProgramBody =
       contractId: string;
       name: string;
       coveredPlanTypes: CoveredPlanType[];
-      allowedCategories: string[];
       creditPoolConfig: {
         cycle: BillingCycle;
         creditBudgetPerCycle: number;
@@ -304,7 +290,6 @@ type PatchProgramBody = {
   name?: string;
   status?: ProgramStatus;
   coveredPlanTypes?: CoveredPlanType[];
-  allowedCategories?: string[];
   ratePerSeatPaise?: number;
   coveredEngagementsPerCycle?: number | null;
   creditBudgetPerCycle?: number;
@@ -336,7 +321,6 @@ async function patchProgram(
 type SupersedeProgramBody = {
   name?: string;
   coveredPlanTypes?: CoveredPlanType[];
-  allowedCategories?: string[];
   ratePerSeatPaise?: number;
   coveredEngagementsPerCycle?: number | null;
   creditBudgetPerCycle?: number;
@@ -665,8 +649,6 @@ interface ProgramCommercialFieldsProps {
   onCycleChange?: (cycle: BillingCycle) => void;
   coveredPlanTypes: CoveredPlanType[];
   onCoveredPlanTypesChange: (next: CoveredPlanType[]) => void;
-  allowedCategoriesInput: string;
-  onAllowedCategoriesChange: (next: string) => void;
   ratePerSeatRupees: string;
   onRatePerSeatChange: (next: string) => void;
   coveredEngagementsPerCycle: string;
@@ -692,8 +674,6 @@ function ProgramCommercialFieldsSection({
   onCycleChange,
   coveredPlanTypes,
   onCoveredPlanTypesChange,
-  allowedCategoriesInput,
-  onAllowedCategoriesChange,
   ratePerSeatRupees,
   onRatePerSeatChange,
   coveredEngagementsPerCycle,
@@ -760,26 +740,6 @@ function ProgramCommercialFieldsSection({
           <p className="text-xs text-zinc-500">
             Only bookings matching a selected type will be covered by this
             program. Select at least one.
-          </p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}-allowed-categories`}>
-          Allowed categories (optional)
-          {locked && <LockedHint />}
-        </Label>
-        <Input
-          id={`${idPrefix}-allowed-categories`}
-          disabled={locked}
-          value={allowedCategoriesInput}
-          onChange={(e) => onAllowedCategoriesChange(e.target.value)}
-          placeholder="e.g. Leadership, Engineering, Product — leave blank for all"
-        />
-        {showCycleSelect && (
-          <p className="text-xs text-zinc-500">
-            Comma-separated domain categories this program covers. Leave blank
-            to cover all categories.
           </p>
         )}
       </div>
@@ -1043,7 +1003,6 @@ function CreateProgramDialog({
   const [coveredPlanTypes, setCoveredPlanTypes] = useState<CoveredPlanType[]>([
     "CONSULTATION",
   ]);
-  const [allowedCategoriesInput, setAllowedCategoriesInput] = useState("");
   const [acknowledgedDiscouraged, setAcknowledgedDiscouraged] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1171,7 +1130,6 @@ function CreateProgramDialog({
       return;
     }
 
-    const allowedCategories = parseCategoriesInput(allowedCategoriesInput);
     const {
       priceCapPerEngagementPaise,
       maxOveragePerCyclePaise,
@@ -1184,7 +1142,6 @@ function CreateProgramDialog({
         contractId,
         name: name.trim(),
         coveredPlanTypes,
-        allowedCategories,
         licensedSeatConfig: {
           ratePerSeatPaise: validated.value.ratePerSeatPaise!,
           cycle,
@@ -1202,7 +1159,6 @@ function CreateProgramDialog({
         contractId,
         name: name.trim(),
         coveredPlanTypes,
-        allowedCategories,
         creditPoolConfig: {
           cycle,
           creditBudgetPerCycle: validated.value.creditBudgetPerCycle!,
@@ -1399,7 +1355,6 @@ function useProgramCommercialFormState(
         | "type"
         | "contractId"
         | "coveredPlanTypes"
-        | "allowedCategories"
         | "licensedSeatConfig"
         | "creditPoolConfig"
       >
@@ -1412,9 +1367,6 @@ function useProgramCommercialFormState(
 
   const [coveredPlanTypes, setCoveredPlanTypes] = useState<CoveredPlanType[]>(
     (sourceProgram?.coveredPlanTypes as CoveredPlanType[]) ?? [],
-  );
-  const [allowedCategoriesInput, setAllowedCategoriesInput] = useState(
-    (sourceProgram?.allowedCategories ?? []).join(", "),
   );
   const [ratePerSeatRupees, setRatePerSeatRupees] = useState(
     sourceProgram?.licensedSeatConfig
@@ -1463,9 +1415,6 @@ function useProgramCommercialFormState(
   useEffect(() => {
     if (!sourceProgram) return;
     setCoveredPlanTypes(sourceProgram.coveredPlanTypes as CoveredPlanType[]);
-    setAllowedCategoriesInput(
-      (sourceProgram.allowedCategories ?? []).join(", "),
-    );
     setOverageBehavior(
       sourceProgram.licensedSeatConfig?.overageBehavior ??
         sourceProgram.creditPoolConfig?.overageBehavior ??
@@ -1552,7 +1501,6 @@ function useProgramCommercialFormState(
   return {
     savedSurchargeBps,
     coveredPlanTypes,
-    allowedCategoriesInput,
     overageBehavior,
     acknowledgedDiscouraged,
     setAcknowledgedDiscouraged,
@@ -1561,8 +1509,6 @@ function useProgramCommercialFormState(
     commercialSectionProps: {
       coveredPlanTypes,
       onCoveredPlanTypesChange: setCoveredPlanTypes,
-      allowedCategoriesInput,
-      onAllowedCategoriesChange: setAllowedCategoriesInput,
       ratePerSeatRupees,
       onRatePerSeatChange: setRatePerSeatRupees,
       coveredEngagementsPerCycle,
@@ -1663,9 +1609,6 @@ function EditProgramDialog({
       }
 
       body.coveredPlanTypes = form.coveredPlanTypes;
-      body.allowedCategories = parseCategoriesInput(
-        form.allowedCategoriesInput,
-      );
       body.priceCapPerEngagementPaise =
         validated.value.priceCapPerEngagementPaise;
       body.maxOveragePerCyclePaise = validated.value.maxOveragePerCyclePaise;
@@ -1869,7 +1812,6 @@ function SupersedeProgramDialog({
     const body: SupersedeProgramBody = {
       name: name.trim(),
       coveredPlanTypes: form.coveredPlanTypes,
-      allowedCategories: parseCategoriesInput(form.allowedCategoriesInput),
       overageBehavior: form.overageBehavior,
       overageSurchargeBps: validated.value.overageSurchargeBps,
       priceCapPerEngagementPaise: validated.value.priceCapPerEngagementPaise,
@@ -2418,9 +2360,6 @@ function ManageProgramDialog({
               {program.coveredPlanTypes
                 .map((t) => t.charAt(0) + t.slice(1).toLowerCase())
                 .join(", ")}
-              {program.allowedCategories &&
-                program.allowedCategories.length > 0 &&
-                ` · Categories: ${program.allowedCategories.join(", ")}`}
             </p>
           )}
           {lifecycleError && (

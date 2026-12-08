@@ -94,13 +94,12 @@ export async function POST(request: NextRequest) {
     // Sessions = weeks × sessions a week; a weeks plan derives its months.
     const sessionDurationInHours = validatedData.sessionDurationInHours ?? 1.0;
     const durationInWeeks = validatedData.durationInWeeks ?? null;
-    const { durationInMonths, totalSessions, totalHours } =
-      subscriptionPlanTotals({
-        sessionsPerWeek: validatedData.sessionsPerWeek || 1,
-        durationInMonths: validatedData.durationInMonths,
-        durationInWeeks,
-        sessionDurationInHours,
-      });
+    const { durationInMonths, totalSessions } = subscriptionPlanTotals({
+      sessionsPerWeek: validatedData.sessionsPerWeek || 1,
+      durationInMonths: validatedData.durationInMonths,
+      durationInWeeks,
+      sessionDurationInHours,
+    });
 
     assertSubscriptionPlanFloor({
       pricePaise: Math.round(validatedData.pricePaise),
@@ -164,7 +163,6 @@ export async function POST(request: NextRequest) {
         sessionsPerWeek: validatedData.sessionsPerWeek,
         sessionDurationInHours,
         totalSessions,
-        totalHours,
         emailSupport: validatedData.emailSupport,
         language: validatedData.language,
         level: validatedData.level,

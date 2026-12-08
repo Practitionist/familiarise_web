@@ -188,7 +188,6 @@ const CreateBodySchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     licensedSeatConfig: LicensedSeatConfigSchema,
     // #751 — explicit operator acknowledgement of overlapping coverage.
     forceOverlap: z.boolean().default(false),
@@ -198,7 +197,6 @@ const CreateBodySchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     creditPoolConfig: CreditPoolConfigSchema,
     forceOverlap: z.boolean().default(false),
   }),
@@ -457,7 +455,6 @@ export async function POST(
         type: body.type,
         name: body.name,
         coveredPlanTypes: body.coveredPlanTypes,
-        allowedCategories: body.allowedCategories,
         ...(body.type === "LICENSED_SEAT" && {
           licensedSeatConfig: {
             create: {

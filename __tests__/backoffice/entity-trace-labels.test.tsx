@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
         amountPaise: 150_000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
-        paymentGateway: "DODO_PAYMENTS",
+        paymentGateway: "STRIPE",
         paymentIntent: "order_1",
         gatewayPaymentId: null,
         userId: "user_1",
@@ -156,7 +156,7 @@ it("labels the gateway, the ledger accounts and the reasons", async () => {
   });
   const detail = (key: string) =>
     trace?.rows.find((r) => r.key === key)?.detail;
-  expect(detail("payment:pay_1:created")).toBe("Dodo Payments · order order_1");
+  expect(detail("payment:pay_1:created")).toBe("Stripe · order order_1");
   expect(detail("ledger:txn_1:posted")).toBe(
     "3 entries · Debit Cash · Credit Platform fee, Owed to expert",
   );

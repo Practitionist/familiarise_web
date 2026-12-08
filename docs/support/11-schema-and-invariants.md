@@ -145,6 +145,6 @@ Do not write application reconcilers for the database-enforced rows (AGENTS.md Â
 - **`SupportPaymentHold`.** Replaced by `EarningsHold` with reason `SUPPORT_CASE`.
 - **Mutable decisions.** Decisions are now protected by a trigger; a correction is a new superseding row.
 - **ON_HOLD status and thread/ticket status mirroring.** Gone; the five statuses above are the whole set.
-- **Never-written event kinds.** `DUPLICATE_CLOSED` remains in the enum but has no writer; "mark duplicate" closes with a plain STATUS_CHANGED.
+- **No duplicate event kind.** "Mark duplicate" closes with a plain STATUS_CHANGED; the enum has no `DUPLICATE_CLOSED`.
 - **Analytics derived from thread status.** Deflection used to be read from thread status, which described only the last thing that happened to a reused thread and recorded nothing for platform flows. `SupportFlowOutcome` now stores one row per terminal turn, with no message bodies.
 - **Read-then-update transitions and a raw-SQL race script.** Status writes once read the row and then updated it, and concurrency was "tested" by a raw-SQL script that no longer ran. Writers now use compare-and-set updates, and the race cases live in the database test tier.

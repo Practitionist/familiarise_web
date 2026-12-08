@@ -114,12 +114,7 @@ export const moneyResultExtensions = {
   },
   webinarPlan: { pricePaise: f("pricePaise") },
   classPlan: { pricePaise: f("pricePaise") },
-  recording: {
-    fileSize: fn("fileSize"),
-    // #366 marketplace — nullable sale price (set only when listed).
-    listPricePaise: fn("listPricePaise"),
-  },
-  recordingPurchase: { amountPaise: f("amountPaise") },
+  recording: { fileSize: fn("fileSize") },
   multipartUpload: { sizeBytes: f("sizeBytes") },
   digitalProduct: { pricePaise: f("pricePaise") },
   digitalProductPriceChange: { pricePaise: f("pricePaise") },
@@ -205,8 +200,6 @@ export const moneyResultExtensions = {
     minTrialPricePaise: f("minTrialPricePaise"),
   },
   referralCode: {
-    referrerRewardPaise: fn("referrerRewardPaise"),
-    refereeRewardPaise: fn("refereeRewardPaise"),
     totalEarnedPaise: f("totalEarnedPaise"),
     yearRewardPaise: f("yearRewardPaise"),
   },
