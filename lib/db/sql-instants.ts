@@ -16,6 +16,10 @@ import { Prisma } from "@prisma/client";
 export const epochOf = (expr: Prisma.Sql) =>
   Prisma.sql`EXTRACT(EPOCH FROM ${expr})`;
 
+/** SQL for the IST calendar day (`YYYY-MM-DD`) of a timestamp expression, read through its epoch. */
+export const istDayOf = (expr: Prisma.Sql) =>
+  Prisma.sql`to_char(to_timestamp(${epochOf(expr)}) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')`;
+
 /** An instant bound as epoch seconds (`numeric`), never as a `Date`. */
 export const epochParam = (at: Date) =>
   Prisma.sql`${at.getTime() / 1000}::numeric`;

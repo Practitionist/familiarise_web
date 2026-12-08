@@ -23,7 +23,7 @@ Each claim of the audit was checked against `dev` before it was changed.
 
 ### Instants in raw SQL are compared as epoch seconds
 
-`lib/db/sql-instants.ts` has two helpers. `epochOf(col)` is `EXTRACT(EPOCH FROM col)`, which gives a timestamptz's stored instant and a plain timestamp's wall time read as UTC, the way this repository stores one. `epochParam(at)` binds an instant as `numeric` epoch seconds, never as a `Date`. `readPendingAges` uses only these, so for a webhook received two hours before `now` it reads 7200 seconds on a plain or a timestamptz column and on a UTC, Asia/Kolkata or America/New_York session. The Prisma reads in the same function still depend on the UTC session, as every Prisma read does (`prisma/sql/database-settings.sql`, `lib/db/utc-session.ts`).
+`lib/db/sql-instants.ts` holds the helpers. `epochOf(col)` is `EXTRACT(EPOCH FROM col)`, which gives a timestamptz's stored instant and a plain timestamp's wall time read as UTC, the way this repository stores one. `epochParam(at)` binds an instant as `numeric` epoch seconds, never as a `Date`. `istDayOf(col)` names the IST day of a column through its epoch; the Run metrics daily bucket (`lib/backoffice/job-run-metrics.ts`) reads it, and it moved here from that file so the three share one home. `readPendingAges` uses only these, so for a webhook received two hours before `now` it reads 7200 seconds on a plain or a timestamptz column and on a UTC, Asia/Kolkata or America/New_York session. The Prisma reads in the same function still depend on the UTC session, as every Prisma read does (`prisma/sql/database-settings.sql`, `lib/db/utc-session.ts`).
 
 ### A calendar day is stored as UTC midnight of that day
 
@@ -40,7 +40,7 @@ The nine calendar fields are `User.dateOfBirth`, `WorkExperience.startDate` and 
 
 Worked example: a PO valid until 31 December holds `2026-12-31T00:00Z`, or `2026-12-31` as a `DATE`. At 17:30 IST on 31 December (12:00 UTC) `istCalendarDay` is `2026-12-31T00:00Z`, so the PO draws. At 01:30 IST on 1 January (20:00 UTC on 31 December) it is `2027-01-01T00:00Z`, so the PO has lapsed.
 
-`OrganizationInvoiceReceipt.receivedOn` is written by the pull request that fixes the schema audit's live bugs as `new Date(istDateKey(paidAt))`, the same UTC-midnight form; this change does not touch that writer or its schema.
+The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalendarDay(paidAt)` (`lib/payments/billing/org-invoice-settlement.ts`), and `recordBankTransferReceipt` stores the typed day; taking the day from the gateway's capture time instead of our processing time is issue #3309.
 
 ### Reporting months are IST calendar months
 

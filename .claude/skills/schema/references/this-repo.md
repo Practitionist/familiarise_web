@@ -117,7 +117,7 @@ private connection to the disposable database.
 Raw SQL that names a calendar day must not depend on the column's type. The
 shape `(col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'` is right on a plain
 column and 11 hours early on a `timestamptz`; the reverse shape is wrong today.
-Go through the epoch instead, as `istDayOf` in `lib/backoffice/job-run-metrics.ts`
+Go through the epoch instead, as `istDayOf` in `lib/db/sql-instants.ts`
 does, so the reader survives the `timestamptz` cutover unchanged.
 
 Three pieces set and check it.
