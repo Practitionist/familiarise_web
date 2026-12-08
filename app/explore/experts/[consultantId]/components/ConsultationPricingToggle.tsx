@@ -287,6 +287,7 @@ export default function ConsultationPricingToggle({
       if (requestAttemptRef.current?.selection !== selection) {
         requestAttemptRef.current = {
           selection,
+          // Random v4, not newId(): an idempotency key.
           key: `rq_${globalThis.crypto.randomUUID().replace(/-/g, "")}`,
         };
       }

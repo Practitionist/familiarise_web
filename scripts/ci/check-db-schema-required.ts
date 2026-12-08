@@ -44,6 +44,7 @@ import { gitBin } from "./git-bin";
 import { Client } from "pg";
 
 import { planStatements } from "../db/preflight-push";
+import { gitBin } from "./git-bin";
 
 const ROOT = path.join(__dirname, "..", "..");
 const SCHEMA = path.join(ROOT, "prisma", "schema.prisma");

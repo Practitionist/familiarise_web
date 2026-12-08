@@ -1,9 +1,6 @@
-/**
- * `git`, resolved to a fixed location. A bare command name is resolved through PATH,
- * and on a machine that can write to any PATH entry "git" may not be git.
- */
 import fs from "node:fs";
 
+/** Fixed git locations: a bare "git" resolves through PATH, whose entries may be writable. */
 const GIT_CANDIDATES = [
   "/usr/bin/git",
   "/opt/homebrew/bin/git",

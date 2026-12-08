@@ -18,7 +18,6 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { randomUUID } from "crypto";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -43,6 +42,7 @@ import {
   recordOnboardingConsent,
 } from "@/utils/onboarding-completion";
 import { consentProvenance } from "@/lib/newsletter/consent-link";
+import { newId } from "@/lib/ids/new-id";
 
 // PROJECT is reserved in the Prisma enum for the v2 milestone workflow
 // (scoped project-billing engine), but not accepted at the API boundary
@@ -269,7 +269,7 @@ export async function POST(req: NextRequest) {
       // Create the org first WITHOUT billingAccountId so we can then
       // create the BillingAccount (it needs ownerOrgId). Then patch
       // back the link.
-      const orgTmpId = randomUUID();
+      const orgTmpId = newId();
       // Why we hard-gate canHost here rather than via a WIP banner:
       // the reviewer's feedback on PR #655 was "WIP banners are not
       // production gates". The host-side settlement is gated by

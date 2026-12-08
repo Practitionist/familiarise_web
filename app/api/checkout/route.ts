@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
     // as though the index covered it. Mint server-side when absent so the
     // column is never null in practice; the NOT NULL flip is staged for the
     // pre-MVP reset.
+    // Random v4, not newId(): an idempotency key.
     validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
@@ -130,6 +131,7 @@ export async function POST(req: NextRequest) {
     });
     if (replay === "fingerprint-mismatch") {
       // A changed price input is a new attempt; order reuse retires the stale order.
+      // Random v4, not newId(): an idempotency key.
       validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
     } else if (replay) {
       return replay;

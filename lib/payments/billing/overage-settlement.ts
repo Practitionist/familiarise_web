@@ -537,6 +537,7 @@ async function recordMemberOverageCharge(
       appointmentId: null,
       organizationId,
       parentPaymentId: paymentId,
+      // Random v4, not newId(): an idempotency key.
       clientIdempotencyKey: `overage:${globalThis.crypto.randomUUID()}`,
       // Born with its card leg: the deferred leg-sum trigger checks it at COMMIT.
       legs: { create: { source: "CARD", amountPaise: chargedPaise } },
@@ -619,6 +620,7 @@ async function mintChildOverageAccrualPayment(
       gstRegime: currentGstRegime(),
       currency,
       paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+      // Random v4, not newId(): a unique placeholder for the gateway reference.
       paymentIntent: `overage_accrual_${globalThis.crypto.randomUUID()}`,
       paymentGateway,
       paymentStatus: PaymentStatus.SUCCEEDED,
