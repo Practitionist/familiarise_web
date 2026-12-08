@@ -50,7 +50,12 @@ it("sends today's IST date as the PO date at 01:30 IST, and the route reads both
 
 it("refuses a day that does not exist, and a null or boolean PO date", () => {
   const body = { poNumber: "PO-1", totalAmountPaise: 100 };
-  for (const poDate of ["2026-02-30", null, true]) {
+  for (const poDate of [
+    "2026-02-30",
+    "2026-12-08T00:00:00+24:00",
+    null,
+    true,
+  ]) {
     expect(
       CreatePurchaseOrderBodySchema.safeParse({ ...body, poDate }).success,
     ).toBe(false);

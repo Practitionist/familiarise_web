@@ -10,6 +10,8 @@ export const CalendarDaySchema = z
     z.date(),
     z
       .union([z.string().date(), z.string().datetime({ offset: true })])
-      .transform((s) => new Date(s)),
+      .transform((s) => new Date(s))
+      // An offset such as +24:00 passes the format but makes an Invalid Date.
+      .pipe(z.date()),
   ])
   .transform((d) => new Date(`${d.toISOString().slice(0, 10)}T00:00:00.000Z`));
