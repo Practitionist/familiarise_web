@@ -8,9 +8,8 @@ export const BATCH_KINDS_EXTRA = "failureKinds";
 /** Tag on an event its sender already ran through the error budget, so `beforeSend` does not charge it twice. */
 export const BUDGET_ADMITTED_TAG = "budget_admitted";
 
-/** Text right before a number that marks it as an HTTP status: `status`, `statusCode` (also as a JSON key), `HTTP` or `failed:`. */
-const STATUS_LEAD =
-  /(?:(?:status\s*code|status|http)"?\s*[:=(]?|failed\s*:)\s*$/i;
+/** Trimmed text right before a number that marks it as an HTTP status: `status`, `statusCode` (also as a JSON key), `HTTP` or `failed:`. */
+const STATUS_LEAD = /(?:(?:status ?code|status|http)"? ?[:=(]?|failed ?:)$/i;
 
 /** True when the digits at `offset` are an explicit HTTP error status, not a duration or a count. */
 function isExplicitStatus(
@@ -22,7 +21,7 @@ function isExplicitStatus(
   if (/^[a-z%]/i.test(text.slice(offset + digits.length))) return false;
   return (
     offset === 0 ||
-    STATUS_LEAD.test(text.slice(Math.max(0, offset - 16), offset))
+    STATUS_LEAD.test(text.slice(Math.max(0, offset - 16), offset).trimEnd())
   );
 }
 

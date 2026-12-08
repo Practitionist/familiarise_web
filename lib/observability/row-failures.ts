@@ -127,16 +127,14 @@ type Claim = {
  * already sent or in flight, plus every earlier claim whose lease ran out.
  * Only Postgres work happens inside the transaction.
  */
-async function claimFindings(
-  job: string,
-  run: Map<string, Finding>,
-): Promise<Claim> {
+function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
   const claimedAt = new Date();
+  const lockKey = `row-failures:${job}`;
   const leaseCutoff = new Date(
     claimedAt.getTime() - ROW_FAILURE_CLAIM_LEASE_MS,
   );
   return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`row-failures:${job}`}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const known = await tx.systemEvent.findMany({
       where: {
         createdAt: {
