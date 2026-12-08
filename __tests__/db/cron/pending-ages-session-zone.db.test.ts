@@ -19,7 +19,7 @@ async function gaugesOn(zone: string, receivedAt: "plain" | "timestamptz") {
     }
     // Other suites' rows leave these two queues, so the fixtures are their oldest.
     await tx.$executeRawUnsafe(
-      `UPDATE "WebhookEvent" SET processed = true WHERE processed = false`,
+      `UPDATE "WebhookEvent" SET processed = true, "processedAt" = now() WHERE processed = false`,
     );
     await tx.$executeRawUnsafe(
       `UPDATE "FailedEmail" SET status = 'SENT' WHERE status IN ('PENDING', 'RETRY')`,
