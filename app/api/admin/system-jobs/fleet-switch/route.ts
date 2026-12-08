@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import redis from "@/lib/redis";
+import redis, { redisSingleAttempt } from "@/lib/redis";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
@@ -130,9 +130,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   let replaced = before;
   try {
     // SET ... GET returns the value this write replaced, which an overlapping change may have moved since the read.
-    const previous = await redis.set(ACTIVE_PLATFORM_KEY, platform, {
-      get: true,
-    });
+    // Sent once: a resend after a lost reply would answer with this write's own value.
+    const previous = await redisSingleAttempt.set(
+      ACTIVE_PLATFORM_KEY,
+      platform,
+      {
+        get: true,
+      },
+    );
     succeeded = true;
     const parsedPrevious = storedValueSchema.safeParse(previous);
     if (parsedPrevious.success) replaced = parsedPrevious.data;

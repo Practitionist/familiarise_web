@@ -42,7 +42,7 @@ The planner creates classes and webinars through `/api/bookings/{classes,webinar
 
 ### 6. The fleet switch records what it replaced
 
-Of the three options in issue #3293, `SET … GET` was chosen. Upstash returns the previous value atomically with the write, so each `SUCCEEDED` row's `before` is the value that write replaced, and two overlapping changes chain correctly. A compare-and-set that refuses the second change was not chosen: the audit only has to be true, and two operators changing the switch at once is rare.
+Of the three options in issue #3293, `SET … GET` was chosen. Upstash returns the previous value atomically with the write, so each `SUCCEEDED` row's `before` is the value that write replaced, and two overlapping changes chain correctly. The write goes through `redisSingleAttempt`, a client with the SDK retry off: the shared client resends a command whose reply was lost, and a resent `SET … GET` would answer with the value the first attempt wrote. A lost reply therefore settles the row `FAILED`, and the operator reads the key back, as before. A compare-and-set that refuses the second change was not chosen: the audit only has to be true, and two operators changing the switch at once is rare.
 
 ## Consequences
 

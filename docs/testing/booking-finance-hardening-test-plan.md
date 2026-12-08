@@ -187,13 +187,13 @@ npx tsx -e "
 import p from '@/lib/prisma';
 (async () => {
   const appt = await p.appointment.findFirst({
-    where: { consultation: { isNot: null }, appointmentOccurrences: { some: {} } },
+    where: { consultation: { isNot: null }, occurrences: { some: {} } },
     select: { id: true, consultation: { select: { id: true, requestedBy: { select: { user: { select: { id: true, email: true } } } } } } },
   });
   await p.consultation.update({ where: { id: appt!.consultation!.id }, data: { status: 'APPROVED_PENDING_PAYMENT' } });
   await p.appointmentOccurrence.updateMany({ where: { appointmentId: appt!.id }, data: { isTentative: true } });
   const pay = await p.payment.create({ data: {
-    amount: 10000, originalAmount: 10000, paymentMethod: 'CARD',
+    amountPaise: 10000, originalAmountPaise: 10000, paymentMethod: 'CARD',
     paymentIntent: 'order_manual_race_' + Date.now(), paymentGateway: 'RAZORPAY',
     paymentStatus: 'PENDING', isMockPayment: true,
     userId: appt!.consultation!.requestedBy.user.id, appointmentId: appt!.id,

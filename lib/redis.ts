@@ -12,6 +12,8 @@ const USE_MOCK_REDIS = process.env.NODE_ENV === "test";
 type RedisClient = Redis | MockRedis;
 
 let redis: RedisClient;
+/** No SDK retry: for a write whose reply is the value it replaced (`SET ... GET`), which a resend would overwrite. */
+let redisSingleAttempt: RedisClient;
 
 if (USE_MOCK_REDIS) {
   console.log(
@@ -22,6 +24,7 @@ if (USE_MOCK_REDIS) {
     }),
   );
   redis = getMockRedis();
+  redisSingleAttempt = redis;
 } else {
   if (
     !process.env.UPSTASH_REDIS_REST_URL ||
@@ -35,6 +38,11 @@ if (USE_MOCK_REDIS) {
   redis = new Redis({
     url: process.env.UPSTASH_REDIS_REST_URL,
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  });
+  redisSingleAttempt = new Redis({
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+    retry: false,
   });
 }
 
@@ -392,4 +400,5 @@ export function resetRedisForTesting(): void {
   }
 }
 
+export { redisSingleAttempt };
 export default redis;
