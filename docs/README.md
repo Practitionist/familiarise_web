@@ -427,6 +427,7 @@ Mobile API integration documentation.
 
 - [cancellation-api-mobile.md](./api/cancellation-api-mobile.md) - Cancellation API for mobile
 - [support-tickets-mobile.md](./api/support-tickets-mobile.md) - Support tickets API for mobile
+- [wire-change-ledger.md](./api/wire-change-ledger.md) - Every JSON key, query parameter, enum value and mapped database name the rename train changed, old next to new, with the pending renames and the mapped names the mobile backend sees when it reads the database
 
 ---
 
