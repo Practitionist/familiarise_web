@@ -134,7 +134,7 @@ These items belong to later cutover pull requests:
 - The cutover pull request adds SQL to a history whose checks already run in CI. A file that breaks a rule fails there before anyone rehearses it.
 - A deploy preview builds with a warning while its pull request's migration is pending, and the pages that read the new schema fail on it until the migration is applied.
 - Every merged migration waits for the owner to dispatch and approve `db-migrate.yml`; until then the `dev` or `prod` build is refused, and the build hook rebuilds it afterwards.
-- A contract never ships with the code that makes it safe. The code that stops using a column (Prisma `@ignore`) is deployed everywhere first, and the `_contract` drop follows in its own pull request.
+- A contract never ships with the code that makes it safe. A required column is first made nullable by an expand migration (`DROP NOT NULL`), the code that stops using it (Prisma `@ignore`) is deployed everywhere next, and the `_contract` drop follows in its own pull request.
 - The recipe is portable. `migration-tooling-framework.md` holds the generic part, so another repository can adopt it; `ci-migrations.md` holds this repository's wiring.
 - The Docker image and any other host get no build check; only Netlify runs one. A second host that serves traffic needs the same check before the cutover.
 

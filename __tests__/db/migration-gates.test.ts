@@ -320,6 +320,32 @@ $gate$;`;
     expect(lint("20261210000000_guard", wrap(statement))).toEqual([]);
   });
 
+  it("splits around an E'' escape and a dollar tag with digits", () => {
+    expect(
+      lint(
+        "20261210000000_guard",
+        wrap("SELECT E'it\\'s;still';", "DO $v1$ BEGIN PERFORM 1; END $v1$;"),
+      ),
+    ).toEqual([]);
+  });
+
+  it("counts a trigger or constraint as replaced only on the same table", () => {
+    expect(
+      lint(
+        "20261210000000_move_audit",
+        wrap(
+          'DROP TRIGGER IF EXISTS "audit" ON "orders";',
+          'CREATE TRIGGER "audit" AFTER INSERT ON "customers" FOR EACH ROW EXECUTE FUNCTION f();',
+          'ALTER TABLE "orders" DROP CONSTRAINT "c";',
+          'ALTER TABLE "customers" ADD CONSTRAINT "c" CHECK (true);',
+        ),
+      ),
+    ).toEqual([
+      expect.stringContaining("DROP TRIGGER audit"),
+      expect.stringContaining("DROP CONSTRAINT c"),
+    ]);
+  });
+
   it("still refuses real destructive DDL beside a literal that names it", () => {
     expect(
       lint(

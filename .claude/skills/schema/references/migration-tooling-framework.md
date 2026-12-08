@@ -69,14 +69,19 @@ workflow applies the folder, then the build goes live. A batched backfill job
 (not the migration; one big `UPDATE` holds locks and bloats the log) copies
 `full_name` into `display_name` for existing rows, in chunks, restartably.
 
-**Deploy 2, switch reads.** No migration. The code reads `display_name` and
-keeps writing both. Rolling back to deploy 1 still works, because both columns
-stay current.
+**Deploy 2, switch reads.** The code reads `display_name` and keeps writing
+both. Rolling back to deploy 1 still works, because both columns stay current.
+If `full_name` is required with no default, this deploy also relaxes it with an
+ordinary migration, `ALTER TABLE "customer" ALTER COLUMN "full_name" DROP NOT NULL;`,
+and the schema marks the field optional. The gate allows `DROP NOT NULL` as an
+expand step, and deploy 3 depends on it: once the code stops writing
+`full_name`, a required column would reject every insert, and Prisma disables
+`create` on a model whose required field without a default is `@ignore`d.
 
 **Deploy 3, contract**, in two pull requests:
 
-1. **Stop using the old column.** The code stops writing `full_name`, and the
-   ORM stops knowing about it (with Prisma, mark the field `@ignore`; the
+1. **Stop using the old column.** The code stops writing `full_name` (already
+   nullable since deploy 2), and the ORM stops knowing about it (with Prisma, mark the field `@ignore`; the
    client stops selecting it and `migrate diff` proposes no drop). No migration.
    Deploy it everywhere and wait until nothing older is running: drained
    queues, no stale instances, the hot standby rebuilt.

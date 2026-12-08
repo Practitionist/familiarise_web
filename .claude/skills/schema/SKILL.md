@@ -121,7 +121,8 @@ gate refuses destructive DDL in any other folder, and the migration workflow
 applies pending contracts only when the person running it names every one.
 Because the build check holds production while any migration is pending, a
 contract never ships in the same pull request as the code that makes it safe:
-first stop using the column (Prisma: `@ignore`) and deploy that everywhere, then
+first stop using the column (Prisma: `@ignore`, after an earlier expand
+migration has made a required column nullable) and deploy that everywhere, then
 merge the `_contract` drop and dispatch it. The three-deploy rename is worked
 through in `references/migration-tooling-framework.md`, section 1.
 

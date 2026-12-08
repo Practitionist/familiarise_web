@@ -36,9 +36,12 @@ function skipQuoted(sql: string, i: number): number {
   return close === -1 ? sql.length : close + 1;
 }
 
+/** A dollar-quote tag: `$$`, or `$name$` where the name may hold digits after its first character. */
+const DOLLAR_TAG = /^\$(?:[A-Za-z_]\w*)?\$/;
+
 /** Index just past the dollar-quoted body opened at `i`, or -1 when `i` opens none. */
 function skipDollar(sql: string, i: number): number {
-  const tag = /^\$[A-Za-z_]*\$/.exec(sql.slice(i, i + 64))?.[0];
+  const tag = DOLLAR_TAG.exec(sql.slice(i, i + 64))?.[0];
   if (!tag) return -1;
   const close = sql.indexOf(tag, i + tag.length);
   return close === -1 ? sql.length : close + tag.length;
@@ -65,7 +68,9 @@ export function rawStatements(sql: string): string[] {
     const dollarEnd = ch === "$" ? skipDollar(text, i) : -1;
     if (dollarEnd !== -1) {
       i = dollarEnd;
-    } else if (ch === "'" || ch === '"') {
+    } else if (ch === "'") {
+      i = skipLiteral(text, i);
+    } else if (ch === '"') {
       i = skipQuoted(text, i);
     } else {
       if (ch === ";") {
@@ -135,7 +140,7 @@ export function doBlockCode(statement: string): string | null {
   if (!/^DO\b/i.test(statement)) return null;
   // The body is the first string after DO [LANGUAGE name].
   for (let i = 2; i < statement.length; i++) {
-    const tag = /^\$[A-Za-z_]*\$/.exec(statement.slice(i, i + 64))?.[0];
+    const tag = DOLLAR_TAG.exec(statement.slice(i, i + 64))?.[0];
     if (tag) {
       const close = statement.indexOf(tag, i + tag.length);
       return codeOnly(
@@ -203,7 +208,7 @@ function topLevelClauses(actions: string): string[] {
   while (i < actions.length) {
     const ch = actions[i];
     if (ch === '"' || ch === "'") {
-      i = skipQuoted(actions, i);
+      i = ch === "'" ? skipLiteral(actions, i) : skipQuoted(actions, i);
       continue;
     }
     if (ch === "(") depth++;
@@ -220,19 +225,38 @@ function topLevelClauses(actions: string): string[] {
 
 const NAME = String.raw`(?:"?\w+"?\.)?"?(\w+)"?`;
 /** A possibly schema-qualified, possibly quoted reference to the name `n`. */
-const qualified = (n: string) => String.raw`(?:"?\w+"?\.)?"?` + n + '"?';
-/** A DROP of these kinds is a replacement when the same file creates the same name again. */
-const REPLACEABLE: Record<string, (name: string) => RegExp> = {
-  CONSTRAINT: (n) =>
-    new RegExp(String.raw`\bADD\s+CONSTRAINT\s+"?${n}"?(?=[\s(])`, "i"),
+const qualified = (n: string) =>
+  String.raw`(?:"?\w+"?\.)?"?` + n + String.raw`"?(?!\w)`;
+/** The table an ALTER TABLE statement changes. */
+const ALTERED_TABLE = new RegExp(
+  String.raw`^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?${NAME}`,
+  "i",
+);
+/** The `ON <table>` straight after a dropped trigger's or policy's name. */
+const DROPPED_ON = new RegExp(String.raw`^\s+ON\s+(?:ONLY\s+)?${NAME}`, "i");
+/**
+ * A DROP of these kinds is a replacement when the same file creates the same name again;
+ * a constraint, trigger or policy only on the same table (`rel`), since names repeat across tables.
+ */
+const REPLACEABLE: Record<string, (name: string, rel?: string) => RegExp> = {
+  CONSTRAINT: (n, rel) =>
+    new RegExp(
+      (rel
+        ? String.raw`\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?` +
+          qualified(rel) +
+          "[^;]*"
+        : "") + String.raw`\bADD\s+CONSTRAINT\s+"?${n}"?(?=[\s(])`,
+      "i",
+    ),
   INDEX: (n) =>
     new RegExp(
       String.raw`\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?${n}"?\s`,
       "i",
     ),
-  TRIGGER: (n) =>
+  TRIGGER: (n, rel) =>
     new RegExp(
-      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?${n}"?\s`,
+      String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?${n}"?\s` +
+        (rel ? String.raw`[^;]*?\bON\s+(?:ONLY\s+)?` + qualified(rel) : ""),
       "i",
     ),
   VIEW: (n) =>
@@ -249,7 +273,12 @@ const REPLACEABLE: Record<string, (name: string) => RegExp> = {
         String.raw`\s*\(`,
       "i",
     ),
-  POLICY: (n) => new RegExp(String.raw`\bCREATE\s+POLICY\s+"?${n}"?\s`, "i"),
+  POLICY: (n, rel) =>
+    new RegExp(
+      String.raw`\bCREATE\s+POLICY\s+"?${n}"?\s` +
+        (rel ? String.raw`[^;]*?\bON\s+` + qualified(rel) : ""),
+      "i",
+    ),
 };
 const DROP_CLAUSE = new RegExp(
   String.raw`\bDROP\s+(NOT\s+NULL\b|(CONSTRAINT|INDEX|TRIGGER|VIEW|FUNCTION|POLICY)\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?${NAME}|(?:MATERIALIZED\s+)?\w+)`,
@@ -280,11 +309,19 @@ export function destructiveActions(
 /** Each DROP the same file does not re-create; DROP NOT NULL relaxes a rule and is allowed. */
 function dropActions(text: string, fileDdl: string): string[] {
   const found: string[] = [];
+  const altered = ALTERED_TABLE.exec(text)?.[1];
   for (const m of text.matchAll(DROP_CLAUSE)) {
     if (m[1].toUpperCase().startsWith("NOT")) continue;
     const kind = m[2]?.toUpperCase();
-    if (!kind) found.push(`DROP ${m[1].toUpperCase()}`);
-    else if (!REPLACEABLE[kind](m[3]).test(fileDdl))
+    if (!kind) {
+      found.push(`DROP ${m[1].toUpperCase()}`);
+      continue;
+    }
+    const rel =
+      kind === "CONSTRAINT"
+        ? altered
+        : DROPPED_ON.exec(text.slice((m.index ?? 0) + m[0].length))?.[1];
+    if (!REPLACEABLE[kind](m[3], rel).test(fileDdl))
       found.push(`DROP ${kind} ${m[3]}`);
   }
   return found;
