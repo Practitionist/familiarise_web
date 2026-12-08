@@ -288,7 +288,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     });
     const appointment = await prisma.appointment.create({
       data: {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         mentorshipId: subscription.id,
       },
     });

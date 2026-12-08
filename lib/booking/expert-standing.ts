@@ -58,7 +58,7 @@ export async function assertExpertStandsInTx(
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
-  SUBSCRIPTION: "This subscription",
+  MENTORSHIP: "This subscription",
   WEBINAR: "This webinar",
   CLASS: "This class",
 };
@@ -80,7 +80,7 @@ function readPlanOwner(
   switch (appointmentType) {
     case "CONSULTATION":
       return tx.consultationPlan.findUnique(where);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return tx.mentorshipPlan.findUnique(where);
     case "WEBINAR":
       return tx.webinarPlan.findUnique(where);

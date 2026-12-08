@@ -15,7 +15,7 @@ import { cn } from "@/utils/tailwind";
 export type { DateRange } from "@/components/dashboard/DateRangeMenu";
 
 export type TypeFilter =
-  "ALL" | "CONSULTATION" | "SUBSCRIPTION" | "TRIAL" | "WEBINAR" | "CLASS";
+  "ALL" | "CONSULTATION" | "MENTORSHIP" | "TRIAL" | "WEBINAR" | "CLASS";
 
 export function matchesTypeFilter(
   kind: AppointmentKind,
@@ -28,7 +28,7 @@ export function matchesTypeFilter(
 const TYPE_OPTIONS: Array<{ value: TypeFilter; label: string }> = [
   { value: "ALL", label: "All types" },
   { value: "CONSULTATION", label: "Consultations" },
-  { value: "SUBSCRIPTION", label: "Subscriptions" },
+  { value: "MENTORSHIP", label: "Subscriptions" },
   { value: "TRIAL", label: "Trials" },
   { value: "WEBINAR", label: "Webinars" },
   { value: "CLASS", label: "Classes" },

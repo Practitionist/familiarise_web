@@ -1195,7 +1195,7 @@ function expiryNoticeFor(
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,
   };
@@ -1693,7 +1693,7 @@ export async function expireUnallocatedPaidSubscriptionForOne(
                 mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
-                    entity: "SUBSCRIPTION",
+                    entity: "MENTORSHIP",
                     entityId: subscriptionId,
                     reason: "UNALLOCATED_48H",
                     toStatus: AppointmentStatus.EXPIRED,
@@ -2014,7 +2014,7 @@ async function nudgeUnscheduledSubscriptions(
                 ...notificationScope(appointment.organizationId),
                 consulteeName,
                 planTitle,
-                appointmentType: "SUBSCRIPTION",
+                appointmentType: "MENTORSHIP",
                 dashboardUrl: timingsUrl,
                 nudgeHours: stage,
                 refundAt: refundAt.toISOString(),

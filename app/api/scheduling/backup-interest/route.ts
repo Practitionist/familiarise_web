@@ -28,7 +28,7 @@ const RegisterSchema = z.object({
   windowEnd: z.string().datetime(),
   planKind: z.enum([
     AppointmentsType.CONSULTATION,
-    AppointmentsType.SUBSCRIPTION,
+    AppointmentsType.MENTORSHIP,
   ]),
   planId: z.string().min(1).max(64).nullable().optional(),
 });

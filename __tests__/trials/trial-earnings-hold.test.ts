@@ -16,7 +16,7 @@ it("a TRIAL payment resolves to a consultant and writes holdUntil null", () => {
     `${process.cwd()}/lib/payments/payouts/earnings-service.ts`,
     "utf8",
   );
-  expect(src).toContain('TRIAL: "SUBSCRIPTION"');
+  expect(src).toContain('TRIAL: "MENTORSHIP"');
   expect(src).toContain("appointment.trial?.mentorshipPlan");
   expect(src).toMatch(
     /const holdUntil = payment\.appointment\?\.trial\s*\? null/,

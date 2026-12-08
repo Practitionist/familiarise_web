@@ -227,7 +227,7 @@ export function OrgActorDetail({
 
   const reschedule = async ({ reason }: { reason?: string }) => {
     const url = isSubscription
-      ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+      ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
       : `/api/appointments/${appointmentId}/reschedule`;
     const body = { reason };
     // Keyed on the whole request and the times it releases, so a later move of

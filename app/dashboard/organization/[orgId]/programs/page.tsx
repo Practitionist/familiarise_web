@@ -187,16 +187,19 @@ interface ContractListItem {
 function formatContractLabel(c: ContractListItem): string {
   const funding = c.billingAccount?.fundingSource ?? "UNKNOWN";
   const po = c.purchaseOrder?.poNumber;
+  // Contract term boundaries are 00:00 IST, so the days are read in IST.
   const from = new Date(c.effectiveFrom).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
   const to = c.effectiveTo
     ? new Date(c.effectiveTo).toLocaleDateString("en-IN", {
         day: "2-digit",
         month: "short",
         year: "numeric",
+        timeZone: "Asia/Kolkata",
       })
     : "open-ended";
   const suffix = po ? `PO ${po}` : `ref ${c.id.slice(0, 6)}`;
@@ -241,7 +244,7 @@ const COVERED_PLAN_TYPE_OPTIONS = [
   { value: "CLASS", label: "Class", description: "Group classes" },
   { value: "WEBINAR", label: "Webinar", description: "Live webinars" },
   {
-    value: "SUBSCRIPTION",
+    value: "MENTORSHIP",
     label: "Subscription",
     description: "Recurring plans",
   },

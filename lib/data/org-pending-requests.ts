@@ -29,7 +29,7 @@ import { soldSessionMinutes } from "@/lib/booking/entitlement";
 export interface OrgPendingRequest {
   id: string;
   appointmentId?: string | null;
-  kind: "CONSULTATION" | "SUBSCRIPTION";
+  kind: "CONSULTATION" | "MENTORSHIP";
   planTitle: string;
   learnerName: string | null;
   /** The learner's user id, so the picker can read their own busy times. */
@@ -147,7 +147,7 @@ export async function readOrgPendingRequests(
     ...subscriptions.map((s) => ({
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
-      kind: "SUBSCRIPTION" as const,
+      kind: "MENTORSHIP" as const,
       planTitle: s.mentorshipPlan.title,
       learnerName: s.requestedBy.user.name,
       learnerUserId: s.requestedBy.user.id,

@@ -918,7 +918,7 @@ async function completeSubscriptions(
             userIds,
             {
               ...notificationScope(subscription.appointment?.organizationId),
-              appointmentType: "subscription",
+              appointmentType: "MENTORSHIP",
               consultantName:
                 subscription.mentorshipPlan?.expertProfile?.user?.name ??
                 "Consultant",

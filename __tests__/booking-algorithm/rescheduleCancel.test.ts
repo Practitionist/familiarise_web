@@ -253,7 +253,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
 function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [
       makeSlot("slot-1", FUTURE_DATE),
       makeSlot("slot-2", new Date(FUTURE_DATE.getTime() + 30 * 60 * 1000)),
@@ -593,7 +593,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -848,15 +848,15 @@ describe("Reschedule Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Reschedule ────────────────────────────────────────────
+  // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should mark ALL subscription slots tentative when no slotIds provided", async () => {
       // #1554 — the subscription is ONE wrapper; every session is a row on it.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION");
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
       const res = await rescheduleHandler(req, makeParams("apt-1"));
       const body = await res.json();
 
@@ -897,7 +897,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -930,7 +930,7 @@ describe("Reschedule Route Handler - POST", () => {
 
       // #448 / #1554 — multiple_sessions means several occurrence rows: each
       // row is one session of the one wrapper.
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "slot-2"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -949,7 +949,7 @@ describe("Reschedule Route Handler - POST", () => {
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -965,7 +965,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotIds: ["slot-1", "nonexistent-slot"],
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -979,7 +979,7 @@ describe("Reschedule Route Handler - POST", () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-      const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+      const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
         slotId: "slot-1", // legacy single slotId (not array)
       });
       const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1041,7 +1041,7 @@ describe("Reschedule Route Handler - POST", () => {
     const appointment = makeSubscriptionAppointment();
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1089,7 +1089,7 @@ describe("Reschedule Route Handler - POST", () => {
       makeSubscriptionAppointment(),
     );
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
       slotIds: [42],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -1345,9 +1345,9 @@ describe("Cancel Route Handler - POST", () => {
     });
   });
 
-  // ─── SUBSCRIPTION Cancellation ──────────────────────────────────────────
+  // ─── MENTORSHIP Cancellation ──────────────────────────────────────────
 
-  describe("SUBSCRIPTION", () => {
+  describe("MENTORSHIP", () => {
     it("should update subscription with cancellation data", async () => {
       const appointment = makeSubscriptionAppointment();
       (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(

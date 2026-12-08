@@ -4,6 +4,7 @@
  * seat opened.
  */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
@@ -91,7 +92,7 @@ export function refundOnItsWay(amountPaise: number, currency: string): string {
 }
 
 function humanType(appointmentType: string): string {
-  return appointmentType.toLowerCase();
+  return planTypeWord(appointmentType);
 }
 
 // ── Booked ──────────────────────────────────────────────────────────────────

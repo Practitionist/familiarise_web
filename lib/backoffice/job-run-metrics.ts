@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { istDayOf } from "@/lib/db/sql-instants";
 import {
   newerOf,
   readIdleCompletions,
@@ -84,13 +85,6 @@ export interface JobRunMetrics {
 /** The IST calendar day of an instant, as YYYY-MM-DD. */
 export const istDay = (at: Date) =>
   new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
-
-/**
- * SQL for the IST day of a timestamp column, as YYYY-MM-DD. Read through the
- * epoch, so it is right for a plain or a timestamptz column on any session zone.
- */
-export const istDayOf = (column: Prisma.Sql) =>
-  Prisma.sql`to_char(to_timestamp(EXTRACT(EPOCH FROM ${column})) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')`;
 
 /** The last `count` IST days ending today, oldest first. */
 export function istDayKeys(now: Date, count = METRICS_DAYS): string[] {

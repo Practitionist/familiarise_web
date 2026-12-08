@@ -29,6 +29,7 @@ import {
   generateCountry,
   generateCity,
   generateCompanyName,
+  calendarDay,
 } from "./utils";
 import {
   config,
@@ -765,7 +766,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
               company: generateCompanyName(),
               title: sanitizeString(faker.person.jobTitle()),
               isCurrent: true,
-              startDate: faker.date.past({ years: 3 }),
+              startDate: calendarDay(faker.date.past({ years: 3 })),
             },
           });
         }

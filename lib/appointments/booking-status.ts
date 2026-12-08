@@ -66,7 +66,7 @@ export interface OpenRescheduleInput {
 }
 
 export interface BookingStatusFacts {
-  /** CONSULTATION, SUBSCRIPTION, WEBINAR, CLASS or TRIAL. */
+  /** CONSULTATION, MENTORSHIP, WEBINAR, CLASS or TRIAL. */
   kind: string;
   /** The stored lifecycle status of the booking (or the event, for a seat). */
   status: string | null | undefined;
@@ -285,7 +285,7 @@ function stageOf(
       return { stage: f.paid ? "CONFIRMED" : "AWAITING_PAYMENT" };
     }
     // A plan completes at its stored end or its plan end, not when the placed sessions are held.
-    const finished = kind !== "SUBSCRIPTION" || f.planEnded;
+    const finished = kind !== "MENTORSHIP" || f.planEnded;
     const over = sessions.done || sessions.awaitingOutcome;
     if (finished && over && parked) {
       return { stage: "AWAITING_DECISION" };
@@ -297,7 +297,7 @@ function stageOf(
     !sessions &&
     parked &&
     CONFIRMED_FAMILY.has(status) &&
-    (ONE_SESSION_KINDS.has(kind) || (kind === "SUBSCRIPTION" && f.planEnded))
+    (ONE_SESSION_KINDS.has(kind) || (kind === "MENTORSHIP" && f.planEnded))
   ) {
     return { stage: "AWAITING_DECISION" };
   }

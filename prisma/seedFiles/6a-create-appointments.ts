@@ -55,7 +55,7 @@ const getAppointmentType = (index: number): AppointmentsType => {
   // Distribution based on configured volumes
   if (index < NUM_CONSULTATION) return AppointmentsType.CONSULTATION;
   if (index < NUM_CONSULTATION + NUM_SUBSCRIPTION)
-    return AppointmentsType.SUBSCRIPTION;
+    return AppointmentsType.MENTORSHIP;
   if (index < NUM_CONSULTATION + NUM_SUBSCRIPTION + NUM_WEBINAR)
     return AppointmentsType.WEBINAR;
   return AppointmentsType.CLASS;
@@ -153,7 +153,7 @@ const getNumSlots = (appointmentType: AppointmentsType): number => {
   switch (appointmentType) {
     case AppointmentsType.CONSULTATION:
       return 1;
-    case AppointmentsType.SUBSCRIPTION: {
+    case AppointmentsType.MENTORSHIP: {
       // Create realistic subscription slots based on plan types
       const planType = faker.helpers.arrayElement([
         "basic",
@@ -443,7 +443,7 @@ const createSubscriptionAppointment = (
   const sessionState = requestSessionState(args.status, args.now);
 
   return {
-    appointmentType: AppointmentsType.SUBSCRIPTION,
+    appointmentType: AppointmentsType.MENTORSHIP,
     participants: requestParticipants(
       args.consultee,
       args.status,
@@ -718,7 +718,7 @@ async function createSessionGapCohort(args: {
       const timezone = resolveSchedulingTimezone(consultant?.timezone);
       const period = firstCycleWindow(plan, start, timezone);
       return {
-        appointmentType: AppointmentsType.SUBSCRIPTION,
+        appointmentType: AppointmentsType.MENTORSHIP,
         participants: requestParticipants(
           consultee,
           AppointmentStatus.APPROVED,
@@ -884,7 +884,7 @@ async function createAppointmentBatch(
           break;
         }
 
-        case AppointmentsType.SUBSCRIPTION: {
+        case AppointmentsType.MENTORSHIP: {
           const plans = subscriptionPlans.filter(
             (p) => p.expertProfileId === slotConsultantId,
           );

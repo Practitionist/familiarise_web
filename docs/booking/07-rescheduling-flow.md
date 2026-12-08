@@ -153,7 +153,7 @@ const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
 When the consultee confirms their selection, the frontend sends:
 
 ```typescript
-POST /api/appointments/{appointmentId}/reschedule?type=SUBSCRIPTION
+POST /api/appointments/{appointmentId}/reschedule?type=MENTORSHIP
 Body: { slotIds: ["slot_abc", "slot_def", "slot_ghi"] }
 ```
 
@@ -375,7 +375,7 @@ sequenceDiagram
     Consultee->>Frontend: Clicks "Reschedule" on booking
     Frontend->>Frontend: Determine event type, show dialog if subscription
 
-    Frontend->>RescheduleAPI: POST /appointments/id/reschedule?type=SUBSCRIPTION with slotIds
+    Frontend->>RescheduleAPI: POST /appointments/id/reschedule?type=MENTORSHIP with slotIds
 
     RescheduleAPI->>DB: BEGIN TRANSACTION (60s timeout)
     RescheduleAPI->>DB: Fetch appointment with includes
@@ -438,7 +438,7 @@ The type is determined by the API based on the `slotIds` array length:
 ```typescript
 // route.ts L218-230
 const getRescheduleType = () => {
-  if (appointmentType !== "SUBSCRIPTION" || !slotIds || slotIds.length === 0) {
+  if (appointmentType !== "MENTORSHIP" || !slotIds || slotIds.length === 0) {
     return "entire_booking";
   }
   if (slotIds.length === 1) {
@@ -448,7 +448,7 @@ const getRescheduleType = () => {
 };
 ```
 
-**Important:** `individual_session` and `multiple_sessions` are only possible for the `SUBSCRIPTION` type. All other event types (consultation, webinar, class) always produce `entire_booking` because they have a single appointment with no partial selection concept.
+**Important:** `individual_session` and `multiple_sessions` are only possible for the `MENTORSHIP` type. All other event types (consultation, webinar, class) always produce `entire_booking` because they have a single appointment with no partial selection concept.
 
 ---
 
@@ -500,7 +500,7 @@ Key relationships:
 The frontend shows all sessions from a subscription in a single list. The consultee selects checkboxes for the sessions they want to reschedule. But the API URL only accepts a single `appointmentId`:
 
 ```
-POST /api/appointments/{appointmentId}/reschedule?type=SUBSCRIPTION
+POST /api/appointments/{appointmentId}/reschedule?type=MENTORSHIP
 ```
 
 The selected sessions might belong to **different** appointments. If the user selects Session 1 (from Appointment 1), Session 5 (from Appointment 3), and Session 12 (from Appointment 6), the API needs to find and update slots across three different appointment records -- despite receiving only one `appointmentId` in the URL.
@@ -531,11 +531,11 @@ flowchart TD
 The code that performs this flattening (route.ts L101-114):
 
 ```typescript
-// For SUBSCRIPTION type, we need to get ALL slots across ALL appointments
+// For MENTORSHIP type, we need to get ALL slots across ALL appointments
 // because the UI collects slots from all appointments but only passes one appointmentId
 let allSubscriptionSlots: typeof appointment.appointmentOccurrences = [];
 
-if (appointmentType === "SUBSCRIPTION" && appointment.subscription) {
+if (appointmentType === "MENTORSHIP" && appointment.subscription) {
   const allAppointments = await tx.appointment.findMany({
     where: { subscriptionId: appointment.subscription.id },
     include: { appointmentOccurrences: { orderBy: { startsAt: "asc" } } },
@@ -571,7 +571,7 @@ The frontend sends: `slotIds: ["slot_5a", "slot_5b", "slot_12a", "slot_12b", "sl
 **Step 2: API receives the request.**
 
 ```
-POST /api/appointments/appointment_5/reschedule?type=SUBSCRIPTION
+POST /api/appointments/appointment_5/reschedule?type=MENTORSHIP
 Body: { slotIds: ["slot_5a", "slot_5b", "slot_12a", "slot_12b", "slot_20a", "slot_20b"] }
 ```
 
@@ -734,9 +734,9 @@ The caller must be a party: the expert or a host-org operator, the consultee, or
 
 ### Query Parameters
 
-| Parameter | Required | Values                                             | Description                                                                                                     |
-| --------- | -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `type`    | Yes      | `CONSULTATION`, `SUBSCRIPTION`, `WEBINAR`, `CLASS` | Determines event-type-specific behavior (which related entity to update, whether partial reschedule is allowed) |
+| Parameter | Required | Values                                           | Description                                                                                                     |
+| --------- | -------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `type`    | Yes      | `CONSULTATION`, `MENTORSHIP`, `WEBINAR`, `CLASS` | Determines event-type-specific behavior (which related entity to update, whether partial reschedule is allowed) |
 
 ### Request Body
 
@@ -746,10 +746,10 @@ The caller must be a party: the expert or a host-org operator, the consultee, or
 }
 ```
 
-| Field     | Type       | Required | Description                                                                                                   |
-| --------- | ---------- | -------- | ------------------------------------------------------------------------------------------------------------- |
-| `slotIds` | `string[]` | No       | Specific slot IDs to reschedule. Only meaningful for `SUBSCRIPTION` type. Omit for entire booking reschedule. |
-| `slotId`  | `string`   | No       | Legacy single-slot format. Converted to `[slotId]` array internally. Exists for backward compatibility.       |
+| Field     | Type       | Required | Description                                                                                                 |
+| --------- | ---------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `slotIds` | `string[]` | No       | Specific slot IDs to reschedule. Only meaningful for `MENTORSHIP` type. Omit for entire booking reschedule. |
+| `slotId`  | `string`   | No       | Legacy single-slot format. Converted to `[slotId]` array internally. Exists for backward compatibility.     |
 
 If the body is empty or carries no slot fields, the system treats it as "reschedule everything" (no specific slot selection). A body that is not JSON answers 400, and a `slotIds` or `slotId` of the wrong shape answers 400 `INVALID_SLOT_IDS` (`RescheduleSlotIdsSchema` in `schemas/appointments.ts`), so a malformed session list never widens into a whole-booking release.
 
@@ -822,17 +822,17 @@ The API has three distinct code paths for marking slots as tentative. Understand
 
 ```mermaid
 flowchart TD
-    A{"Is it SUBSCRIPTION type<br/>AND slotIds provided?"}
+    A{"Is it MENTORSHIP type<br/>AND slotIds provided?"}
 
     A -->|"Yes: Specific slots"| B["Branch 1: Individual/Multiple Session"]
     B --> B1["Filter allSubscriptionSlots to slotIds"]
     B1 --> B2["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE id IN (validated slot IDs)"]
 
-    A -->|"SUBSCRIPTION but no slotIds"| C["Branch 2: Entire Subscription"]
+    A -->|"MENTORSHIP but no slotIds"| C["Branch 2: Entire Subscription"]
     C --> C1["Fetch ALL appointment IDs<br/>for this subscription"]
     C1 --> C2["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE appointmentId IN (all appointment IDs)"]
 
-    A -->|"Not SUBSCRIPTION"| D["Branch 3: Non-Subscription"]
+    A -->|"Not MENTORSHIP"| D["Branch 3: Non-Subscription"]
     D --> D1["UPDATE appointmentOccurrence<br/>SET isTentative = true<br/>WHERE appointmentId = {appointmentId}"]
 
     style B fill:#e3f2fd

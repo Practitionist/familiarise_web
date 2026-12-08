@@ -136,7 +136,7 @@ async function seedRunningPlan() {
 /** The booking's earnings and its `booking:<paymentId>` journal, written by the production earnings path. */
 async function postBookingJournal(
   appointmentId: string,
-  type: "SUBSCRIPTION" | "CLASS" = "SUBSCRIPTION",
+  type: "MENTORSHIP" | "CLASS" = "MENTORSHIP",
 ) {
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },

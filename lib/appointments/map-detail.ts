@@ -139,7 +139,7 @@ export function mapAppointmentDetail(
   const occurrences = sortOccurrences(occurrencesOfAppointment(appointment));
 
   const isGroup =
-    appointment.appointmentType === "SUBSCRIPTION" ||
+    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
   // #1554 — progress counts LIVE rows, exactly as map-consultee's
   // groupProgress does, so "2 of 10" reads the same on the list and here.

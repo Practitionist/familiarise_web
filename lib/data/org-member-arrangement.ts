@@ -57,7 +57,7 @@ async function scopedPlanTitles(
       }),
     );
   }
-  const subscription = idsOf("SUBSCRIPTION");
+  const subscription = idsOf("MENTORSHIP");
   if (subscription.length > 0) {
     add(
       await prisma.mentorshipPlan.findMany({

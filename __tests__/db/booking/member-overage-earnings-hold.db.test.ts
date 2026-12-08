@@ -279,7 +279,7 @@ async function mintSubscription(held: boolean) {
     : null;
   const resolved = await resolvePaymentForEarnings(
     { id: parent.id },
-    "SUBSCRIPTION",
+    "MENTORSHIP",
   );
   await createEarningsFromPayment({
     payment: resolved!.paymentForEarnings,
@@ -519,7 +519,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   const fresh = computeHoldUntil({
     capturedAt: makeUp.endsAt,
     lastOccurrenceEndsAt: makeUp.endsAt,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
   // A freshly seeded expert is new, so the stamp carries the three new-expert days.
   expect(await holds()).toEqual([

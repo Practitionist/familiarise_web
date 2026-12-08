@@ -413,7 +413,7 @@ export async function lapseTooCloseApproval(args: {
       consultantName: args.consultantName ?? "Consultant",
       planTitle: args.planTitle,
       appointmentType:
-        args.kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+        args.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       startsAt: args.startsAt,
       reason: TOO_CLOSE_TO_PAY_REASON,
     });

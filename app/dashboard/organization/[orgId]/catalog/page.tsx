@@ -130,7 +130,7 @@ async function readOrgPlans(orgId: string) {
   ]);
   return [
     ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...subscriptions.map((p) => ({ ...p, planType: "SUBSCRIPTION" as const })),
+    ...subscriptions.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
     ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
   ];

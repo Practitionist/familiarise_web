@@ -259,7 +259,7 @@ function consultationAppointment() {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     consultationId: null,
     mentorshipId: "sub-1",
     consultation: null,

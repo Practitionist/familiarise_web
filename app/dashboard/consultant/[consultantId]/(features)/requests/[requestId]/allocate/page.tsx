@@ -36,7 +36,7 @@ const HOST_FEASIBILITY_WEEKS = 8;
  * notification that says a request is waiting.
  */
 type PageProps = {
-  // `requestId` is the CONSULTATION/SUBSCRIPTION id, which is what the
+  // `requestId` is the CONSULTATION/MENTORSHIP id, which is what the
   // allocation endpoints and the grid's event lookup are keyed by. The
   // `Appointment` row is downstream of it and does not exist at all for a
   // request that has never been scheduled — the ordinary case here.

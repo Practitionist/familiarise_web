@@ -137,7 +137,7 @@ function eventFacts(
         counterpart: person(appointment.consultation?.requestedBy?.user),
         status: normalizeStatus(appointment.consultation?.status?.toString()),
       };
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return {
         title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
         counterpart: person(appointment.mentorship?.requestedBy?.user),
@@ -359,7 +359,7 @@ function mapGroup(
     userId: viewerUserId,
   });
   const groupId =
-    first.appointmentType === "SUBSCRIPTION"
+    first.appointmentType === "MENTORSHIP"
       ? `subscription-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
@@ -547,7 +547,7 @@ export function mapConsultantAppointments(
   for (const row of appointments ?? []) {
     const appointment = withLapsedMoveRestored(row, now);
     const key =
-      appointment.appointmentType === "SUBSCRIPTION" && appointment.mentorshipId
+      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
         ? `subscription-${appointment.mentorshipId}`
         : appointment.appointmentType === "CLASS" && appointment.classId
           ? `class-${appointment.classId}`

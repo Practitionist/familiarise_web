@@ -145,7 +145,7 @@ describe("an incident after the plan was settled", () => {
     await declareOver(window.startsAt, host.userId);
 
     expect((await remediesOf(booking.occurrenceId)).map((r) => r.kind)).toEqual(
-      ["SUBSCRIPTION_EXTEND"],
+      ["MENTORSHIP_EXTEND"],
     );
     expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
   });

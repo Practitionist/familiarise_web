@@ -1902,7 +1902,7 @@ model LicensedSeatConfig {
   cycle                      BillingCycle
   /// Per-assignment cap, counted in *engagements* — one engagement is one
   /// calendar occurrence (one Appointment row), regardless of duration.
-  /// A 4-hour CONSULTATION = 1 engagement; a 12-call SUBSCRIPTION burns
+  /// A 4-hour CONSULTATION = 1 engagement; a 12-call MENTORSHIP burns
   /// 12 over the cycle (one per consultant allocation); an 8-day CLASS
   /// burns 8 at enrolment. Per-engagement *price* is governed by
   /// `priceCapPerEngagementPaise` below — this field controls *quantity*.
@@ -2022,7 +2022,7 @@ model BookingUtilization {
   ///   - CLASS: at checkout, equal to the count of distinct Appointments
   ///     the learner is being enrolled in (slots are pre-allocated by
   ///     the consultant; all appointments are known at enrolment time).
-  ///   - SUBSCRIPTION: at slot-allocation time, 1 per consultant
+  ///   - MENTORSHIP: at slot-allocation time, 1 per consultant
   ///     allocation — see createAppointments in lib/booking/allocation/commit. The
   ///     subscription checkout itself does NOT write a utilization row.
   /// Reversal is the negative of this value via reverseBookingUtilization.
@@ -2046,12 +2046,12 @@ model BookingUtilization {
   reversalReason String?
 
   /// PR-1e (G3): tracks which Appointment IDs have already been counted
-  /// against this utilization. SUBSCRIPTION lazy-debit calls
+  /// against this utilization. MENTORSHIP lazy-debit calls
   /// `recordBookingUtilization` once per consultant allocation; if a
   /// consultant deletes a slot and re-allocates the same appointment, the
   /// helper computes `newDelta = (incoming - alreadyTracked).length` so
   /// re-counting is impossible. Empty array = pre-PR-1e rows or non-
-  /// SUBSCRIPTION bookings (which always pass appointmentIds at first
+  /// MENTORSHIP bookings (which always pass appointmentIds at first
   /// call, so the set diff returns the full count).
   appointmentIds String[] @default([])
 
@@ -2150,7 +2150,7 @@ enum CoveredPlanType {
   CONSULTATION
   CLASS
   WEBINAR
-  SUBSCRIPTION
+  MENTORSHIP @map("SUBSCRIPTION")
 }
 
 //////////////////////////////////////////////////// SUPPLY / PAYOUTS ////////////////////////////////////////////////////
@@ -5169,7 +5169,7 @@ model BookingStatusHistory {
 
 enum BookingHistoryEntity {
   CONSULTATION
-  SUBSCRIPTION
+  MENTORSHIP @map("SUBSCRIPTION")
   WEBINAR
   CLASS
   TRIAL
@@ -5180,7 +5180,7 @@ enum BookingHistoryEntity {
 
 enum AppointmentsType {
   CONSULTATION
-  SUBSCRIPTION
+  MENTORSHIP @map("SUBSCRIPTION")
   WEBINAR
   CLASS
   TRIAL
@@ -8398,7 +8398,7 @@ enum IncidentRemedyKind {
   /// A free trial: the trial is cancelled, which frees the pair for a new request.
   TRIAL_REOFFER
   /// A subscription session: back in the allowance, and the plan end moves 7 days.
-  SUBSCRIPTION_EXTEND
+  MENTORSHIP_EXTEND @map("SUBSCRIPTION_EXTEND")
   /// A class session: the existing make-up or day-14 refund applies.
   CLASS_EXISTING
 }

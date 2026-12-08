@@ -515,7 +515,7 @@ export async function DELETE(
       expertProfile: { userId: session.user.id },
     };
     const subscriptionPlan = await deleteUntouchedOffering(
-      "SUBSCRIPTION",
+      "MENTORSHIP",
       subscriptionPlanId,
       async (tx) => {
         const plan = await tx.mentorshipPlan.findFirst({
@@ -529,7 +529,7 @@ export async function DELETE(
         const { count } = await tx.mentorshipPlan.deleteMany({
           where: { ...ownedPlan, ...UNTOUCHED_SUBSCRIPTION_PLAN },
         });
-        if (count === 0) throw new OfferingInUseError("SUBSCRIPTION");
+        if (count === 0) throw new OfferingInUseError("MENTORSHIP");
         return plan;
       },
     );

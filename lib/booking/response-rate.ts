@@ -72,7 +72,7 @@ export async function getConsultantResponseRate(
       entity: {
         in: [
           BookingHistoryEntity.CONSULTATION,
-          BookingHistoryEntity.SUBSCRIPTION,
+          BookingHistoryEntity.MENTORSHIP,
         ],
       },
       fromStatus: "PENDING",

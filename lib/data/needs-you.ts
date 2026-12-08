@@ -214,7 +214,7 @@ export async function countRequestsToAnswerByTab(
 
 /** A PENDING request asked for at or after this instant still holds its slots. */
 export function holdingSince(
-  kind: "CONSULTATION" | "SUBSCRIPTION",
+  kind: "CONSULTATION" | "MENTORSHIP",
   now: Date,
 ): Date {
   const releasesAt = requestHoldDeadline(kind, now) ?? now;
@@ -259,7 +259,7 @@ export async function countOpenRequestsForCap(
           bookingSource: "REQUEST_SUBMITTED",
           deletedAt: null,
           mentorshipPlan: { expertProfileId: consultantProfileId },
-          requestedAt: { gte: holdingSince("SUBSCRIPTION", now) },
+          requestedAt: { gte: holdingSince("MENTORSHIP", now) },
           NOT: { appointment: BEING_MOVED },
         },
       }),

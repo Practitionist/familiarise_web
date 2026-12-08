@@ -71,7 +71,7 @@ type Seeded = Awaited<ReturnType<typeof seedTrialledPlan>>;
 async function startCheckout({ buyer, plan }: Seeded) {
   await handleCheckout(
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: plan.id,
       schedulingPeriodStartsAt: futureAt(2, 0).toISOString(),
       paymentGateway: "RAZORPAY",

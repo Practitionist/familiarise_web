@@ -159,7 +159,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [slot("slot-1", IN_TWO_DAYS), slot("slot-2", IN_THREE_DAYS)],
     consultation: null,
     mentorship: {

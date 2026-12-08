@@ -614,7 +614,7 @@ describe("OverrunBanner state & Trial in-call chat guard", () => {
   it("disables in-call chat for TRIAL and enables it for paid session types", () => {
     expect(isInCallChatAllowed("TRIAL")).toBe(false);
     expect(isInCallChatAllowed("CONSULTATION")).toBe(true);
-    expect(isInCallChatAllowed("SUBSCRIPTION")).toBe(true);
+    expect(isInCallChatAllowed("MENTORSHIP")).toBe(true);
     expect(isInCallChatAllowed("WEBINAR")).toBe(true);
     expect(isInCallChatAllowed("CLASS")).toBe(true);
   });

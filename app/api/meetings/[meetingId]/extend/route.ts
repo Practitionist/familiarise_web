@@ -148,7 +148,7 @@ function resolveAppointmentType(
   if (appt?.webinar) return "WEBINAR";
   if (appt?.class) return "CLASS";
   if (appt?.consultation) return "CONSULTATION";
-  if (appt?.mentorship) return "SUBSCRIPTION";
+  if (appt?.mentorship) return "MENTORSHIP";
   if (appt?.trial) return "TRIAL";
   return null;
 }

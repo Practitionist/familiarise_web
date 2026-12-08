@@ -44,7 +44,7 @@ type DialogKind = "cancel" | "retime";
 
 const TYPE_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -151,7 +151,7 @@ function canOfferDocuments(vm: AppointmentVM): boolean {
     vm.appointmentId &&
     isConfirmedStatus(vm.status) &&
     (vm.kind === "CONSULTATION" ||
-      vm.kind === "SUBSCRIPTION" ||
+      vm.kind === "MENTORSHIP" ||
       vm.kind === "TRIAL"),
   );
 }

@@ -228,7 +228,7 @@ function makeConsultationAppointment() {
 function makeSubscriptionAppointment() {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
     mentorship: {
@@ -398,7 +398,7 @@ describe("authorizeEventAccess", () => {
     });
   });
 
-  // ─── SUBSCRIPTION ─────────────────────────────────────────────────────
+  // ─── MENTORSHIP ─────────────────────────────────────────────────────
 
   describe("subscription", () => {
     it("should allow consultant who owns the plan", async () => {
@@ -700,7 +700,7 @@ describe("Reschedule Route — Authorization", () => {
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION");
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 
     expect(res.status).toBe(403);
@@ -779,7 +779,7 @@ describe("Reschedule Route — Authorization", () => {
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
 
-    const req = makeRescheduleRequest("apt-1", "SUBSCRIPTION");
+    const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
     grantPlatformReschedule(req, "ops-1");
     const res = await rescheduleHandler(req, makeParams("apt-1"));
 

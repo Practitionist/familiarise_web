@@ -169,7 +169,7 @@ handleCheckout()
     |-- Create Payment record (status: PENDING)
     |-- For Subscription:
     |   |-- Create Subscription record (status: PENDING)
-    |   |-- Create placeholder Appointment (appointmentType: SUBSCRIPTION)
+    |   |-- Create placeholder Appointment (appointmentType: MENTORSHIP)
     |   |-- Store schedulingPeriod dates
     |-- For Class:
     |   |-- Create Appointment linked to Class (appointmentType: CLASS)
@@ -301,7 +301,7 @@ For a subscription with 8 sessions, 2 slots per session:
 ```
 Subscription (id: "sub_123", status: SCHEDULED)
   |
-  +-- Appointment #1 (appointmentType: SUBSCRIPTION, subscriptionId: "sub_123")
+  +-- Appointment #1 (appointmentType: MENTORSHIP, subscriptionId: "sub_123")
   |     +-- AppointmentOccurrence (startsAt: Mon 10:00, endsAt: Mon 10:30, completionStatus: SCHEDULED)
   |     +-- AppointmentOccurrence (startsAt: Mon 10:30, endsAt: Mon 11:00, completionStatus: SCHEDULED)
   |

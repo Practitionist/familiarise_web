@@ -792,7 +792,8 @@ export class AllocationService {
   ) {
     try {
       const params = new URLSearchParams({
-        type: eventType.toUpperCase(),
+        type:
+          eventType === "subscription" ? "MENTORSHIP" : eventType.toUpperCase(),
         expertProfileId: consultantProfileId,
       });
 

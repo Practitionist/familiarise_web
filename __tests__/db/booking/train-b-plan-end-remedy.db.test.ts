@@ -67,7 +67,7 @@ async function seedPlanCase() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (const ordinal of [1, 2]) {
     const startsAt = new Date(now - (20 - ordinal * 7) * DAY_MS);

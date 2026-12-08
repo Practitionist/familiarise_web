@@ -63,7 +63,7 @@ export async function readLapsedPayLinks(
       entity: {
         in: [
           BookingHistoryEntity.CONSULTATION,
-          BookingHistoryEntity.SUBSCRIPTION,
+          BookingHistoryEntity.MENTORSHIP,
         ],
       },
       entityId: { in: [...consultations, ...subscriptions].map((r) => r.id) },

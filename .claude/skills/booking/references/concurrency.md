@@ -211,7 +211,7 @@ defaults to 150 s. The consultee key lives one attempt plus slack
 (`CONSULTEE_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
 with `renewConsulteeBooking`, so a crashed request blocks its user for at most
 a minute. Per checkout type,
-`CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `SUBSCRIPTION`, `WEBINAR` and
+`CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `MENTORSHIP`, `WEBINAR` and
 `CLASS` 45 s each: one checkout attempt plus slack, renewed per attempt, because
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
 under the event key (`withEventCheckoutLock`) use `EVENT_LIFECYCLE_LOCK_TTL_MS`,

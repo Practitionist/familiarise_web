@@ -191,7 +191,7 @@ export async function stampTranchesOnCancel(
   const holdUntil = computeHoldUntil({
     capturedAt: args.now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
   const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
@@ -294,7 +294,7 @@ export async function settleSubscriptionCycleWithNotice(
     const holdUntil = computeHoldUntil({
       capturedAt: args.now,
       lastOccurrenceEndsAt: lastCompletedEnd,
-      holdHours: holdHoursFor("SUBSCRIPTION"),
+      holdHours: holdHoursFor("MENTORSHIP"),
     });
     await stampConsultantHolds(
       tx,
