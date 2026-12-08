@@ -9,7 +9,7 @@ import {
   isForeignKeyViolation,
   isUniqueViolation,
 } from "../../lib/db/pg-errors";
-import { fkInsert } from "./fk-insert";
+import { fkInsert } from "./fk-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 
 interface Relation {
