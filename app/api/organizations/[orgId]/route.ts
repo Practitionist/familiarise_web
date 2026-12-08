@@ -899,6 +899,8 @@ export async function DELETE(
             // #2006 — Restrict FKs on OrgAuditLog, OrganizationPayoutAccount,
             // and RateCard protect settled history; on a money-untouched shell
             // org, clear any onboarding/setup rows before the hard delete.
+            // The audit-log guard trigger refuses recent rows unless this transaction opens the flag.
+            await tx.$executeRaw`SELECT set_config('familiarise.org_audit_purge', 'on', true)`;
             if (typeof tx.orgAuditLog?.deleteMany === "function") {
               await tx.orgAuditLog.deleteMany({
                 where: { organizationId: orgId },

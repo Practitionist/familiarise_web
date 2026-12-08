@@ -50,7 +50,7 @@ type Event = {
 type Program = {
   type: "CREDIT_POOL" | "LICENSED_SEAT";
   overageBehavior: "BLOCK" | "CHARGE_ORG" | "CHARGE_MEMBER";
-  creditBudgetPerCycle?: number;
+  creditBudgetPaise?: number;
   priceCapPerEngagementPaise?: number | null;
   coveredEngagementsPerCycle?: number | null;
 };
@@ -69,7 +69,7 @@ const uniqueViolation = () =>
 function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   const config = {
     overageBehavior: program.overageBehavior,
-    creditBudgetPerCycle: program.creditBudgetPerCycle ?? 0,
+    creditBudgetPaise: program.creditBudgetPaise ?? 0,
     priceCapPerEngagementPaise: program.priceCapPerEngagementPaise ?? null,
     coveredEngagementsPerCycle: program.coveredEngagementsPerCycle ?? null,
     overageSurchargeBps: null,
@@ -357,7 +357,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
         priceCapPerEngagementPaise: 100_000,
       },
       "WALLET",
@@ -377,7 +377,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "CHARGE_ORG",
-        creditBudgetPerCycle: 2_500,
+        creditBudgetPaise: 250_000,
       },
       "WALLET",
     );
@@ -401,7 +401,7 @@ describe("a CREDIT_POOL subscription meters each batch per session", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );
@@ -460,7 +460,7 @@ describe("a re-bought class seat reverses only its own sale", () => {
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );
@@ -527,7 +527,7 @@ describe("a credit pool's partial refunds return the whole price between them", 
       {
         type: "CREDIT_POOL",
         overageBehavior: "BLOCK",
-        creditBudgetPerCycle: 12_000,
+        creditBudgetPaise: 1_200_000,
       },
       "WALLET",
     );

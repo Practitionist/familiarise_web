@@ -121,7 +121,7 @@ export async function previewOverageForBooking(
               overageBehavior: true,
               overageSurchargeBps: true,
               maxOveragePerCyclePaise: true,
-              creditBudgetPerCycle: true,
+              creditBudgetPaise: true,
               priceCapPerEngagementPaise: true,
             },
           },
@@ -160,8 +160,7 @@ export async function previewOverageForBooking(
         overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
         maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
         cycleOverageSoFarPaise,
-        // 1 credit = ₹1 = 100 paise (same as recordBookingUtilization).
-        creditBudgetPaise: (cpc?.creditBudgetPerCycle ?? 0) * 100,
+        creditBudgetPaise: cpc?.creditBudgetPaise ?? 0,
         consumedPaise: assignment.consumedPaise,
         priceCapPerEngagementPaise: cpcPriceCap,
       }

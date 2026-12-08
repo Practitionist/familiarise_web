@@ -42,6 +42,7 @@ export const moneyResultExtensions = {
     maxOveragePerCyclePaise: fn("maxOveragePerCyclePaise"),
   },
   creditPoolConfig: {
+    creditBudgetPaise: f("creditBudgetPaise"),
     priceCapPerEngagementPaise: fn("priceCapPerEngagementPaise"),
     maxOveragePerCyclePaise: fn("maxOveragePerCyclePaise"),
   },
