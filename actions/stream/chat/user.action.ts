@@ -58,6 +58,13 @@ type StreamActorContext = {
   role: string | null;
 };
 
+const REQUESTER_USER_SELECT = {
+  requestedBy: { select: { user: { select: { id: true } } } },
+} as const;
+const PLAN_HOST_USER_SELECT = {
+  select: { consultantProfile: { select: { user: { select: { id: true } } } } },
+} as const;
+
 async function requireAuthenticatedStreamActor(
   targetIds: string[],
   options?: {
@@ -439,6 +446,21 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
       .filter((id): id is string => !!id);
 
     const relatedUserIds = new Set<string>();
+    const addRequesterIds = (
+      rows: { requestedBy?: { user?: { id: string } | null } | null }[],
+    ) =>
+      rows.forEach((r) => {
+        if (r.requestedBy?.user?.id) relatedUserIds.add(r.requestedBy.user.id);
+      });
+    const addHostIds = (
+      plans: ({
+        consultantProfile?: { user?: { id: string } | null } | null;
+      } | null)[],
+    ) =>
+      plans.forEach((plan) => {
+        if (plan?.consultantProfile?.user?.id)
+          relatedUserIds.add(plan.consultantProfile.user.id);
+      });
 
     // Build parallel batched relationship queries
     const relationshipQueries: Promise<void>[] = [];
@@ -456,16 +478,9 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
         // No `schedulingPeriodEndsAt` bound: under the ever-transacted rule a
         // lapsed subscription is still a relationship that happened, and the
         // window used to make this disagree with the search routes about who
@@ -481,16 +496,9 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              requestedBy: { select: { user: { select: { id: true } } } },
-            },
+            select: REQUESTER_USER_SELECT,
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.requestedBy?.user?.id)
-                relatedUserIds.add(r.requestedBy.user.id);
-            }),
-          ),
+          .then(addRequesterIds),
       );
     }
 
@@ -507,24 +515,9 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              consultationPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { consultationPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.consultationPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(
-                  r.consultationPlan.consultantProfile.user.id,
-                );
-            }),
-          ),
+          .then((rows) => addHostIds(rows.map((r) => r.consultationPlan))),
         prisma.mentorship
           .findMany({
             where: {
@@ -535,22 +528,9 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
-            select: {
-              mentorshipPlan: {
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+            select: { mentorshipPlan: PLAN_HOST_USER_SELECT },
           })
-          .then((rows) =>
-            rows.forEach((r) => {
-              if (r.mentorshipPlan?.consultantProfile?.user?.id)
-                relatedUserIds.add(r.mentorshipPlan.consultantProfile.user.id);
-            }),
-          ),
+          .then((rows) => addHostIds(rows.map((r) => r.mentorshipPlan))),
       );
     }
 
