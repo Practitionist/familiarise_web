@@ -3,7 +3,7 @@
  * `ops:active_cron_platform`, which decides whether the Netlify ticker runs the
  * job fleet. A set needs a reason, runs only on the production deploy (the key
  * is shared), and leaves one `OpsActionLog` row: REQUESTED before the write,
- * then settled SUCCEEDED or FAILED.
+ * then settled SUCCEEDED, with the value the write replaced, or FAILED.
  */
 
 import { randomUUID } from "node:crypto";
@@ -127,9 +127,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   let succeeded = false;
+  let replaced = before;
   try {
-    await redis.set(ACTIVE_PLATFORM_KEY, platform);
+    // SET ... GET returns the value this write replaced, which an overlapping change may have moved since the read.
+    const previous = await redis.set(ACTIVE_PLATFORM_KEY, platform, {
+      get: true,
+    });
     succeeded = true;
+    const parsedPrevious = storedValueSchema.safeParse(previous);
+    if (parsedPrevious.success) replaced = parsedPrevious.data;
   } catch {
     // Settled as FAILED below; the operator re-reads the key before retrying.
   }
@@ -141,9 +147,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         id: opsActionId,
         after: { path: ["status"], equals: "REQUESTED" },
       },
-      data: {
-        after: { value: platform, status: succeeded ? "SUCCEEDED" : "FAILED" },
-      },
+      data: succeeded
+        ? {
+            before: { value: replaced },
+            after: { value: platform, status: "SUCCEEDED" },
+          }
+        : { after: { value: platform, status: "FAILED" } },
     })
     .catch((logErr: unknown) =>
       reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
