@@ -3,7 +3,7 @@
 - **Status**: Proposed on 8 December 2026 for tracker issue #3265, from the owner decisions recorded on issue #3184 (the `uuid(7)` spike). Needs the owner's `prisma/` go-ahead; the SQL half takes effect when the owner applies the sidecars.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: `lib/ids/new-id.ts`; `prisma/sql/uuidv7.sql`; `scripts/ci/check-uuid-v4-mints.ts`; [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md), step 5 and section 3; the schema skill's id strategy (`.claude/skills/schema/references/id-strategy.md`); [sidecar functions pin `search_path`](./2026-12-08-sidecar-functions-pin-search-path.md); [the code accepts cuid and uuid ids alike](./2026-12-08-id-format-agnostic-code.md) (pull request #3312).
+- **Related**: `lib/ids/new-id.ts`; `prisma/sql/uuidv7.sql`; `scripts/ci/check-uuid-v4-mints.ts`; [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md), step 4 and section 3; the schema skill's id strategy (`.claude/skills/schema/references/id-strategy.md`); [sidecar functions pin `search_path`](./2026-12-08-sidecar-functions-pin-search-path.md); [the code accepts cuid and uuid ids alike](./2026-12-08-id-format-agnostic-code.md) (pull request #3312).
 
 ## Context
 
@@ -114,7 +114,7 @@ The function goes in first and the code second, the expand-first order every liv
    - the review insert (`insertReviewForOpenedPurchaseTx`) fails, so a buyer's first review of a product does not save;
    - the session-end stamp (`recordSessionEnds`) is caught by its own guard, which logs, reports once per process to Sentry and lets the sign-out or revocation finish, so those sessions' end rows are missing from the CERT-In access log.
 5. **Rollback** is a revert of the merged code. The function can stay: nothing else calls it, it holds no data, and dropping it is never needed for a rollback.
-6. **At the cutover** the same function body becomes part of the sidecar migration (step 5 of the cutover plan), ahead of any statement that could insert a row, so a database built from the migrations has it from the start. After a move to Postgres 18 it is dropped.
+6. **At the cutover** the same function body becomes part of the sidecar migration (step 4 of the cutover plan), ahead of any statement that could insert a row, so a database built from the migrations has it from the start. After a move to Postgres 18 it is dropped.
 
 **Rehearsal.** The order and the verification were rehearsed on throwaway Docker databases, never the shared one:
 
@@ -125,7 +125,7 @@ The function goes in first and the code second, the expand-first order every liv
 ## For the cutover baseline
 
 - **Schema defaults.** Every primary key takes `@default(uuid(7)) @db.Uuid`. `DigitalProductAsset.lineageId` (`@default(dbgenerated("(gen_random_uuid())::text"))`) becomes `@default(uuid(7))` too; remove its guard entry in the same change.
-- **The three raw inserts need no edit at the retype.** They already call `uuidv7()` without a cast. The shim must exist before the first of them runs on the new project, so the folded sidecar migration (step 5 of the cutover plan) includes `prisma/sql/uuidv7.sql`.
+- **The three raw inserts need no edit at the retype.** They already call `uuidv7()` without a cast. The shim must exist before the first of them runs on the new project, so the folded sidecar migration (step 4 of the cutover plan) includes `prisma/sql/uuidv7.sql`.
 - **The invitation token (decided).** `Invitation` gets a random `token` column (`crypto.randomUUID()` or a longer random value, unique), the accept link and `GET /api/invitations/preview` look the invitation up by `token`, and `Invitation.id` takes `@default(uuid(7))`. Remove the `lib/enterprise/invitations.ts` guard entry and its comment in the same change (decision 5).
 - **The sign-up decoy.** Under Better Auth `generateId: "uuid"`, `ctx.context.generateId()` returns a random v4, while real user ids become Prisma's v7. The decoy in `lib/auth/core-policy.ts` must then be `newId()`, or a duplicate sign-up is told apart by its id's version digit.
 - **The invoice healer's starting point.** `lib/payments/billing/consumer-invoice-healer.ts` starts its scan at a random v4. Once every payment id is v7 (all beginning `019`), a random first hex digit lands past the newest id fifteen times in sixteen, so each run starts from the oldest payment. Pick the starting point inside the id range at the cutover.
