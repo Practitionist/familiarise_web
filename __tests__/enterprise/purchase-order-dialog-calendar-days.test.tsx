@@ -47,3 +47,22 @@ it("sends today's IST date as the PO date at 01:30 IST, and the route reads both
   expect(body.poDate).toEqual(new Date("2026-12-08T00:00:00.000Z"));
   expect(body.validUntil).toEqual(new Date("2026-12-31T00:00:00.000Z"));
 });
+
+it("refuses a day that does not exist, and a null or boolean PO date", () => {
+  const body = { poNumber: "PO-1", totalAmountPaise: 100 };
+  for (const poDate of ["2026-02-30", null, true]) {
+    expect(
+      CreatePurchaseOrderBodySchema.safeParse({ ...body, poDate }).success,
+    ).toBe(false);
+  }
+  expect(
+    CreatePurchaseOrderBodySchema.parse({
+      ...body,
+      poDate: "2028-02-29",
+      validUntil: null,
+    }),
+  ).toMatchObject({
+    poDate: new Date("2028-02-29T00:00:00.000Z"),
+    validUntil: null,
+  });
+});

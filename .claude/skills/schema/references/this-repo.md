@@ -211,7 +211,7 @@ way on today's plain `timestamp(3)` or bare `timestamptz` and on the cutover's
   server.
 - **Prove both types in the database tier** by converting the column inside a
   rolled-back transaction (`toTimestamptz` and `toDate` in
-  `__tests__/db/rollback.ts`), then reading on a non-UTC session with
+  `__tests__/db/rollback-harness.ts`), then reading on a non-UTC session with
   `SET LOCAL TIME ZONE` after the fixtures are written.
 
 ## Making a schema change today

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 
 import { drawCoveringPurchaseOrder } from "../../../lib/payments/billing/purchase-order-draw";
-import { inRolledBackTransaction, toDate } from "../rollback";
+import { inRolledBackTransaction, toDate } from "../rollback-harness";
 
 const LAST_EVENING = new Date("2026-12-31T12:00:00.000Z"); // 17:30 IST, 31 December
 const NEXT_MORNING = new Date("2026-12-31T20:00:00.000Z"); // 01:30 IST, 1 January

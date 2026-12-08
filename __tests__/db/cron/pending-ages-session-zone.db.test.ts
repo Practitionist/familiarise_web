@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import { readPendingAges } from "../../../lib/cron/pending-ages";
-import { inRolledBackTransaction, toTimestamptz } from "../rollback";
+import { inRolledBackTransaction, toTimestamptz } from "../rollback-harness";
 
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = new Date(Math.floor(Date.now() / 1000) * 1000);
