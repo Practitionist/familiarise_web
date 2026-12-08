@@ -63,10 +63,10 @@ const buyer = (consultantProfileId: string | null) => ({
 });
 /** The in-lock plan lookup: its owner and its PENDING/ACCEPTED collaborators. */
 const lookup = (owner: string | null, collaborators: string[] = []) => ({
-  consultantProfileId: owner,
+  expertProfileId: owner,
   organizationId: null,
   collaborators: collaborators.map((consultantProfileId) => ({
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   })),
 });
 function setup(

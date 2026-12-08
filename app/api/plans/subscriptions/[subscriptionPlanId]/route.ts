@@ -104,8 +104,8 @@ export async function GET(
     // only the plan's author is told.
     const activeClients =
       request.nextUrl.searchParams.get("include") === "activeClients" &&
-      (await getSession())?.user?.consultantProfileId ===
-        subscriptionPlan.consultantProfileId
+      (await getSession())?.user?.expertProfileId ===
+        subscriptionPlan.expertProfileId
         ? await activeClientCount(prisma, subscriptionPlanId)
         : undefined;
 
@@ -244,7 +244,7 @@ export async function PUT(
       effectiveStatus === "PUBLISHED" && !publishing
         ? { refusal: null, warnings: [] }
         : await planPublishFeasibility(prisma, {
-            consultantProfileId: existingPlan.consultantProfileId,
+            expertProfileId: existingPlan.expertProfileId,
             sessionsPerWeek: cadence.terms.sessionsPerWeek,
             sessionMinutes: Math.round(
               cadence.terms.sessionDurationInHours * 60,

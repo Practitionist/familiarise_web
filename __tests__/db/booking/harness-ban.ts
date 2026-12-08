@@ -28,7 +28,7 @@ async function linkProfiles(userId: string) {
   await prisma.user.update({
     where: { id: userId },
     data: {
-      consultantProfileId: consultant?.id ?? null,
+      expertProfileId: consultant?.id ?? null,
       learnerProfileId: consultee?.id ?? null,
     },
   });

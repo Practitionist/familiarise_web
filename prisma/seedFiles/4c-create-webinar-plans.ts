@@ -26,7 +26,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
       await prisma.webinarPlan.createMany({
         data: [
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Introduction Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -57,7 +57,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Advanced Topics Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -88,7 +88,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Expert Workshop Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -123,7 +123,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
 
       // Add topics to each webinar plan
       const webinarPlans = await prisma.webinarPlan.findMany({
-        where: { consultantProfileId: consultant.expertProfile.id },
+        where: { expertProfileId: consultant.expertProfile.id },
       });
 
       // FAQs ride along with the topics pass rather than needing a second

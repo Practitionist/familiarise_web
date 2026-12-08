@@ -63,7 +63,7 @@ export interface JoinableOccurrence {
 export type OccurrenceInput = {
   startsAt: Date;
   durationInHours: number;
-  consultantProfileId: string;
+  expertProfileId: string;
   isTentative?: boolean;
   ordinal?: number;
 };
@@ -73,11 +73,15 @@ export type OccurrenceCreate = {
   startsAt: Date;
   endsAt: Date;
   isTentative: boolean;
-  consultantProfileId: string;
+  expertProfileId: string;
 };
 
 export function buildOccurrence(input: OccurrenceInput): OccurrenceCreate {
-  const { startsAt, durationInHours, consultantProfileId } = input;
+  const {
+    startsAt,
+    durationInHours,
+    expertProfileId: consultantProfileId,
+  } = input;
   if (!(startsAt instanceof Date) || Number.isNaN(startsAt.getTime())) {
     throw new Error("buildOccurrence: invalid startsAt");
   }
@@ -90,7 +94,7 @@ export function buildOccurrence(input: OccurrenceInput): OccurrenceCreate {
     startsAt,
     endsAt: new Date(startsAt.getTime() + intervals * SCHEDULING_INTERVAL_MS),
     isTentative: input.isTentative ?? false,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   };
 }
 
@@ -195,7 +199,7 @@ export async function replaceOccurrence(
     appointmentId: string;
     startsAt: Date;
     durationInHours: number;
-    consultantProfileId: string;
+    expertProfileId: string;
     isTentative?: boolean;
   },
 ): Promise<{ occurrenceId: string }> {
@@ -207,7 +211,7 @@ export async function replaceOccurrence(
   const target = buildOccurrence({
     startsAt: args.startsAt,
     durationInHours: args.durationInHours,
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     isTentative: args.isTentative ?? false,
   });
 
@@ -254,7 +258,7 @@ export async function replaceOccurrence(
     const unchanged =
       surplus.length === 0 &&
       !moved &&
-      kept.consultantProfileId === target.consultantProfileId;
+      kept.expertProfileId === target.expertProfileId;
     if (!unchanged) throw new ScheduleLockedError(SESSION_ALREADY_HELD_MESSAGE);
     return { occurrenceId: kept.id };
   }
@@ -271,7 +275,7 @@ export async function replaceOccurrence(
       startsAt: target.startsAt,
       endsAt: target.endsAt,
       isTentative: target.isTentative,
-      consultantProfileId: target.consultantProfileId,
+      expertProfileId: target.expertProfileId,
       ...(moved ? { movedAt: new Date() } : {}),
     },
   });

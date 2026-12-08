@@ -27,7 +27,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       await Promise.all([
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Beginner Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -80,7 +80,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Intermediate Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",
@@ -133,7 +133,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Advanced Class",
             description: pick(CLASS_DESCRIPTIONS, i),
             priceCurrency: "INR",

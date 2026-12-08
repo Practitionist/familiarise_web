@@ -47,7 +47,7 @@ import { POST } from "@/app/api/plans/subscriptions/route";
 
 /** A plan body the real schema accepts, with a roadmap of two sessions. */
 const PLAN = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   title: "Career mentorship",
   description: "Twelve weeks of weekly calls on your next career move.",
   durationInMonths: 3,

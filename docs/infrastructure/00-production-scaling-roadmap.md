@@ -683,7 +683,7 @@ Based on the codebase audit, these columns are frequently queried/filtered but l
 
 // Consultation model
 @@index([status])
-@@index([consultantProfileId, status])
+@@index([expertProfileId, status])
 
 // Appointment model
 @@index([status])

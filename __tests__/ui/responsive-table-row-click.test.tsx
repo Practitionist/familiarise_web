@@ -268,7 +268,7 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
             id: url.includes("status=PENDING")
               ? "cm9pendpayout3344ccdd"
               : "cm9listpayout5566eeff",
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
             consultantUserId: "user-2",
             consultantName: "Aarav Anderson",
             consultantEmail: "aarav.anderson@gmail.com",

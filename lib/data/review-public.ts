@@ -41,7 +41,7 @@ export const publicReviewSelect = {
   /** Stripped by sanitisePublicReview and exposed only as boolean `notCounted`. */
   excludedFromAggregateAt: true,
   isAnonymous: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   /** Provenance for a "verified booking" badge. Stripped for anonymous rows,
    *  where it names the reviewer to the consultant who knows their own ids. */
   appointmentId: true,

@@ -572,7 +572,10 @@ export class RecordingService {
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {
     const accepted = {
-      some: { consultantProfileId, status: "ACCEPTED" as const },
+      some: {
+        expertProfileId: consultantProfileId,
+        status: "ACCEPTED" as const,
+      },
     };
     const rows = await prisma.meeting.findMany({
       where: {
@@ -581,13 +584,31 @@ export class RecordingService {
         occurrence: {
           appointment: {
             OR: [
-              { webinar: { webinarPlan: { consultantProfileId } } },
+              {
+                webinar: {
+                  webinarPlan: { expertProfileId: consultantProfileId },
+                },
+              },
               { webinar: { webinarPlan: { collaborators: accepted } } },
-              { class: { classPlan: { consultantProfileId } } },
+              {
+                class: { classPlan: { expertProfileId: consultantProfileId } },
+              },
               { class: { classPlan: { collaborators: accepted } } },
-              { consultation: { consultationPlan: { consultantProfileId } } },
-              { mentorship: { mentorshipPlan: { consultantProfileId } } },
-              { trial: { mentorshipPlan: { consultantProfileId } } },
+              {
+                consultation: {
+                  consultationPlan: { expertProfileId: consultantProfileId },
+                },
+              },
+              {
+                mentorship: {
+                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                },
+              },
+              {
+                trial: {
+                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                },
+              },
             ],
           },
         },

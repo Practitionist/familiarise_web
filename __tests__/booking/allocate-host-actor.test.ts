@@ -69,7 +69,7 @@ const sessionOf = (user: Partial<HostSession["user"]> = {}): HostSession => ({
   user: {
     id: "u-x",
     role: "LEARNER",
-    consultantProfileId: undefined,
+    expertProfileId: undefined,
     ...user,
   } satisfies HostSession["user"],
 });
@@ -78,7 +78,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   consultationFindUnique.mockResolvedValue({
     consultationPlan: {
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       organizationId: "org-host",
     },
   });
@@ -103,13 +103,13 @@ describe("resolveEventHostActor", () => {
 
   it("admits the plan's own consultant", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-host" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-host" }),
     ).toBe("consultant");
   });
 
   it("refuses a consultant who is this booking's consultee", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-other" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
     ).toBeNull();
   });
 
@@ -169,7 +169,7 @@ describe("allocate rule-waiving flags", () => {
     const orgAuditLog = { create: jest.fn() };
     await request.inTx(
       { orgAuditLog },
-      { consultantProfileId: "cp-host", freedWindows: [], placed: [] },
+      { expertProfileId: "cp-host", freedWindows: [], placed: [] },
     );
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -184,7 +184,7 @@ describe("allocate rule-waiving flags", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -279,7 +279,7 @@ describe("a booking re-placed through the allocate route", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     const tx = { marker: "allocation-tx" };
     allocate.mockImplementation(
@@ -287,7 +287,7 @@ describe("a booking re-placed through the allocate route", () => {
         inTx?: (tx: unknown, moved: unknown) => Promise<void>;
       }) => {
         await req.inTx?.(tx, {
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
           freedWindows: [FREED],
           placed: [PLACED],
         });
@@ -319,7 +319,7 @@ describe("an allocation refusal carries what the client acts on", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     return handleAllocate(
       new NextRequest("http://localhost/x", {

@@ -47,7 +47,7 @@ function seedWebinar(organizationId: string | null = null) {
     class: null,
   });
   mockAttendanceDb.webinarPlan.findUnique.mockResolvedValue({
-    consultantProfileId: "host-profile",
+    expertProfileId: "host-profile",
     organizationId,
     archivedAt: null,
     organization: organizationId ? { status: "ACTIVE" } : null,
@@ -57,8 +57,8 @@ function seedWebinar(organizationId: string | null = null) {
       PROFILES[args.where.userId] ? { id: PROFILES[args.where.userId] } : null,
   );
   mockAttendanceDb.collaborator.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) =>
-      TEAM[args.where.consultantProfileId] ?? null,
+    async (args: { where: { expertProfileId: string } }) =>
+      TEAM[args.where.expertProfileId] ?? null,
   );
   mockAttendanceDb.membership.count.mockResolvedValue(1);
   mockAttendanceDb.membership.findUnique.mockImplementation(

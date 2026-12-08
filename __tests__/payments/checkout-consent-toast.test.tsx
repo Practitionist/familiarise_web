@@ -37,9 +37,9 @@ describe("useHandleApiError consent link", () => {
   });
 
   it("links a consultant to their own Account data-consent section", () => {
-    expect(
-      consentHrefFor({ role: "CONSULTANT", consultantProfileId: "c1" }),
-    ).toBe("/dashboard/consultant/c1/settings/account#data-consent");
+    expect(consentHrefFor({ role: "CONSULTANT", expertProfileId: "c1" })).toBe(
+      "/dashboard/consultant/c1/settings/account#data-consent",
+    );
   });
 
   it("offers no link to a signed-out or back-office viewer", () => {

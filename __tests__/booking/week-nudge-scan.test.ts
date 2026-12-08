@@ -118,7 +118,7 @@ it("sends one bell and one email per consultant listing every plan due", async (
   );
   expect(mockSendEmail).toHaveBeenCalledTimes(1);
   expect(mockSendEmail.mock.calls[0][0]).toMatchObject({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     localDay: "2026-03-09",
     weeks: [
       { consulteeName: "Priya", number: 2, sessions: 3 },
@@ -205,7 +205,7 @@ describe("rotation", () => {
     const { where, take } = mockPrisma.mentorship.findMany.mock.calls[0][0];
     expect(take).toBeUndefined();
     expect(where.AND[1]).toEqual({
-      mentorshipPlan: { consultantProfileId: { in: ["cp-1"] } },
+      mentorshipPlan: { expertProfileId: { in: ["cp-1"] } },
     });
     expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
       expect.objectContaining({ consulteeName: "Priya" }),

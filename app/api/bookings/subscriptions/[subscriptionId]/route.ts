@@ -109,7 +109,7 @@ export async function GET(
     const isConsultant =
       !!subscriptionData.mentorshipPlan?.expertProfile?.id &&
       subscriptionData.mentorshipPlan.expertProfile.id ===
-        session.user.consultantProfileId;
+        session.user.expertProfileId;
     const isConsultee =
       !!subscriptionData.requestedById &&
       subscriptionData.requestedById === session.user.learnerProfileId;
@@ -237,7 +237,7 @@ export async function PATCH(
     const isConsultant =
       !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
       existingSubscription.mentorshipPlan.expertProfile.id ===
-        session.user.consultantProfileId;
+        session.user.expertProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;

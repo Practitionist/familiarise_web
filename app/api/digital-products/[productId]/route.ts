@@ -80,12 +80,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const auth = await requireApiSession();
   const viewerProfileId = auth.error
     ? null
-    : (auth.session.user.consultantProfileId ?? null);
+    : (auth.session.user.expertProfileId ?? null);
   const product = await prisma.digitalProduct.findUnique({
     where: { id: productId },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       organizationId: true,
       title: true,
       subtitle: true,
@@ -113,10 +113,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
   const manages =
     !auth.error &&
-    (await viewerManagesProduct(
-      { consultantProfileId: viewerProfileId },
-      product,
-    ));
+    (await viewerManagesProduct({ expertProfileId: viewerProfileId }, product));
   if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),

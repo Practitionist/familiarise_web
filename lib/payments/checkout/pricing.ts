@@ -496,7 +496,7 @@ export async function calculateAmountAndValidate(
     // while a code applies, and the commit needs them to quote the order without its code.
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
-      consultantProfileId: plan.expertProfile?.id ?? null,
+      expertProfileId: plan.expertProfile?.id ?? null,
       consultantUserId: plan.expertProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,

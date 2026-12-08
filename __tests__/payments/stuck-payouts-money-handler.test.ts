@@ -61,7 +61,7 @@ type Row = Record<string, unknown>;
 
 const PAYOUT: Row = {
   id: "po_1",
-  consultantProfileId: "cprof_1",
+  expertProfileId: "cprof_1",
   amount: 100000,
   currency: "INR",
   status: "PROCESSING",

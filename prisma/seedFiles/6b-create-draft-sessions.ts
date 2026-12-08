@@ -23,14 +23,14 @@ export async function createDraftSessions(): Promise<void> {
   );
 
   const webinarPlans = await prisma.webinarPlan.findMany({
-    where: { archivedAt: null, consultantProfileId: { not: null } },
+    where: { archivedAt: null, expertProfileId: { not: null } },
     select: { id: true, maxParticipants: true },
     orderBy: { createdAt: "asc" },
     take: NUM_DRAFT_WEBINARS,
   });
 
   const classPlans = await prisma.classPlan.findMany({
-    where: { archivedAt: null, consultantProfileId: { not: null } },
+    where: { archivedAt: null, expertProfileId: { not: null } },
     select: { id: true },
     orderBy: { createdAt: "asc" },
     take: NUM_DRAFT_CLASSES,

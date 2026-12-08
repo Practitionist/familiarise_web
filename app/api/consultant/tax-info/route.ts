@@ -158,9 +158,9 @@ export async function PUT(req: NextRequest) {
     const panFields = buildPanFields(validated.panNumber);
 
     const taxInfo = await prisma.expertTaxInfo.upsert({
-      where: { consultantProfileId: consultantProfileId },
+      where: { expertProfileId: consultantProfileId },
       create: {
-        consultantProfileId: consultantProfileId,
+        expertProfileId: consultantProfileId,
         panEncrypted: panFields?.panEncrypted ?? null,
         panLast4: panFields?.panLast4 ?? null,
         gstin: validated.gstin,

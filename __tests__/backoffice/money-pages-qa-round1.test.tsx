@@ -315,7 +315,7 @@ it("pending payouts count one earning in the singular", async () => {
     payouts: [
       {
         id: "cm9pendpayout3344ccdd",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantUserId: "user-2",
         consultantName: "Aarav Anderson",
         consultantEmail: "aarav@example.test",

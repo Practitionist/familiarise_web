@@ -70,7 +70,7 @@ describe("scrubProfileFilesTx", () => {
     const webinar = await seedWebinar({ capacity: 10 });
     await seedHeldSeat(webinar, { status: "SUCCEEDED", expiresAt: null });
     const host = webinar.host;
-    const owner = { consultantProfileId: host.consultantProfileId };
+    const owner = { expertProfileId: host.expertProfileId };
     const org = await prisma.organization.create({
       data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
     });
@@ -98,7 +98,7 @@ describe("scrubProfileFilesTx", () => {
     const coHost = await seedHost();
     await prisma.collaborator.create({
       data: {
-        consultantProfileId: coHost.consultantProfileId,
+        expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: coHosted.id,
         role: "CO_HOST",
@@ -133,10 +133,10 @@ describe("scrubProfileFilesTx", () => {
 
   it("nulls the profile file columns, deletes verification document rows and collects every path", async () => {
     const host = await seedHost();
-    const cover = `covers/${host.consultantProfileId}/${randomUUID()}.jpg`;
-    const intro = `intro/${host.consultantProfileId}/${randomUUID()}.mp4`;
+    const cover = `covers/${host.expertProfileId}/${randomUUID()}.jpg`;
+    const intro = `intro/${host.expertProfileId}/${randomUUID()}.mp4`;
     await prisma.expertProfile.update({
-      where: { id: host.consultantProfileId },
+      where: { id: host.expertProfileId },
       data: {
         coverImagePath: publicObjectUrl(SUPABASE_URL, "profile-media", cover),
         videoIntroPath: publicObjectUrl(SUPABASE_URL, "profile-media", intro),
@@ -157,7 +157,7 @@ describe("scrubProfileFilesTx", () => {
       },
     });
     const verification = await prisma.expertProfileVerification.create({
-      data: { consultantProfileId: host.consultantProfileId },
+      data: { expertProfileId: host.expertProfileId },
     });
     const linked = await verificationDocument({
       uploadedByUserId: host.userId,
@@ -182,7 +182,7 @@ describe("scrubProfileFilesTx", () => {
     );
     expect(
       await prisma.expertProfile.findUniqueOrThrow({
-        where: { id: host.consultantProfileId },
+        where: { id: host.expertProfileId },
         select: {
           coverImagePath: true,
           videoIntroPath: true,
@@ -259,7 +259,7 @@ describe("decidedDocumentWhere", () => {
     const now = Date.now();
     const verification = await prisma.expertProfileVerification.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         status,
         reviewedAt: new Date(now - decidedDaysAgo * DAY_MS),
       },

@@ -147,7 +147,7 @@ async function seedCreditSeat(
     paymentId,
     userId: buyer.userId,
     seatId: seat.id,
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
   };
 }
 
@@ -329,7 +329,7 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
       totalSessions: 3,
       sessionsPerWeek: 1,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
     select: { id: true },
   });
@@ -417,7 +417,7 @@ async function seedPayable(
   const fee = credit + couponPaise - expert - org - taxPaise;
   const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: s.consultantProfileId,
+      expertProfileId: s.expertProfileId,
       paymentId: s.paymentId,
       grossAmount: BigInt(credit + couponPaise - taxPaise),
       platformFeePaise: BigInt(fee),
@@ -435,7 +435,7 @@ async function seedPayable(
     {
       account: {
         kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: s.consultantProfileId,
+        expertProfileId: s.expertProfileId,
       },
       direction: "CREDIT",
       amountPaise: expert,
@@ -568,9 +568,9 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
     expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332, 26_668]);
     expect(stages.map((j) => -j.PLATFORM_PROMO)).toEqual([66_666, 33_334]);
     expect(net).toEqual(allNetZero(net));
-    expect(
-      (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
-    ).toBe(0);
+    expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(
+      0,
+    );
   });
 
   it("three returns of one session each sum to the whole payable", async () => {
@@ -653,9 +653,9 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
       status: "READY",
       refunded: 53_332,
     });
-    expect(
-      (await checkPayoutEligibility(s.consultantProfileId)).readyAmount,
-    ).toBe(EXPERT - 53_332);
+    expect((await checkPayoutEligibility(s.expertProfileId)).readyAmount).toBe(
+      EXPERT - 53_332,
+    );
     const { stages } = await journalOf(s.paymentId);
     expect(stages.map((j) => j.CONSULTANT_PAYABLE)).toEqual([53_332]);
   });

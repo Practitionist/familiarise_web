@@ -14,7 +14,7 @@ jest.mock("../../components/payouts/IndiaOnlyPayoutNotice", () => ({
 }));
 // The panel refetches only for the profile owner (the route is session-scoped).
 jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({ data: { user: { consultantProfileId: "c_1" } } }),
+  useSession: () => ({ data: { user: { expertProfileId: "c_1" } } }),
 }));
 
 import React, { act } from "react";
@@ -27,7 +27,7 @@ const AT = "2026-09-19T12:00:00.000Z";
 
 const response = {
   summary: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     totalEarnings: 1000,
     pendingEarnings: 1000,
     readyEarnings: 0,
@@ -37,7 +37,7 @@ const response = {
     pendingTrustEarnings: 0,
   },
   eligibility: {
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
     isEligible: false,
     readyAmount: 0,
     minimumAmount: 50000,
@@ -46,7 +46,7 @@ const response = {
   earnings: [
     {
       id: "earn_1",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       paymentId: "pay_1",
       payoutId: null,
       grossAmount: 1200,

@@ -21,7 +21,7 @@ const SELECT = {
   endedAt: true,
   webinarPlanId: true,
   classPlanId: true,
-  consultantProfileId: true,
+  expertProfileId: true,
   webinarPlan: { select: PLAN },
   classPlan: { select: PLAN },
   expertProfile: { select: { user: { select: PERSON } } },
@@ -37,7 +37,7 @@ export interface BackofficeCollaboration {
   /** The organisation that owns the plan; null on an expert's own plan. */
   organizationName: string | null;
   expert: PersonLike;
-  consultantProfileId: string;
+  expertProfileId: string;
   roleLabel: string;
   sharePercent: number;
   status: CollaboratorStatus;
@@ -70,7 +70,7 @@ export async function readCollaborations(
       planTitle: plan?.title ?? "",
       organizationName: plan?.organization?.name ?? null,
       expert: row.expertProfile.user,
-      consultantProfileId: row.consultantProfileId,
+      expertProfileId: row.expertProfileId,
       roleLabel: ROLE_INFO[row.role].label,
       sharePercent: bpsToPercent(row.revenueShareBps),
       status: row.status,

@@ -133,7 +133,7 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
 }
 
 export async function readOwnReviews(args: {
-  consultantProfileId: string;
+  expertProfileId: string;
   cursor?: string | null;
   rating?: number | null;
   track?: ReviewTrack | null;
@@ -142,7 +142,7 @@ export async function readOwnReviews(args: {
 }): Promise<OwnReviewsPage> {
   const limit = args.limit ?? REVIEWS_PAGE_SIZE;
   const base: Prisma.ExpertReviewWhereInput = {
-    consultantProfileId: args.consultantProfileId,
+    expertProfileId: args.expertProfileId,
     // #693 — a review moderation removed is gone for its subject too.
     deletedAt: null,
   };
@@ -166,7 +166,7 @@ export async function readOwnReviews(args: {
   if (args.cursor) return result;
 
   const profile = await prisma.expertProfile.findUnique({
-    where: { id: args.consultantProfileId },
+    where: { id: args.expertProfileId },
     select: {
       publishedRatingOneToOne: true,
       publishedRatingGroup: true,
@@ -174,8 +174,8 @@ export async function readOwnReviews(args: {
       ratedEventsGroup: true,
     },
   });
-  const tracks = await getConsultantReviewTracks(args.consultantProfileId);
-  const needsReply = await countReviewsNeedingReply(args.consultantProfileId);
+  const tracks = await getConsultantReviewTracks(args.expertProfileId);
+  const needsReply = await countReviewsNeedingReply(args.expertProfileId);
   result.summary = {
     publishedRatingOneToOne: profile?.publishedRatingOneToOne ?? null,
     publishedRatingGroup: profile?.publishedRatingGroup ?? null,

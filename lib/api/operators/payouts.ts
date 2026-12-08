@@ -45,7 +45,7 @@ export type OperatorPayoutFilters = {
 
 export type OperatorPayout = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantUserId: string;
   consultantName: string;
   consultantEmail: string;
@@ -187,7 +187,7 @@ export async function getOperatorPayouts(
   return {
     payouts: payouts.map((p) => ({
       id: p.id,
-      consultantProfileId: p.consultantProfileId,
+      expertProfileId: p.expertProfileId,
       consultantUserId: p.expertProfile.userId,
       consultantName: p.expertProfile.user.name || "Unknown",
       consultantEmail: p.expertProfile.user.email,

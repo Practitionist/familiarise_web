@@ -14,12 +14,12 @@
 jest.mock("server-only", () => ({}));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_1", consultantProfileId: "cp_1" } },
+    session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
 jest.mock("../../lib/auth-server", () => ({
   getSession: async () => ({
-    user: { id: "u_1", consultantProfileId: "cp_1" },
+    user: { id: "u_1", expertProfileId: "cp_1" },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -107,7 +107,7 @@ const mockAssets: Asset[] = [];
 const mockUploads: Upload[] = [];
 const mockProduct = {
   id: "dp_1",
-  consultantProfileId: "cp_1",
+  expertProfileId: "cp_1",
   organizationId: null,
   organization: null,
   slug: "course-1",
@@ -135,7 +135,7 @@ function mockUploadMatch(row: Upload, where: Where): boolean {
     productAsset?: {
       id: string;
       productId: string;
-      product: { consultantProfileId: string };
+      product: { expertProfileId: string };
     };
   };
   if (!mockMatch(row, plain)) return false;
@@ -146,7 +146,7 @@ function mockUploadMatch(row: Upload, where: Where): boolean {
     asset.id === productAsset.id &&
     asset.productId === productAsset.productId &&
     mockProduct.id === asset.productId &&
-    mockProduct.consultantProfileId === productAsset.product.consultantProfileId
+    mockProduct.expertProfileId === productAsset.product.expertProfileId
   );
 }
 
@@ -238,8 +238,8 @@ jest.mock("../../lib/prisma", () => {
     },
   };
   const digitalProduct = {
-    findFirst: async ({ where }: { where: { consultantProfileId: string } }) =>
-      where.consultantProfileId === mockProduct.consultantProfileId
+    findFirst: async ({ where }: { where: { expertProfileId: string } }) =>
+      where.expertProfileId === mockProduct.expertProfileId
         ? mockProduct
         : null,
     findUnique: async () => mockProduct,

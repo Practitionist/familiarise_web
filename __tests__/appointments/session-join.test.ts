@@ -53,7 +53,7 @@ describe("a 60-minute consultation is one occurrence row", () => {
     const occurrence = buildOccurrence({
       startsAt: at("10:00"),
       durationInHours: 1,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
 
     expect(occurrence.ordinal).toBe(1);
@@ -67,7 +67,7 @@ describe("a 60-minute consultation is one occurrence row", () => {
     const occurrence = buildOccurrence({
       startsAt: at("10:00"),
       durationInHours: 0.75,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
 
     expect(occurrence.endsAt).toEqual(at("11:00"));

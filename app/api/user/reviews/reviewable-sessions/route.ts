@@ -21,7 +21,7 @@ const ROUTE = "user.reviews.reviewable";
 // #831 — every caller-supplied string is parsed and bounded before it reaches a
 // query. Both ids are cuid/uuid-shaped, so 64 characters is generous.
 const QuerySchema = z.object({
-  consultantProfileId: z.string().min(1).max(64).optional(),
+  expertProfileId: z.string().min(1).max(64).optional(),
   appointmentId: z.string().min(1).max(64).optional(),
   unreviewed: z.enum(["0", "1"]).optional(),
 });
@@ -52,7 +52,11 @@ export async function GET(req: NextRequest) {
         context: { route: ROUTE },
       });
     }
-    const { consultantProfileId, appointmentId, unreviewed } = query.data;
+    const {
+      expertProfileId: consultantProfileId,
+      appointmentId,
+      unreviewed,
+    } = query.data;
     const onlyUnreviewed = unreviewed === "1";
 
     if (consultantProfileId) {

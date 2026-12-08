@@ -64,7 +64,7 @@ jest.mock("../../lib/payments/ledger/post", () => ({
 // Capture every organizationEarnings.create and consultantEarnings.create payload across the suite.
 type CapturedCreate = {
   organizationId: string;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   role?: string;
   paymentId: string;
   grossAmountPaise: number;
@@ -78,7 +78,7 @@ type CapturedCreate = {
 };
 
 type CapturedConsultantCreate = {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
   grossAmount: number;
   platformFeePaise: number;
@@ -191,11 +191,11 @@ function setMembershipMap(
   >,
 ) {
   mockedTx.membership.findFirst.mockImplementation(
-    async (args: { where: { consultantProfileId: string } }) => {
-      const cfg = map[args.where.consultantProfileId];
+    async (args: { where: { expertProfileId: string } }) => {
+      const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;
       return {
-        id: `mem-${args.where.consultantProfileId}`,
+        id: `mem-${args.where.expertProfileId}`,
         rateCardOverrideId: null,
         payoutRecipient: cfg.payoutRecipient ?? "SELF",
         organization: { id: cfg.orgId },
@@ -263,14 +263,14 @@ describe("per-collaborator HOST-org earnings", () => {
     // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
     // 50_000 owner + 30_000 hosted collab + 20_000 independent collab.
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
       {
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         share: 20_000,
         role: "CO_HOST",
       },
@@ -316,21 +316,21 @@ describe("per-collaborator HOST-org earnings", () => {
     // Verify ConsultantEarnings rows also carry single-fee slice settlements:
     expect(capturedConsultantEarnings).toEqual([
       expect.objectContaining({
-        consultantProfileId: PRIMARY_PROFILE,
+        expertProfileId: PRIMARY_PROFILE,
         role: "OWNER",
         grossAmount: 50_000,
         platformFeePaise: 5_000,
         consultantSharePaise: 42_500,
       }),
       expect.objectContaining({
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         role: "COLLABORATOR",
         grossAmount: 30_000,
         platformFeePaise: 3_000,
         consultantSharePaise: 25_500,
       }),
       expect.objectContaining({
-        consultantProfileId: COLLAB_INDEP_PROFILE,
+        expertProfileId: COLLAB_INDEP_PROFILE,
         role: "COLLABORATOR",
         grossAmount: 20_000,
         platformFeePaise: 4_000,
@@ -351,9 +351,9 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 75_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 75_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_SAME_ORG_PROFILE,
+        expertProfileId: COLLAB_SAME_ORG_PROFILE,
         share: 25_000,
         role: "CO_HOST",
       },
@@ -371,7 +371,7 @@ describe("per-collaborator HOST-org earnings", () => {
     expect(capturedOrgEarnings).toHaveLength(2);
     expect(capturedOrgEarnings[0]).toMatchObject({
       organizationId: ORG_LEARNPRO,
-      consultantProfileId: PRIMARY_PROFILE,
+      expertProfileId: PRIMARY_PROFILE,
       role: "OWNER",
       grossAmountPaise: 75_000,
       platformFeePaise: 7_500,
@@ -380,7 +380,7 @@ describe("per-collaborator HOST-org earnings", () => {
     });
     expect(capturedOrgEarnings[1]).toMatchObject({
       organizationId: ORG_LEARNPRO,
-      consultantProfileId: COLLAB_SAME_ORG_PROFILE,
+      expertProfileId: COLLAB_SAME_ORG_PROFILE,
       role: "COLLABORATOR",
       grossAmountPaise: 25_000,
       platformFeePaise: 2_500,
@@ -398,9 +398,9 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
+      { expertProfileId: PRIMARY_PROFILE, share: 70_000, role: "OWNER" },
       {
-        consultantProfileId: COLLAB_HOST_PROFILE,
+        expertProfileId: COLLAB_HOST_PROFILE,
         share: 30_000,
         role: "CO_HOST",
       },
@@ -427,8 +427,8 @@ describe("per-collaborator HOST-org earnings", () => {
     });
 
     mockedCalculateSplit.mockResolvedValue([
-      { consultantProfileId: PRIMARY_PROFILE, share: 100_000, role: "OWNER" },
-      { consultantProfileId: COLLAB_HOST_PROFILE, share: 0, role: "CO_HOST" }, // zeroed out
+      { expertProfileId: PRIMARY_PROFILE, share: 100_000, role: "OWNER" },
+      { expertProfileId: COLLAB_HOST_PROFILE, share: 0, role: "CO_HOST" }, // zeroed out
     ]);
 
     await createEarningsFromPayment({

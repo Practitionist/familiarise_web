@@ -118,7 +118,7 @@ export default async function MyArrangementPage({
   } = await getMyArrangementData({
     orgId,
     payoutRecipient: member.payoutRecipient,
-    consultantProfileId: member.consultantProfileId,
+    expertProfileId: member.expertProfileId,
     rateCardOverrideId: member.rateCardOverrideId,
   });
 
@@ -135,14 +135,14 @@ export default async function MyArrangementPage({
         description={`How ${access.org.name} compensates you for sessions hosted under their brand.`}
       />
       <DashboardContent>
-        {member.consultantProfileId && (
+        {member.expertProfileId && (
           <Section title={`Your earnings under ${access.org.name}`}>
             <OrgScopedEarnings orgId={orgId} orgName={access.org.name} />
           </Section>
         )}
 
         {/* #754 — upcoming org-hosted sessions */}
-        {member.consultantProfileId && upcomingSessions.length > 0 && (
+        {member.expertProfileId && upcomingSessions.length > 0 && (
           <section>
             <div className="mb-3">
               <h2 className="text-lg font-medium">
@@ -460,7 +460,7 @@ export default async function MyArrangementPage({
           </section>
         )}
 
-        {!member.consultantProfileId && (
+        {!member.expertProfileId && (
           <div className="rounded-lg border bg-muted/40 p-4 text-sm">
             You don't have an expert profile yet. Once you create one on your
             personal dashboard, sessions you host under this org will show up

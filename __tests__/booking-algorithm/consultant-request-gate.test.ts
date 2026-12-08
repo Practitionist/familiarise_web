@@ -194,7 +194,7 @@ function request(
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       consultationPlanId: "plan_1",
       startsAt,
       endsAt: "2030-01-01T11:00:00.000Z",
@@ -559,7 +559,7 @@ describe("request-for-approval Idempotency-Key", () => {
           "Idempotency-Key": "rq_attempt_1",
         },
         body: JSON.stringify({
-          consultantProfileId: "cp_1",
+          expertProfileId: "cp_1",
           consultationPlanId: "plan_1",
           startsAt: SLOT,
           endsAt: "2030-01-01T11:00:00.000Z",

@@ -415,7 +415,7 @@ it("an invite is found by keyboard, reviewed with a rupee example, then sent as 
   );
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(inviteCollaboratorSchemas.webinar.parse(writes()[0].body)).toEqual({
-    consultantProfileId: "profile-2",
+    expertProfileId: "profile-2",
     role: "CO_HOST",
     sharePercent: 25,
   });

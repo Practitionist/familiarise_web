@@ -491,7 +491,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("Moderation side-effects reporter disposition & target notice copy", () => {
     it("stages reporter disposition bell inside tx and sends non-threatening content removal copy with per-action dedupeKey", async () => {
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
+        expertProfileId: "prof-1",
         deletedAt: null,
         removedBy: null,
       });
@@ -561,7 +561,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockStageTrigger.mockClear();
       mockNotifyModerationWarning.mockClear();
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
+        expertProfileId: "prof-1",
         expertProfile: { userId: "expert-1" },
       });
     });

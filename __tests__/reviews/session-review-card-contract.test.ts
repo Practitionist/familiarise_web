@@ -28,7 +28,7 @@ import { fetchReviewableSessions } from "@/components/reviews/reviewable-session
 
 const held: ReviewableSession = {
   appointmentId: "appt_held",
-  consultantProfileId: "cp_pending_verification",
+  expertProfileId: "cp_pending_verification",
   consultantName: "Michael Anderson",
   track: "ONE_TO_ONE",
   ratingUnitId: null,

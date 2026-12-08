@@ -35,7 +35,7 @@ function liveSlotsOf(appointment: TAppointment): TAppointment["occurrences"] {
  * Not all queries include collaborators, so access requires a runtime guard.
  */
 interface PlanCollaborator {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
   status?: string;
 }
@@ -62,7 +62,7 @@ export function getCollaboratorRole(
   if (appointment.appointmentType === "WEBINAR" && appointment.webinar) {
     const plan = appointment.webinar.webinarPlan;
     const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.consultantProfileId === consultantId) {
+    if (plan?.expertProfileId === consultantId) {
       if (Array.isArray(collaborators) && collaborators.length > 0) {
         return "HOST";
       }
@@ -70,7 +70,7 @@ export function getCollaboratorRole(
     }
     if (Array.isArray(collaborators)) {
       const collab = collaborators.find(
-        (c) => c.consultantProfileId === consultantId,
+        (c) => c.expertProfileId === consultantId,
       );
       if (collab) return collab.role;
     }
@@ -78,7 +78,7 @@ export function getCollaboratorRole(
   if (appointment.appointmentType === "CLASS" && appointment.class) {
     const plan = appointment.class.classPlan;
     const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.consultantProfileId === consultantId) {
+    if (plan?.expertProfileId === consultantId) {
       if (Array.isArray(collaborators) && collaborators.length > 0) {
         return "HOST";
       }
@@ -86,7 +86,7 @@ export function getCollaboratorRole(
     }
     if (Array.isArray(collaborators)) {
       const collab = collaborators.find(
-        (c) => c.consultantProfileId === consultantId,
+        (c) => c.expertProfileId === consultantId,
       );
       if (collab) return collab.role;
     }
@@ -132,8 +132,8 @@ export const getConsumeeName = (
       const plan = appointment.webinar?.webinarPlan;
       if (
         viewerConsultantId &&
-        plan?.consultantProfileId &&
-        plan.consultantProfileId !== viewerConsultantId
+        plan?.expertProfileId &&
+        plan.expertProfileId !== viewerConsultantId
       ) {
         return plan.expertProfile?.user?.name ?? "Unknown expert";
       }
@@ -143,8 +143,8 @@ export const getConsumeeName = (
       const plan = appointment.class?.classPlan;
       if (
         viewerConsultantId &&
-        plan?.consultantProfileId &&
-        plan.consultantProfileId !== viewerConsultantId
+        plan?.expertProfileId &&
+        plan.expertProfileId !== viewerConsultantId
       ) {
         return plan.expertProfile?.user?.name ?? "Unknown expert";
       }

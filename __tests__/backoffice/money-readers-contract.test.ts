@@ -127,7 +127,7 @@ jest.mock("../../lib/prisma", () => ({
         {
           id: "e1",
           paymentId: "pay-1",
-          consultantProfileId: "cp-1",
+          expertProfileId: "cp-1",
           consultantSharePaise: 120_000,
           status: "HELD",
           holdUntil: mockAt,
@@ -182,7 +182,7 @@ jest.mock("../../lib/prisma", () => ({
     tDSRecord: {
       groupBy: async (args: { where: { reportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
-          consultantProfileId: id,
+          expertProfileId: id,
           organizationId: null,
           _sum: { tdsDeducted: tds },
           _max: { cumulativeAmountCredited: tds * 100 },
@@ -339,7 +339,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
       "expertProfile",
-      "consultantProfileId",
+      "expertProfileId",
       "consultantSharePaise",
       "holdUntil",
       "id",

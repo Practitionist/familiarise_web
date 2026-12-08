@@ -52,7 +52,7 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 // The fixture therefore carries enough for fetchEventData to run.
 const SUBSCRIPTION_ROW = {
   mentorshipPlan: {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     expertProfile: {
       user: { id: "consultant-user-1" },
       scheduleType: "WEEKLY",
@@ -150,7 +150,7 @@ describe("a consultation that already has a time (server-derived)", () => {
       (
         prisma as unknown as { consultation: { findUnique: jest.Mock } }
       ).consultation.findUnique.mockResolvedValue({
-        consultationPlan: { consultantProfileId: "cp-1" },
+        consultationPlan: { expertProfileId: "cp-1" },
         requestedBy: { user: { id: "user-1" } },
       });
       mockPrisma.appointmentOccurrence.count.mockResolvedValue(1);
@@ -264,7 +264,7 @@ const REQUESTED_ROW = {
 function wireRequestedSubscription() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
     mentorshipPlan: {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       expertProfile: {
         user: { id: "consultant-user-1" },
         scheduleType: "WEEKLY",
@@ -378,7 +378,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
     };
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",
@@ -477,7 +477,7 @@ describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
     const where =
       mockPrisma.appointmentOccurrence.findFirst.mock.calls[0][0].where;
     expect(where).toMatchObject({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       isTentative: false,
       deletedAt: null,
       appointment: {
@@ -496,7 +496,7 @@ describe("expected refusals report as expected", () => {
     mockPrisma.appointmentOccurrence.findFirst.mockResolvedValue(null);
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       mentorshipPlan: {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         expertProfile: {
           user: { id: "consultant-user-1" },
           scheduleType: "WEEKLY",

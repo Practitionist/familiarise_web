@@ -57,7 +57,7 @@ const booking: Posting[] = [
     amountPaise: 20_000,
   },
   {
-    account: { kind: "CONSULTANT_PAYABLE", consultantProfileId: "cp1" },
+    account: { kind: "CONSULTANT_PAYABLE", expertProfileId: "cp1" },
     direction: "CREDIT",
     amountPaise: 80_000,
   },

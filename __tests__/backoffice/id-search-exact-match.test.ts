@@ -60,7 +60,7 @@ import { getStaffAppointments } from "@/lib/data/staff-appointments";
 
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
 const ID_SUBSTRING =
-  /"(id|userId|paymentId|consultantProfileId|referralId)":\{"(contains|startsWith|endsWith)"/;
+  /"(id|userId|paymentId|expertProfileId|referralId)":\{"(contains|startsWith|endsWith)"/;
 
 type Surface = {
   label: string;
@@ -95,7 +95,7 @@ const surfaces: Surface[] = [
     label: "fee waivers",
     model: "expertFeeWaiver",
     run: (q) => get(waiversGet, `/api/admin/referrals/waivers?q=${q}`),
-    idFields: ["id", "consultantProfileId", "referralId"],
+    idFields: ["id", "expertProfileId", "referralId"],
   },
   {
     label: "moderation reports",

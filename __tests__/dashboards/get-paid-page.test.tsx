@@ -98,7 +98,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   return {
     accounts,
     requirements: payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: taxInfo.panMasked
         ? {
             panLast4: taxInfo.panMasked.slice(-4),
@@ -263,7 +263,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
 describe("Y2-3 Home needs-you row", () => {
   const reqs = (overrides: Partial<Parameters<typeof payoutRequirements>[0]>) =>
     payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: null,
       defaultAccount: null,
       earningsCount: 1,

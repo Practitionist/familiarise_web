@@ -54,7 +54,7 @@ jest.mock("@/lib/prisma", () => {
       count: async () => (mockReview ? 1 : 0),
       findUniqueOrThrow: async () => ({
         product: {
-          consultantProfileId: "cp_1",
+          expertProfileId: "cp_1",
           slug: "guide",
           organization: null,
         },

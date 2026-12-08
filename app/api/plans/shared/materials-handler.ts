@@ -73,7 +73,7 @@ export interface PlanMaterialsConfig {
 interface OrgMaterialActor {
   organizationId: string;
   membershipId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   planType: PlanType;
   planId: string;
 }
@@ -131,7 +131,7 @@ async function resolvePlanAccess(
         orgActor: {
           organizationId: plan.organizationId,
           membershipId: access.member.id,
-          consultantProfileId: plan.expertProfile.id,
+          expertProfileId: plan.expertProfile.id,
           planType,
           planId: plan.id,
         },
@@ -270,7 +270,7 @@ async function auditOrgMaterialChange(
   const expert = await tx.membership.findFirst({
     where: {
       organizationId: actor.organizationId,
-      consultantProfileId: actor.consultantProfileId,
+      expertProfileId: actor.expertProfileId,
     },
     select: { id: true },
   });

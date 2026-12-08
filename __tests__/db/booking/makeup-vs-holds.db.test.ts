@@ -36,7 +36,7 @@ async function seedMissedClass(host: SeededHost) {
     data: {
       title: "Database tier class",
       pricePaise: BigInt(200_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -52,7 +52,7 @@ async function seedMissedClass(host: SeededHost) {
       startsAt: futureAt(1, 9),
       endsAt: futureAt(1, 10),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "CANCELLED",
       hostCancelledAt: new Date(),
     },
@@ -147,7 +147,7 @@ describe("make-up × every hold kind on the host's time", () => {
       expect(
         await prisma.appointmentOccurrence.count({
           where: {
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             startsAt: WINDOW().startsAt,
             appointment: { classId: { not: null } },
           },
@@ -190,7 +190,7 @@ describe("make-up × the attendee's free leave", () => {
         startsAt: futureAt(6, 9),
         endsAt: futureAt(6, 10),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const buyer = await seedSeatBuyer();

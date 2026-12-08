@@ -74,7 +74,7 @@ type EarningRow = {
   holdUntil: Date | null;
   createdAt: Date;
   cycleOrdinal: number | null;
-  consultantProfileId?: string;
+  expertProfileId?: string;
 };
 
 type EarningsWhere = {
@@ -134,7 +134,7 @@ function confirmingTx() {
       holdUntil: buffered,
       createdAt: capturedAt,
       cycleOrdinal: null,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     })),
   );
   const org = earningsTable([
@@ -210,7 +210,7 @@ beforeEach(() => {
       checkOnly?: boolean;
     }) => {
       await args.inTx?.(state.tx, {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         freedWindows: [],
         placed: [],
       });

@@ -61,7 +61,7 @@ export interface PublicProductFile {
 /** Who sells a product: its expert, or the organisation that owns it. */
 export interface ProductSeller {
   kind: "expert" | "organization";
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   name: string | null;
   image: string | null;
@@ -109,7 +109,7 @@ function sellerOf({ expertProfile, organization }: SellerRow) {
   if (expertProfile) {
     return {
       kind: "expert",
-      consultantProfileId: expertProfile.id,
+      expertProfileId: expertProfile.id,
       organizationId: null,
       name: expertProfile.user.name,
       image: expertProfile.user.image,
@@ -125,7 +125,7 @@ function sellerOf({ expertProfile, organization }: SellerRow) {
     organization.deletedAt === null;
   return {
     kind: "organization",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: organization.id,
     name: organization.name,
     image: organization.brandingProfile?.logo ?? null,
@@ -209,13 +209,13 @@ async function readProductCards(
 /** The expert's products on sale, newest first; never an organisation's. */
 export const getConsultantDigitalProducts = cache(
   (consultantProfileId: string): Promise<PublicProductCard[]> =>
-    readProductCards({ consultantProfileId }),
+    readProductCards({ expertProfileId: consultantProfileId }),
 );
 
 /** The organisation's own products on sale, newest first. */
 export const getOrganizationDigitalProducts = cache(
   (organizationId: string): Promise<PublicProductCard[]> =>
-    readProductCards({ organizationId, consultantProfileId: null }),
+    readProductCards({ organizationId, expertProfileId: null }),
 );
 
 export interface PublicProductListItem extends PublicProductCard {
@@ -287,10 +287,7 @@ async function fetchPublicProductsPage(
   const seller: Prisma.DigitalProductWhereInput = domainId
     ? { expertProfile: { deletedAt: null, domainId } }
     : {
-        OR: [
-          { expertProfile: { deletedAt: null } },
-          { consultantProfileId: null },
-        ],
+        OR: [{ expertProfile: { deletedAt: null } }, { expertProfileId: null }],
       };
   const search: Prisma.DigitalProductWhereInput[] = query.q
     ? [

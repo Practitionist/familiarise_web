@@ -87,7 +87,7 @@ function subscriptionFixture(
   return {
     id: "sub-1",
     mentorshipPlan: {
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,

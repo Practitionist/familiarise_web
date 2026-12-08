@@ -868,10 +868,7 @@ Every read granted through the operator branch writes an audit record before any
 
 ```typescript
 // Consultant access check
-const isOwner = getMeetingOwnershipInfo(
-  meeting,
-  user.consultantProfileId,
-).isOwner;
+const isOwner = getMeetingOwnershipInfo(meeting, user.expertProfileId).isOwner;
 
 // Consultee access check: net succeeded payments against refunds via isPaymentEntitled()
 const payment = await prisma.payment.findFirst({

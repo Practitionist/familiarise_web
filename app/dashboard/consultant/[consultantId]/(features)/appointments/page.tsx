@@ -49,7 +49,7 @@ export default async function AppointmentsPage({
       queryKey: ["consultant-appointments", consultantId, "personal"],
       queryFn: async () => {
         const rows = await getConsultantAppointments({
-          consultantProfileId: consultantId,
+          expertProfileId: consultantId,
           scope: { kind: "personal" },
         });
         return viewer

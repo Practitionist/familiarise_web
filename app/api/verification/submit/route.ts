@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     // of the previous request forward, so only what was flagged is re-uploaded.
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: expertProfile.id,
+      expertProfileId: expertProfile.id,
       notes: notes ?? null,
       linkedinUrl: linkedinUrl ?? null,
       documentIds: documentIds ?? [],

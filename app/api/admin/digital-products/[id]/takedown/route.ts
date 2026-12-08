@@ -41,7 +41,7 @@ export const POST = withOpsAction(
       const shown = await tx.digitalProduct.findUniqueOrThrow({
         where: { id: params.id },
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           slug: true,
           organization: { select: { slug: true } },
         },

@@ -225,7 +225,7 @@ describe("org nav targets resolve for every role × capability", () => {
       orgId: "org-1",
       role,
       ...caps,
-      consultantProfileId: delivers ? "cp-1" : null,
+      expertProfileId: delivers ? "cp-1" : null,
     });
     expect(missingPaths(nav, "organization/[orgId]")).toEqual([]);
     expectTabsAreItems(nav);
@@ -242,7 +242,7 @@ describe("org nav targets resolve for every role × capability", () => {
       role: "OWNER",
       canSponsor: true,
       canHost: true,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     expect(flattenNav(nav).length).toBeLessThanOrEqual(18);
     expect(nav.groups.map((g) => g.label ?? g.items[0].name)).toEqual([
@@ -337,7 +337,7 @@ describe("org nav role walk (#1527 matrix)", () => {
       role,
       canSponsor: true,
       canHost: true,
-      consultantProfileId: null,
+      expertProfileId: null,
     });
     expect(
       flattenNav(nav)
@@ -354,7 +354,7 @@ describe("org nav role walk (#1527 matrix)", () => {
           role: "EXPERT",
           canSponsor: false,
           canHost: true,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
         }),
       ).map((i) => i.path);
     expect(paths(null)).not.toContain("requests");
@@ -380,7 +380,7 @@ describe("no redundant group nesting", () => {
         role: "OWNER",
         canSponsor: true,
         canHost: true,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
       }).groups,
     ],
   ];
@@ -437,7 +437,7 @@ describe("where Settings lives", () => {
         role,
         canSponsor: true,
         canHost: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       });
       expect(flattenNav(nav).some((item) => item.path === "settings")).toBe(
         false,

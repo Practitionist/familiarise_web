@@ -73,7 +73,7 @@ const consultantAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, PERSONAL_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
           mentorshipPlan: PERSONAL_PLAN_HOST,
         },
@@ -88,7 +88,7 @@ const consultantOrgAppointmentScope = (consultantProfileId: string) =>
       ...consultantDeliveryArms(consultantProfileId, READABLE_ORG_PLAN_HOST),
       {
         trial: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: "SCHEDULED" as const,
           mentorshipPlan: READABLE_ORG_PLAN_HOST,
         },
@@ -171,19 +171,19 @@ const consultantDeliveryArms = (
 ): Prisma.AppointmentWhereInput[] => [
   {
     consultation: {
-      consultationPlan: { consultantProfileId, ...planHost },
+      consultationPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
     mentorship: {
-      mentorshipPlan: { consultantProfileId, ...planHost },
+      mentorshipPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: "APPROVED" as const,
     },
   },
   {
     webinar: {
-      webinarPlan: { consultantProfileId, ...planHost },
+      webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -193,7 +193,10 @@ const consultantDeliveryArms = (
       webinarPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -201,7 +204,7 @@ const consultantDeliveryArms = (
   },
   {
     class: {
-      classPlan: { consultantProfileId, ...planHost },
+      classPlan: { expertProfileId: consultantProfileId, ...planHost },
       status: LIVE_EVENT,
     },
   },
@@ -211,7 +214,10 @@ const consultantDeliveryArms = (
       classPlan: {
         ...planHost,
         collaborators: {
-          some: { consultantProfileId, status: "ACCEPTED" as const },
+          some: {
+            expertProfileId: consultantProfileId,
+            status: "ACCEPTED" as const,
+          },
         },
       },
       status: LIVE_EVENT,
@@ -221,7 +227,7 @@ const consultantDeliveryArms = (
 
 /** A plan owner as Home renders them: avatar and name. */
 const planOwnerSelect = {
-  consultantProfileId: true,
+  expertProfileId: true,
   expertProfile: {
     select: {
       id: true,
@@ -236,7 +242,7 @@ const acceptedCollaboratorsSelect = {
   select: {
     id: true,
     role: true,
-    consultantProfileId: true,
+    expertProfileId: true,
     expertProfile: {
       select: {
         id: true,
@@ -479,7 +485,10 @@ export async function getConsultantDashboard(
       () =>
         prisma.expertEarnings.groupBy({
           by: ["status"],
-          where: { consultantProfileId, status: { in: ["READY", "BATCHED"] } },
+          where: {
+            expertProfileId: consultantProfileId,
+            status: { in: ["READY", "BATCHED"] },
+          },
           _sum: { consultantSharePaise: true, refundedShareAmount: true },
         }),
       // Sessions this consultant booked as a client with another expert: the

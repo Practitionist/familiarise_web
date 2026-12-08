@@ -16,7 +16,7 @@ const probe = {
 jest.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({
-    user: { id: "host-1", consultantProfileId: "cp-1" },
+    user: { id: "host-1", expertProfileId: "cp-1" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({
@@ -213,7 +213,7 @@ const upload = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const plan = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   recordingEnabled: true,
   title: "Python",
   organizationId: null,
@@ -232,7 +232,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
   hostCancelledAt: null,
   completionStatus: "UNVERIFIED",
   outcome: "OFFLINE",
-  consultantProfileId: null,
+  expertProfileId: null,
   meeting: null,
   multipartUploads: [{ id: "s-1", uploadedById: "host-1" }],
   appointment: {
@@ -453,7 +453,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
             id: "cls-1",
             classPlan: {
               ...plan,
-              consultantProfileId: "cp-other",
+              expertProfileId: "cp-other",
               collaborators: [],
             },
           },
@@ -593,7 +593,7 @@ describe("a refusal the sweep's verify settles tells the uploader", () => {
           id: "cls-1",
           classPlan: {
             ...plan,
-            consultantProfileId: "cp-other",
+            expertProfileId: "cp-other",
             collaborators: [],
           },
         },

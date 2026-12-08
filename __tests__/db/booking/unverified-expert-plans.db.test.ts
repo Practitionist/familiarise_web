@@ -80,14 +80,14 @@ const TeamSchema = z.object({
 async function seedExpert(status: ConsultantVerificationStatus) {
   const host = await seedHost();
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: status },
   });
   return host;
 }
 
 async function seedPlans(host: SeededHost, organizationId: string | null) {
-  const owner = { consultantProfileId: host.consultantProfileId };
+  const owner = { expertProfileId: host.expertProfileId };
   const [consultation, subscription, webinar] = await Promise.all([
     prisma.consultationPlan.create({
       data: {
@@ -120,7 +120,7 @@ async function seedPlans(host: SeededHost, organizationId: string | null) {
 
 const viewAs = (host: SeededHost | null) => {
   mockSession.current = host
-    ? { id: host.userId, consultantProfileId: host.consultantProfileId }
+    ? { id: host.userId, expertProfileId: host.expertProfileId }
     : null;
 };
 
@@ -143,7 +143,7 @@ describe("an unverified expert's plans", () => {
     const shown = await seedPlans(verified, null);
 
     viewAs(null);
-    const id = pending.consultantProfileId;
+    const id = pending.expertProfileId;
     expect(
       await listedIds(listConsultationPlans, "/api/plans/consultations", id),
     ).toEqual([]);
@@ -154,7 +154,7 @@ describe("an unverified expert's plans", () => {
       await listedIds(
         listConsultationPlans,
         "/api/plans/consultations",
-        verified.consultantProfileId,
+        verified.expertProfileId,
       ),
     ).toEqual([shown.consultation.id]);
 
@@ -207,11 +207,7 @@ describe("an unverified expert's plans", () => {
 
     viewAs(null);
     const webinars = (host: SeededHost) =>
-      listedIds(
-        listWebinarPlans,
-        "/api/plans/webinars",
-        host.consultantProfileId,
-      );
+      listedIds(listWebinarPlans, "/api/plans/webinars", host.expertProfileId);
     expect(await webinars(pendingHost)).toEqual([]);
     expect(await webinars(verifiedHost)).toEqual([verified.webinar.id]);
   }, 30_000);
@@ -251,7 +247,7 @@ describe("an unverified expert's plans", () => {
         userId: h.userId,
         organizationId: org.id,
         role: "EXPERT" as const,
-        consultantProfileId: h.consultantProfileId,
+        expertProfileId: h.expertProfileId,
       })),
     });
 
@@ -280,7 +276,7 @@ describe("an unverified expert's plans", () => {
       data: {
         title: "Hidden trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: rejected.consultantProfileId,
+        expertProfileId: rejected.expertProfileId,
         trialEnabled: true,
         trialDurationMinutes: 30,
         trialPricePaise: BigInt(20_000),
@@ -291,13 +287,13 @@ describe("an unverified expert's plans", () => {
     mockSession.current = {
       id: learner.userId,
       learnerProfileId: learner.learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       role: "LEARNER",
     };
     const check = async (withPlan: boolean, expert = rejected) => {
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
-        consultantProfileId: expert.consultantProfileId,
+        expertProfileId: expert.expertProfileId,
         ...(withPlan ? { mentorshipPlanId: plan.id } : {}),
       });
       const res = await checkTrialEligibility(
@@ -325,7 +321,7 @@ describe("an unverified expert's plans", () => {
       data: {
         title: "Listed trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: verified.consultantProfileId,
+        expertProfileId: verified.expertProfileId,
         trialEnabled: true,
         trialDurationMinutes: 30,
       },
@@ -346,7 +342,7 @@ describe("an unverified expert's plans", () => {
       data: {
         title: "Members' trial plan",
         pricePaise: BigInt(400_000),
-        consultantProfileId: expert.consultantProfileId,
+        expertProfileId: expert.expertProfileId,
         organizationId: org.id,
         visibility: "ORG_ONLY",
         trialEnabled: true,
@@ -369,12 +365,12 @@ describe("an unverified expert's plans", () => {
       mockSession.current = {
         id: learner.userId,
         learnerProfileId: learner.learnerProfileId,
-        consultantProfileId: null,
+        expertProfileId: null,
         role: "LEARNER",
       };
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
-        consultantProfileId: expert.consultantProfileId,
+        expertProfileId: expert.expertProfileId,
         mentorshipPlanId: plan.id,
       });
       return checkTrialEligibility(
@@ -405,7 +401,7 @@ describe("an unverified expert's plans", () => {
         { params: Promise.resolve({ subscriptionPlanId: subscription.id }) },
       );
 
-    mockSession.current = { id: learner.userId, consultantProfileId: null };
+    mockSession.current = { id: learner.userId, expertProfileId: null };
     const stranger = await feasibility();
     viewAs(hidden);
     const owner = await feasibility();
@@ -419,7 +415,7 @@ describe("an unverified expert's plans", () => {
     const verified = await seedWebinar({ capacity: 20 });
     const rejected = await seedWebinar({ capacity: 20 });
     await prisma.expertProfile.update({
-      where: { id: rejected.host.consultantProfileId },
+      where: { id: rejected.host.expertProfileId },
       data: { verificationStatus: "REJECTED" },
     });
 
@@ -451,7 +447,7 @@ describe("an unverified expert's plans", () => {
     const read = async () =>
       listWebinarPlans(
         new NextRequest(
-          `https://x.test/api/plans/webinars?consultantId=${pending.consultantProfileId}`,
+          `https://x.test/api/plans/webinars?consultantId=${pending.expertProfileId}`,
         ),
       );
 
@@ -501,7 +497,7 @@ describe("an unverified expert's plans", () => {
       });
       if (rejected) {
         await prisma.expertProfile.update({
-          where: { id: webinar.host.consultantProfileId },
+          where: { id: webinar.host.expertProfileId },
           data: { verificationStatus: "REJECTED" },
         });
       }
@@ -531,7 +527,7 @@ describe("an unverified expert's plans", () => {
       data: {
         title: `Class ${randomUUID().slice(0, 8)}`,
         pricePaise: BigInt(90_000),
-        consultantProfileId: owner.consultantProfileId,
+        expertProfileId: owner.expertProfileId,
       },
     });
     const kinds = [
@@ -564,7 +560,7 @@ describe("an unverified expert's plans", () => {
       for (const member of [shown, hidden]) {
         const row = await prisma.collaborator.create({
           data: {
-            consultantProfileId: member.consultantProfileId,
+            expertProfileId: member.expertProfileId,
             collaboratorType: kind.collaboratorType,
             [kind.key]: kind.planId,
             role: kind.role,
@@ -582,24 +578,24 @@ describe("an unverified expert's plans", () => {
       TeamSchema.parse(body)
         .collaborators.map((c) => c.expertProfile.id)
         .sort();
-    const both = [shown.consultantProfileId, hidden.consultantProfileId].sort();
+    const both = [shown.expertProfileId, hidden.expertProfileId].sort();
 
     for (const kind of kinds) {
       viewAs(null);
       const res = await kind.byId(kind.planId);
       const body = (await res.json()) as { data: unknown };
-      expect(team(body.data)).toEqual([shown.consultantProfileId]);
+      expect(team(body.data)).toEqual([shown.expertProfileId]);
       expect(res.headers.get("Cache-Control")).toBe("private, no-store");
       const text = JSON.stringify(body);
       expect(text).not.toContain(hidden.userId);
       expect(text).not.toContain(shown.userId);
       const listed = await kind.list(
         new NextRequest(
-          `https://x.test${kind.path}?consultantId=${owner.consultantProfileId}`,
+          `https://x.test${kind.path}?consultantId=${owner.expertProfileId}`,
         ),
       );
       const [card] = z.array(TeamSchema).parse((await listed.json()).data);
-      expect(team(card)).toEqual([shown.consultantProfileId]);
+      expect(team(card)).toEqual([shown.expertProfileId]);
 
       for (const viewer of [owner, hidden]) {
         viewAs(viewer);

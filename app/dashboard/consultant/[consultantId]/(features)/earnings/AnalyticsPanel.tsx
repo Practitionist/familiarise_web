@@ -97,8 +97,8 @@ export default function AnalyticsPanel({
 }: Readonly<{ consultantId: string }>) {
   const { data: session } = useSession();
   const isOwnDashboard =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
 
   const {
     data: earningsData,

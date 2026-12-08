@@ -20,7 +20,7 @@ export const strikeWindowStart = (
 ): Date => new Date(now.getTime() - days * DAY_MS);
 
 export interface ExpertStrikeReviewRow {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string | null;
   strikes: number;
   lastStrikeAt: string | null;

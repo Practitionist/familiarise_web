@@ -91,7 +91,7 @@ async function paidConsultation(
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { appointmentId: booking.appointmentId, payment: booking.payment! };

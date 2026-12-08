@@ -32,7 +32,7 @@ export interface RescheduleSubject {
   /** Drives copy and the reschedule endpoint's `?type=` discriminator. */
   typeLabel: BookingTypeLabel;
   /** Owner of the grid — the answer the consultee's route params cannot give. */
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The booking's consultee, for the page's ownership check. */
   learnerProfileId?: string;
   consulteeUserId?: string;
@@ -105,7 +105,7 @@ export function buildRescheduleSubject(
   const { appointment } = detail;
 
   const resolved = ((): {
-    consultantProfileId?: string;
+    expertProfileId?: string;
     learnerProfileId?: string;
     consulteeUserId?: string;
     consultantName?: string;
@@ -132,7 +132,7 @@ export function buildRescheduleSubject(
         // The booked session's length; the plan's only with no session row.
         const booked = bookedSessionMinutes(appointment.occurrences);
         return {
-          consultantProfileId: plan?.expertProfile?.id,
+          expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.consultation?.requestedBy?.id,
           consulteeUserId: appointment.consultation?.requestedBy?.userId,
           consultantName: plan?.expertProfile?.user?.name,
@@ -149,7 +149,7 @@ export function buildRescheduleSubject(
         const plan = appointment.mentorship?.mentorshipPlan;
         const subscription = appointment.mentorship;
         return {
-          consultantProfileId: plan?.expertProfile?.id,
+          expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: subscription?.requestedBy?.id,
           consulteeUserId: subscription?.requestedBy?.userId,
           consultantName: plan?.expertProfile?.user?.name,
@@ -175,7 +175,7 @@ export function buildRescheduleSubject(
       case "WEBINAR": {
         const plan = appointment.webinar?.webinarPlan;
         return {
-          consultantProfileId: plan?.expertProfile?.id,
+          expertProfileId: plan?.expertProfile?.id,
           consultantName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Webinar",
           typeLabel: "Webinar",
@@ -188,7 +188,7 @@ export function buildRescheduleSubject(
         const plan = appointment.class?.classPlan;
         const classEvent = appointment.class;
         return {
-          consultantProfileId: plan?.expertProfile?.id,
+          expertProfileId: plan?.expertProfile?.id,
           consultantName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Class",
           typeLabel: "Class",
@@ -210,7 +210,7 @@ export function buildRescheduleSubject(
       case "TRIAL": {
         const plan = appointment.trial?.mentorshipPlan;
         return {
-          consultantProfileId: plan?.expertProfile?.id,
+          expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.trial?.learnerProfile?.id,
           consulteeUserId: appointment.trial?.learnerProfile?.userId,
           consultantName: plan?.expertProfile?.user?.name,
@@ -227,20 +227,20 @@ export function buildRescheduleSubject(
     }
   })();
 
-  if (!resolved?.consultantProfileId) return null;
+  if (!resolved?.expertProfileId) return null;
 
   const slots = liveFutureSlots(detail);
 
   return {
     title: resolved.title,
     typeLabel: resolved.typeLabel,
-    consultantProfileId: resolved.consultantProfileId,
+    expertProfileId: resolved.expertProfileId,
     learnerProfileId: resolved.learnerProfileId,
     consulteeUserId: resolved.consulteeUserId,
     consultantName: resolved.consultantName,
     consulteeName: resolved.consulteeName,
     subject: {
-      consultantProfileId: resolved.consultantProfileId,
+      expertProfileId: resolved.expertProfileId,
       // Real eventType + eventId so fetchEventSlots paints "This booking" /
       // "Being moved". Availability still comes from the consultant grid; the
       // reschedule submit goes to the appointment reschedule API, not allocate.

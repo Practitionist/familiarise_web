@@ -135,7 +135,7 @@ describe("attendance settlement", () => {
 describe("the outcome sweep and money", () => {
   type GateRow = Parameters<typeof uploadGateRefusal>[0];
   const plan = {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     recordingEnabled: true,
     collaborators: [],
   };
@@ -149,7 +149,7 @@ describe("the outcome sweep and money", () => {
       hostCancelledAt: null,
       completionStatus,
       outcome,
-      consultantProfileId: null,
+      expertProfileId: null,
       meeting: null,
       multipartUploads: [],
       appointment: {
@@ -160,7 +160,7 @@ describe("the outcome sweep and money", () => {
     }) as unknown as GateRow;
   const gate = (row: GateRow) =>
     uploadGateRefusal(row, {
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       attested: true,
       now,
       retentionDeadline: null,

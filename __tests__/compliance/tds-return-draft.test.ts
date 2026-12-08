@@ -229,7 +229,7 @@ describe("buildTdsReturnDraft", () => {
     // Direct COMPLETED payout sum gives 1_000_000 + 400_000 - 500_000 = 900_000p.
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -241,7 +241,7 @@ describe("buildTdsReturnDraft", () => {
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -253,7 +253,7 @@ describe("buildTdsReturnDraft", () => {
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -281,7 +281,7 @@ describe("buildTdsReturnDraft", () => {
   it("retains unlinked positive base alongside linked COMPLETED payouts and ignores non-COMPLETED payout reversals", () => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -293,7 +293,7 @@ describe("buildTdsReturnDraft", () => {
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -305,7 +305,7 @@ describe("buildTdsReturnDraft", () => {
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -335,7 +335,7 @@ describe("buildTdsReturnDraft", () => {
       payoutId: string,
       over: { tdsDeducted?: number; isReversal?: boolean; cum: number },
     ) => ({
-      consultantProfileId: "c1",
+      expertProfileId: "c1",
       organizationId: null,
       tdsSection,
       tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
@@ -402,7 +402,7 @@ describe("buildTdsReturnDraft", () => {
       tdsDeducted: number,
       over: { isReversal?: boolean; reportedInForm26Q?: boolean } = {},
     ) => ({
-      consultantProfileId: "c1",
+      expertProfileId: "c1",
       organizationId: null,
       tdsSection,
       tdsRateBps: tdsSection === "194J" ? 1_000 : 10,
@@ -451,7 +451,7 @@ describe("buildTdsReturnDraft", () => {
   it("clamps negative rawCreditedPaise to 0 when reversal base exceeds quarter payouts", () => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -463,7 +463,7 @@ describe("buildTdsReturnDraft", () => {
         orgPayout: null,
       },
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,
@@ -491,7 +491,7 @@ describe("loadPaymentCodesBySection", () => {
   const draftFor = async (financialYear: string, quarter: number) => {
     const byDeductee = accumulateByDeductee([
       {
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
         organizationId: null,
         tdsSection: "194O",
         tdsRateBps: 10,

@@ -75,7 +75,7 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const res = await post({
       code: "save25",
       amount: 118_000,
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
     const body = await res.json();
 

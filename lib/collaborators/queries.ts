@@ -95,7 +95,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
     await Promise.all([
       prisma.collaborator.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...LIVE_WEBINAR_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -167,7 +167,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
       }),
       prisma.collaborator.findMany({
         where: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           ...LIVE_CLASS_COLLABORATOR,
           status: { in: ["PENDING", "ACCEPTED"] },
         },
@@ -244,7 +244,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.payoutAccount.findFirst({
-        where: { consultantProfileId, isVerified: true },
+        where: { expertProfileId: consultantProfileId, isVerified: true },
         select: { id: true },
       }),
     ]);

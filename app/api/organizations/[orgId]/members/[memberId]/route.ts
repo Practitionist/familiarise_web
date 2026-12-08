@@ -184,7 +184,7 @@ function memberUpdateData(
     }),
     ...(roleEffects && {
       learnerProfileId: roleEffects.learnerProfileId,
-      consultantProfileId: roleEffects.consultantProfileId,
+      expertProfileId: roleEffects.expertProfileId,
       payoutRecipient: roleEffects.payoutRecipient,
     }),
     ...(explicitPayout !== undefined && { payoutRecipient: explicitPayout }),

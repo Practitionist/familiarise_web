@@ -37,7 +37,7 @@ const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
 
 type Earn = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   consultantSharePaise: number;
   refundedShareAmount: number;
   status: string;
@@ -172,7 +172,7 @@ function settlement(earnings: Earn[]) {
 function partlyReversedEarning(): Earn {
   return {
     id: "ce-1",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantSharePaise: 80_000,
     refundedShareAmount: 30_000,
     status: "READY",

@@ -253,7 +253,7 @@ function noShowCandidate(paymentId: string) {
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       expertProfile: { userId: "user-consultant", user: { name: "C" } },
     },
     requestedBy: { userId: "user-consultee", user: { name: "K" } },

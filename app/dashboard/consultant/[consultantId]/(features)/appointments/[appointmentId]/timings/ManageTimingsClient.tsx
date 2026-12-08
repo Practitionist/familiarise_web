@@ -51,7 +51,7 @@ export function ManageTimingsClient({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <ClassPatternScheduler
           classId={subject.eventId}
-          consultantId={subject.consultantProfileId}
+          consultantId={subject.expertProfileId}
           zone={subject.schedulingTimezone ?? viewerZone}
           sessionMinutes={Math.round(
             (subject.sessionDurationInHours ?? 1) * 60,

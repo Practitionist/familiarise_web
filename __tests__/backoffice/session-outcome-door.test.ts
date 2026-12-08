@@ -162,7 +162,7 @@ it("an expert absent that runs the no-show claim stages the reviewed notice with
           classId: null,
           organizationId: null,
           mentorship: null,
-          consultation: { consultationPlan: { consultantProfileId: "cp-1" } },
+          consultation: { consultationPlan: { expertProfileId: "cp-1" } },
         },
       }),
       updateMany: async () => ({ count: 1 }),

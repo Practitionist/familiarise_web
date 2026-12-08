@@ -35,7 +35,7 @@ function planFor(bookingMode: "REQUEST" | "INSTANT", price = 100_000) {
     visibility: "PUBLIC",
     status: "PUBLISHED",
     organizationId: null,
-    consultantProfileId: "cons-profile",
+    expertProfileId: "cons-profile",
     expertProfile: {
       id: "cons-profile",
       userId: "cons-user",
@@ -227,12 +227,12 @@ describe("a 1:1 checkout that meets a held time in the database", () => {
   it.each([
     [
       "the buyer's own time",
-      { learnerUserId: "buyer", consultantProfileId: null },
+      { learnerUserId: "buyer", expertProfileId: null },
       /already have a session booked/i,
     ],
     [
       "the expert's time",
-      { learnerUserId: null, consultantProfileId: "cons-profile" },
+      { learnerUserId: null, expertProfileId: "cons-profile" },
       /already booked/i,
     ],
   ])(

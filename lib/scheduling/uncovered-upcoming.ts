@@ -75,7 +75,7 @@ export async function findUncoveredUpcoming(
   // (requests, unpaid approvals, checkouts, pending reschedules), never a lapsed hold.
   const occurrences = await db.appointmentOccurrence.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       startsAt: { gte: now },
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
@@ -249,7 +249,7 @@ export async function settleAvailabilityWrite(
   const weekly = partitionWeeklyRows(profile?.availabilityWindowsWeekly ?? []);
   reportIncompleteWeeklyRows(weekly.refused, {
     op: "settle-availability-write",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
   const uncoveredUpcoming = profile
     ? await findUncoveredUpcoming(

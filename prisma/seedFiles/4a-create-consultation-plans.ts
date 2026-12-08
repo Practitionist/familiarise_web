@@ -24,7 +24,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
       await prisma.consultationPlan.createMany({
         data: [
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Basic Consultation",
             description:
               "A focused one-hour session designed to address your immediate questions and provide actionable guidance. Ideal for first-time clients looking for expert advice on a specific topic.",
@@ -52,7 +52,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Extended Consultation",
             description:
               "An in-depth two-hour session for clients who need a thorough review of their goals and a detailed action plan. Includes follow-up notes and personalised recommendations.",
@@ -81,7 +81,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.expertProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Comprehensive Consultation",
             description:
               "A half-day deep-dive session covering strategy, implementation, and review. Best suited for clients ready to commit to significant progress and needing hands-on expert guidance.",
@@ -114,7 +114,7 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
 
       // createMany cannot write nested relations; attach the FAQ separately.
       const created = await prisma.consultationPlan.findMany({
-        where: { consultantProfileId: consultant.expertProfile.id },
+        where: { expertProfileId: consultant.expertProfile.id },
         select: { id: true },
       });
       for (const [planIndex, plan] of created.entries()) {
