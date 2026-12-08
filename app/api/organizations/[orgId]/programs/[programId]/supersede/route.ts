@@ -293,24 +293,24 @@ async function copyConsultantAllowlistToSuccessor(
   tx: TxClient,
   old: {
     id: string;
-    consultantAllowlist?: Array<{ consultantProfileId: string }>;
+    expertAllowlist?: Array<{ consultantProfileId: string }>;
   },
   successorId: string,
 ): Promise<void> {
   let allowlistRows: Array<{ consultantProfileId: string }> = [];
-  if (Array.isArray(old.consultantAllowlist)) {
-    allowlistRows = old.consultantAllowlist;
-  } else if (typeof tx.programConsultantAllowlist?.findMany === "function") {
-    allowlistRows = await tx.programConsultantAllowlist.findMany({
+  if (Array.isArray(old.expertAllowlist)) {
+    allowlistRows = old.expertAllowlist;
+  } else if (typeof tx.programExpertAllowlist?.findMany === "function") {
+    allowlistRows = await tx.programExpertAllowlist.findMany({
       where: { programId: old.id },
     });
   }
 
   if (
     allowlistRows.length > 0 &&
-    typeof tx.programConsultantAllowlist?.createMany === "function"
+    typeof tx.programExpertAllowlist?.createMany === "function"
   ) {
-    await tx.programConsultantAllowlist.createMany({
+    await tx.programExpertAllowlist.createMany({
       data: allowlistRows.map((entry) => ({
         programId: successorId,
         consultantProfileId: entry.consultantProfileId,
@@ -383,7 +383,7 @@ async function executeProgramSupersedeTx(
     include: {
       licensedSeatConfig: true,
       creditPoolConfig: true,
-      consultantAllowlist: true,
+      expertAllowlist: true,
       assignments: {
         where: { status: "ACTIVE", periodEnd: { gte: now } },
         include: { membership: { select: { userId: true } } },

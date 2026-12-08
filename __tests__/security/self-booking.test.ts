@@ -153,14 +153,14 @@ describe("a user cannot book their own plan", () => {
   it("runs before the ADR-18 panel and exclusivity checks, on every paid path", async () => {
     setup("cons-profile", lookup("cons-profile"), orgMember());
     expect(await checkout("org-1")).toMatchObject({ code: "SELF_BOOKING" });
-    expect(called("programConsultantAllowlist.findMany")).toBe(false);
+    expect(called("programExpertAllowlist.findMany")).toBe(false);
     expect(called("membership.findFirst")).toBe(false);
   });
 
   it("still allows a plan owned by someone else, through the panel check", async () => {
     setup("other-cp", lookup("cons-profile"), orgMember());
     expect(await checkout("org-1")).toBeNull();
-    expect(called("programConsultantAllowlist.findMany")).toBe(true);
+    expect(called("programExpertAllowlist.findMany")).toBe(true);
     expect(createPaymentIntent).toHaveBeenCalledTimes(1);
   });
 });

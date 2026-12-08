@@ -1887,7 +1887,7 @@ model Program {
   assignments ProgramAssignment[]
 
   /// ADR 18 — optional curated panel, ENFORCED at checkout (#971); empty = open network.
-  consultantAllowlist ProgramConsultantAllowlist[]
+  expertAllowlist ProgramExpertAllowlist[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2071,7 +2071,7 @@ model BookingUtilization {
 /// once rows exist, an org-sponsored booking's consultant must be listed or
 /// the checkout is rejected under the distributed lock (see the ADR-18
 /// allowlist block in lib/payments/checkout/revalidate.ts).
-model ProgramConsultantAllowlist {
+model ProgramExpertAllowlist {
   id                  String            @id @default(uuid())
   programId           String
   program             Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
@@ -2082,6 +2082,7 @@ model ProgramConsultantAllowlist {
 
   @@unique([programId, consultantProfileId])
   @@index([consultantProfileId])
+  @@map("ProgramConsultantAllowlist")
 }
 
 enum ProgramType {
@@ -3359,7 +3360,7 @@ model ExpertProfile {
   trials Trial[]
 
   // ADR 18 — program curated panels this consultant is listed on (enforced at checkout, #971)
-  programAllowlists ProgramConsultantAllowlist[]
+  programAllowlists ProgramExpertAllowlist[]
 
   // Note: Professional background (workExperiences, certifications, education)
   // has been consolidated to User level for DRY principle

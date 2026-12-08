@@ -281,7 +281,7 @@ export async function revalidateInsideLock(
     // consultants; zero rows keep the sponsor network open. Checked under
     // the distributed lock to close the check-then-book race.
     if (programId) {
-      const panel = await tx.programConsultantAllowlist.findMany({
+      const panel = await tx.programExpertAllowlist.findMany({
         where: { programId },
         select: { consultantProfileId: true },
       });
