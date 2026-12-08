@@ -205,10 +205,10 @@ function removeRows(rows: Row[], gone: Row[]) {
 
 function buildTx(undo: Undo[]) {
   return {
-    consultantEarnings: journaled(earningsTable, state.earnings, undo),
+    expertEarnings: journaled(earningsTable, state.earnings, undo),
     organizationEarnings: memTable([], "oe"),
     earningsHold: journaled(holdsTable, state.holds, undo),
-    consultantPayout: journaled(payoutsTable, state.payouts, undo),
+    expertPayout: journaled(payoutsTable, state.payouts, undo),
     organizationPayout: noop,
     payment: paymentsTable,
     dispute: disputesTable,
@@ -241,7 +241,7 @@ export const prismaStub = {
       payoutsFrozenAt: null,
     })),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({
       userId: "u-expert",
       msmeStatus: "NONE",

@@ -45,7 +45,7 @@ async function seedLiveConsultation() {
       payment: { status: "SUCCEEDED", amount: 100_000, expiresAt: null },
     },
   );
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: booking.payment!.id,
@@ -100,7 +100,7 @@ async function endWithLearnerAbsent(
 }
 
 const earningStatus = async (id: string) =>
-  (await prisma.consultantEarnings.findUniqueOrThrow({ where: { id } })).status;
+  (await prisma.expertEarnings.findUniqueOrThrow({ where: { id } })).status;
 
 it("keeps the host's earning PENDING when the learner disputes after a call that was live when they first asked", async () => {
   const live = await seedLiveConsultation();

@@ -402,14 +402,14 @@ export function buyerFeasibilityNotice(
 
 /** The published rows and held time for one expert over a range, as spans. */
 export async function readFeasibilitySpans(
-  db: Pick<Tx, "consultantProfile" | "appointmentOccurrence">,
+  db: Pick<Tx, "expertProfile" | "appointmentOccurrence">,
   consultantProfileId: string,
   range: { fromMs: number; toMs: number },
   now: Date = new Date(),
 ): Promise<{ windows: TimeSpan[]; busy: TimeSpan[] }> {
   const from = new Date(range.fromMs);
   const to = new Date(range.toMs);
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,
@@ -466,7 +466,7 @@ export async function readFeasibilitySpans(
 /** The client a feasibility read needs: the hours, the held time and the sold plans. */
 type FeasibilityDb = Pick<
   Tx,
-  "consultantProfile" | "appointmentOccurrence" | "mentorship"
+  "expertProfile" | "appointmentOccurrence" | "mentorship"
 >;
 
 /** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */
@@ -548,7 +548,7 @@ export async function planPublishFeasibility(
   },
   now: Date = new Date(),
 ): Promise<PlanFeasibilityOutcome> {
-  const owner = await db.consultantProfile.findUnique({
+  const owner = await db.expertProfile.findUnique({
     where: { id: params.consultantProfileId },
     select: { user: { select: { timezone: true } } },
   });

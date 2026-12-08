@@ -23,7 +23,7 @@ import {
 /** A paid consultation with one unpaid earning for a dispute to hold. */
 async function paidConsultation() {
   const { host, payment, gatewayPaymentId } = await seedCapturedConsultation();
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: payment.id,
@@ -92,14 +92,14 @@ const holdsEverOf = (disputeRowId: string) =>
 
 const earningStatus = async (id: string) =>
   (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id },
       select: { status: true },
     })
   ).status;
 
 const reversalOf = (id: string) =>
-  prisma.consultantEarnings.findUniqueOrThrow({
+  prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
     select: { status: true, refundedShareAmount: true },
   });

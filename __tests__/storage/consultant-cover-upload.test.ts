@@ -113,7 +113,7 @@ jest.mock("@/lib/prisma", () => {
 });
 function mockModels() {
   return {
-    consultantProfile: {
+    expertProfile: {
       findFirst: (args: never) => mockProfileFindFirst(args),
       findUnique: jest.fn(async () => ({
         coverImagePath: profile.coverImagePath,

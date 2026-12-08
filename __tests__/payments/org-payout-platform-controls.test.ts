@@ -165,10 +165,10 @@ const db = {
     groupBy: jest.fn(),
     updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),
   },
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),
   },
-  consultantPayout: { findMany: jest.fn(async () => []) },
+  expertPayout: { findMany: jest.fn(async () => []) },
   platformIncident: { findMany: jest.fn(async () => []) },
   organization: {
     findUnique: jest.fn(),
@@ -441,7 +441,7 @@ it("verifying sponsor X releases only earnings whose payment X sponsored", async
 
   const calls = [
     ...db.organizationEarnings.updateMany.mock.calls,
-    ...db.consultantEarnings.updateMany.mock.calls,
+    ...db.expertEarnings.updateMany.mock.calls,
   ].map(([arg]) => arg as { where: Where & { payment: Where } });
   expect(calls).toHaveLength(6);
   for (const { where } of calls) {

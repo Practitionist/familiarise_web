@@ -7,7 +7,7 @@ const findMany = jest.fn(async (_args: unknown) => []);
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findMany: (args: unknown) => findMany(args),
       count: jest.fn(async () => 0),
     },

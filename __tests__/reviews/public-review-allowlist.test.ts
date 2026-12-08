@@ -140,11 +140,11 @@ describe("sanitisePublicReview", () => {
  */
 const DATA_DIR = path.join(process.cwd(), "lib", "data");
 
-/** The argument object of every `consultantReview.findMany(...)` in a file, by
+/** The argument object of every `expertReview.findMany(...)` in a file, by
  *  balancing parentheses from the call — a regex cannot match a nested object. */
 function reviewReadArgs(source: string): string[] {
   const out: string[] = [];
-  const needle = "consultantReview.findMany(";
+  const needle = "expertReview.findMany(";
   let from = 0;
   for (;;) {
     const start = source.indexOf(needle, from);

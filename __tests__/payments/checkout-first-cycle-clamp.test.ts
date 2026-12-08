@@ -167,7 +167,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
     },
     trial: { findFirst: jest.fn().mockResolvedValue(null) },
     // No limit on live plan clients unless a test sets one.
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn().mockResolvedValue({ maxActivePlanClients: null }),
     },
     appointment: { create: jest.fn().mockResolvedValue({ id: "apt-1" }) },

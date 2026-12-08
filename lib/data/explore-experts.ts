@@ -27,7 +27,7 @@ import {
 /**
  * Shared include shape for consultant list queries.
  *
- * Typed via `satisfies Prisma.ConsultantProfileInclude` so Prisma's
+ * Typed via `satisfies Prisma.ExpertProfileInclude` so Prisma's
  * generated types validate the shape at compile time — the returned
  * rows are then automatically narrow-typed with all the nested relations
  * (user, domain, subDomains, tags, reviews, mentorshipPlans) without
@@ -96,7 +96,7 @@ export const consultantListInclude = {
     orderBy: { pricePaise: "asc" },
     take: 5,
   },
-} satisfies Prisma.ConsultantProfileInclude;
+} satisfies Prisma.ExpertProfileInclude;
 
 // Separate include for org membership.
 //
@@ -140,7 +140,7 @@ export const orgMembershipInclude = {
     },
     take: 1,
   },
-} satisfies Prisma.ConsultantProfileInclude;
+} satisfies Prisma.ExpertProfileInclude;
 
 // Merged include for the public card-shaped reads (explore list route + curated
 // rows). Returning the raw row would carry the consultant's statutory PII scalars
@@ -149,13 +149,13 @@ export const orgMembershipInclude = {
 export const consultantCardInclude = {
   ...consultantListInclude,
   ...orgMembershipInclude,
-} satisfies Prisma.ConsultantProfileInclude;
+} satisfies Prisma.ExpertProfileInclude;
 
 // Derived from the EXTENDED prisma delegate via Prisma.Result, NOT a vanilla
 // GetPayload: the money result-extension (lib/prisma.ts) changes the payload type,
 // so GetPayload wouldn't match what the extended findMany actually returns.
 type ConsultantCardRow = Prisma.Result<
-  typeof prisma.consultantProfile,
+  typeof prisma.expertProfile,
   { include: typeof consultantCardInclude },
   "findMany"
 >[number];
@@ -231,8 +231,8 @@ export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
 export function orderByForSort(
   sort: string,
 ):
-  | Prisma.ConsultantProfileOrderByWithRelationInput
-  | Prisma.ConsultantProfileOrderByWithRelationInput[] {
+  | Prisma.ExpertProfileOrderByWithRelationInput
+  | Prisma.ExpertProfileOrderByWithRelationInput[] {
   switch (sort) {
     case "nameDesc":
       return { user: { name: "desc" } };
@@ -310,11 +310,11 @@ export async function fetchExpertsMetadata() {
     // Consultant metadata (counts, domain breakdown, avg rating, sessions);
     // soft-deleted profiles leave public surfaces.
     () =>
-      prisma.consultantProfile.count({
+      prisma.expertProfile.count({
         where: { verificationStatus: "VERIFIED", deletedAt: null },
       }),
     () =>
-      prisma.consultantProfile.count({
+      prisma.expertProfile.count({
         where: {
           verificationStatus: "VERIFIED",
           deletedAt: null,
@@ -322,7 +322,7 @@ export async function fetchExpertsMetadata() {
         },
       }),
     () =>
-      prisma.consultantProfile.count({
+      prisma.expertProfile.count({
         where: {
           verificationStatus: "VERIFIED",
           deletedAt: null,
@@ -333,7 +333,7 @@ export async function fetchExpertsMetadata() {
     // unreviewed profile). NULL below the publication gate, so filtering it
     // out leaves publishable scores only; `deriveDirectoryRating` weights them.
     () =>
-      prisma.consultantProfile.findMany({
+      prisma.expertProfile.findMany({
         where: {
           verificationStatus: "VERIFIED",
           deletedAt: null,
@@ -356,7 +356,7 @@ export async function fetchExpertsMetadata() {
     // flatten/unique/sort in app code. The verified-consultant set is small enough
     // that this is cheaper than it looks and avoids a Postgres `unnest`.
     () =>
-      prisma.consultantProfile.findMany({
+      prisma.expertProfile.findMany({
         where: { verificationStatus: "VERIFIED", deletedAt: null },
         select: { languages: true },
       }),
@@ -445,7 +445,7 @@ export type ExpertsMetadata = Awaited<ReturnType<typeof fetchExpertsMetadata>>;
 // otherwise create two entries for the same data. The default lives on the wrapper.
 const getCachedRecentReviews = unstable_cache(
   async (limit: number) => {
-    const rows = await prisma.consultantReview.findMany({
+    const rows = await prisma.expertReview.findMany({
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
       where: {
@@ -488,8 +488,8 @@ export type CuratedAffiliation = "independent" | "agency" | null;
 export function affiliationWhere(
   affiliationType: CuratedAffiliation,
   orgSlug?: string | null,
-): Prisma.ConsultantProfileWhereInput {
-  const conditions: Prisma.ConsultantProfileWhereInput[] = [];
+): Prisma.ExpertProfileWhereInput {
+  const conditions: Prisma.ExpertProfileWhereInput[] = [];
   if (affiliationType === "independent")
     conditions.push({ isIndependent: true });
   else if (affiliationType === "agency")
@@ -525,7 +525,7 @@ export const getCuratedExperts = unstable_cache(
     limit: number = 8,
     affiliationType: CuratedAffiliation = null,
   ) => {
-    const rows = await prisma.consultantProfile.findMany({
+    const rows = await prisma.expertProfile.findMany({
       // #781 §B — soft-deleted profiles leave public surfaces
       where: {
         AND: [
@@ -557,7 +557,7 @@ export const getCuratedExperts = unstable_cache(
 /** Top-rated verified experts in one field, for its category page. */
 export const getTopExpertsInDomain = unstable_cache(
   async (domainId: string, limit: number = 12) => {
-    const rows = await prisma.consultantProfile.findMany({
+    const rows = await prisma.expertProfile.findMany({
       where: { verificationStatus: "VERIFIED", deletedAt: null, domainId },
       relationLoadStrategy: "join",
       orderBy: orderByForSort("rating"),
@@ -576,21 +576,21 @@ export const getDefaultConsultantsPage = unstable_cache(
     limit: number,
     affiliationType: CuratedAffiliation = null,
   ) => {
-    const where: Prisma.ConsultantProfileWhereInput = {
+    const where: Prisma.ExpertProfileWhereInput = {
       AND: [
         { verificationStatus: "VERIFIED", deletedAt: null },
         affiliationWhere(affiliationType),
       ],
     };
     const [rows, total] = await Promise.all([
-      prisma.consultantProfile.findMany({
+      prisma.expertProfile.findMany({
         relationLoadStrategy: "join",
         where,
         orderBy: orderByForSort(sort),
         take: limit,
         include: consultantCardInclude,
       }),
-      prisma.consultantProfile.count({ where }),
+      prisma.expertProfile.count({ where }),
     ]);
     return {
       data: rows.map(toConsultantCard),

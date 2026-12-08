@@ -29,7 +29,7 @@ import {
   releaseEarningsFromHold,
 } from "@/scripts/earnings/release-earnings";
 
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
 
 const session = (completionStatus: string, over: Row = {}): Row => ({
@@ -75,9 +75,9 @@ const earning = (id: string, payment: Row, over: Row = {}): Row => ({
 });
 
 function seed(payment: Row, extra: Row[] = []) {
-  consultantEarnings.rows.splice(
+  expertEarnings.rows.splice(
     0,
-    consultantEarnings.rows.length,
+    expertEarnings.rows.length,
     earning("delivered", payment, { cycleOrdinal: 0 }),
     earning("undelivered", payment, { cycleOrdinal: 1, holdUntil: null }),
     ...extra,
@@ -93,7 +93,7 @@ function seed(payment: Row, extra: Row[] = []) {
 }
 
 const statusOf = (id: string) =>
-  consultantEarnings.rows.find((r) => r.id === id)?.status;
+  expertEarnings.rows.find((r) => r.id === id)?.status;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -151,7 +151,7 @@ it.each<[string, () => Row]>([
 
   expect(
     await hasReleasableEarningsWork(
-      { consultantEarnings, organizationEarnings } as never,
+      { expertEarnings, organizationEarnings } as never,
       new Date(),
       () => false,
     ),
@@ -186,11 +186,11 @@ it.each<[string, Date | null, string]>([
 
 it("the claim keeps a tranche whose stamp a void cleared after the read", async () => {
   seed(planPayment());
-  consultantEarnings.findMany.mockImplementationOnce(async () => {
-    const read = consultantEarnings.rows
+  expertEarnings.findMany.mockImplementationOnce(async () => {
+    const read = expertEarnings.rows
       .filter((r) => r.id === "delivered")
       .map((r) => ({ ...r }));
-    consultantEarnings.rows[0].holdUntil = null;
+    expertEarnings.rows[0].holdUntil = null;
     return read;
   });
 

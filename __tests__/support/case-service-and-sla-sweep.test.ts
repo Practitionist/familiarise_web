@@ -32,7 +32,7 @@ jest.mock("../../lib/prisma", () => {
     },
     membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findMany: jest.fn(async () => []) },
+    expertProfile: { findMany: jest.fn(async () => []) },
     supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
     $transaction: jest.fn(),
   };
@@ -112,7 +112,7 @@ const mockPresenter = () => {
   (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
     presenterBooking(),
   ]);
-  (prisma.consultantProfile.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.expertProfile.findMany as jest.Mock).mockResolvedValueOnce([
     { id: "presenter-profile", user: { id: "presenter" } },
   ]);
 };
@@ -129,7 +129,7 @@ beforeEach(() => {
   });
   (prisma.membership.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.appointment.findMany as jest.Mock).mockReset().mockResolvedValue([]);
-  (prisma.consultantProfile.findMany as jest.Mock)
+  (prisma.expertProfile.findMany as jest.Mock)
     .mockReset()
     .mockResolvedValue([]);
   (prisma.user.findMany as jest.Mock)

@@ -90,7 +90,7 @@ async function seat() {
   const host = await seedHost();
   const cls = await seedClassUnderWay(host, CLASS);
   const bought = await seatClassBuyer(cls, CLASS);
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: bought.paymentId,

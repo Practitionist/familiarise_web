@@ -47,7 +47,7 @@ const mockReject = {
 };
 async function mockRejectIfAt(point: (typeof mockReject)["at"]) {
   if (mockReject.at !== point || !mockReject.profileId) return;
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: mockReject.profileId },
     data: { verificationStatus: "REJECTED" },
   });
@@ -168,7 +168,7 @@ async function rejectingAt(
 }
 
 const setStatus = (host: SeededHost, status: ConsultantVerificationStatus) =>
-  prisma.consultantProfile.update({
+  prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: status },
   });
@@ -224,7 +224,7 @@ async function postRequest(
   status: ConsultantVerificationStatus,
 ) {
   await publishEveryHour(host);
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: {
       acceptingRequests: true,
@@ -574,7 +574,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
         isTentative: true,
       },
     );
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { deletedAt: new Date() },
     });

@@ -48,7 +48,7 @@ const mockDb = strict("prisma", {
     findMany: mockPaymentFindMany,
     count: jest.fn(async () => 0),
   }),
-  consultantPayout: mockEmpty("consultantPayout"),
+  expertPayout: mockEmpty("consultantPayout"),
   organizationPayout: mockEmpty("organizationPayout"),
   organizationInvoice: mockEmpty("organizationInvoice"),
   dispute: mockEmpty("dispute"),

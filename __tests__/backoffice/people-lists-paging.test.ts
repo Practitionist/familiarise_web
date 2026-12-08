@@ -40,7 +40,7 @@ const ROWS: Record<string, unknown[]> = {
       createdAt: AT,
     },
   ],
-  consultantProfileVerification: [
+  expertProfileVerification: [
     {
       id: "v-1",
       status: "PENDING",
@@ -136,7 +136,7 @@ const ROWS: Record<string, unknown[]> = {
       resolvedAt: null,
     },
   ],
-  consultantReview: [
+  expertReview: [
     {
       id: "rev-1",
       rating: 2,
@@ -301,7 +301,7 @@ const cases: ListCase[] = [
   },
   {
     name: "verification queue",
-    model: "consultantProfileVerification",
+    model: "expertProfileVerification",
     call: () => verificationsGet(req("/api/admin/verification")),
     schema: verificationQueuePageSchema,
     maxTake: 100,
@@ -325,7 +325,7 @@ const cases: ListCase[] = [
   },
   {
     name: "moderation reviews",
-    model: "consultantReview",
+    model: "expertReview",
     call: () => reviewsGet(req("/api/staff/moderation/reviews")),
     schema: moderationReviewsPageSchema,
     maxTake: 100,
@@ -434,7 +434,7 @@ it("the verification list sends no stored document URL", async () => {
   ).json()) as { verifications: { documents: Record<string, unknown>[] }[] };
   expect(body.verifications[0].documents[0]).not.toHaveProperty("fileUrl");
   const [, args] = mockFindMany.mock.calls.find(
-    ([m]) => m === "consultantProfileVerification",
+    ([m]) => m === "expertProfileVerification",
   ) as [
     string,
     { include: { documents: { select: Record<string, boolean> } } },

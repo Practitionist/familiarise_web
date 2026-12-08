@@ -55,7 +55,7 @@ export default async function RequestsPage({
   const queryClient = new QueryClient();
   const [viewerZone, profile] = await Promise.all([
     getPersonalViewerZone("consultant", consultantId),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { acceptingRequests: true },
     }),

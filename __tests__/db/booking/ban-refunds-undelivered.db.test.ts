@@ -108,7 +108,7 @@ async function seedPlan(shape: {
   const payment = await seedCardPayment(buyer.userId, appointment.id, PRICE);
   const deliveredTranches = Math.floor(shape.delivered / 2);
   for (let cycleOrdinal = 0; cycleOrdinal < 12; cycleOrdinal += 1) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -146,7 +146,7 @@ async function seedPlan(shape: {
 
 /** The ban reads the profile ids off the user row, where sign-up writes them. */
 async function linkProfiles(userId: string) {
-  const consultant = await prisma.consultantProfile.findFirst({
+  const consultant = await prisma.expertProfile.findFirst({
     where: { userId },
     select: { id: true },
   });
@@ -201,7 +201,7 @@ async function expectPlanEnded(plan: {
   expect(payment.refundOwedKey).toBeNull();
   // Every tranche the refund left has its hold started, so none is stranded.
   expect(
-    await prisma.consultantEarnings.count({
+    await prisma.expertEarnings.count({
       where: { paymentId: plan.paymentId, holdUntil: null },
     }),
   ).toBe(0);

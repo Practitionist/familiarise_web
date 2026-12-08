@@ -43,7 +43,7 @@ function readPayment(
 async function checkPaymentParity(): Promise<void> {
   // Prefer a payment whose earnings reached a payout, so the payout join is exercised.
   const findAnchor = (withPayout: boolean) =>
-    prisma.consultantEarnings.findFirst({
+    prisma.expertEarnings.findFirst({
       where: {
         payment: { legs: { some: {} } },
         ...(withPayout ? { payoutId: { not: null } } : {}),
@@ -89,7 +89,7 @@ async function checkAboveInt4Mapping(): Promise<void> {
   >`SELECT ${ABOVE_INT4}::bigint AS "consultantSharePaise"`;
   assert.strictEqual(typeof row.consultantSharePaise, "bigint");
   const mapped =
-    moneyResultExtensions.consultantEarnings.consultantSharePaise.compute(row);
+    moneyResultExtensions.expertEarnings.consultantSharePaise.compute(row);
   assert.strictEqual(mapped, ABOVE_INT4);
   console.log(`money mapping holds above 2^31: ${mapped}`);
 }

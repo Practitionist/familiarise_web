@@ -16,7 +16,7 @@ jest.mock("../../lib/booking/allocation/coverage", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     appointment: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({})),

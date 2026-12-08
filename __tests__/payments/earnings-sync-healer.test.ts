@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: (...a: unknown[]) => mockConsultantEarningsFindMany(...a),
     },
     systemEvent: {

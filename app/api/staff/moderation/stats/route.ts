@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
             resolvedAt: { gte: startOfToday },
           },
         }),
-        prisma.consultantProfileVerification.count({
+        prisma.expertProfileVerification.count({
           where: PENDING_CONSULTANT_VERIFICATION_WHERE,
         }),
         // "Reviews to Check" is a moderation queue, and a review only enters

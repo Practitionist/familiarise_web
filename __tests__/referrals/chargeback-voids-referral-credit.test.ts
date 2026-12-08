@@ -78,7 +78,7 @@ import { settleLostDispute } from "../../app/api/webhooks/utils";
 // so only the referral void is left to observe.
 const txStub = {
   paymentLeg: { count: jest.fn().mockResolvedValue(0) },
-  consultantEarnings: { findMany: jest.fn().mockResolvedValue([]) },
+  expertEarnings: { findMany: jest.fn().mockResolvedValue([]) },
   organizationEarnings: { findMany: jest.fn().mockResolvedValue([]) },
   payment: {
     findUnique: jest.fn().mockResolvedValue({

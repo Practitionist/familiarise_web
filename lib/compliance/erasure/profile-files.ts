@@ -146,12 +146,12 @@ export async function scrubProfileFilesTx(
   userId: string,
   images: { image: string | null; profileDisplayImage: string | null },
 ): Promise<ErasedProfileFiles> {
-  const profile = await tx.consultantProfile.findUnique({
+  const profile = await tx.expertProfile.findUnique({
     where: { userId },
     select: { id: true, coverImagePath: true, videoIntroPath: true },
   });
   if (profile) {
-    await tx.consultantProfile.updateMany({
+    await tx.expertProfile.updateMany({
       where: { id: profile.id },
       data: {
         coverImagePath: null,
@@ -275,7 +275,7 @@ async function erasedFolders(
   db: Db,
   userId: string,
 ): Promise<Record<PurgeBucket, string[]>> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

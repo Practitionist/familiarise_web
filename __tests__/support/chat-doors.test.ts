@@ -125,7 +125,7 @@ const mockDb = {
       { userId: "u-peer" },
     ]),
   },
-  consultantProfile: { findMany: jest.fn(async () => []) },
+  expertProfile: { findMany: jest.fn(async () => []) },
   supportCaseEvidenceRequest: {
     findFirst: jest.fn(async () => (mockState.overdue ? { id: "ev-1" } : null)),
   },

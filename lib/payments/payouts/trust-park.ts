@@ -21,10 +21,7 @@ export interface TrustParkRelease {
  * session inside an undecided incident is not releasable, as in the release run.
  */
 export async function releaseSponsorTrustPark(
-  tx: Pick<
-    Tx,
-    "consultantEarnings" | "organizationEarnings" | "platformIncident"
-  >,
+  tx: Pick<Tx, "expertEarnings" | "organizationEarnings" | "platformIncident">,
   sponsorOrgId: string,
   now: Date = new Date(),
 ): Promise<TrustParkRelease> {
@@ -35,23 +32,23 @@ export async function releaseSponsorTrustPark(
     holdUntil: { lte: now },
     payment: { ...RELEASABLE_PAYMENT, ...sponsored },
     ...clearOfIncidents(incidents),
-  } satisfies Prisma.ConsultantEarningsWhereInput &
+  } satisfies Prisma.ExpertEarningsWhereInput &
     Prisma.OrganizationEarningsWhereInput;
   const parked = {
     status: EarningStatus.PENDING_TRUST,
     payment: sponsored,
-  } satisfies Prisma.ConsultantEarningsWhereInput &
+  } satisfies Prisma.ExpertEarningsWhereInput &
     Prisma.OrganizationEarningsWhereInput;
   const held = {
     status: EarningStatus.HELD,
     preHoldStatus: EarningStatus.PENDING_TRUST,
     payment: sponsored,
-  } satisfies Prisma.ConsultantEarningsWhereInput &
+  } satisfies Prisma.ExpertEarningsWhereInput &
     Prisma.OrganizationEarningsWhereInput;
 
   const ready =
     (
-      await tx.consultantEarnings.updateMany({
+      await tx.expertEarnings.updateMany({
         where: matured,
         data: { status: EarningStatus.READY },
       })
@@ -64,7 +61,7 @@ export async function releaseSponsorTrustPark(
     ).count;
   const pending =
     (
-      await tx.consultantEarnings.updateMany({
+      await tx.expertEarnings.updateMany({
         where: parked,
         data: { status: EarningStatus.PENDING },
       })
@@ -77,7 +74,7 @@ export async function releaseSponsorTrustPark(
     ).count;
   const heldRestamped =
     (
-      await tx.consultantEarnings.updateMany({
+      await tx.expertEarnings.updateMany({
         where: held,
         data: { preHoldStatus: EarningStatus.PENDING },
       })

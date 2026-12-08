@@ -88,7 +88,7 @@ const tx = {
   systemEvent: { findFirst: async () => null },
   refund: { findFirst: async () => null },
   // No unpaid earnings yet: the hand top-up hold has nothing to freeze.
-  consultantEarnings: { findMany: async () => [] },
+  expertEarnings: { findMany: async () => [] },
   organizationEarnings: { findMany: async () => [] },
 } as never;
 

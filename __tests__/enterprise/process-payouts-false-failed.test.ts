@@ -16,7 +16,7 @@
  */
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
       // The send boundary reads the payout and its account again.
       findUnique: jest.fn(),
@@ -25,14 +25,14 @@ jest.mock("../../lib/prisma", () => {
       groupBy: async () => [],
     },
     // #1020 — the disbursement dispute guard probes for live disputes.
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({
         _sum: { consultantSharePaise: 500000, refundedShareAmount: 0 },
       }),
     },
-    consultantTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
     overageEvent: { updateMany: jest.fn() },
   };
@@ -86,20 +86,20 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 
 const cp = (
   prisma as unknown as {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.Mock;
       findUnique: jest.Mock;
       updateMany: jest.Mock;
       update: jest.Mock;
     };
-    consultantEarnings: { updateMany: jest.Mock };
+    expertEarnings: { updateMany: jest.Mock };
   }
-).consultantPayout;
+).expertPayout;
 const ce = (
   prisma as unknown as {
-    consultantEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
+    expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
   }
-).consultantEarnings;
+).expertEarnings;
 
 const APPROVED = {
   id: "po_1",
@@ -145,8 +145,8 @@ beforeEach(() => {
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
   (
-    prisma as unknown as { consultantTaxInfo: { findUnique: jest.Mock } }
-  ).consultantTaxInfo.findUnique.mockResolvedValue(null);
+    prisma as unknown as { expertTaxInfo: { findUnique: jest.Mock } }
+  ).expertTaxInfo.findUnique.mockResolvedValue(null);
   cp.findUnique.mockResolvedValue(APPROVED);
   cp.updateMany.mockResolvedValue({ count: 1 }); // CAS claim APPROVED→PROCESSING
   ce.updateMany.mockResolvedValue({ count: 0 });

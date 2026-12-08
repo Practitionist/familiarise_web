@@ -105,11 +105,11 @@ function sanitizePagination(
  */
 export function payoutListWhere(
   filters: OperatorPayoutFilters,
-): Prisma.ConsultantPayoutWhereInput {
+): Prisma.ExpertPayoutWhereInput {
   const status = filters.status ?? null;
   const search = filters.search ?? null;
   const orgId = filters.orgId ?? null;
-  const where: Prisma.ConsultantPayoutWhereInput = {};
+  const where: Prisma.ExpertPayoutWhereInput = {};
   if (status) {
     where.status = status;
   } else if (filters.statusIn?.length) {
@@ -155,7 +155,7 @@ export async function getOperatorPayouts(
   const where = payoutListWhere(filters);
 
   const [payouts, total, stats] = await Promise.all([
-    prisma.consultantPayout.findMany({
+    prisma.expertPayout.findMany({
       relationLoadStrategy: "join",
       where,
       include: {
@@ -180,7 +180,7 @@ export async function getOperatorPayouts(
       take: limit,
       skip: offset,
     }),
-    prisma.consultantPayout.count({ where }),
+    prisma.expertPayout.count({ where }),
     getPayoutStats(),
   ]);
 

@@ -43,7 +43,7 @@ export async function GET() {
     }
 
     // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
         payoutAccounts: {
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
     const data = createBankAccountSchema.parse(body);
 
     // Get consultant profile with user info
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
         user: { select: { name: true, email: true } },

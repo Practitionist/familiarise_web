@@ -405,15 +405,15 @@ describe("a code that gives the buyer the same total at the commit", () => {
 
   it("commits at the quoted total when the expert is granted a fee waiver after pricing, without reading it", async () => {
     const priced = await pricedThenChanged({}, {});
-    tx.consultantFeeWaiver.findFirst.mockClear();
-    tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+    tx.expertFeeWaiver.findFirst.mockClear();
+    tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
 
     await expect(commit(priced)).resolves.toMatchObject({
       actualCreditsApplied: 0,
     });
     expect(priced.amount).toBe(QUOTED_PAISE);
     expect(tx.discountCode.update).toHaveBeenCalledTimes(1);
-    expect(tx.consultantFeeWaiver.findFirst).not.toHaveBeenCalled();
+    expect(tx.expertFeeWaiver.findFirst).not.toHaveBeenCalled();
   });
 
   it("commits an unchanged code on an order that also spends referral credit", async () => {

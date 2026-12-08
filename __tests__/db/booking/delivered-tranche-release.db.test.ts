@@ -63,7 +63,7 @@ async function seedTwoCyclePlan() {
     ],
   });
   for (const cycleOrdinal of [0, 1]) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -95,7 +95,7 @@ async function seedTwoCyclePlan() {
 }
 
 const tranches = (paymentId: string) =>
-  prisma.consultantEarnings.findMany({
+  prisma.expertEarnings.findMany({
     where: { paymentId },
     orderBy: { cycleOrdinal: "asc" },
     select: { id: true, status: true, holdUntil: true },
@@ -114,7 +114,7 @@ it("releases the delivered cycle's tranche on its own date while the next cycle 
   expect(second.holdUntil).toBeNull();
 
   // The 168 h subscription hold on the delivered cycle has passed.
-  await prisma.consultantEarnings.update({
+  await prisma.expertEarnings.update({
     where: { id: first.id },
     data: { holdUntil: new Date(Date.now() - HOUR_MS) },
   });

@@ -21,7 +21,7 @@ import { PUT } from "../../../app/api/plans/consultations/[consultationPlanId]/r
 
 /** Custom windows of `hours` each, on three days in the coming week. */
 async function openWindows(host: SeededHost, hours: number) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { scheduleType: "CUSTOM" },
   });
@@ -119,7 +119,7 @@ it.each([
   "warns when the only 2-hour window %s, with less than a session still ahead",
   async (_when, startOffsetMs) => {
     const host = await seedHost();
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { scheduleType: "CUSTOM" },
     });

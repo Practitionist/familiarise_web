@@ -160,7 +160,7 @@ function makeDb(
     collaborator: memTable(seed.collaborators ?? []),
     classPlan: plans,
     webinarPlan: plans,
-    consultantEarnings: memTable([], "ce"),
+    expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     payment: {
       ...payments,
@@ -187,7 +187,7 @@ function makeDb(
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
     platformFeeSchedule: memTable([]),
-    consultantFeeWaiver: memTable([]),
+    expertFeeWaiver: memTable([]),
     systemEvent: memTable([]),
     contract: { findFirst: jest.fn(async () => null) },
     rateCard: { findFirst: jest.fn(async () => seed.rateCard ?? null) },
@@ -228,7 +228,7 @@ async function settleSeat(
 /** Net paise each expert was credited, by profile. */
 function netByExpert(db: Db): Record<string, number> {
   return Object.fromEntries(
-    db.consultantEarnings.rows.map((r) => [
+    db.expertEarnings.rows.map((r) => [
       r.consultantProfileId,
       r.consultantSharePaise,
     ]),

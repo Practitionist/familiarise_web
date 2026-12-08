@@ -116,7 +116,7 @@ function store(rows: Row[]) {
   return {
     updateMany,
     findUnique,
-    db: { consultantEarnings: { updateMany, findUnique } } as never,
+    db: { expertEarnings: { updateMany, findUnique } } as never,
   };
 }
 
@@ -370,7 +370,7 @@ describe("refundEarnings — PAID branch is guarded, not unguarded", () => {
       ...s,
       findMany,
       refundEarningsTx: {
-        consultantEarnings: {
+        expertEarnings: {
           findMany,
           updateMany: s.updateMany,
           findUnique: s.findUnique,

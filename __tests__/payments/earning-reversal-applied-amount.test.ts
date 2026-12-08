@@ -47,7 +47,7 @@ type Earn = {
 const tx: Record<string, Record<string, jest.Mock>> = {
   ...creditRailTxBase(),
   payment: { findUniqueOrThrow: jest.fn() },
-  consultantEarnings: {
+  expertEarnings: {
     update: jest.fn(),
     updateMany: jest.fn(),
     findUnique: jest.fn(),
@@ -280,8 +280,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
   it("caps the journal and the TDS filing at what the CAS actually applied", async () => {
     const rows = [partlyReversedEarning()];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
@@ -325,8 +325,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     const rows = [partlyReversedEarning()];
     // The row keeps showing room, but the conditional write never matches.
     const delegate = earningsDelegate(rows, true);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -361,8 +361,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
       },
     ];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
@@ -385,8 +385,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
       { ...partlyReversedEarning(), refundedShareAmount: 0 },
     ];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({

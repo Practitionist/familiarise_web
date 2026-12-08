@@ -53,7 +53,7 @@ async function retireChaosPayments(paymentIds: string[]): Promise<void> {
   await prisma.refund.deleteMany({ where });
   await prisma.consumerInvoice.deleteMany({ where });
   await prisma.organizationEarnings.deleteMany({ where });
-  await prisma.consultantEarnings.deleteMany({ where });
+  await prisma.expertEarnings.deleteMany({ where });
   await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
 }
 

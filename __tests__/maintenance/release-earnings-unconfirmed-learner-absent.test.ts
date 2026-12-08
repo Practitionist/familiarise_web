@@ -30,9 +30,9 @@ import {
   releaseEarningsFromHold,
 } from "@/scripts/earnings/release-earnings";
 
-const consultantEarnings = prisma.consultantEarnings as unknown as Table;
+const expertEarnings = prisma.expertEarnings as unknown as Table;
 const organizationEarnings = prisma.organizationEarnings as unknown as Table;
-const db = () => ({ consultantEarnings, organizationEarnings }) as never;
+const db = () => ({ expertEarnings, organizationEarnings }) as never;
 
 function seed(
   status: "PENDING" | "PENDING_TRUST",
@@ -61,7 +61,7 @@ function seed(
     refundOwedKey: null,
     appointment: { mentorshipId: subscriptionId, occurrences: [occurrence] },
   };
-  seedEarnings({ consultantEarnings, organizationEarnings }, status, payment);
+  seedEarnings({ expertEarnings, organizationEarnings }, status, payment);
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -75,7 +75,7 @@ it("keeps both arms PENDING while the verdict is unconfirmed", async () => {
     releasedCount: 0,
     organizationEarningsReleased: 0,
   });
-  expect(consultantEarnings.rows[0].status).toBe("PENDING");
+  expect(expertEarnings.rows[0].status).toBe("PENDING");
   expect(organizationEarnings.rows[0].status).toBe("PENDING");
 });
 
@@ -88,7 +88,7 @@ it("releases both arms once the verdict is confirmed", async () => {
     releasedCount: 1,
     organizationEarningsReleased: 1,
   });
-  expect(consultantEarnings.rows[0].status).toBe("READY");
+  expect(expertEarnings.rows[0].status).toBe("READY");
 });
 
 describe("a plan with two dated tranches and one learner-absent session", () => {
@@ -134,9 +134,9 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       consultantProfile: { user: { name: "C", email: "c@x" } },
       payment,
     });
-    consultantEarnings.rows.splice(
+    expertEarnings.rows.splice(
       0,
-      consultantEarnings.rows.length,
+      expertEarnings.rows.length,
       tranche(0, PAST),
       tranche(1, cycleOneHoldUntil),
     );
@@ -151,7 +151,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
   }
   const statuses = () =>
     Object.fromEntries(
-      [...consultantEarnings.rows, ...organizationEarnings.rows].map((r) => [
+      [...expertEarnings.rows, ...organizationEarnings.rows].map((r) => [
         r.id,
         r.status,
       ]),

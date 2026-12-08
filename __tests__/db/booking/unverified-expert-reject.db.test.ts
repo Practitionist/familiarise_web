@@ -259,7 +259,7 @@ beforeEach(() => {
 });
 
 const rejectedAs = (host: SeededHost) =>
-  prisma.consultantProfile.update({
+  prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "REJECTED" },
   });
@@ -757,7 +757,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { verificationStatus: "REJECTED" },
     });
@@ -788,7 +788,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const host = await seedHost();
     await publishEveryHour(host);
     const unpaid = await seedRequest(host, await seedConsultee());
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { deletedAt: new Date() },
     });
@@ -860,7 +860,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
           isTentative: true,
         },
       );
-      await prisma.consultantProfile.update({
+      await prisma.expertProfile.update({
         where: { id: host.consultantProfileId },
         data: { verificationStatus: "REJECTED" },
       });

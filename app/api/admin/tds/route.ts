@@ -95,7 +95,7 @@ async function readConsultantsPage(
     const contains = { contains: query.q, mode: "insensitive" as const };
     const [profileHits, orgHits] = await Promise.all([
       allProfileIds.length
-        ? prisma.consultantProfile.findMany({
+        ? prisma.expertProfile.findMany({
             relationLoadStrategy: "join",
             where: {
               id: { in: allProfileIds },
@@ -152,7 +152,7 @@ async function readConsultantsPage(
   );
   const [profiles, orgs] = await Promise.all([
     profileIds.length > 0
-      ? prisma.consultantProfile.findMany({
+      ? prisma.expertProfile.findMany({
           relationLoadStrategy: "join",
           where: { id: { in: profileIds } },
           select: {

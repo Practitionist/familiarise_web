@@ -145,7 +145,7 @@ jest.mock("../../lib/prisma", () => {
       mentorshipPlan: none,
       digitalProduct: none,
       orgBrandingProfile: { findMany: jest.fn(async () => orgProfiles) },
-      consultantProfile: {
+      expertProfile: {
         findMany: jest.fn(async (args?: OwnerRead) =>
           args?.where?.user
             ? mockErasedOf(
@@ -299,7 +299,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     new Date(Date.now() - m * 60_000).toISOString();
   const daysAgo = (d: number) =>
     new Date(Date.now() - d * 86_400_000).toISOString();
-  const ownerReads = (model: "user" | "consultantProfile") =>
+  const ownerReads = (model: "user" | "expertProfile") =>
     jest
       .requireMock<{
         default: Record<typeof model, { findMany: jest.Mock }>;
@@ -392,7 +392,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
         refused: null,
       }),
     );
-    expect(ownerReads("consultantProfile")).toEqual([
+    expect(ownerReads("expertProfile")).toEqual([
       [
         {
           where: {

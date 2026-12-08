@@ -160,12 +160,12 @@ export async function readReviewReportContext(
 export async function readExclusionDropsBelowGate(
   reviewId: string,
 ): Promise<boolean> {
-  const review = await prisma.consultantReview.findUnique({
+  const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
     select: { consultantProfileId: true },
   });
   if (!review) return false;
-  const counted = await prisma.consultantReview.findMany({
+  const counted = await prisma.expertReview.findMany({
     where: {
       consultantProfileId: review.consultantProfileId,
       deletedAt: null,

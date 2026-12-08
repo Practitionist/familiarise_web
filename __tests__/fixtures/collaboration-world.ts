@@ -138,7 +138,7 @@ export function collaborationWorld() {
   const db = {
     webinarPlan: { findUnique: findPlan },
     classPlan: { findUnique: findPlan },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
         PROFILE_OF[where.userId] ? { id: PROFILE_OF[where.userId] } : null,
       ),

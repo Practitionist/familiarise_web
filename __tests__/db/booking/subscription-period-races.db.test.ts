@@ -121,7 +121,7 @@ import {
 
 /** One published hour at 09:00 UTC on each of `days`. */
 async function publishMornings(host: SeededHost, days: number[]) {
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });

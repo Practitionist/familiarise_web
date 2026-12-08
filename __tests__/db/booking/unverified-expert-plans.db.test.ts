@@ -79,7 +79,7 @@ const TeamSchema = z.object({
 
 async function seedExpert(status: ConsultantVerificationStatus) {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: status },
   });
@@ -418,7 +418,7 @@ describe("an unverified expert's plans", () => {
   it("are left out of the sitemap until the expert is verified", async () => {
     const verified = await seedWebinar({ capacity: 20 });
     const rejected = await seedWebinar({ capacity: 20 });
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: rejected.host.consultantProfileId },
       data: { verificationStatus: "REJECTED" },
     });
@@ -500,7 +500,7 @@ describe("an unverified expert's plans", () => {
         },
       });
       if (rejected) {
-        await prisma.consultantProfile.update({
+        await prisma.expertProfile.update({
           where: { id: webinar.host.consultantProfileId },
           data: { verificationStatus: "REJECTED" },
         });

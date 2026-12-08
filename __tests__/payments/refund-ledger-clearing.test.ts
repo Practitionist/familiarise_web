@@ -55,7 +55,7 @@ function txStub(payment: Record<string, unknown>, parked: boolean) {
       findUniqueOrThrow: jest.fn().mockResolvedValue(payment),
       findUnique: jest.fn().mockResolvedValue(payment),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },

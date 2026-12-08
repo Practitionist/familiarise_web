@@ -137,7 +137,7 @@ export default async function OrgAppointmentDetailPage({
       where: { userId },
       select: { id: true },
     }),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { userId },
       select: { id: true },
     }),

@@ -128,7 +128,7 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       trial: { findFirst: jest.fn(async () => null) },
-      consultantProfile: { findUnique: jest.fn(async () => null) },
+      expertProfile: { findUnique: jest.fn(async () => null) },
       membership: {
         findFirst: (...a: unknown[]) =>
           membershipFindFirst(...(a as [{ where: { role?: string } }])),

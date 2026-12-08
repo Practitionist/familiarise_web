@@ -218,7 +218,7 @@ export async function getMyArrangementData(params: {
 
   const earnings =
     orgEarningPaymentIds.length > 0
-      ? await prisma.consultantEarnings.findMany({
+      ? await prisma.expertEarnings.findMany({
           where: {
             consultantProfileId: consultantProfileId!,
             paymentId: { in: orgEarningPaymentIds },

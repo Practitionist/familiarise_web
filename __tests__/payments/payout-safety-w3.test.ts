@@ -11,12 +11,12 @@ type Row = Record<string, unknown>;
 
 const runTx = jest.fn();
 const db = {
-  consultantEarnings: {
+  expertEarnings: {
     groupBy: jest.fn(),
     updateMany: jest.fn(),
     findMany: jest.fn(),
   },
-  consultantPayout: {
+  expertPayout: {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
     findUniqueOrThrow: jest.fn(),
@@ -112,7 +112,7 @@ beforeEach(() => {
 });
 
 it("FIN-18: a consultant whose mint throws is reported once and the batch moves on", async () => {
-  db.consultantEarnings.groupBy.mockResolvedValue([
+  db.expertEarnings.groupBy.mockResolvedValue([
     { consultantProfileId: "cp_a" },
     { consultantProfileId: "cp_b" },
   ]);
@@ -150,21 +150,21 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
   });
 
   function arrange(stillAttached: Row[]) {
-    db.consultantPayout.findFirst.mockResolvedValue(failed);
-    db.consultantPayout.updateMany.mockImplementation(
+    db.expertPayout.findFirst.mockResolvedValue(failed);
+    db.expertPayout.updateMany.mockImplementation(
       async ({ where }: { where: { status: unknown } }) => ({
         count: where.status === "FAILED" ? 1 : 0,
       }),
     );
-    db.consultantEarnings.updateMany.mockResolvedValue({
+    db.expertEarnings.updateMany.mockResolvedValue({
       count: stillAttached.length,
     });
-    db.consultantPayout.findUniqueOrThrow.mockResolvedValue({
+    db.expertPayout.findUniqueOrThrow.mockResolvedValue({
       ...failed,
       status: "COMPLETED",
       earnings: stillAttached,
     });
-    db.consultantEarnings.findMany.mockResolvedValue(stillAttached);
+    db.expertEarnings.findMany.mockResolvedValue(stillAttached);
   }
 
   it("re-attaches the earnings still READY and claws back nothing", async () => {
@@ -172,7 +172,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
 
     await handlePayoutWebhook("RAZORPAY", "pout_1", "COMPLETED");
 
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { releasedFromPayoutId: "po_1", status: "READY", payoutId: null },
       data: { payoutId: "po_1", status: "BATCHED" },
     });

@@ -140,7 +140,7 @@ const PREVIEW_BOOKING_SELECT = {
 export async function previewNewlyUncovered(
   db: Pick<
     Tx,
-    | "consultantProfile"
+    | "expertProfile"
     | "availabilityWindowWeekly"
     | "availabilityWindowCustom"
     | "appointmentOccurrence"
@@ -154,7 +154,7 @@ export async function previewNewlyUncovered(
   },
   now: Date = new Date(),
 ): Promise<{ sessions: PreviewSession[]; customDatesRemoved: number }> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,
@@ -225,7 +225,7 @@ export interface AvailabilityWriteSettlement {
 export async function settleAvailabilityWrite(
   db: Pick<
     Tx,
-    | "consultantProfile"
+    | "expertProfile"
     | "availabilityWindowWeekly"
     | "availabilityWindowCustom"
     | "appointmentOccurrence"
@@ -233,7 +233,7 @@ export async function settleAvailabilityWrite(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<AvailabilityWriteSettlement> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       scheduleType: true,

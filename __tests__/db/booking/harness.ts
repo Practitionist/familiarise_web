@@ -27,7 +27,7 @@ export async function seedHost() {
   const domain = await prisma.domain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
-  const profile = await prisma.consultantProfile.create({
+  const profile = await prisma.expertProfile.create({
     data: {
       userId,
       domainId: domain.id,

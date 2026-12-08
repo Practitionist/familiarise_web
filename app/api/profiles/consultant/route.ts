@@ -23,9 +23,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Invalid userId" }, { status: 400 });
     }
 
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const consultantProfile = await prisma.expertProfile.findFirst({
       // Public endpoint — gate to verified, non-deleted profiles (#946)
-      where: { userId: parsedUserId.data.userId, verificationStatus: "VERIFIED", deletedAt: null },
+      where: {
+        userId: parsedUserId.data.userId,
+        verificationStatus: "VERIFIED",
+        deletedAt: null,
+      },
       select: {
         ...consultantPublicScalars,
         user: {
@@ -55,7 +59,10 @@ export async function GET(request: NextRequest) {
       data: consultantPublicApiSchema.parse(consultantProfile),
     });
   } catch (error) {
-    Sentry.captureException(error instanceof Error ? error : new Error(String(error)), { tags: { subsystem: "auth" } });
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "auth" } },
+    );
     console.error("Error fetching consultant profile:", error);
     return NextResponse.json(
       {
