@@ -1025,8 +1025,6 @@ erDiagram
         int taxAmount
         boolean isInternational
         string buyerCountry
-        string displayCurrencyAtCheckout
-        float exchangeRateAtCheckout
     }
     PaymentLeg {
         string id
@@ -1042,7 +1040,6 @@ erDiagram
         int amount
         PaymentGateway paymentGateway
         string refundId
-        float exchangeRateAtRefund
     }
     Dispute {
         string id
@@ -1203,8 +1200,6 @@ erDiagram
         string gstin
         boolean gstinVerified
         boolean isIndianResident
-        string lutNumber
-        datetime lutValidUntil
     }
     TDSRecord {
         string id

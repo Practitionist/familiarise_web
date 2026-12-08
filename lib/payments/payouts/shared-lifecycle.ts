@@ -158,15 +158,7 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: {
-      panNumber: null,
-      panOnFile,
-      residencyStatus: "RESIDENT",
-      tdsSection: null,
-      tdsRateBps: null,
-      tdsLowerRateCert: null,
-      providerCountry: null,
-    },
+    consultant: { panOnFile },
     resolvedRate,
   });
 }
