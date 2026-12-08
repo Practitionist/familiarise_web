@@ -27,18 +27,31 @@ Worked example: a webhook received at 10:00:00.123 UTC is stored as `2026-12-08 
 
 ## Converting an existing database in place
 
-Only a database kept across the cutover needs this. Rehearsed on Postgres 17.12 with the baseline branch's schema and up to three sample rows in each of the 179 tables that hold a time column (1,944 values across all 652 columns):
+Only a database kept across the cutover needs this. Two objects in the sidecars name a converted column, and Postgres refuses to change the type of a column that one of them names. They are the only two: a scan of `pg_depend` on a database with every sidecar installed found no other trigger, view, rule, policy or generated column over a time column. Constraints, indexes and defaults over these columns (81, 260 and 174) are rebuilt by `ALTER TYPE` itself.
 
-| Conversion SQL                                                    | Session      | Result                                                                                                                         |
-| ----------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| As Prisma generates it (`SET DATA TYPE TIMESTAMPTZ(3)`, no USING) | UTC          | Every value exact; the 361 sub-millisecond samples rounded to the millisecond (at most 0.4 ms)                                 |
-| As Prisma generates it                                            | Asia/Kolkata | All 822 plain values moved 19,800 seconds (5.5 hours) early                                                                    |
-| With `USING col AT TIME ZONE 'UTC'` (plain) and `USING col::date` | Asia/Kolkata | Every value exact                                                                                                              |
-| Any of them with the `demand` view in place                       | UTC          | Refused: `cannot alter type of a column used by a view or rule`; drop the view first and let `npm run db:sidecars` recreate it |
+| Object                                     | Sidecar                 | Columns it names                                                                        | Error without a drop                                         |
+| ------------------------------------------ | ----------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| View `demand`                              | `analytics-views.sql`   | `AppointmentWaitlist` and `WindowBackupInterest`: `createdAt`, `notifiedAt`, `bookedAt` | `cannot alter type of a column used by a view or rule`       |
+| Trigger `booking_status_history_immutable` | `check-constraints.sql` | `BookingStatusHistory."createdAt"`, in its `UPDATE OF` list                             | `cannot alter type of a column used in a trigger definition` |
 
-So an in-place conversion names `USING` for every plain column, drops `demand` first, wraps each table's statement in `BEGIN` and `SET LOCAL lock_timeout`, and expects a full table rewrite under `ACCESS EXCLUSIVE` for every converted table (Postgres 17 rewrote the table for all four conversions). A filing date stored as 00:00 IST before the related change would need `USING ((col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::date`; the shared database had none on 8 December.
+So an in-place conversion runs in one transaction with `SET LOCAL lock_timeout`. It drops the view and the trigger, then converts every column with `USING col AT TIME ZONE 'UTC'` for a plain timestamp and `USING col::date` for a calendar day. It then recreates the trigger and the view exactly as their sidecars define them, and commits. It carries only the `ALTER COLUMN … TYPE` statements: a `migrate diff` against a database with the sidecars also proposes dropping the three sidecar partial unique indexes Prisma cannot see, which must never run. Expect a full table rewrite under `ACCESS EXCLUSIVE` for every converted table; Postgres 17 rewrote the table for all four kinds of conversion. A filing date stored as 00:00 IST before the related change would need `USING ((col AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata')::date`; the shared database had none on 8 December.
 
-Prisma's schema-to-schema diff (`migrate diff --from-schema … --to-schema …`) shows only the 286 plain columns: it treats a bare `@db.Timestamptz` and `@db.Timestamptz(3)` as the same type. A diff against a database (`--from-config-datasource`) shows all 647 changes, and the same diff after the conversion is empty.
+Rehearsed on Postgres 17.12. The first rehearsal built the baseline branch's schema with up to three sample rows in each of the 179 tables that hold a time column (1,944 values across all 652 columns):
+
+| Conversion SQL                                                      | Session      | Result                                                                                         |
+| ------------------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------- |
+| As Prisma generates it (`SET DATA TYPE TIMESTAMPTZ(3)`, no `USING`) | UTC          | Every value exact; the 361 sub-millisecond samples rounded to the millisecond (at most 0.4 ms) |
+| As Prisma generates it                                              | Asia/Kolkata | All 822 plain values moved 19,800 seconds (5.5 hours) early                                    |
+| With `USING`                                                        | Asia/Kolkata | Every value exact                                                                              |
+
+The second added every sidecar (1,514 sample values in 171 tables; the sidecar `CHECK`s refuse the rest of the generic rows):
+
+| Script                                       | Session              | Result                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Drops only the view                          | UTC                  | Refused at `BookingStatusHistory`: `trigger booking_status_history_immutable … depends on column "createdAt"`                                                                                                                                                                                       |
+| Drops and recreates the view and the trigger | Asia/Kolkata and UTC | Completes: 643 `timestamptz(3)` and 9 `date`, every value exact; the trigger's definition is identical to the original's and it refuses an audit-column update and a recent delete; 18 triggers, 132 `CHECK` and `EXCLUDE` constraints and 36 partial unique indexes before and after, none invalid |
+
+Prisma's schema-to-schema diff (`migrate diff --from-schema … --to-schema …`) shows only the 286 plain columns: it treats a bare `@db.Timestamptz` and `@db.Timestamptz(3)` as the same type. A diff against a database (`--from-config-datasource`) shows all 647 changes; after the conversion it shows no column change.
 
 ## Verification
 
