@@ -79,8 +79,8 @@ export async function supportRetainedHistoryCount(
 
 /**
  * Redacts the user's support free text and contact details, and the free text
- * of the moderation reports they filed or that name them, inside the scrub
- * transaction and returns their attachment paths for deletion after commit.
+ * of the moderation reports they filed or that name them (and the notes on
+ * their actions), inside the scrub transaction and returns their attachment paths for deletion after commit.
  * Decision explanations stay: the database keeps decisions immutable.
  */
 export async function scrubSupportPiiTx(
@@ -119,14 +119,25 @@ export async function scrubSupportPiiTx(
     where: { recipientUserId: userId, responseBody: { not: null } },
     data: { responseBody: ERASED_SUPPORT_TEXT },
   });
-  // Reports and their actions stay for moderation history; the free text and quoted content go.
+  // Reports and their actions stay as structured facts; only the free text goes.
   await tx.moderationReport.updateMany({
     where: { reportedById: userId },
-    data: { description: null, contentText: null },
+    data: {
+      reason: ERASED_SUPPORT_TEXT,
+      description: null,
+      contentText: null,
+    },
   });
   await tx.moderationReport.updateMany({
     where: { targetUserId: userId },
     data: { contentText: null },
+  });
+  await tx.moderationAction.updateMany({
+    where: {
+      report: { OR: [{ reportedById: userId }, { targetUserId: userId }] },
+      notes: { not: null },
+    },
+    data: { notes: null },
   });
   const attachments = await tx.supportCaseAttachment.findMany({
     where: { uploadedById: userId },

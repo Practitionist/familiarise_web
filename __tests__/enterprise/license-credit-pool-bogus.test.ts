@@ -110,7 +110,7 @@ describe("POST /api/organizations/[orgId]/programs — LICENSE × CREDIT_POOL un
         allowedCategories: [],
         creditPoolConfig: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 1000,
+          creditBudgetPaise: 100_000,
         },
       }),
       { params: Promise.resolve({ orgId: "org-1" }) },
@@ -141,7 +141,7 @@ describe("POST /api/organizations/[orgId]/programs — LICENSE × CREDIT_POOL un
         allowedCategories: [],
         creditPoolConfig: {
           cycle: "MONTHLY",
-          creditBudgetPerCycle: 1000,
+          creditBudgetPaise: 100_000,
         },
       }),
       { params: Promise.resolve({ orgId: "org-1" }) },

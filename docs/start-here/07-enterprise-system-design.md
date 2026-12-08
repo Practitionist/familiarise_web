@@ -827,14 +827,14 @@ A null engagement cap is unlimited. Since no cap can be exceeded, surcharge and 
 
 #### 3.3.2. CREDIT_POOL config
 
-| Field                      | Type and unit    | Meaning                                                          |
-| -------------------------- | ---------------- | ---------------------------------------------------------------- |
-| creditBudgetPerCycle       | Int whole rupees | Cycle money allowance; multiplied by 100 for paise               |
-| cycle                      | BillingCycle     | Budget reset period                                              |
-| priceCapPerEngagementPaise | BigInt nullable  | Maximum value an individual engagement can consume from the pool |
-| overageBehavior            | OverageBehavior  | Route beyond budget or block                                     |
-| overageSurchargeBps        | Int nullable     | Markup on the pass-through over-cap portion                      |
-| maxOveragePerCyclePaise    | BigInt nullable  | Tax-exclusive maximum accepted overage                           |
+| Field                      | Type and unit   | Meaning                                                          |
+| -------------------------- | --------------- | ---------------------------------------------------------------- |
+| creditBudgetPaise          | BigInt paise    | Cycle money allowance                                            |
+| cycle                      | BillingCycle    | Budget reset period                                              |
+| priceCapPerEngagementPaise | BigInt nullable | Maximum value an individual engagement can consume from the pool |
+| overageBehavior            | OverageBehavior | Route beyond budget or block                                     |
+| overageSurchargeBps        | Int nullable    | Markup on the pass-through over-cap portion                      |
+| maxOveragePerCyclePaise    | BigInt nullable | Tax-exclusive maximum accepted overage                           |
 
 The unit mapping is fixed: one credit equals ₹1 equals 100 paise. There is no premiumMultiplier or per-pool credit value. Program rate cards and payout RateCards are separate concepts; the credit pool does not hide pricing in JSON.
 
@@ -937,7 +937,7 @@ These examples use a single assignment. If members each have a distinct ProgramA
 | ProgramType                | LICENSED_SEAT or CREDIT_POOL                                         | No PROJECT or RETAINER subtype in schema        |
 | FundingSource              | PERSONAL, WALLET, INVOICE, LICENSE                                   | HOST capability cannot select a buyer program   |
 | coveredEngagementsPerCycle | Null or nonnegative seat count                                       | Null makes LICENSED_SEAT unmetered              |
-| creditBudgetPerCycle       | Positive whole-rupee Int                                             | Stored consumption is paise                     |
+| creditBudgetPaise          | Positive BigInt paise                                                | Same unit as stored consumption                 |
 | priceCapPerEngagementPaise | Optional positive paise amount                                       | Caps eligible price slice                       |
 | overageSurchargeBps        | Null or integer from 0 through 10000                                 | Surcharge under BLOCK is dead and refused       |
 | maxOveragePerCyclePaise    | Optional BigInt; required positive for charge behavior               | Cycle-wide tax-exclusive circuit breaker        |
@@ -969,7 +969,7 @@ The cycle engine in `lib/enterprise/cycle-engine.ts` supplies the decision; the 
 
 1. FundingSource selects the source of money; ProgramType selects the entitlement meter.
 2. A ProgramAssignment is cycle-scoped and unique for program, membership, and period start.
-3. The money values are BigInt paise in persistence; creditBudgetPerCycle is the special whole-rupee Int.
+3. The money values are BigInt paise in persistence; every money value, `creditBudgetPaise` included, is paise.
 4. A valid charging configuration has a positive cycle ceiling.
 5. The API rechecks organization status, membership, assignment, and funding source at checkout; the client preview is advisory.
 6. Program fields lock after first assignment; new commercial terms go on a successor program.
@@ -1114,7 +1114,7 @@ For a CREDIT_POOL, let P be booking price, B be cycle budget, U be pre-booking c
     covered = min(P, remaining, E × C when C is configured)
     basePaise = P - covered
 
-Without a per-engagement cap, omit E × C from the min. One credit is one rupee; convert the configured whole-rupee budget to paise before applying this formula.
+Without a per-engagement cap, omit E × C from the min. The configured budget is already paise (`creditBudgetPaise`).
 
 For a LICENSED_SEAT, let N be engagements in this booking, K be the number of remaining covered engagements, and q be the integer-floored price per engagement:
 
@@ -1280,7 +1280,7 @@ The side Payment's marker key is `overage-credit-back:<parentPaymentId>:<sidePay
 
 ### 4.11. Schema and database checks
 
-The authoritative money values are BigInt paise. The credit pool's cycle budget is Int whole rupees, and its conversion boundary is ×100. Currency is captured on Payment and OverageEvent; currently all settlement rails are INR.
+The authoritative money values are BigInt paise. The credit pool's cycle budget is `creditBudgetPaise`, also paise; the dashboard divides by 100 to show credits. Currency is captured on Payment and OverageEvent; currently all settlement rails are INR.
 
 `prisma/sql/payment-legs-triggers.sql` has deferrable commit-time triggers for PaymentLeg writes and Payment.amountPaise updates. Non-reversal funding legs, excluding REFERRAL_CREDIT and LICENSE, sum to Payment.amountPaise. An all-zero LICENSE-only payment is exempt from that equality, but reversal pair validation still applies. A reversal must be negative and no larger than its source sibling.
 

@@ -85,7 +85,11 @@ describe("a report with a moderation action", () => {
       },
     });
     await prisma.moderationAction.create({
-      data: { actionType: "NO_ACTION", reportId: report.id },
+      data: {
+        actionType: "NO_ACTION",
+        reportId: report.id,
+        notes: "Staff note naming the reporter",
+      },
     });
 
     const refusal = await prisma.moderationReport
@@ -114,11 +118,14 @@ describe("a report with a moderation action", () => {
     ).toEqual({
       description: null,
       contentText: null,
-      reason: "Database tier report",
+      reason: "[erased]",
     });
     expect(
-      await prisma.moderationAction.count({ where: { reportId: report.id } }),
-    ).toBe(1);
+      await prisma.moderationAction.findMany({
+        where: { reportId: report.id },
+        select: { actionType: true, notes: true },
+      }),
+    ).toEqual([{ actionType: "NO_ACTION", notes: null }]);
   });
 });
 

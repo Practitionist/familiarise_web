@@ -160,7 +160,7 @@ const LicensedSeatConfigSchema = z
 const CreditPoolConfigSchema = z
   .object({
     cycle: BillingCycleSchema,
-    creditBudgetPerCycle: z.coerce.number().int().min(1),
+    creditBudgetPaise: z.coerce.number().int().min(100),
     // #775 — over-budget routing + markup + ceiling (parity with LICENSED_SEAT).
     // Omitted → funding-aware default resolved by the route (see above).
     overageBehavior: OverageBehaviorSchema.optional(),
@@ -178,7 +178,7 @@ const CreditPoolConfigSchema = z
       .nullable()
       .optional(),
   })
-  // Pool budgets are always finite (creditBudgetPerCycle ≥ 1), so only the shared
+  // Pool budgets are always finite (creditBudgetPaise ≥ 100), so only the shared
   // combo guards apply here.
   .superRefine(refineOverageCombo);
 
@@ -479,7 +479,7 @@ export async function POST(
           creditPoolConfig: {
             create: {
               cycle: body.creditPoolConfig.cycle,
-              creditBudgetPerCycle: body.creditPoolConfig.creditBudgetPerCycle,
+              creditBudgetPaise: body.creditPoolConfig.creditBudgetPaise,
               overageBehavior: effectiveOverageBehavior,
               ...(body.creditPoolConfig.priceCapPerEngagementPaise !==
                 undefined && {

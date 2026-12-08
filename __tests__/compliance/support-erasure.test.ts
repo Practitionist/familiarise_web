@@ -73,6 +73,7 @@ describe("support history routes an erasure to the scrub path", () => {
 describe("scrubSupportPiiTx", () => {
   const tx = {
     moderationReport: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    moderationAction: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCase: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCaseMessage: { updateMany: jest.fn(async () => ({ count: 2 })) },
     supportCaseEvidenceRequest: {
@@ -126,11 +127,22 @@ describe("scrubSupportPiiTx", () => {
     });
     expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
       where: { reportedById: "u1" },
-      data: { description: null, contentText: null },
+      data: {
+        reason: ERASED_SUPPORT_TEXT,
+        description: null,
+        contentText: null,
+      },
     });
     expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
       where: { targetUserId: "u1" },
       data: { contentText: null },
+    });
+    expect(tx.moderationAction.updateMany).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+        notes: { not: null },
+      },
+      data: { notes: null },
     });
     expect(paths).toEqual(["support-cases/c1/f1", "support-cases/c1/f2"]);
     expect(removeObjects).not.toHaveBeenCalled();

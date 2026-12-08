@@ -3,6 +3,7 @@ export function supportScrubModels() {
   const none = () => jest.fn(async () => ({ count: 0 }));
   return {
     moderationReport: { updateMany: none() },
+    moderationAction: { updateMany: none() },
     supportCase: { updateMany: none() },
     supportCaseMessage: { updateMany: none() },
     supportCaseEvidenceRequest: { updateMany: none() },

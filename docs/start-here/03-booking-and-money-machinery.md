@@ -63,7 +63,7 @@ erDiagram
 
   Contract ||--o{ Program : "LICENSED_SEAT or CREDIT_POOL"
   Program ||--o| LicensedSeatConfig : "ratePerSeat, coveredEngagementsPerCycle, overageBehavior"
-  Program ||--o| CreditPoolConfig : "creditBudgetPerCycle, overageBehavior"
+  Program ||--o| CreditPoolConfig : "creditBudgetPaise, overageBehavior"
   Program ||--o{ ProgramAssignment : "per member per cycle (engagementsUsed, consumedPaise)"
 
   BillingAccount ||--o{ WalletTopUp : "Dr CASH / Cr WALLET(org)"

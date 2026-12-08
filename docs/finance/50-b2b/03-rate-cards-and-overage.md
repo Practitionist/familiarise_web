@@ -78,7 +78,7 @@ The independent-expert path takes the stamped fee instead: Grace Anderson, an in
 
 ## Overage: when a booking passes the cap
 
-A programme caps how much it sponsors per cycle: a `LICENSED_SEAT` programme by engagements (`coveredEngagementsPerCycle`), a `CREDIT_POOL` programme by money (`creditBudgetPerCycle`, one credit equals ₹1). What happens past the cap is the programme's `OverageBehavior`.
+A programme caps how much it sponsors per cycle: a `LICENSED_SEAT` programme by engagements (`coveredEngagementsPerCycle`), a `CREDIT_POOL` programme by money (`creditBudgetPaise`). What happens past the cap is the programme's `OverageBehavior`.
 
 `computeOverage` (`lib/payments/billing/overage.ts`) is a pure function shared by the pre-checkout preview and the at-checkout recorder, so the two cannot disagree:
 

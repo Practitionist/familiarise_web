@@ -1939,13 +1939,9 @@ model CreditPoolConfig {
   programId                  String          @id
   program                    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
   cycle                      BillingCycle
-  /// #753 — a MONEY budget in whole-rupee credits (1 credit = ₹1 = 100
-  /// paise): recordBookingUtilization meters consumedPaise against
-  /// creditBudgetPerCycle × 100. Renamed twice for honesty: creditsPerCycle
-  /// hid the money semantics; the interim engagementsPerCycle wrongly
-  /// implied a count meter (review catch on #843). LICENSED_SEAT counts
-  /// engagements; CREDIT_POOL spends this budget.
-  creditBudgetPerCycle       Int
+  /// The pool's money budget per cycle, in paise: consumedPaise is metered
+  /// against it. LICENSED_SEAT counts engagements; CREDIT_POOL spends this budget.
+  creditBudgetPaise          BigInt
   /// Optional per-engagement price ceiling covered by the pool (parity with
   /// LicensedSeatConfig.priceCapPerEngagementPaise). Any portion of an
   /// engagement's price above this cap routes through overageBehavior.

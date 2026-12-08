@@ -159,6 +159,7 @@ const mockDb = {
   payment: { count: async () => 0 },
   overageEvent: { count: async () => 0 },
   meeting: { findMany: async () => [] },
+  $executeRaw: jest.fn(async (..._args: unknown[]) => 0),
   orgAuditLog: {
     create: jest.fn(async () => ({})),
     deleteMany: jest.fn(async () => ({ count: 0 })),
@@ -320,5 +321,17 @@ describe("DELETE /api/organizations/[orgId] for an organisation that owns produc
 
     expect(res.status).toBe(204);
     expect(world.orgs).toHaveLength(0);
+  });
+
+  it("opens the audit-log purge flag in the transaction before it deletes the shell's audit rows", async () => {
+    await del();
+
+    const [strings] = mockDb.$executeRaw.mock.calls[0] as unknown as [string[]];
+    expect(strings.join("?")).toContain(
+      "set_config('familiarise.org_audit_purge', 'on', true)",
+    );
+    expect(mockDb.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDb.orgAuditLog.deleteMany.mock.invocationCallOrder[0],
+    );
   });
 });

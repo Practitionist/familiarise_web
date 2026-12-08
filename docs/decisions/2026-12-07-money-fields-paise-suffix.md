@@ -71,7 +71,7 @@ The reverse direction is accepted, not handled (owner decision, 2026-12-07). A p
 
 ### Left for the cutover on purpose
 
-- `CreditPoolConfig.creditBudgetPerCycle` becomes `creditBudgetPaise BigInt` at the cutover. It is an `Int` in rupees today, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit.
+- `CreditPoolConfig.creditBudgetPerCycle` became `creditBudgetPaise BigInt` on the cutover baseline branch (the delete-rules record, `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`). It was an `Int` in rupees, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit. Every reader lost its `× 100`, and the programs form still takes credits and sends paise.
 - `DiscountCode.discountValue` keeps its name. It is a percentage or a paise amount according to `discountType`, so no single suffix is true.
 
 ### Guards
