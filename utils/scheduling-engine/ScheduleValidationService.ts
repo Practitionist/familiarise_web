@@ -1285,7 +1285,10 @@ export class ScheduleValidationService {
     // consultant proposes the same number of new slots.
     const subscriptionOccurrences =
       await this.prismaClient.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId }, deletedAt: null },
+        where: {
+          appointment: { mentorshipId: subscriptionId },
+          deletedAt: null,
+        },
         select: {
           id: true,
           appointmentId: true,

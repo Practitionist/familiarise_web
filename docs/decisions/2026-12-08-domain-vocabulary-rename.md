@@ -154,8 +154,8 @@ Word 3 renames `Subscription`, `SubscriptionPlan` and `SubscriptionContent` to `
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | 1            | The three models and their accessors: `prisma.subscription` becomes `prisma.mentorship`, and likewise for the plan and the content, with the generated type names and the mocks | Built |
 | 2            | The relation fields that point at the models, such as `Appointment.subscription`, `Trial.subscriptionPlan` and `Organization.subscriptionPlans`                                 | Built |
-| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | Next  |
-| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Last  |
+| 3            | The foreign keys `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId` and `convertedToSubscriptionId`, each with `@map` to the old column                        | Built |
+| 4            | The enum values that name the model, with `@map` to the old value                                                                                                               | Next  |
 
 ### Pull request 1: what changed
 
@@ -185,6 +185,22 @@ No enum is named after the model, so no enum moves in this pull request. The rel
 The pull request is over 150 files because Prisma renames the field and the compiler then fails every reader of it (227 test files, the rest readers, seeds, scripts and docs); it is the same atomic exception as #3278. A local variable that held a relation keeps its name, and a shorthand key becomes `mentorship: subscription`, so the pull request renames the schema surface and nothing else.
 
 Relation names stay as they are: `SubscriptionCancelledBy` and `SubscriptionRenewal` are Prisma-only strings, and `TopicToSubscriptionPlan` names the implicit join table `_TopicToSubscriptionPlan`, which the shared database still has. The planner's own client event shape (`SubscriptionPlanEvent.subscriptionPlan`), the maps keyed by appointment type (`{ consultation, subscription, webinar, class }` in counts, labels, routes and seed volumes), the consultee-events list (`subscriptions`) and the `BillingSubscription` relation (`Organization.subscription`, `Contract.subscription`) are not relation fields and keep their names.
+
+### Pull request 3: what changed
+
+| Kind                                                                                                    | Old                                                                                                                                                                  | New                                                  |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Foreign keys (column kept by `@map("<old column>")`)                                                    | `Appointment.subscriptionId`, `RegularTime.subscriptionId`, `PlanEndChoice.subscriptionId`                                                                           | `mentorshipId`                                       |
+|                                                                                                         | `Mentorship.subscriptionPlanId`, `Trial.subscriptionPlanId`, `MentorshipContent.subscriptionPlanId`, `PlanMaterial.subscriptionPlanId`, `PlanFaq.subscriptionPlanId` | `mentorshipPlanId`                                   |
+|                                                                                                         | `Mentorship.renewedFromSubscriptionId`, `Trial.convertedToSubscriptionId`                                                                                            | `renewedFromMentorshipId`, `convertedToMentorshipId` |
+| Index fields, where and select keys, `groupBy` and `distinct` string lists, nested writes, types, mocks | `@@index([subscriptionPlanId, status, requestedAt])`, `{ where: { subscriptionId } }`, `by: ["subscriptionPlanId", "status"]`, `planIdField: "subscriptionPlanId"`   | the new field names                                  |
+| Query parameters that carry the foreign key                                                             | `?subscriptionId=`, `?subscriptionPlanId=`                                                                                                                           | `?mentorshipId=`, `?mentorshipPlanId=`               |
+| Request body keys that carry the foreign key                                                            | `subscriptionId` (trial conversion, admin cancel, class-series sweep, support thread), `subscriptionPlanId` (trial request, plan material)                           | `mentorshipId`, `mentorshipPlanId`                   |
+| JSON keys that mirror a foreign key                                                                     | `subscriptionId`, `subscriptionPlanId`, `renewedFromSubscriptionId`, `convertedToSubscriptionId` in a row that returns the field                                     | the new field names                                  |
+
+The columns, the table names and every index and constraint name are unchanged: `prisma migrate diff` from `dev` prints an empty migration, and the default index names (`Appointment_subscriptionId_organizationId_idx`) are built from the mapped column, so no `map:` was needed on an index. The sidecar SQL, every `$queryRaw` string and the `isUniqueViolationOn(..., "renewedFromSubscriptionId")` check keep the column name, because Postgres reports columns.
+
+Left as they are: the route parameters `[subscriptionId]` and `[subscriptionPlanId]` and the URLs under `/api/bookings/subscriptions` and `/api/plans/subscriptions` (the post-cutover sweep), the local variables that held an id, the Novu and email payload keys, the `BillingSubscription` foreign keys and `jobs/billing`, and the enum value `SUBSCRIPTION` (pull request 4).
 
 ### Wire keys in word 3
 

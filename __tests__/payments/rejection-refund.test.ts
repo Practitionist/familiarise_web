@@ -249,7 +249,7 @@ describe("refundRejectedRequest", () => {
     });
 
     expect(mockResolveContext).toHaveBeenCalledWith(
-      { subscriptionId: "sub-1" },
+      { mentorshipId: "sub-1" },
       undefined,
       tx,
     );

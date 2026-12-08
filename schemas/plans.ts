@@ -297,7 +297,7 @@ export const ClassContentSchema = z.object({
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
-  subscriptionPlanId: z.string().optional(),
+  mentorshipPlanId: z.string().optional(),
 });
 
 /** One sitting (a 1:1 call or a webinar) on the 30-minute booking grid, 30 min to 8 h. */

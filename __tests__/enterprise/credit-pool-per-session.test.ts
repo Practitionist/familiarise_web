@@ -129,7 +129,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
     mentorship: {
       findUnique: jest.fn(async () => ({
         id: "sub-1",
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         sessionsTotal: 12,
         mentorshipPlan: { totalSessions: 12, pricePaise: 1_200_000 },
         appointment: {

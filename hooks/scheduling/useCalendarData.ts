@@ -436,7 +436,7 @@ export function useCalendarData(
           {
             webinarId: eventType === "webinar" ? eventId : undefined,
             classId: eventType === "class" ? eventId : undefined,
-            subscriptionId: eventType === "subscription" ? eventId : undefined,
+            mentorshipId: eventType === "subscription" ? eventId : undefined,
             releasing,
             lead: leadPurpose
               ? { purpose: leadPurpose, unpaid: leadUnpaid }

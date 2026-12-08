@@ -78,7 +78,7 @@ export async function seedPaidTrialHold(
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId,
+      mentorshipPlanId: subscriptionPlanId,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -158,7 +158,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,

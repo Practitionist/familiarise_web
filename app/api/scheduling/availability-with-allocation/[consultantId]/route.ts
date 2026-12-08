@@ -222,7 +222,7 @@ export async function GET(
     const requestedConsulteeUserId = searchParams.get("consulteeUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
-    const requestedSubscriptionId = searchParams.get("subscriptionId");
+    const requestedSubscriptionId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
     const leadQuery = GridLeadQuerySchema.safeParse({
@@ -479,7 +479,7 @@ export async function GET(
       if (!mayReadQuota) return quotaRefused();
 
       const occurrenceStats = await prisma.appointmentOccurrence.aggregate({
-        where: { appointment: { subscriptionId: subscription.id } },
+        where: { appointment: { mentorshipId: subscription.id } },
         _count: { _all: true },
         _max: { updatedAt: true },
       });
@@ -490,7 +490,7 @@ export async function GET(
         schedulingTimezone: subscription.schedulingTimezone,
         planEndsAt: subscription.planEndsAt,
         fold: subscriptionQuotaFold({
-          subscriptionId: subscription.id,
+          mentorshipId: subscription.id,
           subscriptionUpdatedAt: subscription.updatedAt,
           occurrenceCount: occurrenceStats._count._all,
           occurrencesUpdatedAt: occurrenceStats._max.updatedAt,
@@ -1168,7 +1168,7 @@ export async function GET(
     } | null = null;
     if (quotaSubject) {
       const stored = await prisma.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId: quotaSubject.id } },
+        where: { appointment: { mentorshipId: quotaSubject.id } },
         select: {
           id: true,
           startsAt: true,

@@ -244,7 +244,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
       ...base,
       appointmentType: "SUBSCRIPTION",
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       consultation: null,
       mentorship: {
         id: "sub-1",
@@ -264,7 +264,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     ...base,
     appointmentType: "CONSULTATION",
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     mentorship: null,
     consultation: {
       id: "cons-1",

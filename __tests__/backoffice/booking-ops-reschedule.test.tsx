@@ -60,7 +60,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     appointmentId: APPT,
     type: "SUBSCRIPTION",
     classId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     sessions: [
       session("past-1", 1, -2 * DAY, "COMPLETED"),
       session("next-2", 2, 3 * DAY),
@@ -146,7 +146,7 @@ describe("BookingOpsPanel reschedule door", () => {
   });
 
   it("offers no per-session release on a consultation", async () => {
-    serve(view({ type: "CONSULTATION", subscriptionId: null }));
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     expect(
       await screen.findByRole("button", { name: "Reschedule booking" }),

@@ -183,7 +183,7 @@ const post = (body: Record<string, unknown> = {}) =>
       body: JSON.stringify({
         learnerProfileId: "cee-dual",
         consultantProfileId: state.planOwner,
-        subscriptionPlanId: "plan-1",
+        mentorshipPlanId: "plan-1",
         slot: pickedSlot,
         ...body,
       }),

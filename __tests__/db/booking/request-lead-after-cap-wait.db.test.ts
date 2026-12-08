@@ -377,7 +377,7 @@ describe("a paid trial that waits", () => {
               body: JSON.stringify({
                 learnerProfileId: buyer.learnerProfileId,
                 consultantProfileId: host.consultantProfileId,
-                subscriptionPlanId: plan.id,
+                mentorshipPlanId: plan.id,
                 slot: {
                   startsAt: startsAt.toISOString(),
                   endsAt: new Date(
@@ -399,7 +399,7 @@ describe("a paid trial that waits", () => {
       expect({
         ...res,
         trials: await prisma.trial.count({
-          where: { subscriptionPlanId: plan.id },
+          where: { mentorshipPlanId: plan.id },
         }),
         held: await heldOccurrences(host),
         notices: await stagedNotices([host.userId, buyer.userId]),

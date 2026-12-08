@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const consultantProfileId = searchParams.get("consultantProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const subscriptionPlanId = searchParams.get("subscriptionPlanId");
+  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
   const statusParse = z
     .nativeEnum(TrialStatus)
@@ -206,7 +206,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (subscriptionPlanId) {
-      whereClause.subscriptionPlanId = subscriptionPlanId;
+      whereClause.mentorshipPlanId = subscriptionPlanId;
     }
 
     if (status) {
@@ -391,7 +391,7 @@ export async function POST(request: NextRequest) {
     const {
       learnerProfileId,
       consultantProfileId,
-      subscriptionPlanId,
+      mentorshipPlanId: subscriptionPlanId,
       notes,
       organizationId,
       slot,
@@ -689,7 +689,7 @@ export async function POST(request: NextRequest) {
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
                 consultantProfileId,
-                subscriptionPlanId,
+                mentorshipPlanId: subscriptionPlanId,
                 notes,
                 organizationId: resolvedOrgId,
                 consulteeUserId,

@@ -29,7 +29,7 @@ const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
 
 const noEvent = {
   consultationId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   webinarId: null,
   classId: null,
 };
@@ -72,7 +72,7 @@ describe("canReadEventSlots", () => {
           consultantProfileId: "consultant-1",
           learnerProfileId: null,
         },
-        eventIds: { ...noEvent, subscriptionId: "sub-1" },
+        eventIds: { ...noEvent, mentorshipId: "sub-1" },
       }),
     ).resolves.toBe(true);
   });
@@ -89,7 +89,7 @@ describe("canReadEventSlots", () => {
           consultantProfileId: "consultant-1",
           learnerProfileId: null,
         },
-        eventIds: { ...noEvent, subscriptionId: "sub-1" },
+        eventIds: { ...noEvent, mentorshipId: "sub-1" },
       }),
     ).resolves.toBe(false);
 

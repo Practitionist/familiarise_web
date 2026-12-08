@@ -810,7 +810,7 @@ it("returns the undelivered sessions of a cancelled credit-funded subscription",
     paymentIntent: "free_1730000000_sub",
     createdAt: new Date(Date.now() - 60 * 86_400_000),
     appointmentId: "appt-sub",
-    appointment: { classId: null, subscriptionId: "sub-1" },
+    appointment: { classId: null, mentorshipId: "sub-1" },
   };
   mockPaymentFindUnique
     .mockResolvedValueOnce(subPayment)

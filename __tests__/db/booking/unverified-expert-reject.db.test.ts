@@ -370,9 +370,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     ]);
     // Paid bookings are honoured.
     expect(await statusOf.consultation(paid.consultationId!)).toBe("APPROVED");
-    expect(await statusOf.mentorship(boughtPlan.subscriptionId!)).toBe(
-      "PENDING",
-    );
+    expect(await statusOf.mentorship(boughtPlan.mentorshipId!)).toBe("PENDING");
     expect(await statusOf.payment(paid.payment!.id)).toBe("SUCCEEDED");
     // The real order was asked about before the close and re-read after it.
     expect(mockGateway.cancelRazorpayOrder).toHaveBeenCalledWith(

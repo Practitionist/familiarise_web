@@ -94,7 +94,7 @@ export function buildStatusWhere(
             {
               OR: [
                 { consultationId: { not: null } },
-                { subscriptionId: { not: null } },
+                { mentorshipId: { not: null } },
               ],
             },
             lapsedMoveWhere(now, "APPROVED"),

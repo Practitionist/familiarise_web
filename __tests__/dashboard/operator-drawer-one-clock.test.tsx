@@ -80,7 +80,7 @@ const opsView = {
   appointmentId: ID,
   type: "CONSULTATION",
   classId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   sessions: [
     {
       id: "s1",

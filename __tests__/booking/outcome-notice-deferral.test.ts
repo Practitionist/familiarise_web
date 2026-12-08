@@ -138,7 +138,7 @@ const slot = {
   },
   appointment: {
     organizationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultationId: null,
     classId: null,
     webinarId: null,

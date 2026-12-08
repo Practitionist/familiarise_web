@@ -23,7 +23,7 @@ jest.mock("../../lib/prisma", () => ({
         id: "appt-1",
         appointmentType: mockConduct.type,
         classId: null,
-        subscriptionId: null,
+        mentorshipId: null,
         occurrences: [],
         _count: { occurrences: 0 },
         payment: [],

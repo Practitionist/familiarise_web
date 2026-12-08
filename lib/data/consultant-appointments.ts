@@ -72,7 +72,7 @@ export interface GetConsultantAppointmentsArgs {
     webinarId?: string | null;
     classId?: string | null;
     consultationId?: string | null;
-    subscriptionId?: string | null;
+    mentorshipId?: string | null;
   };
   /// #674 org scope resolved upstream (`resolveOrgScope`). Required: this
   /// read spans every tenant when unfiltered, so the caller has to say which
@@ -207,7 +207,7 @@ export async function readConsultantAppointmentsPage(
     eventIds?.webinarId ||
     eventIds?.classId ||
     eventIds?.consultationId ||
-    eventIds?.subscriptionId,
+    eventIds?.mentorshipId,
   );
   // Every list read is bounded unless a date range or an event id already
   // narrows it. Unscheduled rows are live: they still need a decision.
@@ -347,8 +347,8 @@ export async function readConsultantAppointmentsPage(
   if (eventIds?.consultationId) {
     whereClause.consultation = { id: eventIds.consultationId };
   }
-  if (eventIds?.subscriptionId) {
-    whereClause.mentorship = { id: eventIds.subscriptionId };
+  if (eventIds?.mentorshipId) {
+    whereClause.mentorship = { id: eventIds.mentorshipId };
   }
 
   // FIX #551: Apply status filters that were previously parsed but never used.

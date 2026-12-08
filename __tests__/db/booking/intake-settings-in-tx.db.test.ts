@@ -262,7 +262,7 @@ describe("a trial", () => {
           body: JSON.stringify({
             learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: host.consultantProfileId,
-            subscriptionPlanId: planId,
+            mentorshipPlanId: planId,
             slot: {
               startsAt: startsAt.toISOString(),
               endsAt: new Date(startsAt.getTime() + 30 * 60_000).toISOString(),
@@ -276,7 +276,7 @@ describe("a trial", () => {
         "NOT_ACCEPTING_BOOKINGS",
       );
       expect(
-        await prisma.trial.count({ where: { subscriptionPlanId: planId } }),
+        await prisma.trial.count({ where: { mentorshipPlanId: planId } }),
       ).toBe(0);
       expect(
         await prisma.payment.count({ where: { userId: buyer.userId } }),

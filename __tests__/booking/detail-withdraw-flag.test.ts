@@ -55,7 +55,7 @@ function detailWith(
     appointment: {
       id: "apt-1",
       consultationId: "con-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
       organizationId: "org-1",

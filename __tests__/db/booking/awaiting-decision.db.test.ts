@@ -281,7 +281,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     });
     const subscription = await prisma.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         requestedById: buyer.learnerProfileId,
         status: "APPROVED",
         bookingSource: "DIRECT_CHECKOUT",
@@ -295,7 +295,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const appointment = await prisma.appointment.create({
       data: {
         appointmentType: "SUBSCRIPTION",
-        subscriptionId: subscription.id,
+        mentorshipId: subscription.id,
       },
     });
     const occ = await deliveredSession(
@@ -330,7 +330,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
       data: {
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         status: "SCHEDULED",
         appointmentId: appointment.id,
       },
@@ -595,7 +595,7 @@ async function parkedPlan(planEnded: boolean) {
     });
   }
   await prisma.mentorship.update({
-    where: { id: seeded.subscriptionId! },
+    where: { id: seeded.mentorshipId! },
     data: {
       planEndsAt: new Date(Date.now() + (planEnded ? -1 : 20) * DAY_MS),
     },

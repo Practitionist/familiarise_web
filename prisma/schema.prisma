@@ -4260,8 +4260,8 @@ model Mentorship {
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz
 
-  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlanId String
+  mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlanId String         @map("subscriptionPlanId")
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
   /// never move it. Nullable only for pre-#1766 rows (the resolver falls back
@@ -4290,12 +4290,12 @@ model Mentorship {
   regularTimes  RegularTime[]
   planEndChoice PlanEndChoice?
 
-  appointment               Appointment?
-  convertedFromTrial        Trial?
+  appointment             Appointment?
+  convertedFromTrial      Trial?
   // #1743 — nullable-unique continuity link for same-plan re-purchase renewals.
-  renewedFromSubscriptionId String?      @unique
-  renewedFrom               Mentorship?  @relation("SubscriptionRenewal", fields: [renewedFromSubscriptionId], references: [id], onDelete: SetNull)
-  renewal                   Mentorship?  @relation("SubscriptionRenewal")
+  renewedFromMentorshipId String?      @unique @map("renewedFromSubscriptionId")
+  renewedFrom             Mentorship?  @relation("SubscriptionRenewal", fields: [renewedFromMentorshipId], references: [id], onDelete: SetNull)
+  renewal                 Mentorship?  @relation("SubscriptionRenewal")
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz
@@ -4304,7 +4304,7 @@ model Mentorship {
   updatedAt DateTime @updatedAt @db.Timestamptz
 
   // Requests-tab hot path — mirror of the Consultation composite.
-  @@index([subscriptionPlanId, status, requestedAt])
+  @@index([mentorshipPlanId, status, requestedAt])
   // #1169 PR 9 — availability/allocation scans bound by the scheduling window.
   @@index([schedulingPeriodStartsAt, schedulingPeriodEndsAt])
   @@index([status])
@@ -4323,8 +4323,8 @@ model Mentorship {
 /// CHECK ranges and the one-live-slot partial unique live in prisma/sql.
 model RegularTime {
   id                String     @id @default(cuid())
-  subscriptionId    String
-  mentorship        Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorshipId      String     @map("subscriptionId")
+  mentorship        Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
   /// ISO weekday 1..7 in `timezone`.
   weekday           Int
   /// Minutes after local midnight, 0..1439.
@@ -4338,7 +4338,7 @@ model RegularTime {
   createdByUserId   String
   createdAt         DateTime   @default(now()) @db.Timestamptz
 
-  @@index([subscriptionId, validUntil])
+  @@index([mentorshipId, validUntil])
 }
 
 enum PlanEndChoiceStatus {
@@ -4353,8 +4353,8 @@ enum PlanEndChoiceStatus {
 /// sessions. One per subscription; shape CHECKs live in prisma/sql.
 model PlanEndChoice {
   id                 String              @id @default(cuid())
-  subscriptionId     String              @unique
-  mentorship         Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorshipId       String              @unique @map("subscriptionId")
+  mentorship         Mentorship          @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
   status             PlanEndChoiceStatus @default(OFFERED)
   unusedAtOffer      Int
   /// Null = refund only.
@@ -4394,8 +4394,8 @@ model Trial {
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
 
-  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
-  subscriptionPlanId String
+  mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id])
+  mentorshipPlanId String         @map("subscriptionPlanId")
 
   /// Trial price (paise) the buyer agreed to at request; plan edits never move
   /// it. Null = read the plan (rows created before the column).
@@ -4414,8 +4414,8 @@ model Trial {
   paymentId String?  @unique
 
   // Outcome tracking
-  convertedToMentorship     Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
-  convertedToSubscriptionId String?     @unique
+  convertedToMentorship   Mentorship? @relation(fields: [convertedToMentorshipId], references: [id])
+  convertedToMentorshipId String?     @unique @map("convertedToSubscriptionId")
 
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
   // is a LEARNER of an active org, so analytics can answer "how many
@@ -4449,7 +4449,7 @@ model Trial {
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
   @@index([learnerProfileId, consultantProfileId])
   @@index([consultantProfileId])
-  @@index([subscriptionPlanId])
+  @@index([mentorshipPlanId])
   @@index([organizationId])
   // Expiry job scans for overdue unpaid trials.
   @@index([status, paymentDueAt])
@@ -4771,14 +4771,14 @@ model MentorshipContent {
   sectionLabel  String?
   outcomes      String[] @default([])
 
-  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
-  subscriptionPlanId String
+  mentorshipPlan   MentorshipPlan @relation(fields: [mentorshipPlanId], references: [id], onDelete: Cascade)
+  mentorshipPlanId String         @map("subscriptionPlanId")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([subscriptionPlanId])
-  @@index([subscriptionPlanId, order])
+  @@index([mentorshipPlanId])
+  @@index([mentorshipPlanId, order])
   @@map("SubscriptionContent")
 }
 
@@ -4951,8 +4951,8 @@ model Appointment {
 
   // #1554 — one Appointment per purchase: a subscription or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
-  mentorship     Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionId String?     @unique
+  mentorship   Mentorship? @relation(fields: [mentorshipId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipId String?     @unique @map("subscriptionId")
 
   webinar   Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarId String?  @unique
@@ -5009,7 +5009,7 @@ model Appointment {
   @@index([organizationId, deletedAt, createdAt])
   // #997 — the PENDING request lists anti-join on `appointments.none.
   // organizationId != null`; these composites let it probe instead of scan.
-  @@index([subscriptionId, organizationId])
+  @@index([mentorshipId, organizationId])
   @@index([classId, organizationId])
   // #1356 — the chat-leg work queue. The reconcile sweep asks for
   // `chatChannelEnsuredAt IS NULL AND deletedAt IS NULL AND createdAt >= cutoff`
@@ -5533,13 +5533,13 @@ model PlanMaterial {
 
   // Optional foreign keys - exactly one should be set
   consultationPlanId String?
-  subscriptionPlanId String?
+  mentorshipPlanId   String? @map("subscriptionPlanId")
   webinarPlanId      String?
   classPlanId        String?
 
   // Relations
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -5566,7 +5566,7 @@ model PlanMaterial {
   updatedAt  DateTime @updatedAt
 
   @@index([consultationPlanId])
-  @@index([subscriptionPlanId])
+  @@index([mentorshipPlanId])
   @@index([webinarPlanId])
   @@index([classPlanId])
   @@index([order])
@@ -5587,12 +5587,12 @@ model PlanFaq {
   order    Int    @default(0)
 
   consultationPlanId String?
-  subscriptionPlanId String?
+  mentorshipPlanId   String? @map("subscriptionPlanId")
   webinarPlanId      String?
   classPlanId        String?
 
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [mentorshipPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -5600,7 +5600,7 @@ model PlanFaq {
   updatedAt DateTime @updatedAt
 
   @@index([consultationPlanId, order])
-  @@index([subscriptionPlanId, order])
+  @@index([mentorshipPlanId, order])
   @@index([webinarPlanId, order])
   @@index([classPlanId, order])
 }

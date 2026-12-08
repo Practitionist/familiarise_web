@@ -451,7 +451,7 @@ async function quoteModerationRefund(
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }
-      : { appointmentId, subscriptionId: engagementId },
+      : { appointmentId, mentorshipId: engagementId },
     undefined,
     tx,
   );
@@ -608,7 +608,7 @@ async function casCancelExclusiveEngagement(
         tx,
         kind === "consultation"
           ? { appointment: { consultationId: engagementId } }
-          : { appointment: { subscriptionId: engagementId } },
+          : { appointment: { mentorshipId: engagementId } },
         now,
         audit,
       );

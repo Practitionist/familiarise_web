@@ -29,7 +29,7 @@ export async function freezeSoldTerms(
   // A row with no stored end derives it from the plan's length; fix it from
   // the length it was sold at before the edit can move it.
   const unended = await tx.mentorship.findMany({
-    where: { subscriptionPlanId, planEndsAt: null },
+    where: { mentorshipPlanId: subscriptionPlanId, planEndsAt: null },
     select: {
       id: true,
       schedulingPeriodStartsAt: true,
@@ -58,15 +58,15 @@ export async function freezeSoldTerms(
     });
   }
   await tx.mentorship.updateMany({
-    where: { subscriptionPlanId, sessionsPerWeek: null },
+    where: { mentorshipPlanId: subscriptionPlanId, sessionsPerWeek: null },
     data: { sessionsPerWeek: plan.sessionsPerWeek },
   });
   await tx.mentorship.updateMany({
-    where: { subscriptionPlanId, sessionMinutes: null },
+    where: { mentorshipPlanId: subscriptionPlanId, sessionMinutes: null },
     data: { sessionMinutes: Math.round(plan.sessionDurationInHours * 60) },
   });
   await tx.mentorship.updateMany({
-    where: { subscriptionPlanId, sessionsTotal: null },
+    where: { mentorshipPlanId: subscriptionPlanId, sessionsTotal: null },
     data: { sessionsTotal: plan.totalSessions },
   });
 }
@@ -104,7 +104,7 @@ export async function freezeTrialPrice(
   });
   if (!plan) return;
   await tx.trial.updateMany({
-    where: { subscriptionPlanId, agreedPricePaise: null },
+    where: { mentorshipPlanId: subscriptionPlanId, agreedPricePaise: null },
     data: { agreedPricePaise: plan.trialPricePaise },
   });
 }
@@ -134,7 +134,7 @@ export function activeClientCount(
 ): Promise<number> {
   return db.mentorship.count({
     where: {
-      subscriptionPlanId,
+      mentorshipPlanId: subscriptionPlanId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
     },

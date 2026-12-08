@@ -111,7 +111,7 @@ export const OUTCOME_SLOT_SELECT = {
   appointment: {
     select: {
       organizationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       consultationId: true,
       classId: true,
       webinarId: true,

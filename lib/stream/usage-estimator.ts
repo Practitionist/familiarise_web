@@ -56,7 +56,7 @@ export async function estimateStreamVideoUsage(
           appointment: {
             select: {
               consultationId: true,
-              subscriptionId: true,
+              mentorshipId: true,
               webinarId: true,
               classId: true,
             },

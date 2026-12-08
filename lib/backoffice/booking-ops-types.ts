@@ -10,7 +10,7 @@ export interface BookingOpsView {
   appointmentId: string;
   type: AppointmentsType;
   classId: string | null;
-  subscriptionId: string | null;
+  mentorshipId: string | null;
   sessions: {
     id: string;
     ordinal: number;

@@ -65,7 +65,7 @@ export default async function TrialCheckoutPage({
         status: true,
         paymentDueAt: true,
         pendingPaymentUrl: true,
-        subscriptionPlanId: true,
+        mentorshipPlanId: true,
         learnerProfile: { select: { userId: true } },
         mentorshipPlan: {
           select: {

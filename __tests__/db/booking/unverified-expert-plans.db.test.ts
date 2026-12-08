@@ -298,7 +298,7 @@ describe("an unverified expert's plans", () => {
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
-        ...(withPlan ? { subscriptionPlanId: plan.id } : {}),
+        ...(withPlan ? { mentorshipPlanId: plan.id } : {}),
       });
       const res = await checkTrialEligibility(
         new NextRequest(`https://x.test/api/trials/check-eligibility?${query}`),
@@ -375,7 +375,7 @@ describe("an unverified expert's plans", () => {
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: expert.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
       });
       return checkTrialEligibility(
         new NextRequest(`https://x.test/api/trials/check-eligibility?${query}`),
