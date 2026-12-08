@@ -635,7 +635,7 @@ async function createPreMintRow(
           consumerStateCode: fields.consumerStateCode,
           currency: fields.currency,
           description: fields.description,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: fields.preMintIntent,
           paymentGateway: params.paymentGateway,
           paymentStatus: PaymentStatus.PENDING,

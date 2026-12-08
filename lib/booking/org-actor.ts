@@ -103,7 +103,7 @@ export function isActForOrgBooking(target: OrgActorTarget): boolean {
  * (WALLET/INVOICE/LICENSE) is `SUCCEEDED` at creation, written inside the booking
  * transaction with no gateway phase, so no org-tagged `PENDING` row is reachable
  * — the only other one is the approval pay-link, which is hardcoded
- * `paymentMethod: "card"` and already fails the rail test below. A `SUCCEEDED`-only
+ * `paymentMethod: "CARD"` and already fails the rail test below. A `SUCCEEDED`-only
  * predicate would therefore be free today and wrong the day any org rail gains a
  * two-phase settle: it would silently strip the org's authority over its own
  * booking, and nothing at this gate would change to signal it. `PENDING` is
