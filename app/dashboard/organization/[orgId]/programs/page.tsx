@@ -24,6 +24,7 @@ import type {
 } from "@prisma/client";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import { validateProgramCommercialFields } from "@/lib/enterprise/program-commercial-fields";
 import {
   capabilityOf,
   defaultOverageBehaviorForFunding,
@@ -119,7 +120,7 @@ interface ProgramListItem {
   } | null;
   creditPoolConfig: {
     cycle: BillingCycle;
-    creditBudgetPerCycle: number;
+    creditBudgetPaise: number;
     overageBehavior: OverageBehavior;
     overageSurchargeBps: number | null;
     priceCapPerEngagementPaise?: number | null;
@@ -154,7 +155,7 @@ function programUtilization(
   }
   if (p.type === "CREDIT_POOL") {
     const budgetPaise =
-      (p.creditPoolConfig?.creditBudgetPerCycle ?? 0) * 100 * activeAssignments;
+      (p.creditPoolConfig?.creditBudgetPaise ?? 0) * activeAssignments;
     return {
       used: formatCurrencyAmount(consumedPaise, "INR"),
       total: budgetPaise > 0 ? formatCurrencyAmount(budgetPaise, "INR") : "∞",
@@ -263,7 +264,7 @@ type CreateProgramBody =
       coveredPlanTypes: CoveredPlanType[];
       creditPoolConfig: {
         cycle: BillingCycle;
-        creditBudgetPerCycle: number;
+        creditBudgetPaise: number;
         overageBehavior: OverageBehavior;
         overageSurchargeBps: number | null;
         priceCapPerEngagementPaise: number | null;
@@ -292,7 +293,7 @@ type PatchProgramBody = {
   coveredPlanTypes?: CoveredPlanType[];
   ratePerSeatPaise?: number;
   coveredEngagementsPerCycle?: number | null;
-  creditBudgetPerCycle?: number;
+  creditBudgetPaise?: number;
   overageBehavior?: OverageBehavior;
   overageSurchargeBps?: number | null;
   priceCapPerEngagementPaise?: number | null;
@@ -323,7 +324,7 @@ type SupersedeProgramBody = {
   coveredPlanTypes?: CoveredPlanType[];
   ratePerSeatPaise?: number;
   coveredEngagementsPerCycle?: number | null;
-  creditBudgetPerCycle?: number;
+  creditBudgetPaise?: number;
   overageBehavior?: OverageBehavior;
   overageSurchargeBps?: number | null;
   priceCapPerEngagementPaise?: number | null;
@@ -504,134 +505,6 @@ const PROGRAM_TYPE_META: Record<
 
 const BILLING_CYCLES: BillingCycle[] = ["MONTHLY", "QUARTERLY", "ANNUAL"];
 
-function rupeesToPaise(rupees: string): number | null {
-  const trimmed = rupees.trim();
-  if (trimmed === "") return null;
-  const n = Number(trimmed);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
-}
-
-interface ValidatedCommercialFields {
-  priceCapPerEngagementPaise: number | null;
-  maxOveragePerCyclePaise: number | null;
-  overageSurchargeBps: number | null;
-  ratePerSeatPaise?: number;
-  coveredEngagementsPerCycle?: number | null;
-  creditBudgetPerCycle?: number;
-}
-
-function validateProgramCommercialFields(params: {
-  programType: "LICENSED_SEAT" | "CREDIT_POOL";
-  overageBehavior: OverageBehavior;
-  priceCapPerEngagementRupees: string;
-  maxOveragePerCycleRupees: string;
-  overageSurchargePct: string;
-  ratePerSeatRupees: string;
-  coveredEngagementsPerCycle: string;
-  creditBudgetPerCycle: string;
-}):
-  | { ok: true; value: ValidatedCommercialFields }
-  | { ok: false; error: string } {
-  let priceCapPerEngagementPaise: number | null = null;
-  if (params.priceCapPerEngagementRupees.trim() !== "") {
-    const parsedCap = rupeesToPaise(params.priceCapPerEngagementRupees);
-    if (parsedCap === null || parsedCap < 1) {
-      return {
-        ok: false,
-        error:
-          "Price cap per engagement must be blank or a positive rupee amount.",
-      };
-    }
-    priceCapPerEngagementPaise = parsedCap;
-  }
-
-  let maxOveragePerCyclePaise: number | null = null;
-  let overageSurchargeBps: number | null = null;
-  if (params.overageBehavior !== "BLOCK") {
-    if (
-      params.programType === "LICENSED_SEAT" &&
-      params.coveredEngagementsPerCycle.trim() === ""
-    ) {
-      return {
-        ok: false,
-        error:
-          "Overage settings have no effect when sessions per cycle is unlimited. Either enter a positive cap or switch overage behaviour to Block.",
-      };
-    }
-    const parsed = rupeesToPaise(params.maxOveragePerCycleRupees);
-    if (parsed === null || parsed < 1) {
-      return {
-        ok: false,
-        error:
-          "Max overage per cycle is required when overage charges the org/member — enter a positive rupee ceiling.",
-      };
-    }
-    maxOveragePerCyclePaise = parsed;
-
-    if (params.overageSurchargePct.trim() !== "") {
-      const pct = parseFloat(params.overageSurchargePct);
-      if (!Number.isFinite(pct) || pct < 0) {
-        return {
-          ok: false,
-          error:
-            "Overage surcharge must be blank or a non-negative percentage.",
-        };
-      }
-      overageSurchargeBps = Math.round(pct * 100);
-    }
-  }
-
-  if (params.programType === "LICENSED_SEAT") {
-    const ratePaise = rupeesToPaise(params.ratePerSeatRupees);
-    if (ratePaise === null) {
-      return {
-        ok: false,
-        error: "Rate per seat must be a non-negative number (in rupees).",
-      };
-    }
-    const cap =
-      params.coveredEngagementsPerCycle.trim() === ""
-        ? null
-        : parseInt(params.coveredEngagementsPerCycle, 10);
-    if (cap !== null && (!Number.isFinite(cap) || cap < 1)) {
-      return {
-        ok: false,
-        error:
-          "Covered engagements per cycle must be blank or a positive integer.",
-      };
-    }
-    return {
-      ok: true,
-      value: {
-        priceCapPerEngagementPaise,
-        maxOveragePerCyclePaise,
-        overageSurchargeBps,
-        ratePerSeatPaise: ratePaise,
-        coveredEngagementsPerCycle: cap,
-      },
-    };
-  }
-
-  const credits = Number(params.creditBudgetPerCycle.trim());
-  if (!Number.isFinite(credits) || credits < 1 || !Number.isInteger(credits)) {
-    return {
-      ok: false,
-      error: "Credits per cycle must be a positive integer.",
-    };
-  }
-
-  return {
-    ok: true,
-    value: {
-      priceCapPerEngagementPaise,
-      maxOveragePerCyclePaise,
-      overageSurchargeBps,
-      creditBudgetPerCycle: credits,
-    },
-  };
-}
-
 function LockedHint() {
   return (
     <span className="ml-2 inline-flex items-center gap-1 text-xs text-amber-600">
@@ -653,7 +526,7 @@ interface ProgramCommercialFieldsProps {
   onRatePerSeatChange: (next: string) => void;
   coveredEngagementsPerCycle: string;
   onCoveredEngagementsChange: (next: string) => void;
-  creditBudgetPerCycle: string;
+  creditsPerCycle: string;
   onCreditBudgetChange: (next: string) => void;
   priceCapPerEngagementRupees: string;
   onPriceCapChange: (next: string) => void;
@@ -678,7 +551,7 @@ function ProgramCommercialFieldsSection({
   onRatePerSeatChange,
   coveredEngagementsPerCycle,
   onCoveredEngagementsChange,
-  creditBudgetPerCycle,
+  creditsPerCycle,
   onCreditBudgetChange,
   priceCapPerEngagementRupees,
   onPriceCapChange,
@@ -829,7 +702,7 @@ function ProgramCommercialFieldsSection({
               min={1}
               step={1}
               disabled={locked}
-              value={creditBudgetPerCycle}
+              value={creditsPerCycle}
               onChange={(e) => onCreditBudgetChange(e.target.value)}
             />
             {showCycleSelect && (
@@ -999,7 +872,7 @@ function CreateProgramDialog({
   const [priceCapPerEngagementRupees, setPriceCapPerEngagementRupees] =
     useState("");
   const [maxOveragePerCycleRupees, setMaxOveragePerCycleRupees] = useState("");
-  const [creditBudgetPerCycle, setCreditsPerCycle] = useState("1000");
+  const [creditsPerCycle, setCreditsPerCycle] = useState("1000");
   const [coveredPlanTypes, setCoveredPlanTypes] = useState<CoveredPlanType[]>([
     "CONSULTATION",
   ]);
@@ -1122,7 +995,7 @@ function CreateProgramDialog({
       overageSurchargePct,
       ratePerSeatRupees,
       coveredEngagementsPerCycle,
-      creditBudgetPerCycle,
+      creditsPerCycle,
     });
     if (!validated.ok) {
       setError(validated.error);
@@ -1160,7 +1033,7 @@ function CreateProgramDialog({
         coveredPlanTypes,
         creditPoolConfig: {
           cycle,
-          creditBudgetPerCycle: validated.value.creditBudgetPerCycle!,
+          creditBudgetPaise: validated.value.creditBudgetPaise!,
           overageBehavior: effectiveOverageBehavior,
           overageSurchargeBps,
           priceCapPerEngagementPaise,
@@ -1276,7 +1149,7 @@ function CreateProgramDialog({
             onRatePerSeatChange={setRatePerSeatRupees}
             coveredEngagementsPerCycle={coveredEngagementsPerCycle}
             onCoveredEngagementsChange={setCoveredEngagementsPerCycle}
-            creditBudgetPerCycle={creditBudgetPerCycle}
+            creditsPerCycle={creditsPerCycle}
             onCreditBudgetChange={setCreditsPerCycle}
             priceCapPerEngagementRupees={priceCapPerEngagementRupees}
             onPriceCapChange={setPriceCapPerEngagementRupees}
@@ -1377,9 +1250,9 @@ function useProgramCommercialFormState(
       ? ""
       : String(sourceProgram.licensedSeatConfig.coveredEngagementsPerCycle),
   );
-  const [creditBudgetPerCycle, setCreditsPerCycle] = useState(
+  const [creditsPerCycle, setCreditsPerCycle] = useState(
     sourceProgram?.creditPoolConfig
-      ? String(sourceProgram.creditPoolConfig.creditBudgetPerCycle)
+      ? String(sourceProgram.creditPoolConfig.creditBudgetPaise / 100)
       : "1000",
   );
   const [priceCapPerEngagementRupees, setPriceCapPerEngagementRupees] =
@@ -1446,7 +1319,7 @@ function useProgramCommercialFormState(
     }
     if (sourceProgram.creditPoolConfig) {
       setCreditsPerCycle(
-        String(sourceProgram.creditPoolConfig.creditBudgetPerCycle),
+        String(sourceProgram.creditPoolConfig.creditBudgetPaise / 100),
       );
     }
     setAcknowledgedDiscouraged(false);
@@ -1492,7 +1365,7 @@ function useProgramCommercialFormState(
       overageSurchargePct,
       ratePerSeatRupees,
       coveredEngagementsPerCycle,
-      creditBudgetPerCycle,
+      creditsPerCycle,
     });
 
   return {
@@ -1510,7 +1383,7 @@ function useProgramCommercialFormState(
       onRatePerSeatChange: setRatePerSeatRupees,
       coveredEngagementsPerCycle,
       onCoveredEngagementsChange: setCoveredEngagementsPerCycle,
-      creditBudgetPerCycle,
+      creditsPerCycle,
       onCreditBudgetChange: setCreditsPerCycle,
       priceCapPerEngagementRupees,
       onPriceCapChange: setPriceCapPerEngagementRupees,
@@ -1625,7 +1498,7 @@ function EditProgramDialog({
         body.coveredEngagementsPerCycle =
           validated.value.coveredEngagementsPerCycle;
       } else {
-        body.creditBudgetPerCycle = validated.value.creditBudgetPerCycle;
+        body.creditBudgetPaise = validated.value.creditBudgetPaise;
       }
     }
     patchMutation.mutate(body);
@@ -1821,7 +1694,7 @@ function SupersedeProgramDialog({
               validated.value.coveredEngagementsPerCycle,
           }
         : {
-            creditBudgetPerCycle: validated.value.creditBudgetPerCycle,
+            creditBudgetPaise: validated.value.creditBudgetPaise,
           }),
     };
 
@@ -2735,12 +2608,12 @@ export default function OrgProgramsPage({
                           </>
                         ) : p.type === "CREDIT_POOL" && p.creditPoolConfig ? (
                           <>
-                            {p.creditPoolConfig.creditBudgetPerCycle.toLocaleString(
-                              "en-IN",
-                            )}{" "}
+                            {(
+                              p.creditPoolConfig.creditBudgetPaise / 100
+                            ).toLocaleString("en-IN")}{" "}
                             credits (
                             {formatCurrencyAmount(
-                              p.creditPoolConfig.creditBudgetPerCycle * 100,
+                              p.creditPoolConfig.creditBudgetPaise,
                               "INR",
                             )}{" "}
                             cap) / {p.creditPoolConfig.cycle.toLowerCase()} ·{" "}

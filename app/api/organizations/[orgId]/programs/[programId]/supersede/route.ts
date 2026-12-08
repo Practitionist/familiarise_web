@@ -47,7 +47,17 @@ const SupersedeProgramBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPerCycle: z.coerce.number().int().min(1).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce
@@ -129,7 +139,7 @@ async function createSuccessorProgramConfig(args: {
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
     creditPoolConfig: {
-      creditBudgetPerCycle: number;
+      creditBudgetPaise: number;
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
   };
@@ -188,8 +198,8 @@ async function createSuccessorProgramConfig(args: {
     data: {
       programId: successorId,
       cycle: nextCycle,
-      creditBudgetPerCycle:
-        body.creditBudgetPerCycle ?? oldPool?.creditBudgetPerCycle ?? 1,
+      creditBudgetPaise:
+        body.creditBudgetPaise ?? oldPool?.creditBudgetPaise ?? 100,
       overageBehavior: mergedOverage.overageBehavior,
       overageSurchargeBps: mergedOverage.overageSurchargeBps,
       priceCapPerEngagementPaise: resolvePriceCapBigInt(

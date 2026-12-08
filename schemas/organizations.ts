@@ -431,7 +431,12 @@ export const LicensedSeatConfigSchema = z.object({
 
 export const CreditPoolConfigSchema = z.object({
   cycle: BillingCycleSchema,
-  creditBudgetPerCycle: z.number().int().min(1),
+  creditBudgetPaise: z.number().int().min(100).multipleOf(100),
+  creditBudgetPerCycle: z
+    .never({
+      message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+    })
+    .optional(),
   overageBehavior: OverageBehaviorSchema.optional(),
   chargeMemberSettlementMode: ChargeMemberSettlementModeSchema.optional(),
   priceCapPerEngagementPaise: z.number().int().positive().nullable().optional(),
@@ -468,7 +473,12 @@ export const UpdateProgramSchema = z
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).optional(),
     ratePerSeatPaise: z.number().int().min(0).optional(),
     coveredEngagementsPerCycle: z.number().int().min(1).nullable().optional(),
-    creditBudgetPerCycle: z.number().int().min(1).optional(),
+    creditBudgetPaise: z.number().int().min(100).multipleOf(100).optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     chargeMemberSettlementMode: ChargeMemberSettlementModeSchema.optional(),
     overageSurchargeBps: z
