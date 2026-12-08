@@ -135,7 +135,7 @@ const HOME_CLIENT_BOOKINGS_TAKE = 5;
 
 const EXPERT_NAME = {
   select: {
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 const CLIENT_EXPERT_SELECT = {
@@ -146,7 +146,7 @@ const CLIENT_EXPERT_SELECT = {
 } satisfies Prisma.AppointmentSelect;
 
 type PlanExpert = {
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 };
 function expertNameOf(a: {
   consultation: { consultationPlan: PlanExpert } | null;
@@ -159,7 +159,7 @@ function expertNameOf(a: {
     a.mentorship?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  return plan?.consultantProfile?.user.name ?? null;
+  return plan?.expertProfile?.user.name ?? null;
 }
 
 /** A webinar or class still to deliver, as the other live-event readers count it. */
@@ -222,7 +222,7 @@ const consultantDeliveryArms = (
 /** A plan owner as Home renders them: avatar and name. */
 const planOwnerSelect = {
   consultantProfileId: true,
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       user: { select: { id: true, name: true, image: true } },
@@ -237,7 +237,7 @@ const acceptedCollaboratorsSelect = {
     id: true,
     role: true,
     consultantProfileId: true,
-    consultantProfile: {
+    expertProfile: {
       select: {
         id: true,
         user: { select: { id: true, name: true, image: true } },
@@ -585,8 +585,8 @@ export async function getConsultantDashboard(
             id: appointment.consultation.id,
             consultationPlan: {
               ...appointment.consultation.consultationPlan,
-              consultantProfile:
-                appointment.consultation.consultationPlan.consultantProfile,
+              expertProfile:
+                appointment.consultation.consultationPlan.expertProfile,
             },
             status: appointment.consultation.status,
             requestedBy: {
@@ -604,8 +604,8 @@ export async function getConsultantDashboard(
             id: appointment.mentorship.id,
             mentorshipPlan: {
               ...appointment.mentorship.mentorshipPlan,
-              consultantProfile:
-                appointment.mentorship.mentorshipPlan.consultantProfile,
+              expertProfile:
+                appointment.mentorship.mentorshipPlan.expertProfile,
             },
             status: appointment.mentorship.status,
             requestedBy: {
@@ -633,8 +633,7 @@ export async function getConsultantDashboard(
             id: appointment.webinar.id,
             webinarPlan: {
               ...appointment.webinar.webinarPlan,
-              consultantProfile:
-                appointment.webinar.webinarPlan.consultantProfile,
+              expertProfile: appointment.webinar.webinarPlan.expertProfile,
               collaborators:
                 appointment.webinar.webinarPlan.collaborators ?? [],
             },
@@ -646,7 +645,7 @@ export async function getConsultantDashboard(
             id: appointment.class.id,
             classPlan: {
               ...appointment.class.classPlan,
-              consultantProfile: appointment.class.classPlan.consultantProfile,
+              expertProfile: appointment.class.classPlan.expertProfile,
               collaborators: appointment.class.classPlan.collaborators ?? [],
             },
             status: appointment.class.status,

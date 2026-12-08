@@ -57,7 +57,7 @@ export function useFocusFallback<T extends HTMLElement>() {
 }
 
 const nameOf = (member: TeamMember) =>
-  member.consultantProfile.user.name ?? "This expert";
+  member.expertProfile.user.name ?? "This expert";
 
 function EditTermsDialog({
   member,
@@ -194,7 +194,7 @@ export function CollaboratorRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Avatar className="h-9 w-9 shrink-0">
           <AvatarImage
-            src={member.consultantProfile.user.image ?? undefined}
+            src={member.expertProfile.user.image ?? undefined}
             alt=""
           />
           <AvatarFallback className="text-xs">{name.charAt(0)}</AvatarFallback>

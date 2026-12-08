@@ -104,11 +104,11 @@ describe("profile sources use explicit projections", () => {
     "utils/onboarding-server.ts",
   ];
 
-  it.each(files)("%s has no bare consultantProfile fetch", (rel) => {
+  it.each(files)("%s has no bare expertProfile fetch", (rel) => {
     const src = read(rel);
-    expect(src).not.toMatch(/consultantProfile:\s*true/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{\s*include/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{[^}]*user:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*\{\s*include/);
+    expect(src).not.toMatch(/expertProfile:\s*\{[^}]*user:\s*true/);
   });
 
   it("the public route spreads consultantPublicScalars and selects no email", () => {

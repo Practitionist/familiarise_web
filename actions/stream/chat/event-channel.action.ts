@@ -251,7 +251,7 @@ async function addHostedPlanCollabChannels(
         collaborators: {
           some: {
             status: "ACCEPTED",
-            consultantProfile: { deletedAt: null },
+            expertProfile: { deletedAt: null },
           },
         },
       },
@@ -263,7 +263,7 @@ async function addHostedPlanCollabChannels(
         collaborators: {
           some: {
             status: "ACCEPTED",
-            consultantProfile: { deletedAt: null },
+            expertProfile: { deletedAt: null },
           },
         },
       },
@@ -311,7 +311,7 @@ async function collectAcceptedCollaboratorTargets(
     where: {
       consultantProfileId,
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: {
       tier: true,
@@ -704,7 +704,7 @@ async function collectConsulteeDmPairs(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { id: true } } },
             },
           },
@@ -721,7 +721,7 @@ async function collectConsulteeDmPairs(
       include: {
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { id: true } } },
             },
           },
@@ -731,7 +731,7 @@ async function collectConsulteeDmPairs(
     }),
   ]);
   for (const c of consultations) {
-    const consultantUserId = c.consultationPlan?.consultantProfile?.user?.id;
+    const consultantUserId = c.consultationPlan?.expertProfile?.user?.id;
     if (!consultantUserId || consultantUserId === userId) continue;
     const organizationId = bookingOrgId(c);
     const channelId = getDmChannelId(consultantUserId, userId, organizationId);
@@ -742,7 +742,7 @@ async function collectConsulteeDmPairs(
     });
   }
   for (const s of subscriptions) {
-    const consultantUserId = s.mentorshipPlan?.consultantProfile?.user?.id;
+    const consultantUserId = s.mentorshipPlan?.expertProfile?.user?.id;
     if (!consultantUserId || consultantUserId === userId) continue;
     const organizationId = bookingOrgId(s);
     const channelId = getDmChannelId(consultantUserId, userId, organizationId);
@@ -787,15 +787,15 @@ const eventPlanRetentionSelect = {
   select: {
     id: true,
     organizationId: true,
-    consultantProfile: { select: { user: { select: { id: true } } } },
+    expertProfile: { select: { user: { select: { id: true } } } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
       select: {
         tier: true,
-        consultantProfile: { select: { user: { select: { id: true } } } },
+        expertProfile: { select: { user: { select: { id: true } } } },
       },
     },
     organization: {
@@ -835,13 +835,13 @@ type EventOrgRetentionShape = {
 
 type EventPlanCollaboratorShape = {
   tier?: string;
-  consultantProfile?: { user?: { id?: string } | null } | null;
+  expertProfile?: { user?: { id?: string } | null } | null;
 };
 
 type EventPlanRetentionShape = {
   id?: string;
   organizationId: string | null;
-  consultantProfile?: { user?: { id?: string } | null } | null;
+  expertProfile?: { user?: { id?: string } | null } | null;
   collaborators?: EventPlanCollaboratorShape[];
   organization?: EventOrgRetentionShape;
 } | null;
@@ -915,7 +915,7 @@ function buildAttendedRowDmPairs(
   const orgId = resolveNormalizedEventOrgId(row);
   const pairs: DmPair[] = [];
 
-  const consultantUserId = row.plan?.consultantProfile?.user?.id;
+  const consultantUserId = row.plan?.expertProfile?.user?.id;
   if (consultantUserId && consultantUserId !== userId) {
     pairs.push({
       consultantUserId,
@@ -926,7 +926,7 @@ function buildAttendedRowDmPairs(
 
   for (const collab of row.plan?.collaborators ?? []) {
     if (collab.tier !== "PRESENTER") continue;
-    const collabUserId = collab.consultantProfile?.user?.id;
+    const collabUserId = collab.expertProfile?.user?.id;
     if (collabUserId && collabUserId !== userId) {
       pairs.push({
         consultantUserId: collabUserId,
@@ -965,7 +965,7 @@ function collectNormalizedEventData(
       collabChannelIds.add(collabChannelId(eventType, row.plan.id));
     }
     const matchingCollab = (row.plan?.collaborators ?? []).find(
-      (c) => c.consultantProfile?.user?.id === userId,
+      (c) => c.expertProfile?.user?.id === userId,
     );
     if (matchingCollab?.tier === "PRESENTER") {
       dmPairs.push(...collectHostedRowDmPairs(userId, row));
@@ -1029,7 +1029,7 @@ async function getWebinarDataForUser(
                 some: {
                   consultantProfileId: user.consultantProfileId,
                   status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },
@@ -1108,7 +1108,7 @@ async function getClassDataForUser(
                 some: {
                   consultantProfileId: user.consultantProfileId,
                   status: "ACCEPTED",
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },

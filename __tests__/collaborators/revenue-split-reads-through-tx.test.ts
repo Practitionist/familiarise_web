@@ -34,7 +34,7 @@ function makeTx(shareBps: number[] = [3000]) {
           role: "CO_HOST",
           tier: "STANDARD",
           revenueShareBps,
-          consultantProfile: { userId: `collab-user-${i + 1}` },
+          expertProfile: { userId: `collab-user-${i + 1}` },
         })),
       ),
     },
@@ -58,7 +58,7 @@ describe("calculateRevenueSplit reads through the client it is given", () => {
       webinarPlanId: "plan-1",
       acceptedAt: { lte: AT },
       OR: [{ endedAt: null }, { endedAt: { gt: AT } }],
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     });
     expect(tx.webinarPlan.findUnique).toHaveBeenCalledTimes(1);
     expect(globalPrisma.collaborator.findMany).not.toHaveBeenCalled();

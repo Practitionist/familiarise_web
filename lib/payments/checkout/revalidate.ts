@@ -84,7 +84,7 @@ export async function revalidateInsideLock(
         // ConsultantProfile and LearnerProfile are independent 1:1s and
         // deliberately not mutually exclusive (ADR 18, and the roles doc says
         // so outright), which is exactly what makes the guard necessary.
-        consultantProfile: { select: { id: true } },
+        expertProfile: { select: { id: true } },
       },
     });
 
@@ -100,7 +100,7 @@ export async function revalidateInsideLock(
       data.eventId,
     );
 
-    assertNotSelfBooking(user.consultantProfile?.id, plan);
+    assertNotSelfBooking(user.expertProfile?.id, plan);
 
     // #1319 (B2B gap 3) — the org gate chain ran BEFORE the locks, so an org
     // suspended, a membership revoked, an assignment rolled or a consent
@@ -331,7 +331,7 @@ export async function revalidateInsideLock(
           // FIX: Fetch plan to get consultant user ID for filtering
           const consultationPlan = await tx.consultationPlan.findUnique({
             where: { id: data.planId },
-            include: { consultantProfile: { include: { user: true } } },
+            include: { expertProfile: { include: { user: true } } },
           });
           if (!consultationPlan) throw new Error("Consultation plan not found");
 
@@ -341,9 +341,9 @@ export async function revalidateInsideLock(
             tx,
             data,
             userId,
-            consultationPlan.consultantProfile.user.id,
+            consultationPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            consultationPlan.consultantProfile.id,
+            consultationPlan.expertProfile.id,
           );
 
           // Consultee-side conflict check.
@@ -384,7 +384,7 @@ export async function revalidateInsideLock(
           // FIX: Fetch plan to get consultant user ID for filtering
           const subscriptionPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
-            include: { consultantProfile: { include: { user: true } } },
+            include: { expertProfile: { include: { user: true } } },
           });
           if (!subscriptionPlan) throw new Error("Subscription plan not found");
 
@@ -393,9 +393,9 @@ export async function revalidateInsideLock(
             tx,
             data,
             userId,
-            subscriptionPlan.consultantProfile.user.id,
+            subscriptionPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            subscriptionPlan.consultantProfile.id,
+            subscriptionPlan.expertProfile.id,
           );
 
           // Consultee-side conflict check for direct-slot subscriptions.
@@ -423,7 +423,7 @@ export async function revalidateInsideLock(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: true,
+                expertProfile: true,
               },
             },
             appointment: {
@@ -443,7 +443,7 @@ export async function revalidateInsideLock(
         if (!webinar) throw new Error("Webinar not found");
 
         const plan = webinar.webinarPlan;
-        const consultantUserId = plan.consultantProfile?.userId;
+        const consultantUserId = plan.expertProfile?.userId;
         const capacity = getWebinarCapacity({
           webinar,
           plan,
@@ -486,7 +486,7 @@ export async function revalidateInsideLock(
           where: { id: data.eventId },
           include: {
             classPlan: {
-              include: { consultantProfile: true },
+              include: { expertProfile: true },
             },
             appointment: {
               include: {
@@ -502,7 +502,7 @@ export async function revalidateInsideLock(
 
         if (!classInstance) throw new Error("Class not found");
 
-        const ownerUserId = classInstance.classPlan.consultantProfile?.userId;
+        const ownerUserId = classInstance.classPlan.expertProfile?.userId;
         const capacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,

@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
             take: 5,
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               user: { select: { name: true, email: true, image: true } },
@@ -112,10 +112,10 @@ export async function GET(req: NextRequest) {
       rating: review.rating,
       reviewDescription: review.reviewDescription,
       consultant: {
-        profileId: review.consultantProfile.id,
-        name: review.consultantProfile.user.name,
-        email: review.consultantProfile.user.email,
-        image: review.consultantProfile.user.image,
+        profileId: review.expertProfile.id,
+        name: review.expertProfile.user.name,
+        email: review.expertProfile.user.email,
+        image: review.expertProfile.user.image,
       },
       // Sent even for an anonymous review: staff see its author, and the screen labels it.
       reviewer: {

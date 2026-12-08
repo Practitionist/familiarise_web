@@ -203,7 +203,7 @@ describe("collaborations when an account loses its standing", () => {
       expect(tx.collaborator.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            consultantProfile: { userId: "u1" },
+            expertProfile: { userId: "u1" },
             status: { in: ["PENDING", "ACCEPTED"] },
           },
         }),

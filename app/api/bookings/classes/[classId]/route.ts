@@ -41,7 +41,7 @@ export async function GET(
       include: {
         classPlan: {
           include: {
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
             topics: true,
             classContents: {
               orderBy: {
@@ -133,7 +133,7 @@ export async function PUT(
       include: {
         classPlan: {
           include: {
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
             topics: true,
             classContents: {
               orderBy: {
@@ -227,7 +227,7 @@ export async function DELETE(
           include: {
             classPlan: {
               include: {
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
                 topics: true,
                 classContents: { orderBy: { order: "asc" } },
               },

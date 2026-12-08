@@ -175,7 +175,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
   });
 
   describe("F-4.8 — Trial soft-cancel releases occurrences and stampTrialEarningsOnCancel stamps holdUntil", () => {
-    it("releases trial occurrences in softCancelTrialAppointmentInTx and stamps holdUntil on both consultantEarnings and organizationEarnings in stampTrialEarningsOnCancel", async () => {
+    it("releases trial occurrences in softCancelTrialAppointmentInTx and stamps holdUntil on both expertEarnings and organizationEarnings in stampTrialEarningsOnCancel", async () => {
       const tx = {
         appointmentOccurrence: {
           findMany: jest.fn().mockResolvedValue([

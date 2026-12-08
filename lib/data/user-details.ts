@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 
 const profileIncludes = {
-  consultantProfile: {
+  expertProfile: {
     select: {
       id: true,
       description: true,

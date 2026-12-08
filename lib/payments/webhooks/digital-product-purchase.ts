@@ -348,7 +348,7 @@ async function settleProductSale(
     payment: {
       ...payment,
       appointment: {
-        consultantProfile:
+        expertProfile:
           owner.kind === "consultant"
             ? { id: owner.consultantProfileId }
             : null,

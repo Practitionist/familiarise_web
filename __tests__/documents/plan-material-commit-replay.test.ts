@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => {
       mockPlanExists
         ? {
             id: where.id,
-            consultantProfile: { id: "expert-profile", userId: mockOwnerId },
+            expertProfile: { id: "expert-profile", userId: mockOwnerId },
             organizationId: mockPlanOrgId,
           }
         : null,

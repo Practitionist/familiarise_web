@@ -153,8 +153,8 @@ export function withPublicRequesterForStaff(
 ) {
   const request = row.consultation ?? row.mentorship;
   const hostProfileId =
-    row.consultation?.consultationPlan.consultantProfile.id ??
-    row.mentorship?.mentorshipPlan.consultantProfile.id;
+    row.consultation?.consultationPlan.expertProfile.id ??
+    row.mentorship?.mentorshipPlan.expertProfile.id;
   const isParty =
     (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
     (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
@@ -403,7 +403,7 @@ export async function readConsultantAppointmentsPage(
     select: {
       ...planCollaboratorScalars,
       consultantProfileId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, userId: true, user: { select: hostUserSelect } },
       },
     },
@@ -482,7 +482,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -503,7 +503,7 @@ export async function readConsultantAppointmentsPage(
         id: true,
         mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -533,7 +533,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -549,7 +549,7 @@ export async function readConsultantAppointmentsPage(
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,

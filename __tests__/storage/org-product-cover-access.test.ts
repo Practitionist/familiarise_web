@@ -59,11 +59,11 @@ const PRODUCTS: Record<
   string,
   {
     organizationId: string | null;
-    consultantProfile: { userId: string } | null;
+    expertProfile: { userId: string } | null;
   }
 > = {
-  dp_org: { organizationId: "org_a", consultantProfile: null },
-  dp_cp: { organizationId: null, consultantProfile: { userId: "u_cp_owner" } },
+  dp_org: { organizationId: "org_a", expertProfile: null },
+  dp_cp: { organizationId: null, expertProfile: { userId: "u_cp_owner" } },
 };
 const MEMBERS: Record<string, { status: string; role: string }> = {
   "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },

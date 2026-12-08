@@ -98,7 +98,7 @@ const planSelect = {
   recordingEnabled: true,
   title: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 const groupPlanSelect = {
@@ -106,7 +106,7 @@ const groupPlanSelect = {
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: { consultantProfileId: true, role: true },
   },

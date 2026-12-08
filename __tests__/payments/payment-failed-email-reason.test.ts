@@ -27,7 +27,7 @@ const db = {
       consultation: {
         id: "c1",
         consultationPlan: {
-          consultantProfile: { user: { name: "Asha Rao" } },
+          expertProfile: { user: { name: "Asha Rao" } },
         },
       },
       mentorship: null,

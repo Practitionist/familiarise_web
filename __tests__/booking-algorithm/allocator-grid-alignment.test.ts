@@ -105,7 +105,7 @@ function consultationWithRow(row: ReturnType<typeof customRow>) {
     consultationPlan: {
       consultantProfileId: "consultant-profile-1",
       durationInHours: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.CUSTOM,
         availabilityWindowsWeekly: [],

@@ -41,7 +41,7 @@ const TEAM_BODY = {
       createdAt: "2026-11-01T10:00:00.000Z",
       acceptedAt: null,
       expiresAt: "2026-11-15T10:00:00.000Z",
-      consultantProfile: {
+      expertProfile: {
         id: "profile-2",
         userId: "user-2",
         user: { name: "Priya", image: null },

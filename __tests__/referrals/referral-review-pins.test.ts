@@ -162,8 +162,8 @@ describe("a refunded referee order", () => {
     referredUserId: "buyer",
     qualifiedAt: NOW,
     referralCodeId: "code-1",
-    referralCode: { userId: "referrer", user: { consultantProfile: null } },
-    referredUser: { consultantProfile: null },
+    referralCode: { userId: "referrer", user: { expertProfile: null } },
+    referredUser: { expertProfile: null },
     qualifyingPayment: {
       id: "pay-1",
       userId: "buyer",

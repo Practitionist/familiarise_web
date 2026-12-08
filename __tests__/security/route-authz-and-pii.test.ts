@@ -65,8 +65,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     // Either the scalar allowlist itself or `publicReviewSelect`, which is
     // built on it (asserted below) and is the whole-review allowlist.
     expect(src).toMatch(/consultantPublicScalars|publicReviewSelect/);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*\n\s*include:/);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*\n\s*include:/);
   });
 
   it("publicReviewSelect is built on the scalar allowlist", () => {
@@ -97,8 +97,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const next = src.indexOf("export async function", start + 1);
     const get = src.slice(start, next === -1 ? undefined : next);
     expect(get).toContain("planConsultantSelect");
-    expect(get).not.toMatch(/consultantProfile: true/);
-    expect(get).not.toMatch(/consultantProfile\s*:\s*\{\s*include\s*:/);
+    expect(get).not.toMatch(/expertProfile: true/);
+    expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
 
   it("the plan projection is built on the public allowlist", () => {

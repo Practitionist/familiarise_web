@@ -527,7 +527,7 @@ export async function GET(
       where: { status: "ACCEPTED" as const },
       select: {
         consultantProfileId: true,
-        consultantProfile: {
+        expertProfile: {
           select: {
             id: true,
             userId: true,
@@ -541,7 +541,7 @@ export async function GET(
     };
     type EventCollaboratorRow = {
       consultantProfileId: string;
-      consultantProfile?: {
+      expertProfile?: {
         id?: string;
         userId?: string;
         scheduleType?: string;
@@ -722,7 +722,7 @@ export async function GET(
       const rawCollabs = (await loadEvent())?.collaborators;
       if (Array.isArray(rawCollabs)) {
         for (const row of rawCollabs) {
-          const cp = row.consultantProfile;
+          const cp = row.expertProfile;
           const uid = cp?.userId ?? cp?.user?.id;
           if (!row.consultantProfileId || !uid) continue;
           coHostProfiles.push({

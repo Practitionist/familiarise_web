@@ -121,7 +121,7 @@ export async function endCollaborationsForUser(
 ): Promise<EndedCollaboration[]> {
   const rows = await tx.collaborator.findMany({
     where: {
-      consultantProfile: { userId },
+      expertProfile: { userId },
       status: { in: ["PENDING", "ACCEPTED"] },
     },
     select: { id: true },

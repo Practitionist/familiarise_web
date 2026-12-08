@@ -40,7 +40,7 @@ it("reads one page in a stable order and maps each row for the table", async () 
       consultantProfileId: "cp-ravi",
       webinarPlan: { title: "Systems", organization: { name: "Academy" } },
       classPlan: null,
-      consultantProfile: { user: expert },
+      expertProfile: { user: expert },
       endedBy: admin,
     },
     {
@@ -55,7 +55,7 @@ it("reads one page in a stable order and maps each row for the table", async () 
       consultantProfileId: "cp-ravi",
       webinarPlan: null,
       classPlan: { title: "Algebra", organization: null },
-      consultantProfile: { user: expert },
+      expertProfile: { user: expert },
       endedBy: null,
     },
   ]);
@@ -115,7 +115,7 @@ it("selects no field beyond what the table shows", async () => {
     "acceptedAt",
     "classPlan",
     "classPlanId",
-    "consultantProfile",
+    "expertProfile",
     "consultantProfileId",
     "endedAt",
     "endedBy",

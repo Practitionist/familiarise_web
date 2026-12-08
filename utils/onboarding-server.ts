@@ -154,7 +154,7 @@ async function upsertConsultantProfile(
     }
   }
 
-  const consultantProfile = await tx.expertProfile.upsert({
+  const expertProfile = await tx.expertProfile.upsert({
     where: { userId },
     create: {
       userId,
@@ -180,14 +180,14 @@ async function upsertConsultantProfile(
   });
 
   await syncAvailabilitySlots(
-    consultantProfile.id,
+    expertProfile.id,
     scalarData.scheduleType,
     profileData,
     tx,
     timezone,
   );
 
-  return { consultantProfileId: consultantProfile.id };
+  return { consultantProfileId: expertProfile.id };
 }
 
 async function syncAvailabilitySlots(
@@ -429,7 +429,7 @@ async function upsertProfileByRole(
     case PlatformRole.CONSULTANT:
       return upsertConsultantProfile(
         userId,
-        validatedBody.consultantProfile.create,
+        validatedBody.expertProfile.create,
         tx,
         validatedBody.timezone,
       );
@@ -653,7 +653,7 @@ async function submitVerificationRequest(
 // ============================================================================
 
 const onboardingUserInclude = {
-  consultantProfile: { select: { id: true } },
+  expertProfile: { select: { id: true } },
   learnerProfile: true,
   workExperiences: true,
   education: true,

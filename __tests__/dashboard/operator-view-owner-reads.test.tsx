@@ -126,7 +126,7 @@ const lowSessionSubscription = {
     id: "plan_1",
     title: "Basic Subscription",
     totalSessions: 1,
-    consultantProfile: { user: { name: "Michael Anderson", image: null } },
+    expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
   appointment: { id: "appt_sub", occurrences: [], payment: [] },
 } as unknown as TConsulteeEventsResponse["subscriptions"][number];

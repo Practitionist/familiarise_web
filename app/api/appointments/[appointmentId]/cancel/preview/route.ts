@@ -39,7 +39,7 @@ const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 const CANCEL_ACTOR_PLAN_SELECT = {
   consultantProfileId: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { id: true } } } },
+  expertProfile: { select: { user: { select: { id: true } } } },
 } as const;
 
 /** Every Appointment field the quote reads. */

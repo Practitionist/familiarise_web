@@ -83,7 +83,7 @@ const REPORT_INCLUDE = {
       rating: true,
       reviewDescription: true,
       appointmentId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     },

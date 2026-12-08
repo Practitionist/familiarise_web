@@ -448,7 +448,7 @@ describe("request-for-approval consultant projection", () => {
     expect(res.status).toBe(201);
     const args = mockedPrisma.consultation.create.mock.calls[0][0];
     expectNoBareProfile(args);
-    expect(valuesAtKey(args, "consultantProfile")).toEqual([
+    expect(valuesAtKey(args, "expertProfile")).toEqual([
       PROFILE_WITH_USER_SELECT,
     ]);
   });

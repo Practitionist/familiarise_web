@@ -12,26 +12,24 @@ import { allKeys, readSource as read } from "../fixtures/consultant-projection";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import { CONSULTANT_PII_FIELDS } from "@/lib/data/consultant-public";
 
-describe("planner sources use explicit consultantProfile projections", () => {
+describe("planner sources use explicit expertProfile projections", () => {
   const files = [
     "app/api/dashboard/consultant/[consultantId]/planner/route.ts",
     "lib/data/consultant-dashboard.ts",
   ];
 
-  it.each(files)("%s has no bare consultantProfile fetch", (rel) => {
+  it.each(files)("%s has no bare expertProfile fetch", (rel) => {
     const src = read(rel);
-    expect(src).not.toMatch(/consultantProfile:\s*true/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{\s*include/);
-    expect(src).not.toMatch(/consultantProfile:\s*\{[^}]*user:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*true/);
+    expect(src).not.toMatch(/expertProfile:\s*\{\s*include/);
+    expect(src).not.toMatch(/expertProfile:\s*\{[^}]*user:\s*true/);
   });
 
   it("the planner route references PROFILE_OWNER_SELECT for both plan kinds", () => {
     const src = read(
       "app/api/dashboard/consultant/[consultantId]/planner/route.ts",
     );
-    expect(
-      src.match(/consultantProfile:\s*PROFILE_OWNER_SELECT/g),
-    ).toHaveLength(2);
+    expect(src.match(/expertProfile:\s*PROFILE_OWNER_SELECT/g)).toHaveLength(2);
   });
 
   it("planOwnerSelect exposes the plan owner without an email", () => {

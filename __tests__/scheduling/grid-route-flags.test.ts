@@ -421,7 +421,7 @@ describe("an event's own sessions on a move", () => {
         collaborators: [
           {
             consultantProfileId: "cohost-1",
-            consultantProfile: { id: "cohost-1", userId: "user-cohost" },
+            expertProfile: { id: "cohost-1", userId: "user-cohost" },
           },
         ],
       },
@@ -467,7 +467,7 @@ describe("a co-host's published hours", () => {
         collaborators: [
           {
             consultantProfileId: "cohost-1",
-            consultantProfile: {
+            expertProfile: {
               id: "cohost-1",
               userId: "user-cohost",
               scheduleType: "CUSTOM",

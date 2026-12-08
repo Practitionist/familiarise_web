@@ -59,7 +59,7 @@ import type { Overrides } from "../booking/repro/checkout-harness/setup";
 /** The buyer, who may also hold a consultant profile of their own. */
 const buyer = (consultantProfileId: string | null) => ({
   ...buyerRow(),
-  consultantProfile: consultantProfileId ? { id: consultantProfileId } : null,
+  expertProfile: consultantProfileId ? { id: consultantProfileId } : null,
 });
 /** The in-lock plan lookup: its owner and its PENDING/ACCEPTED collaborators. */
 const lookup = (owner: string | null, collaborators: string[] = []) => ({
@@ -131,7 +131,7 @@ describe("a user cannot book their own plan", () => {
     // The in-lock read loads the profile it compares, or the guard reads undefined.
     const userReads = calls.filter((call) => call.path === "user.findUnique");
     expect(userReads.at(-1)?.args).toMatchObject({
-      include: { consultantProfile: { select: { id: true } } },
+      include: { expertProfile: { select: { id: true } } },
     });
   });
 

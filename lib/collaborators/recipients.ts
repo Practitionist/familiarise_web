@@ -20,11 +20,11 @@ export async function collaboratorUserIds(
         ? { webinarPlanId: planId }
         : { classPlanId: planId }),
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
-    select: { consultantProfile: { select: { userId: true } } },
+    select: { expertProfile: { select: { userId: true } } },
   });
-  return [...new Set(rows.map((row) => row.consultantProfile.userId))];
+  return [...new Set(rows.map((row) => row.expertProfile.userId))];
 }
 
 /** The same set keyed by an event (Webinar / Class row) rather than its plan. */
@@ -39,9 +39,9 @@ export async function collaboratorUserIdsForEvent(
         ? { webinarPlan: { webinars: { some: { id: eventId } } } }
         : { classPlan: { classes: { some: { id: eventId } } } }),
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
-    select: { consultantProfile: { select: { userId: true } } },
+    select: { expertProfile: { select: { userId: true } } },
   });
-  return [...new Set(rows.map((row) => row.consultantProfile.userId))];
+  return [...new Set(rows.map((row) => row.expertProfile.userId))];
 }

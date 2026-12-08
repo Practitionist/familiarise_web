@@ -70,9 +70,9 @@ const earningColumns = (basePath: string): ResponsiveColumn<EarningRow>[] => [
     cell: (r) => (
       <PersonCell
         person={{
-          id: r.consultantProfile.userId,
-          name: r.consultantProfile.user.name,
-          email: r.consultantProfile.user.email,
+          id: r.expertProfile.userId,
+          name: r.expertProfile.user.name,
+          email: r.expertProfile.user.email,
         }}
       />
     ),

@@ -6,7 +6,7 @@ import React from "react";
 
 const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   learnerProfile,
-  consultantProfile,
+  expertProfile,
   createdAt,
   rating,
   reviewDescription,
@@ -21,7 +21,7 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   // name — this is the label for that, not the mechanism.
   const reviewerName = learnerProfile?.user?.name || "Verified client";
   const reviewerImage = learnerProfile?.user?.image || null;
-  const consultantName = consultantProfile?.user?.name || null;
+  const consultantName = expertProfile?.user?.name || null;
 
   // Same radius, border and padding as the composer above it: a flat list of
   // siblings, with nothing that reads as nested under anything else.

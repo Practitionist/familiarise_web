@@ -83,7 +83,7 @@ function waitingSubscription(ageHours: number) {
     requestedBy: { user: { name: "Olivia" } },
     mentorshipPlan: {
       title: "Mentorship",
-      consultantProfile: { id: "cp_1", user: { id: "u_consultant" } },
+      expertProfile: { id: "cp_1", user: { id: "u_consultant" } },
     },
     appointment: {
       id: "apt_1",

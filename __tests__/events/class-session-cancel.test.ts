@@ -129,10 +129,10 @@ jest.mock("../../lib/prisma", () => {
     collaborator: {
       // Answers the recipients read only; the batch and calendar reads see no co-host.
       findMany: async (args: {
-        select: { consultantProfile?: { select: { userId?: boolean } } };
+        select: { expertProfile?: { select: { userId?: boolean } } };
       }) =>
-        args.select.consultantProfile?.select.userId
-          ? db.team.map((userId) => ({ consultantProfile: { userId } }))
+        args.select.expertProfile?.select.userId
+          ? db.team.map((userId) => ({ expertProfile: { userId } }))
           : [],
     },
     class: {
@@ -182,7 +182,7 @@ const hosted = {
       id: "plan-1",
       title: "Python",
       consultantProfileId: "cp-1",
-      consultantProfile: { user: { id: "u-host", name: "Host" } },
+      expertProfile: { user: { id: "u-host", name: "Host" } },
     },
   },
 } as unknown as HostedClass;

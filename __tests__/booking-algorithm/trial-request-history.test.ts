@@ -169,7 +169,7 @@ beforeEach(() => {
     visibility: "PUBLIC",
     organizationId: null,
     archivedAt: null,
-    consultantProfile: {
+    expertProfile: {
       maxOpenRequests: null,
       verificationStatus: "VERIFIED",
       deletedAt: null,
@@ -184,7 +184,7 @@ beforeEach(() => {
     id: "trial-1",
     status: TrialStatus.SCHEDULED,
     learnerProfile: { user: { id: "user-1", name: "Learner" } },
-    consultantProfile: { user: { id: "expert-1", name: "Expert" } },
+    expertProfile: { user: { id: "expert-1", name: "Expert" } },
   });
 });
 

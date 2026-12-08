@@ -103,7 +103,7 @@ const planWrapper = {
     requestedBy: { user: { id: "u-learner", name: "Learner" } },
     mentorshipPlan: {
       title: "Twelve weeks",
-      consultantProfile: { user: { id: "u-expert", name: "Expert" } },
+      expertProfile: { user: { id: "u-expert", name: "Expert" } },
     },
   },
 };

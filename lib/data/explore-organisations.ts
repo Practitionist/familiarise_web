@@ -40,7 +40,7 @@ export * from "@/lib/explore/organisation-types";
 const EXPERT_MEMBERSHIP_WHERE = {
   role: "EXPERT",
   status: "ACTIVE",
-  consultantProfile: {
+  expertProfile: {
     verificationStatus: "VERIFIED",
     deletedAt: null,
   },

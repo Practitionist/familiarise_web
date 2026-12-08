@@ -69,7 +69,7 @@ const earning = (id: string, payment: Row, over: Row = {}): Row => ({
   holdUntil: PAST,
   cycleOrdinal: null,
   consultantSharePaise: 80_000,
-  consultantProfile: { user: { name: "C", email: "c@x" } },
+  expertProfile: { user: { name: "C", email: "c@x" } },
   payment,
   ...over,
 });

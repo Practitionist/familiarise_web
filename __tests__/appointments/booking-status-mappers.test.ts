@@ -34,7 +34,7 @@ const occurrence = {
 };
 const plan = {
   title: "Strategy call",
-  consultantProfile: {
+  expertProfile: {
     id: "cp-1",
     user: { id: "u-e", name: "Hannah", image: null },
   },

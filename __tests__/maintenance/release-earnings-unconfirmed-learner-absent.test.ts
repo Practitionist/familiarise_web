@@ -131,7 +131,7 @@ describe("a plan with two dated tranches and one learner-absent session", () => 
       cycleOrdinal,
       holdUntil,
       consultantSharePaise: 80_000,
-      consultantProfile: { user: { name: "C", email: "c@x" } },
+      expertProfile: { user: { name: "C", email: "c@x" } },
       payment,
     });
     expertEarnings.rows.splice(

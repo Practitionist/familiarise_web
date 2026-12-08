@@ -174,7 +174,7 @@ const PARKED_SELECT = {
     select: {
       title: true,
       consultantProfileId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -249,7 +249,7 @@ async function cancelOneParked(
     RescheduleInitiatorRole.CONSULTANT;
   const consulteeUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
-    row.consultationPlan?.consultantProfile?.user?.id ?? null;
+    row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -300,8 +300,7 @@ async function cancelOneParked(
               organizationId: row.appointment?.organizationId ?? null,
               consulteeName: row.requestedBy?.user?.name ?? "Consultee",
               consultantName:
-                row.consultationPlan?.consultantProfile?.user?.name ??
-                "Consultant",
+                row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
               planTitle: row.consultationPlan?.title ?? "Consultation",
               appointmentType: "CONSULTATION",
               startsAt: released[0]?.startsAt ?? null,

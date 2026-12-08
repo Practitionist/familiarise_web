@@ -291,7 +291,7 @@ async function disputedCutShort(plan: {
           mentorship: {
             select: {
               mentorshipPlan: {
-                select: { consultantProfile: { select: { userId: true } } },
+                select: { expertProfile: { select: { userId: true } } },
               },
             },
           },
@@ -300,7 +300,7 @@ async function disputedCutShort(plan: {
     },
   });
   const hostUserId =
-    voided.appointment.mentorship!.mentorshipPlan.consultantProfile.userId;
+    voided.appointment.mentorship!.mentorshipPlan.expertProfile.userId;
   const { supportCase } = await createOrReuseSupportCase(
     intakeFor(hostUserId, {
       category: "NO_SHOW",

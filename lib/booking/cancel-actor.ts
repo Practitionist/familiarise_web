@@ -6,7 +6,7 @@ import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
 type CancelActorPlan = {
   consultantProfileId: string | null;
   organizationId: string | null;
-  consultantProfile: { user: { id: string } } | null;
+  expertProfile: { user: { id: string } } | null;
 } | null;
 
 type CancelActorRequest = {
@@ -96,7 +96,7 @@ export async function resolveCancelActor(
 ): Promise<CancelActor> {
   const plan = planOf(appointment);
   const request = appointment.consultation ?? appointment.mentorship ?? null;
-  const consultantUserId = plan?.consultantProfile?.user.id ?? null;
+  const consultantUserId = plan?.expertProfile?.user.id ?? null;
   const consulteeUserId = request?.requestedBy.user.id ?? null;
   const hostProfileId = plan?.consultantProfileId ?? null;
 

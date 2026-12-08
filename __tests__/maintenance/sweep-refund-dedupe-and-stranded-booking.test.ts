@@ -218,7 +218,7 @@ function paidPlanRow(id: string) {
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
     mentorshipPlan: {
       title: "Mentorship",
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         user: { id: "u-expert", name: "Expert" },
       },
@@ -241,7 +241,7 @@ function pendingConsultationRow(id: string) {
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
     consultationPlan: {
       title: "Career strategy",
-      consultantProfile: { user: { name: "Expert" } },
+      expertProfile: { user: { name: "Expert" } },
     },
   };
 }
@@ -254,7 +254,7 @@ function noShowCandidate(paymentId: string) {
     consultationPlan: {
       title: "Career strategy",
       consultantProfileId: "cp-1",
-      consultantProfile: { userId: "user-consultant", user: { name: "C" } },
+      expertProfile: { userId: "user-consultant", user: { name: "C" } },
     },
     requestedBy: { userId: "user-consultee", user: { name: "K" } },
     appointment: {

@@ -213,7 +213,7 @@ Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight m
 | Pull request | Surface                                                                                                                                                       | State |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | 1            | The eight models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
-| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings` | Next  |
+| 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings` | Built |
 | 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                    | After |
 | 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                           | Last  |
 
@@ -235,6 +235,20 @@ The database: the sidecars, `$queryRaw` strings and the `@@map` strings keep `"C
 ### Wire keys, vendor ids and copy
 
 No wire change: no JSON or query key is a model name, and every key that mirrors a relation or a foreign key keeps its spelling until pull requests 2 and 3. No vendor-facing id carries a model name.
+
+### Pull request 2: what changed
+
+| Kind                                                                    | Old                                                                                                                                                                               | New                                                                               |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Relation fields (no column, so no `@map`)                               | `consultantProfile` (25 fields), `consultantProfiles` on `Domain`, `SubDomain` and `Tag`, `consultantReviews` on `LearnerProfile` and `Appointment`, `EarningsHold.consultantEarnings` | `expertProfile`, `expertProfiles`, `expertReviews`, `expertEarnings`              |
+| Relation names of the explicit one-to-many relations                    | `ConsultantMembership`, `ConsultantOrganizationEarnings`                                                                                                                          | `ExpertMembership`, `ExpertOrganizationEarnings`                                  |
+| Include, select, where and order-by keys, nested writes, and every read | `{ consultantProfile: { select: ... } }`, `data: { consultantProfile: { create } }`, `plan.consultantProfile?.user`                                                               | the `expert…` names                                                               |
+| Zod keys, types, mocks and local variables that held a relation         | `consultantProfile` in the onboarding payload and in every hand-written type that mirrors a row                                                                                   | `expertProfile`                                                                   |
+| JSON keys that mirror the relation                                      | `consultantProfile` in a response that returns a plan, appointment, membership, collaborator, review, earning or payout row                                                       | `expertProfile`, and likewise `expertProfiles`, `expertReviews`, `expertEarnings` |
+
+The two implicit many-to-many relations, `ConsultantProfileToSubDomain` and `ConsultantProfileToTag`, keep their names: Prisma derives the join table names (`_ConsultantProfileToTag`) from them, so renaming them would be a table rename. They go with the cutover. `Program.consultantAllowlist` keeps its name because its model, `ProgramConsultantAllowlist`, is not an `Expert…` model; the foreign keys (`consultantProfileId`, `consultantEarningsId`), the enum values, the route params and the URLs are unchanged, and so is the `owner: "consultantProfile"` label in `lib/storage/profile-folders.ts`, which names a storage folder owner and not a relation.
+
+The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it; it is the same atomic exception as pull request 1.
 
 ## Alternatives not chosen
 

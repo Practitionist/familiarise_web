@@ -91,7 +91,7 @@ const trialCreate = jest.fn(async () => {
     status: "PENDING",
     appointmentId: null,
     learnerProfile: { user: { name: "Dual" } },
-    consultantProfile: { user: { id: "u-other", name: "Other" } },
+    expertProfile: { user: { id: "u-other", name: "Other" } },
   };
 });
 const membershipFindFirst = jest.fn(
@@ -145,7 +145,7 @@ jest.mock("../../lib/prisma", () => {
           visibility: "PUBLIC",
           organizationId: null,
           archivedAt: null,
-          consultantProfile: {
+          expertProfile: {
             id: state.planOwner,
             acceptingRequests: true,
             verificationStatus: "VERIFIED",

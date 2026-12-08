@@ -18,7 +18,7 @@ export async function listIndexableExpertIds(): Promise<string[]> {
 export async function listIndexableDomainNames(): Promise<string[]> {
   const rows = await prisma.domain.findMany({
     where: {
-      consultantProfiles: {
+      expertProfiles: {
         some: { verificationStatus: "VERIFIED", deletedAt: null },
       },
     },

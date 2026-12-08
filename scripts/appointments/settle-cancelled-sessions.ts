@@ -718,7 +718,7 @@ const PLAN_SETTLE_SELECT = {
       title: true,
       totalSessions: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -1371,7 +1371,7 @@ async function stagePlanEndedBell(
   subscriptionId: string,
   sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
-  const expert = sub.mentorshipPlan.consultantProfile.user;
+  const expert = sub.mentorshipPlan.expertProfile.user;
   const learner = sub.requestedBy.user;
   const organizationId = sub.appointment?.organizationId ?? null;
   return stageBell(tx, {

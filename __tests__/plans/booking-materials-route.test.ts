@@ -32,11 +32,9 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 const plan = {
-  consultantProfile: { id: "host-profile", userId: "host" },
+  expertProfile: { id: "host-profile", userId: "host" },
   organizationId: null,
-  collaborators: [
-    { tier: "PRESENTER", consultantProfile: { userId: "cohost" } },
-  ],
+  collaborators: [{ tier: "PRESENTER", expertProfile: { userId: "cohost" } }],
 };
 
 /** Batch A of a class plan; learner-a holds its live seat. */
@@ -65,7 +63,7 @@ const oneToOneBooking = {
     consultation: null,
     mentorship: {
       requestedBy: { userId: "learner-1" },
-      mentorshipPlan: { consultantProfile: { userId: "host" } },
+      mentorshipPlan: { expertProfile: { userId: "host" } },
     },
     trial: null,
     webinar: null,

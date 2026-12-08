@@ -73,7 +73,7 @@ export default async function TrialCheckoutPage({
             trialPricePaise: true,
             trialDurationMinutes: true,
             priceCurrency: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { name: true } } },
             },
           },
@@ -174,8 +174,7 @@ export default async function TrialCheckoutPage({
             </p>
             <p className="text-sm text-muted-foreground">
               with{" "}
-              {trial.mentorshipPlan.consultantProfile?.user?.name ??
-                "your expert"}
+              {trial.mentorshipPlan.expertProfile?.user?.name ?? "your expert"}
             </p>
           </div>
 

@@ -68,7 +68,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             rating: true,
             reviewDescription: true,
             appointmentId: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { name: true } } },
             },
           },

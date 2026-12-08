@@ -119,7 +119,7 @@ type PaymentRow = Omit<
 export interface CreateEarningsParams {
   payment: PaymentRow & {
     appointment?: {
-      consultantProfile?: {
+      expertProfile?: {
         id: string;
       } | null;
       organizationId?: string | null;
@@ -638,14 +638,14 @@ export const EARNINGS_PAYMENT_INCLUDE = {
       consultation: {
         include: {
           consultationPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
       mentorship: {
         include: {
           mentorshipPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
@@ -654,7 +654,7 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           id: true,
           webinarPlanId: true,
           webinarPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
@@ -663,14 +663,14 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           id: true,
           classPlanId: true,
           classPlan: {
-            include: { consultantProfile: true },
+            include: { expertProfile: true },
           },
         },
       },
       trial: {
         select: {
           id: true,
-          mentorshipPlan: { include: { consultantProfile: true } },
+          mentorshipPlan: { include: { expertProfile: true } },
         },
       },
     },
@@ -691,15 +691,14 @@ export async function resolvePaymentForEarnings(
 
   if (!paymentWithAppointment?.appointment) return null;
 
-  const consultantProfile =
+  const expertProfile =
     paymentWithAppointment.appointment.consultation?.consultationPlan
-      ?.consultantProfile ||
+      ?.expertProfile ||
     paymentWithAppointment.appointment.mentorship?.mentorshipPlan
-      ?.consultantProfile ||
-    paymentWithAppointment.appointment.webinar?.webinarPlan
-      ?.consultantProfile ||
-    paymentWithAppointment.appointment.class?.classPlan?.consultantProfile ||
-    paymentWithAppointment.appointment.trial?.mentorshipPlan?.consultantProfile;
+      ?.expertProfile ||
+    paymentWithAppointment.appointment.webinar?.webinarPlan?.expertProfile ||
+    paymentWithAppointment.appointment.class?.classPlan?.expertProfile ||
+    paymentWithAppointment.appointment.trial?.mentorshipPlan?.expertProfile;
 
   const ownerOrganizationId =
     paymentWithAppointment.appointment.webinar?.webinarPlan?.organizationId ??
@@ -707,7 +706,7 @@ export async function resolvePaymentForEarnings(
     paymentWithAppointment.appointment.organizationId ??
     null;
 
-  if (!consultantProfile && !ownerOrganizationId) return null;
+  if (!expertProfile && !ownerOrganizationId) return null;
 
   const earningsAppointmentType =
     rawEarningsAppointmentTypeSchema.parse(rawAppointmentType);
@@ -715,9 +714,7 @@ export async function resolvePaymentForEarnings(
   const paymentForEarnings: CreateEarningsParams["payment"] = {
     ...paymentWithAppointment,
     appointment: {
-      ...(consultantProfile
-        ? { consultantProfile: { id: consultantProfile.id } }
-        : {}),
+      ...(expertProfile ? { expertProfile: { id: expertProfile.id } } : {}),
       organizationId: ownerOrganizationId,
       webinar: paymentWithAppointment.appointment.webinar
         ? {
@@ -739,7 +736,7 @@ export async function resolvePaymentForEarnings(
   return {
     paymentForEarnings,
     earningsAppointmentType,
-    consultantProfileId: consultantProfile?.id ?? null,
+    consultantProfileId: expertProfile?.id ?? null,
   };
 }
 
@@ -2230,8 +2227,7 @@ export async function createEarningsFromPayment(
   const { payment, appointmentType, teamAt, tx: outerTx, preplanned } = params;
   const hasPreplanned = preplanned !== null && preplanned !== undefined;
 
-  const consultantProfileId =
-    payment.appointment?.consultantProfile?.id ?? null;
+  const consultantProfileId = payment.appointment?.expertProfile?.id ?? null;
   const { planType, planId, scope } = resolvePlanScope(
     appointmentType,
     payment.appointment,

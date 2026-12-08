@@ -66,7 +66,7 @@ async function departingPlanIds(
 ): Promise<Record<PlanType, string[]>> {
   // A material tagged with an organisation keeps its whole plan, folder included.
   const personal = {
-    consultantProfile: { userId },
+    expertProfile: { userId },
     organizationId: null,
     materials: { none: { organizationId: { not: null } } },
   };
@@ -181,7 +181,7 @@ export async function scrubProfileFilesTx(
     where: {
       OR: [
         { uploadedByUserId: userId },
-        { verification: { consultantProfile: { userId } } },
+        { verification: { expertProfile: { userId } } },
       ],
     },
     select: { id: true, storagePath: true },

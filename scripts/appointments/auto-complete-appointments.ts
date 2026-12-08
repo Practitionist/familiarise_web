@@ -642,7 +642,7 @@ async function completeConsultations(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },
         },
@@ -671,7 +671,7 @@ async function completeConsultations(
     try {
       const lastSlot = consultation.appointment?.occurrences[0];
       const consultantUserId =
-        consultation.consultationPlan?.consultantProfile?.userId;
+        consultation.consultationPlan?.expertProfile?.userId;
       const consulteeUserId = consultation.requestedBy?.userId;
       console.log(`\nCompleting consultation ${consultation.id}`);
       console.log(`   Title: ${consultation.consultationPlan.title}`);
@@ -734,7 +734,7 @@ async function completeConsultations(
               ...notificationScope(consultation.appointment?.organizationId),
               appointmentType: "consultation",
               consultantName:
-                consultation.consultationPlan?.consultantProfile?.user?.name ??
+                consultation.consultationPlan?.expertProfile?.user?.name ??
                 "Consultant",
               consulteeName:
                 consultation.requestedBy?.user?.name ?? "Consultee",
@@ -816,7 +816,7 @@ async function completeSubscriptions(
           totalSessions: true,
           sessionsPerWeek: true,
           durationInMonths: true,
-          consultantProfile: {
+          expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },
         },
@@ -903,7 +903,7 @@ async function completeSubscriptions(
       completed++;
 
       const consultantUserId =
-        subscription.mentorshipPlan?.consultantProfile?.userId;
+        subscription.mentorshipPlan?.expertProfile?.userId;
       const consulteeUserId = subscription.requestedBy?.userId;
       const userIds = [consultantUserId, consulteeUserId].filter(
         (id): id is string => !!id,
@@ -920,7 +920,7 @@ async function completeSubscriptions(
               ...notificationScope(subscription.appointment?.organizationId),
               appointmentType: "subscription",
               consultantName:
-                subscription.mentorshipPlan?.consultantProfile?.user?.name ??
+                subscription.mentorshipPlan?.expertProfile?.user?.name ??
                 "Consultant",
               consulteeName:
                 subscription.requestedBy?.user?.name ?? "Consultee",
@@ -999,7 +999,7 @@ async function completeTrials(
       mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { userId: true, user: { select: { name: true } } },
           },
         },
@@ -1058,7 +1058,7 @@ async function completeTrials(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const consultantUserId = trial.mentorshipPlan?.consultantProfile?.userId;
+      const consultantUserId = trial.mentorshipPlan?.expertProfile?.userId;
       const consulteeUserId = trial.learnerProfile?.user?.id;
       if (consultantUserId || consulteeUserId) {
         const staged = await stageTrialCompletedNotices({
@@ -1066,7 +1066,7 @@ async function completeTrials(
           consultantUserId,
           consulteeUserId,
           consultantName:
-            trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Consultant",
+            trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
           consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
           planTitle: trial.mentorshipPlan.title,
           subscriptionPlanId: trial.subscriptionPlanId,

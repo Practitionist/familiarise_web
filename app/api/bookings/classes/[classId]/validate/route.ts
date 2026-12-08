@@ -31,7 +31,7 @@ import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 const classInclude = {
   classPlan: {
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: {
           user: { select: { id: true, timezone: true } },
           scheduleType: true,
@@ -92,9 +92,9 @@ export async function POST(
       }
 
       const { classPlan } = classEntity;
-      const { consultantProfile } = classPlan;
+      const { expertProfile } = classPlan;
 
-      if (!consultantProfile) {
+      if (!expertProfile) {
         return NextResponse.json(
           { error: "Consultant profile not found" },
           { status: 400 },
@@ -117,13 +117,11 @@ export async function POST(
         classId,
         slotDates,
         {
-          userId: consultantProfile.user.id,
-          scheduleType: consultantProfile.scheduleType,
-          availabilityWindowsWeekly:
-            consultantProfile.availabilityWindowsWeekly,
-          availabilityWindowsCustom:
-            consultantProfile.availabilityWindowsCustom,
-          timezone: consultantProfile.user.timezone || undefined,
+          userId: expertProfile.user.id,
+          scheduleType: expertProfile.scheduleType,
+          availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+          availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+          timezone: expertProfile.user.timezone || undefined,
         },
         {
           durationInMonths: classPlan.durationInMonths || 1,
@@ -143,8 +141,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant:
-          authResult.session.user.id === consultantProfile.user.id,
+        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 

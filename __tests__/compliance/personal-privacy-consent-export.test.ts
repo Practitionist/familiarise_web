@@ -333,7 +333,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         termsAcceptedAt: now,
         privacyAcceptedAt: now,
         razorpayCustomerId: null,
-        consultantProfile: null,
+        expertProfile: null,
         learnerProfile: {
           id: "cp_1",
           aboutMe: "Learning distributed systems",
@@ -445,7 +445,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       const collaborationRead =
         mockPrisma.collaborator.findMany.mock.calls[0][0];
       expect(collaborationRead.where).toEqual({
-        consultantProfile: { userId: "user_dpdp_1" },
+        expertProfile: { userId: "user_dpdp_1" },
       });
       expect(collaborationRead.take).toBe(201);
       expect(collaborationRead.select).not.toHaveProperty("invitedById");

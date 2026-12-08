@@ -98,7 +98,7 @@ function vm(
       rawOccurrences: rows,
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
     ...overrides,

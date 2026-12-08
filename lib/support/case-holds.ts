@@ -133,7 +133,7 @@ export async function releaseCaseHoldRows(
   const onPayment = input.paymentId
     ? {
         OR: [
-          { consultantEarnings: { paymentId: input.paymentId } },
+          { expertEarnings: { paymentId: input.paymentId } },
           { organizationEarnings: { paymentId: input.paymentId } },
         ],
       }

@@ -93,11 +93,11 @@ const PRESENTER_COLLABORATORS_SELECT = {
   where: {
     status: "ACCEPTED" as const,
     tier: "PRESENTER" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     consultantProfileId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
   },
 };
 
@@ -161,7 +161,7 @@ async function hasExtensionScheduleConflict(
         webinarPlan?: {
           collaborators?: {
             consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
@@ -169,7 +169,7 @@ async function hasExtensionScheduleConflict(
         classPlan?: {
           collaborators?: {
             consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
@@ -210,7 +210,7 @@ async function hasExtensionScheduleConflict(
     try {
       await assertConsultantAvailableForWindows(db, {
         consultantProfileId: collab.consultantProfileId,
-        consultantUserId: collab.consultantProfile?.userId ?? undefined,
+        consultantUserId: collab.expertProfile?.userId ?? undefined,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });

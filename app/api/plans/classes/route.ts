@@ -35,18 +35,18 @@ export async function GET(request: NextRequest) {
       Prisma.ClassPlanOrderByWithRelationInput | undefined;
 
     const includeOptions = {
-      consultantProfile: { select: planConsultantSelect },
+      expertProfile: { select: planConsultantSelect },
       topics: true,
       classContents: true,
       collaborators: {
         // The owner's own list keeps the whole team; anyone else sees public profiles only.
         where: {
           status: CollaboratorStatus.ACCEPTED,
-          ...(!ownerView && { consultantProfile: publicExpertProfileWhere }),
+          ...(!ownerView && { expertProfile: publicExpertProfileWhere }),
         },
         select: {
           ...planCollaboratorScalars,
-          consultantProfile: { select: planCollaboratorConsultantSelect },
+          expertProfile: { select: planCollaboratorConsultantSelect },
         },
       },
       ...(includeClasses && { classes: true }),

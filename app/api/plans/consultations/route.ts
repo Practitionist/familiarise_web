@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
         relationLoadStrategy: "join",
         where,
         include: {
-          consultantProfile: { select: planConsultantSelect },
+          expertProfile: { select: planConsultantSelect },
           topics: true,
           // The offering editor hydrates from this list and PUTs the whole FAQ
           // array back, so a list that omits them saves an empty set over them.
@@ -121,14 +121,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.expertProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
       },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         {
           error:
@@ -176,14 +176,14 @@ export async function POST(request: NextRequest) {
         recordingEnabled: validatedData.recordingEnabled,
         // #1527 Q4 — absent means PUBLISHED on create and unchanged on update.
         status: validatedData.status,
-        consultantProfile: { connect: { id: consultantProfileId } },
+        expertProfile: { connect: { id: consultantProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
             : undefined,
       },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
       },

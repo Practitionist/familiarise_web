@@ -29,7 +29,7 @@ export function SubscriptionDetails({
   plan,
   fullyBooked,
 }: Readonly<{ plan: SubscriptionPlanDetail; fullyBooked: boolean }>) {
-  const consultant = plan.consultantProfile;
+  const consultant = plan.expertProfile;
   const mentorName = consultant?.user?.name ?? "This expert";
 
   return (

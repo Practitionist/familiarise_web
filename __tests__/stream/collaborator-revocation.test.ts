@@ -197,7 +197,7 @@ describe("a collaboration accepted again", () => {
       where: {
         webinarPlanId: "plan-1",
         status: "ACCEPTED",
-        consultantProfile: { userId: "u-1", deletedAt: null },
+        expertProfile: { userId: "u-1", deletedAt: null },
       },
       select: { id: true },
     });

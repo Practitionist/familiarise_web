@@ -158,7 +158,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
         status: "PENDING",
         holdUntil: new Date("2026-06-01T00:00:00.000Z"),
         consultantSharePaise: 40_000,
-        consultantProfile: { user: { name: "Asha", email: "a@x" } },
+        expertProfile: { user: { name: "Asha", email: "a@x" } },
         payment: { id: "pay-1", amountPaise: 100_000 },
       },
       {
@@ -166,7 +166,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
         status: "PENDING",
         holdUntil: null,
         consultantSharePaise: 40_000,
-        consultantProfile: { user: { name: "Asha", email: "a@x" } },
+        expertProfile: { user: { name: "Asha", email: "a@x" } },
         payment: { id: "pay-1", amountPaise: 100_000 },
       },
     ];

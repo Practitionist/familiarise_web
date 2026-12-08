@@ -307,7 +307,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "consultant-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
@@ -650,7 +650,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
+      expertProfile: { userId: "consultant-user" },
       learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
@@ -744,7 +744,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
           consultationPlan: {
             title: "Reviewed Session",
             consultantProfileId: "cp-1",
-            consultantProfile: { user: { name: "Expert One" } },
+            expertProfile: { user: { name: "Expert One" } },
           },
         },
         mentorship: null,
@@ -763,7 +763,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
           consultationPlan: {
             title: "Unreviewed Session",
             consultantProfileId: "cp-2",
-            consultantProfile: { user: { name: "Expert Two" } },
+            expertProfile: { user: { name: "Expert Two" } },
           },
         },
         mentorship: null,
