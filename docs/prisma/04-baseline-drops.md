@@ -72,7 +72,7 @@ ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
 
 **Live data.** `ConsultantProfile`: 36 rows. Non-null: `panNumber` 5 (all 10 characters, none with an encrypted twin, because `ConsultantTaxInfo` has 0 rows), `tdsSection` 5 (all `194J`), `tdsRateBps` 5 (all `1000`), `providerCountry` 36 (all `IN`, the default), `bankCurrency` 36 (all `INR`, the default). `tdsLowerRateCert`, its three companions, `swiftBic`, `ibanOrAccount` and `rbiPurposeCode`: 0 of 36.
 
-**Before the baseline.** The owner chose on 8 December to null the five live `panNumber` values now, through the approval gate; the counts above are from before that update. The column itself drops at the baseline.
+**Before the baseline.** The five live `panNumber` values were nulled on the live database on 8 December 2026 (5 rows, with the owner's approval); a read-only recheck shows 36 profiles with 0 non-null `panNumber`. The counts above are from before that update. The column drops at the baseline.
 
 **Baseline edit.** Delete the twelve fields from `model ExpertProfile`.
 
