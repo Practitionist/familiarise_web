@@ -102,7 +102,7 @@ jest.mock("../../lib/email", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   // Pass-through so tests drive the unlocked core directly.
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { readFileSync } from "node:fs";

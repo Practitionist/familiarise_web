@@ -216,6 +216,7 @@ async function markChecked(
 
 async function reconcileUnlocked(
   limit: number,
+  signal: AbortSignal,
 ): Promise<ReconcileStandalonePurchasesResult> {
   const now = new Date();
   const result: ReconcileStandalonePurchasesResult = {
@@ -234,6 +235,7 @@ async function reconcileUnlocked(
   const failedIds: string[] = [];
   let firstError: unknown;
   for (const candidate of candidates) {
+    if (signal.aborted) break;
     try {
       const holding = await recoverStandaloneOrder(candidate.orderId);
       if (holding === "captured" && (await isSettled(candidate))) {
@@ -252,20 +254,25 @@ async function reconcileUnlocked(
       await markChecked(candidate, now, false).catch(() => false);
     }
   }
-  try {
-    const owed = await stageOwedDigitalProductReceipts(OWED_RECEIPT_LIMIT, now);
-    result.receipts = owed.handled;
-    if (owed.failedIds.length > 0) {
-      result.errors += owed.failedIds.length;
-      firstError ??=
-        owed.firstError ??
-        new Error("Owed digital product receipt not prepared");
-      failedIds.push(...owed.failedIds);
+  if (!signal.aborted) {
+    try {
+      const owed = await stageOwedDigitalProductReceipts(
+        OWED_RECEIPT_LIMIT,
+        now,
+      );
+      result.receipts = owed.handled;
+      if (owed.failedIds.length > 0) {
+        result.errors += owed.failedIds.length;
+        firstError ??=
+          owed.firstError ??
+          new Error("Owed digital product receipt not prepared");
+        failedIds.push(...owed.failedIds);
+      }
+    } catch (error) {
+      result.errors += 1;
+      firstError ??= error;
+      failedIds.push("owed-receipts");
     }
-  } catch (error) {
-    result.errors += 1;
-    firstError ??= error;
-    failedIds.push("owed-receipts");
   }
   if (failedIds.length > 0) {
     reportSentryError(firstError, {
@@ -286,6 +293,6 @@ export async function reconcileStandalonePurchases(
   return withCronLock(
     "reconcile-standalone-purchases",
     { failMode: "closed" },
-    () => reconcileUnlocked(opts.limit ?? DEFAULT_LIMIT),
+    ({ signal }) => reconcileUnlocked(opts.limit ?? DEFAULT_LIMIT, signal),
   );
 }

@@ -19,9 +19,14 @@ jest.mock("../../lib/api/organizations/wallet", () => ({
 // #476 — the sweep cores are now wrapped in withCronLock; pass through so
 // these unit tests exercise the sweep logic, not the lock (covered in
 // with-cron-lock.test.ts).
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    (
+      _job: string,
+      _opts: unknown,
+      fn: (lease: { signal: AbortSignal }) => unknown,
+    ) => fn({ signal: mockLease.controller.signal }),
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
@@ -44,7 +49,10 @@ const orphan = (o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockLease.controller = new AbortController();
+});
 
 describe("sweepOrphanedTopupCaptures (#785)", () => {
   it("re-credits a captured-but-uncredited top-up via the idempotent confirm", async () => {
@@ -84,6 +92,24 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
 
     expect(r.stillFailing).toBe(1);
     expect(r.errors[0]).toContain("ledger down");
+  });
+
+  it("stops before the next confirm once its lease is lost; confirmed top-ups stay confirmed", async () => {
+    mockFindMany.mockResolvedValue(
+      [1, 2, 3, 4].map((n) => orphan({ providerOrderId: `we_${n}` })),
+    );
+    mockConfirm.mockImplementation(async (_db, { providerOrderId }) => {
+      if (providerOrderId === "we_2") mockLease.controller.abort();
+      return { confirmed: true, balanceAfter: 100000 };
+    });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(mockConfirm.mock.calls.map(([, t]) => t.providerOrderId)).toEqual([
+      "we_1",
+      "we_2",
+    ]);
+    expect(r).toMatchObject({ recredited: 2, stillFailing: 0 });
   });
 
   it("empty scan → no-op", async () => {

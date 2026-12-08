@@ -215,12 +215,13 @@ export async function reconcileOrphanedConfirmations(
   return withCronLock(
     "reconcile-orphaned-confirmations",
     { failMode: "closed" },
-    () => reconcileOrphanedConfirmationsUnlocked(opts),
+    ({ signal }) => reconcileOrphanedConfirmationsUnlocked(opts, signal),
   );
 }
 
 async function reconcileOrphanedConfirmationsUnlocked(
-  opts: { graceMinutes?: number; limit?: number } = {},
+  opts: { graceMinutes?: number; limit?: number },
+  signal: AbortSignal,
 ): Promise<OrphanedConfirmationResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_CONFIRMATION_GRACE_MINUTES;
   const limit = opts.limit ?? 200;
@@ -250,6 +251,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
   let confirmed = 0;
   let stillBlocked = 0;
   for (const orphan of orphans) {
+    if (signal.aborted) break;
     try {
       await withSerializableRetry(() =>
         prisma.$transaction(
@@ -343,6 +345,10 @@ async function reconcileOrphanedConfirmationsUnlocked(
   let channelBuyerOps = 0;
   let channelsDeferred = 0;
   for (const [index, appointment] of unchanneled.entries()) {
+    if (signal.aborted) {
+      channelsDeferred = unchanneled.length - index;
+      break;
+    }
     const outcome = await ensureChannelForOrphan(appointment.id);
     if (outcome.kind === "ensured") {
       channelsEnsured += 1;
@@ -523,12 +529,13 @@ export async function reconcileOrphanedPayments(
   return withCronLock(
     "reconcile-orphaned-payments",
     { failMode: "closed" },
-    () => reconcileOrphanedPaymentsUnlocked(opts),
+    ({ signal }) => reconcileOrphanedPaymentsUnlocked(opts, signal),
   );
 }
 
 async function reconcileOrphanedPaymentsUnlocked(
-  opts: { graceMinutes?: number; limit?: number } = {},
+  opts: { graceMinutes?: number; limit?: number },
+  signal: AbortSignal,
 ): Promise<OrphanedPaymentHealResult> {
   const graceMinutes = opts.graceMinutes ?? ORPHAN_PAYMENT_GRACE_MINUTES;
   const limit = opts.limit ?? 200;
@@ -570,6 +577,7 @@ async function reconcileOrphanedPaymentsUnlocked(
 
   const failedIds: string[] = [];
   for (const payment of orphans) {
+    if (signal.aborted) break;
     try {
       await healOneOrphan(payment, result);
     } catch (err) {
@@ -597,6 +605,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   });
   const stale = rawStale.filter(hasUnrefundedBalance);
   for (const payment of stale) {
+    if (signal.aborted) break;
     try {
       if (await escrowOneOrphan(payment)) result.escrowed += 1;
     } catch (err) {

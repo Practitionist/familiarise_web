@@ -65,8 +65,8 @@ export async function runIrpUploader(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<IrpUploaderResult> {
-  return withCronLock("irp-uploader", { failMode: "closed" }, () =>
-    runIrpUploaderUnlocked(opts),
+  return withCronLock("irp-uploader", { failMode: "closed" }, ({ signal }) =>
+    runIrpUploaderUnlocked({ ...opts, signal }),
   );
 }
 
@@ -254,6 +254,7 @@ function configSkip(skipped: ConfigSkip): IrpUploaderResult {
 async function runIrpUploaderUnlocked(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<IrpUploaderResult> {
   console.log("[cron][irp-uploader] starting");
   Sentry.logger.info("job:irp-uploader started");
@@ -294,6 +295,7 @@ async function runIrpUploaderUnlocked(opts: {
   let skippedRows = 0;
 
   for (const candidate of candidates) {
+    if (opts.signal.aborted) break;
     // CR #1234 r5 — per-candidate mapping/submission/state-update lives in
     // processIrpCandidate; this loop keeps only the aggregate counters.
     const outcome = await processIrpCandidate(candidate, seller);

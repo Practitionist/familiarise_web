@@ -90,7 +90,7 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEventSafe: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/payments/webhooks/handlers", () => ({}));
 

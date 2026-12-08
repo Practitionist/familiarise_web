@@ -72,6 +72,7 @@ import type { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import {
   currentRun,
+  noteCounter,
   noteRunFinished,
   noteRunId,
 } from "../../lib/cron/run-context";
@@ -447,6 +448,36 @@ describe("cleanupRoute run record", () => {
   afterAll(() => {
     process.env = OLD_ENV;
   });
+
+  it.each([
+    ["returned", async () => ({ success: true, processed: 40 })],
+    [
+      "threw",
+      async () => {
+        throw new Error("CRON_LEASE_LOST");
+      },
+    ],
+  ])(
+    "answers a run that lost its lease as a partial failure, whatever the core %s",
+    async (_how, finish) => {
+      const { POST } = cleanupRoute({
+        job: "reconcile-payment-status",
+        run: async () => {
+          noteRunId("exec-1");
+          noteCounter("leaseLost");
+          return finish();
+        },
+      });
+
+      const res = await POST(request());
+      expect(res.status).toBe(207);
+      expect(res.headers.get("x-job-outcome")).toBe("partial_failure");
+      expect(res.headers.get("x-run-outcome")).toBe("partial");
+      // The taker's sweep and the lock's own note own that row; the route adds none.
+      expect(executions.updateMany).not.toHaveBeenCalled();
+      expect(executions.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("records a 207 run as FAILED/partial with its summary, items and tick", async () => {
     const { POST } = cleanupRoute({

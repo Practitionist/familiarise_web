@@ -7,12 +7,12 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: async (
     name: string,
     _options: unknown,
-    run: () => Promise<unknown>,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
   ) => {
     if (held.has(name)) throw new Error("lock held");
     held.add(name);
     try {
-      return await run();
+      return await run({ signal: new AbortController().signal });
     } finally {
       held.delete(name);
     }
