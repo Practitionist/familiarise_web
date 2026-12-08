@@ -922,7 +922,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: rev.refundedShareAmount,
         details: {
-          expertEarningsId: rev.id,
+          consultantEarningsId: rev.id,
           note: "ConsultantEarnings.refundedShareAmount > 0 but no REFUND ledger transaction for this payment.",
         },
       });

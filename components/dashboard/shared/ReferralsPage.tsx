@@ -152,7 +152,7 @@ export interface ReferralsPageProps {
    * and can customise their code; consultees see credit toward their next
    * booking.
    */
-  role: "CONSULTANT" | "LEARNER";
+  role: "EXPERT" | "LEARNER";
   /**
    * Where the tree already lists credits (the consultee's Billing › Credits);
    * when set, this page links there instead of repeating the credit history.
@@ -164,7 +164,7 @@ export function ReferralsPage({
   role,
   creditsHref,
 }: Readonly<ReferralsPageProps>) {
-  const isConsultant = role === "CONSULTANT";
+  const isConsultant = role === "EXPERT";
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);

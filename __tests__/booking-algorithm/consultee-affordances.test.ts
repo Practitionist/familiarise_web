@@ -37,7 +37,7 @@ describe("#1163 open proposal detection", () => {
     status: "PENDING_REVIEW",
     reason: null,
     expiresAt: "2099-08-20T10:00:00.000Z",
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     initiatedById: "user-1",
     proposedTimes: [
       {

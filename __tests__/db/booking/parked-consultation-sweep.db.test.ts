@@ -26,7 +26,7 @@ const PRICE = 150_000;
 async function seedParked(opts: {
   startsInHours: number;
   resolvedHoursAgo: number;
-  initiator: "LEARNER" | "CONSULTANT";
+  initiator: "LEARNER" | "EXPERT";
 }) {
   const host = await seedHost();
   const consultee = await seedConsultee();
@@ -49,7 +49,7 @@ async function seedParked(opts: {
       appointmentId: booking.appointmentId,
       initiatorRole: opts.initiator,
       initiatedById:
-        opts.initiator === "CONSULTANT" ? host.userId : consultee.userId,
+        opts.initiator === "EXPERT" ? host.userId : consultee.userId,
       status: "DECLINED",
       releasedOccurrenceIds: [booking.occurrenceId],
       releasedSessions: [{ ordinal: 1, startsAt: startsAt.toISOString() }],
@@ -73,7 +73,7 @@ describe("the parked-consultation sweep", () => {
     const { booking } = await seedParked({
       startsInHours: 72,
       resolvedHoursAgo: 24,
-      initiator: "CONSULTANT",
+      initiator: "EXPERT",
     });
 
     await cancelAgedParkedConsultations();
@@ -89,7 +89,7 @@ describe("the parked-consultation sweep", () => {
     const { host, booking } = await seedParked({
       startsInHours: -50,
       resolvedHoursAgo: 24,
-      initiator: "CONSULTANT",
+      initiator: "EXPERT",
     });
 
     const result = await cancelAgedParkedConsultations();

@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { PlatformRole, ConsultantVerificationStatus } from "@prisma/client";
+import { PlatformRole, ExpertVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     }
     if (
       user.expertProfile.verificationStatus !==
-      ConsultantVerificationStatus.REJECTED
+      ExpertVerificationStatus.REJECTED
     ) {
       return NextResponse.json(
         { error: "Verification can only be resubmitted after rejection" },

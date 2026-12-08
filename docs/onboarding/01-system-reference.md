@@ -816,7 +816,7 @@ scheduleType        ScheduleType
 domainId            String    (FK → Domain)
 userId              String    @unique (FK → User)
 isVerified          Boolean   @default(false)
-verificationStatus  ConsultantVerificationStatus  @default(PENDING_VERIFICATION)
+verificationStatus  ExpertVerificationStatus  @default(PENDING_VERIFICATION)
 profileCompletionPercentage  Int  @default(0)
 totalMenteesHelped  Int  @default(0)
 ```
@@ -994,20 +994,20 @@ Rationale for every column above is in [05-schema-reference.md](05-schema-refere
 
 ## 9. Enums Reference
 
-| Enum                           | Values                                                                            |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `PlatformRole`                 | `CONSULTANT`, `LEARNER`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                        |
-| `ScheduleType`                 | `WEEKLY`, `CUSTOM`                                                                |
-| `DayOfWeek`                    | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
-| `Gender`                       | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |
-| `CareerStage`                  | `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`                    |
-| `BudgetPreference`             | `BUDGET`, `MODERATE`, `PREMIUM`, `FLEXIBLE`                                       |
-| `OfferingFormat`               | `ONE_ON_ONE`, `GROUP`, `ASYNC_REVIEW`                                             |
-| `AdminLevel`                   | `SUPER_ADMIN`, `ADMIN`, `MODERATOR`                                               |
-| `AchievementType`              | `AWARD`, `PUBLICATION`, `PROJECT`, `TALK`, `OPEN_SOURCE`, `OTHER`                 |
-| `ConsultantVerificationStatus` | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`                    |
-| `ProfileVerificationStatus`    | `PENDING`, `APPROVED`, `REJECTED`, `NEEDS_INFO`, `SUPERSEDED`                     |
-| `VerificationDocumentIssue`    | `UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE`, `OTHER` |
+| Enum                        | Values                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| `PlatformRole`              | `CONSULTANT`, `LEARNER`, `ADMIN`, `STAFF`, `ORG_WORKSPACE`                        |
+| `ScheduleType`              | `WEEKLY`, `CUSTOM`                                                                |
+| `DayOfWeek`                 | `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`      |
+| `Gender`                    | `MALE`, `FEMALE`, `NON_BINARY`, `PREFER_NOT_TO_SAY`                               |
+| `CareerStage`               | `STUDENT`, `EARLY_CAREER`, `MID_CAREER`, `SENIOR`, `EXECUTIVE`                    |
+| `BudgetPreference`          | `BUDGET`, `MODERATE`, `PREMIUM`, `FLEXIBLE`                                       |
+| `OfferingFormat`            | `ONE_ON_ONE`, `GROUP`, `ASYNC_REVIEW`                                             |
+| `AdminLevel`                | `SUPER_ADMIN`, `ADMIN`, `MODERATOR`                                               |
+| `AchievementType`           | `AWARD`, `PUBLICATION`, `PROJECT`, `TALK`, `OPEN_SOURCE`, `OTHER`                 |
+| `ExpertVerificationStatus`  | `PENDING_VERIFICATION`, `UNDER_REVIEW`, `VERIFIED`, `REJECTED`                    |
+| `ProfileVerificationStatus` | `PENDING`, `APPROVED`, `REJECTED`, `NEEDS_INFO`, `SUPERSEDED`                     |
+| `VerificationDocumentIssue` | `UNCLEAR_SCAN`, `EXPIRED`, `NAME_MISMATCH`, `MISSING_PAGE`, `WRONG_TYPE`, `OTHER` |
 
 ---
 

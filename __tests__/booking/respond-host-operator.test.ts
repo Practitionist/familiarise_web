@@ -45,10 +45,7 @@ jest.mock("@/lib/payments/dispute-guard", () => ({
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/appointments/[appointmentId]/reschedule/respond/route";
 
-const open = (
-  initiatorRole: "LEARNER" | "CONSULTANT",
-  initiatedById: string,
-) => ({
+const open = (initiatorRole: "LEARNER" | "EXPERT", initiatedById: string) => ({
   id: "req-1",
   initiatedById,
   initiatorRole,
@@ -101,13 +98,13 @@ describe("reschedule answers on org-hosted plans", () => {
   });
 
   it("the consultee answers a proposal a host-org operator made", async () => {
-    mockFindFirst.mockResolvedValue(open("CONSULTANT", "operator-user"));
+    mockFindFirst.mockResolvedValue(open("EXPERT", "operator-user"));
     session.current = { id: "consultee-user", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
   });
 
   it("the paying org's admin answers a consultant-side proposal", async () => {
-    mockFindFirst.mockResolvedValue(open("CONSULTANT", "expert-user"));
+    mockFindFirst.mockResolvedValue(open("EXPERT", "expert-user"));
     mockOrgAdmin.mockResolvedValue(true);
     session.current = { id: "payer-admin", role: "LEARNER" };
     expect((await decline()).status).toBe(200);
