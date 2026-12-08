@@ -556,7 +556,9 @@ it("a transition after audit retention removed every revisioned row still publis
 it("a publish Redis refuses as older than its stored revision fails the transition, which stays committed", async () => {
   const writer = loadNode();
   // Something raised the stored revision between the commit and the publish.
-  mockOnPublish.value = () => mockStore.set("maintenance:revision", "99");
+  mockOnPublish.value = () => {
+    mockStore.set("maintenance:revision", "99");
+  };
 
   const error = await writer.maintenance
     .setMaintenanceState("OFFLINE", { actor, reason: "Database upgrade" })
