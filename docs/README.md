@@ -441,6 +441,10 @@ Prisma operations and migration documentation.
 - [00-schema-map.md](./prisma/00-schema-map.md) - Domain diagrams of the Prisma schema
 - [01-migrations-guide.md](./prisma/01-migrations-guide.md) - General-purpose Prisma Migrate reference
 - [02-schema-freeze-and-migration-cutover.md](./prisma/02-schema-freeze-and-migration-cutover.md) - Pre-launch shape freeze and the `db push` to versioned-migrations cutover plan
+- [03-baseline-changes-overview.md](./prisma/03-baseline-changes-overview.md) - The accepted schema audit changes for the cutover baseline: decisions, live-data findings and open calls
+- [04-baseline-drops.md](./prisma/04-baseline-drops.md) - Per-change specification of every column, model and enum the baseline deletes
+- [05-baseline-adds.md](./prisma/05-baseline-adds.md) - The columns the baseline adds, with the GST invoice requirements
+- [06-baseline-accepted-items.md](./prisma/06-baseline-accepted-items.md) - The accepted type, nullability, key, CHECK, index and naming changes
 - [2026-12-08-uuidv7-row-ids.md](./decisions/2026-12-08-uuidv7-row-ids.md) - Every application row id is a UUIDv7 from `newId()` or SQL `uuidv7()`: the UUID versions, why v7, why secrets, tokens and idempotency keys stay random v4, the PG17 shim, the CI guard and what the cutover baseline still changes
 - [2026-11-07-supabase-mcp-sql-approval-hook.md](./decisions/2026-11-07-supabase-mcp-sql-approval-hook.md) - Supabase MCP reads run freely; a PreToolUse hook stops every write for the owner's approval
 - [2026-11-02-agent-instruction-layout.md](./decisions/2026-11-02-agent-instruction-layout.md) - One shared root `AGENTS.md`, nested per-directory files, and the deterministic checks that replace prose bans
