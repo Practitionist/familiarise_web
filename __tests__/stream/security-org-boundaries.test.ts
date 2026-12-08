@@ -418,8 +418,8 @@ describe("Stream security, consent gates, and organization boundaries", () => {
     });
 
     it("starts no further Stream request once the signal aborts during the token revoke", async () => {
-      mockPrisma.webinar.findMany.mockResolvedValueOnce([{ id: "web-org-1" }]);
-      mockPrisma.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      mockPrisma.webinar.findMany.mockResolvedValue([{ id: "web-org-1" }]);
+      mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([
         { id: "occ-1", meeting: { streamCallId: "occurrence-1" } },
       ]);
       const controller = new AbortController();
