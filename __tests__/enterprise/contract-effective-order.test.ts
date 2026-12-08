@@ -17,9 +17,8 @@ describe("CreateContractBodySchema effective range", () => {
         effectiveTo,
       });
       expect(parsed.success).toBe(false);
-      if (!parsed.success) {
-        expect(parsed.error.issues[0].path).toEqual(["effectiveTo"]);
-      }
+      const issues = parsed.success ? [] : parsed.error.issues;
+      expect(issues[0]?.path).toEqual(["effectiveTo"]);
     }
   });
 
