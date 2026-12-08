@@ -10,55 +10,16 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatAuditDate } from "@/lib/labels/org-labels";
-import { validateContractLicenseInput } from "@/lib/enterprise/contract-license-validation";
 import { computeCycleEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
-
-const ContractStatusSchema = z.enum([
-  "DRAFT",
-  "ACTIVE",
-  "EXPIRED",
-  "TERMINATED",
-]);
-
-const LicenseCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);
-
-const CreateBodySchema = z
-  .object({
-    billingAccountId: z.string().min(1),
-    // Required to sign (status ACTIVE) when the org has requiresPO=true.
-    purchaseOrderId: z.string().min(1).nullable().optional(),
-    // `effectiveFrom` defaults to now so a contract created via API
-    // takes effect immediately unless the caller specifies otherwise.
-    effectiveFrom: z.coerce.date().default(() => new Date()),
-    effectiveTo: z.coerce.date().nullable().optional(),
-    // NET-30 is the Indian B2B standard (and the MSME-healthy one): cash comes
-    // back in one month, not two. Negotiated terms up to 120d stay available
-    // per-contract; this default only binds rows created without an explicit
-    // term. Existing contracts are untouched.
-    paymentTermsDays: z.coerce.number().int().min(1).max(120).default(30),
-    // Evergreen by default with termination-for-convenience (supersede flow):
-    // a lapsed contract silently closes programmes and stops bookings, which
-    // is churn by inaction. The 7d renewal reminder covers the comms.
-    autoRenew: z.coerce.boolean().default(true),
-    terms: z.unknown().optional(),
-    status: ContractStatusSchema.default("DRAFT"),
-    // LICENSE-funded contracts can include a flat-fee BillingSubscription
-    // at create time. Both fields are optional and only meaningful when
-    // the BillingAccount has fundingSource=LICENSE. When provided, the
-    // server creates Contract + BillingSubscription atomically in one tx
-    // so the LICENSE commercial value (annual fee + cycle) is recorded.
-    licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
-    licenseFeePaise: z.coerce.number().int().min(1).optional(),
-    licenseRatePerSeatPaise: z.coerce.number().int().min(1).optional(),
-    licenseCycle: LicenseCycleSchema.optional(),
-  })
-  .superRefine(validateContractLicenseInput);
+import {
+  ContractStatusSchema,
+  CreateContractBodySchema,
+} from "@/schemas/contracts";
 
 export async function GET(
   req: NextRequest,
@@ -131,7 +92,7 @@ export async function POST(
   if (access.error) return access.error;
 
   const raw = await req.json().catch(() => null);
-  const parsed = CreateBodySchema.safeParse(raw);
+  const parsed = CreateContractBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid body", detail: parsed.error.flatten() },

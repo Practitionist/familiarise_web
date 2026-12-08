@@ -6,9 +6,16 @@
  * a cancelled DRAFT returns all of it in the invoice PATCH route.
  */
 
-import type { Currency } from "@prisma/client";
+import type { Currency, Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import { istCalendarDay } from "@/lib/compliance/ist-period";
 import { prorate } from "@/lib/payments/utils/money";
+
+/** A PO with no `validUntil`, or one whose IST calendar day has not yet ended. */
+export const unexpiredPurchaseOrder = (now: Date) =>
+  ({
+    OR: [{ validUntil: null }, { validUntil: { gte: istCalendarDay(now) } }],
+  }) satisfies Prisma.PurchaseOrderWhereInput;
 
 export async function drawPurchaseOrder(
   tx: Tx,
@@ -27,7 +34,7 @@ export async function drawPurchaseOrder(
       status: "ACTIVE",
       currency: input.currency,
       remainingAmountPaise: { gte: input.amountPaise },
-      OR: [{ validUntil: null }, { validUntil: { gte: input.now } }],
+      ...unexpiredPurchaseOrder(input.now),
     },
     data: { remainingAmountPaise: { decrement: input.amountPaise } },
   });
@@ -50,7 +57,7 @@ export async function drawCoveringPurchaseOrder(
       status: "ACTIVE",
       currency: input.currency,
       remainingAmountPaise: { gte: input.amountPaise },
-      OR: [{ validUntil: null }, { validUntil: { gte: input.now } }],
+      ...unexpiredPurchaseOrder(input.now),
     },
     orderBy: { poDate: "asc" },
     select: { id: true },

@@ -6,7 +6,7 @@
 import { Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { istDateKey } from "@/lib/compliance/ist-period";
+import { istCalendarDay } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
@@ -361,7 +361,7 @@ export async function applyOrgInvoiceCapture(
       method: "GATEWAY",
       reference: gatewayPaymentId,
       // A DATE column keeps the UTC day of an instant; store the IST day as UTC midnight.
-      receivedOn: new Date(istDateKey(paidAt)),
+      receivedOn: istCalendarDay(paidAt),
     },
   });
   await postLedgerTxn(tx, {
