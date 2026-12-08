@@ -15,8 +15,10 @@ import {
 import {
   reportSentryMessage,
   reportSentryMessageDelivered,
+  type SentryDelivery,
 } from "@/lib/observability/report";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
+import { PENDING_ROW_FAILURE_CATEGORY } from "@/lib/observability/standing-finding";
 
 /** How long a row's failure is remembered once Sentry accepted its page; an unaccepted one never lapses. */
 export const ROW_FAILURE_MEMORY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -27,7 +29,7 @@ const DELIVERY_TIMEOUT_MS = 3_000;
 /** A failure whose page Sentry accepted. */
 const SENT = "STANDING_FINDING";
 /** A failure claimed for a page Sentry has not accepted yet. */
-const PENDING = "STANDING_FINDING_PENDING";
+const PENDING = PENDING_ROW_FAILURE_CATEGORY;
 const SAMPLE_SIZE = 10;
 
 /** A failure's text; an Error's message, anything else as JSON when it serialises. */
@@ -56,12 +58,25 @@ export type RowFailureCounts = {
 /** One failure to page: its row, its kind and its scrubbed text. */
 type Finding = { rowId: string; kind: string; error: string };
 
+/** A finding as stored on its pending row, with the event id every send of it uses. */
+type StoredFinding = Finding & { eventId: string };
+
 /** The finding's payload on its `SystemEvent`, so a later run can page it without the failure recurring. */
 const findingContext = z.object({
   rowId: z.string(),
   kind: z.string(),
   error: z.string(),
+  eventId: z.string().optional(),
 });
+
+/** A Sentry event id derived from `seed`: 32 lowercase hex digits shaped as a uuid4, the same on every retry. */
+function eventIdOf(seed: string): string {
+  const hex = createHash("sha256").update(seed).digest("hex").slice(0, 32);
+  const variant = ((Number.parseInt(hex[16] ?? "0", 16) & 0x3) | 0x8).toString(
+    16,
+  );
+  return `${hex.slice(0, 12)}4${hex.slice(13, 16)}${variant}${hex.slice(17)}`;
+}
 
 function findingOf(failure: RowFailure): Finding {
   const error = scrubStringValue(textOf(failure.error));
@@ -119,10 +134,13 @@ function pageOf(job: string, subsystem: string, findings: Finding[]) {
   return { message, extra, fingerprint, tags };
 }
 
+/** Findings sent together as one Sentry event under one stable id. */
+type PageGroup = { eventId: string; cids: string[]; findings: Finding[] };
+
 type Claim = {
   claimedAt: Date;
-  findings: Finding[];
-  correlationIds: string[];
+  /** One page per event id: a retried report keeps the id of its first send. */
+  groups: PageGroup[];
   repeatFailures: number;
   /** The pending rows inserted, for their telemetry once the claim commits. */
   inserted: SystemEventTxRow[];
@@ -159,13 +177,19 @@ type KnownFinding = {
   context: unknown;
 };
 
+/** The stored finding of a pending row; a row stored without an event id takes one from its own id. */
+function storedFindingOf(row: KnownFinding): StoredFinding | null {
+  const parsed = findingContext.safeParse(row.context);
+  if (!parsed.success) return null;
+  return { ...parsed.data, eventId: parsed.data.eventId ?? eventIdOf(row.id) };
+}
+
 /**
  * Splits the run's findings and the job's pending reports into repeats (sent,
- * or claimed within the lease), lapsed reports to take over, and new findings
- * to insert as pending.
+ * or claimed within the lease), lapsed reports to take over with their stored
+ * event id, and new findings to insert as pending.
  */
 function partitionClaim(
-  job: string,
   run: Map<string, Finding>,
   known: KnownFinding[],
   claimedAt: Date,
@@ -181,36 +205,37 @@ function partitionClaim(
         : [],
     ),
   );
-  const claimed = new Map<string, Finding>();
+  const fresh: Array<[string, Finding]> = [];
   /** Lapsed pending rows to take over, by row id. */
-  const reclaim = new Map<string, [string, Finding]>();
-  const inserted: SystemEventTxRow[] = [];
+  const reclaim = new Map<string, [string, StoredFinding]>();
   let repeatFailures = 0;
   for (const [cid, finding] of run) {
     const row = pending.get(cid);
     if (sent.has(cid) || (row && row.createdAt.getTime() >= leaseCutoff)) {
       repeatFailures += 1;
-    } else if (row) {
-      reclaim.set(row.id, [cid, finding]);
-    } else {
-      claimed.set(cid, finding);
-      inserted.push({
-        category: PENDING,
-        severity: "WARN",
-        message: `${job}: a row failure is waiting to be paged`,
-        context: { ids: [`${finding.rowId}|${finding.kind}`], ...finding },
-        correlationId: cid,
-        createdAt: claimedAt,
-      });
+    } else if (!row) {
+      fresh.push([cid, finding]);
     }
   }
-  // Earlier findings Sentry never accepted, whose rows may not fail again.
+  // Every lapsed report, whether or not its row failed again this run.
   for (const [cid, row] of pending) {
-    if (run.has(cid) || row.createdAt.getTime() >= leaseCutoff) continue;
-    const parsed = findingContext.safeParse(row.context);
-    if (parsed.success) reclaim.set(row.id, [cid, parsed.data]);
+    if (row.createdAt.getTime() >= leaseCutoff) continue;
+    const stored = storedFindingOf(row);
+    if (stored) reclaim.set(row.id, [cid, stored]);
   }
-  return { claimed, reclaim, inserted, repeatFailures };
+  return { fresh, reclaim, repeatFailures };
+}
+
+/** Groups claimed findings by the event id they are sent under. */
+function groupByEvent(claimed: Array<[string, StoredFinding]>): PageGroup[] {
+  const groups = new Map<string, PageGroup>();
+  for (const [cid, { eventId, ...finding }] of claimed) {
+    const group = groups.get(eventId) ?? { eventId, cids: [], findings: [] };
+    group.cids.push(cid);
+    group.findings.push(finding);
+    groups.set(eventId, group);
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -250,12 +275,25 @@ function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
         context: true,
       },
     });
-    const { claimed, reclaim, inserted, repeatFailures } = partitionClaim(
-      job,
+    const { fresh, reclaim, repeatFailures } = partitionClaim(
       run,
       known,
       claimedAt,
     );
+    const freshEventId = eventIdOf(
+      `${job}|${claimedAt.toISOString()}|${fresh.map(([cid]) => cid).join(",")}`,
+    );
+    const claimed: Array<[string, StoredFinding]> = fresh.map(
+      ([cid, finding]) => [cid, { ...finding, eventId: freshEventId }],
+    );
+    const inserted: SystemEventTxRow[] = claimed.map(([cid, stored]) => ({
+      category: PENDING,
+      severity: "WARN",
+      message: `${job}: a row failure is waiting to be paged`,
+      context: { ids: [`${stored.rowId}|${stored.kind}`], ...stored },
+      correlationId: cid,
+      createdAt: claimedAt,
+    }));
 
     if (reclaim.size > 0) {
       // Only the rows this compare-and-set moved are ours: a sender may have settled one since the read.
@@ -270,32 +308,32 @@ function claimFindings(job: string, run: Map<string, Finding>): Promise<Claim> {
       });
       for (const { id } of taken) {
         const entry = reclaim.get(id);
-        if (entry) claimed.set(...entry);
+        if (entry) claimed.push(entry);
       }
     }
     await insertSystemEventsTx(tx, inserted);
     return {
       claimedAt,
-      findings: [...claimed.values()],
-      correlationIds: [...claimed.keys()],
+      groups: groupByEvent(claimed),
       repeatFailures,
       inserted,
     };
   });
 }
 
-/** Marks the claim sent, or hands it back for the next run; a compare-and-set on the claim time. */
-async function settleClaim(
+/** Marks a group sent, or hands it back for the next run; a compare-and-set on the claim time. */
+async function settleGroup(
   job: string,
-  claim: Claim,
+  claimedAt: Date,
+  group: PageGroup,
   delivered: boolean,
 ): Promise<void> {
   try {
     await prisma.systemEvent.updateMany({
       where: {
         category: PENDING,
-        correlationId: { in: claim.correlationIds },
-        createdAt: claim.claimedAt,
+        correlationId: { in: group.cids },
+        createdAt: claimedAt,
       },
       data: delivered
         ? {
@@ -305,7 +343,7 @@ async function settleClaim(
           }
         : {
             createdAt: new Date(
-              claim.claimedAt.getTime() - ROW_FAILURE_CLAIM_LEASE_MS,
+              claimedAt.getTime() - ROW_FAILURE_CLAIM_LEASE_MS,
             ),
           },
     });
@@ -317,32 +355,55 @@ async function settleClaim(
   }
 }
 
-/** Sends the page if the error budget admits it; true only once Sentry accepted it. */
-async function deliverPage(
+/**
+ * Sends one group's page under its stable event id if the error budget admits
+ * it. An accepted page is marked sent and a refused or held one handed back at
+ * once; an uncertain one keeps its claim, settled by a late 2xx or retried
+ * under the same id after the lease.
+ */
+async function deliverGroup(
   job: string,
-  page: ReturnType<typeof pageOf>,
   subsystem: string,
+  claimedAt: Date,
+  group: PageGroup,
   repeatFailures: number,
 ): Promise<boolean> {
+  const page = pageOf(job, subsystem, group.findings);
   const extra = { ...page.extra, repeatFailures };
-  if (!(await budgetAdmits({ ...page, extra, level: "error" }))) return false;
-  try {
-    // A fresh event, not the first error: a door may already have captured that object.
-    return await reportSentryMessageDelivered(
-      page.message,
-      {
-        subsystem,
-        op: job,
-        level: "error",
-        fingerprint: page.fingerprint,
-        tags: { [BUDGET_ADMITTED_TAG]: "true" },
-        extra,
-      },
-      DELIVERY_TIMEOUT_MS,
-    );
-  } catch {
-    return false;
+  let outcome: SentryDelivery = "refused";
+  if (await budgetAdmits({ ...page, extra, level: "error" })) {
+    try {
+      // A fresh event, not the first error: a door may already have captured that object.
+      outcome = await reportSentryMessageDelivered(
+        page.message,
+        {
+          subsystem,
+          op: job,
+          level: "error",
+          fingerprint: page.fingerprint,
+          tags: { [BUDGET_ADMITTED_TAG]: "true" },
+          extra,
+        },
+        {
+          eventId: group.eventId,
+          timeoutMs: DELIVERY_TIMEOUT_MS,
+          lateWindowMs: ROW_FAILURE_CLAIM_LEASE_MS,
+          onLateAccept: () => void settleGroup(job, claimedAt, group, true),
+        },
+      );
+    } catch {
+      outcome = "refused";
+    }
   }
+  if (outcome !== "uncertain") {
+    await settleGroup(job, claimedAt, group, outcome === "accepted");
+  }
+  if (outcome !== "accepted") {
+    console.warn(
+      `[row-failures] ${job}: Sentry has not taken ${group.findings.length} new failure(s) (${outcome}); a later run pages them`,
+    );
+  }
+  return outcome === "accepted";
 }
 
 /**
@@ -388,26 +449,19 @@ export async function reportNewRowFailures(args: {
     return { ...none, newFailures: run.size };
   }
   emitSystemEventsTelemetry(claim.inserted);
-  const { findings, repeatFailures } = claim;
-  if (findings.length === 0) return { ...none, repeatFailures };
-
-  const delivered = await deliverPage(
-    job,
-    pageOf(job, subsystem, findings),
-    subsystem,
-    repeatFailures,
-  );
-  await settleClaim(job, claim, delivered);
-  if (!delivered) {
-    console.warn(
-      `[row-failures] ${job}: Sentry did not take ${findings.length} new failure(s); a later run pages them`,
+  const counts = { ...none, repeatFailures: claim.repeatFailures };
+  for (const group of claim.groups) {
+    const delivered = await deliverGroup(
+      job,
+      subsystem,
+      claim.claimedAt,
+      group,
+      claim.repeatFailures,
     );
+    if (delivered) counts.newFailures += group.findings.length;
+    else counts.heldFailures += group.findings.length;
   }
-  return {
-    newFailures: delivered ? findings.length : 0,
-    repeatFailures,
-    heldFailures: delivered ? 0 : findings.length,
-  };
+  return counts;
 }
 
 /** True when an earlier run left a claim whose lease ran out; a failed read answers false. */

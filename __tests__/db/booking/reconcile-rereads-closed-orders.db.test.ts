@@ -84,7 +84,7 @@ jest.mock("../../../lib/observability/report", () => {
     ) => {
       note(message, opts);
       actual.reportSentryMessage(message, opts);
-      return true;
+      return "accepted";
     },
   };
 });

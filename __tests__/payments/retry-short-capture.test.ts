@@ -61,7 +61,7 @@ jest.mock("@/lib/enterprise/system-events", () => ({
 jest.mock("@/lib/observability/report", () => ({
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
-  reportSentryMessageDelivered: jest.fn(async () => true),
+  reportSentryMessageDelivered: jest.fn(async () => "accepted"),
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,

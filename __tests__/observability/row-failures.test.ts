@@ -101,10 +101,26 @@ const db = prisma as unknown as {
   __state: { open: number; afterRead?: () => void };
   systemEvent: { updateMany: jest.Mock };
 };
-const script: number[] = [];
+const script: Array<number | Promise<number>> = [];
 const seen: ScriptedDelivery[] = [];
 /** Transactions open at each transport request. */
 const openAtSend: number[] = [];
+/** Row-failure page ids, in the order the transport was handed them. */
+const handedIds: string[] = [];
+/** Answers the tests hold back, settled with 503 after each test if still open. */
+const heldAnswers: Array<(status: number) => void> = [];
+
+/** A transport answer the test gives later. */
+function heldAnswer(): (status: number) => void {
+  let settle: (status: number) => void = () => {};
+  script.push(
+    new Promise<number>((resolve) => {
+      settle = resolve;
+    }),
+  );
+  heldAnswers.push(settle);
+  return settle;
+}
 
 beforeAll(() => {
   process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
@@ -113,9 +129,14 @@ beforeAll(() => {
     defaultIntegrations: false,
     sendClientReports: false,
     tracesSampleRate: 0,
-    transport: scriptedStatusTransport(script, seen, () =>
-      openAtSend.push(db.__state.open),
-    ),
+    transport: scriptedStatusTransport(script, seen, (events) => {
+      openAtSend.push(db.__state.open);
+      for (const event of events) {
+        if (/failing in a new way/.test(event.message ?? "")) {
+          handedIds.push(event.event_id ?? "");
+        }
+      }
+    }),
   });
 });
 
@@ -130,6 +151,7 @@ beforeEach(() => {
   script.length = 0;
   seen.length = 0;
   openAtSend.length = 0;
+  handedIds.length = 0;
   mockOpenAtTelemetry.length = 0;
   resetSentryBudgetState();
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -138,7 +160,16 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
+  for (const settle of heldAnswers.splice(0)) settle(503);
 });
+
+/** Waits for the fake database to reach `done`, or fails after a second. */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !done(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  expect(done()).toBe(true);
+}
 
 /** Row-failure pages Sentry accepted. */
 const accepted = () =>
@@ -326,6 +357,50 @@ it("emits the findings' telemetry only after the claim commits", async () => {
   expect(mockOpenAtTelemetry.length).toBeGreaterThan(0);
   expect(mockOpenAtTelemetry.every((open) => open === 0)).toBe(true);
 });
+
+it("settles a page whose 2xx lands after the wait, so the next run pages nothing", async () => {
+  const answer = heldAnswer();
+  expect(await report([gatewayFailure("pay-1", 503)])).toMatchObject({
+    newFailures: 0,
+    heldFailures: 1,
+  });
+
+  answer(200);
+  await until(() => db.__rows.every((r) => r.category === "STANDING_FINDING"));
+  resetSentryBudgetState();
+  expect(await report([gatewayFailure("pay-1", 503)])).toMatchObject({
+    repeatFailures: 1,
+  });
+  expect(handedIds).toHaveLength(1);
+}, 15_000);
+
+it("retries an unanswered page under the same event id once its lease runs out", async () => {
+  jest.useFakeTimers({
+    now: new Date("2026-12-08T10:00:00Z"),
+    doNotFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "setImmediate",
+      "clearImmediate",
+      "nextTick",
+      "queueMicrotask",
+      "hrtime",
+      "performance",
+    ],
+  });
+  heldAnswer();
+  await report([gatewayFailure("pay-1", 503)]);
+
+  // The first upload never answers; past the lease, another run sends it again.
+  jest.setSystemTime(Date.now() + ROW_FAILURE_CLAIM_LEASE_MS + 1_000);
+  resetSentryBudgetState();
+  expect(await report([])).toMatchObject({ newFailures: 1 });
+  expect(handedIds).toHaveLength(2);
+  expect(handedIds[1]).toBe(handedIds[0]);
+  expect(handedIds[0]).toMatch(/^[0-9a-f]{32}$/);
+}, 15_000);
 
 it("pages once when two overlapping reporters meet the same failure", async () => {
   await Promise.all([

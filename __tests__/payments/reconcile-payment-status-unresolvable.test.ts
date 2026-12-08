@@ -991,12 +991,23 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
         return () => sent.delete(callback);
       },
     });
-    mockCaptureMessage.mockImplementation(() => {
-      const eventId = `event-${mockCaptureMessage.mock.calls.length}`;
-      setTimeout(() =>
-        sent.forEach((cb) => cb({ event_id: eventId }, { statusCode: 200 })),
-      );
-      return eventId;
+    // A page goes out through the scope under its own event id, recorded on the shared capture mock.
+    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+      setTag: jest.fn(),
+      setTags: jest.fn(),
+      captureMessage: (
+        message: string,
+        _level: unknown,
+        hint: { event_id: string; captureContext: unknown },
+      ) => {
+        mockCaptureMessage(message, hint.captureContext);
+        setTimeout(() =>
+          sent.forEach((cb) =>
+            cb({ event_id: hint.event_id }, { statusCode: 200 }),
+          ),
+        );
+        return hint.event_id;
+      },
     });
     const lateCapturePages = () =>
       mockCaptureMessage.mock.calls.filter(
@@ -1015,7 +1026,10 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     expect(lateCapturePages()).toBe(1);
     expect(runs.map((r) => r.lateCaptureRepeatFailures)).toEqual([0, 1, 1]);
     (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
-    mockCaptureMessage.mockReset();
+    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
+      setTag: jest.fn(),
+      setTags: jest.fn(),
+    });
     recordSystemEvent.mockReset();
     events.findMany.mockResolvedValue([]);
     events.findFirst.mockResolvedValue(null);
