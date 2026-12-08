@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ConsultantFeeWaiverReason, Prisma } from "@prisma/client";
+import { ExpertFeeWaiverReason, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -12,7 +12,7 @@ import { readReferralProgramConfig } from "@/lib/referrals/program-config";
 const WaiverStatusFilterSchema = z.enum(["ACTIVE", "EXHAUSTED", "EXPIRED"]);
 const WaiverReasonSchema = z.enum(["REFERRED_EXPERT", "REFERRING_EXPERT"]);
 // Founding waivers are listed here but granted only through the founding-waivers route.
-const WaiverReasonFilterSchema = z.nativeEnum(ConsultantFeeWaiverReason);
+const WaiverReasonFilterSchema = z.nativeEnum(ExpertFeeWaiverReason);
 
 const GetWaiversQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
@@ -412,7 +412,7 @@ export const POST = withOpsAction(
         response: { waiver },
         before: priorWaiver
           ? {
-              expertProfileId: priorWaiver.expertProfileId,
+              consultantProfileId: priorWaiver.expertProfileId,
               referralId: priorWaiver.referralId,
               reason: priorWaiver.reason,
               sessionsRemaining: priorWaiver.sessionsRemaining,
@@ -420,7 +420,7 @@ export const POST = withOpsAction(
             }
           : undefined,
         after: {
-          expertProfileId: waiver.expertProfileId,
+          consultantProfileId: waiver.expertProfileId,
           referralId: waiver.referralId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,

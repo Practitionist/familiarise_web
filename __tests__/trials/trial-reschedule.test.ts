@@ -211,7 +211,7 @@ describe("confirmTrialProposal", () => {
   });
 
   it("never auto-confirms a consultant's proposal", async () => {
-    db.request = openRequest({ initiatorRole: "CONSULTANT" });
+    db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -222,7 +222,7 @@ describe("confirmTrialProposal", () => {
   });
 
   it("the consultee's Accept confirms a consultant's proposal", async () => {
-    db.request = openRequest({ initiatorRole: "CONSULTANT" });
+    db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "ACCEPTED",

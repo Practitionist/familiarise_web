@@ -141,7 +141,7 @@ export const RequestStatusEnum = z.enum([
 ]);
 
 export const RatingCauseSchema = z.enum([
-  "CONSULTANT",
+  "EXPERT",
   "PLATFORM_TECHNICAL",
   "PAYMENT",
   "SCHEDULING",

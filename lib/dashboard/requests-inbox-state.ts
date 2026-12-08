@@ -429,7 +429,7 @@ export function isRequestToAnswer(row: {
   const own = row.proposal;
   const ownMoveWithTimes =
     own?.status === "PENDING_REVIEW" &&
-    own.initiatorRole === "CONSULTANT" &&
+    own.initiatorRole === "EXPERT" &&
     own.proposedTimes.length > 0;
   return (
     (row.kind === "consultation" || row.kind === "subscription") &&

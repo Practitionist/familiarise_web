@@ -191,7 +191,7 @@ export function documentRowData(args: {
     fileUrl: getDocumentViewerUrl(id),
     storagePath: args.storagePath,
     description: args.description,
-    uploadedByRole: byExpert ? ("CONSULTANT" as const) : ("LEARNER" as const),
+    uploadedByRole: byExpert ? ("EXPERT" as const) : ("LEARNER" as const),
     responseToDocumentId: args.parentDocumentId,
     rootDocumentId: args.rootDocumentId,
     versionNo: args.versionNo,
@@ -283,8 +283,7 @@ export async function commitDocumentUpload(args: {
             const slot = await resolveDocumentThreadSlot(tx, {
               appointmentId,
               parentDocumentId,
-              uploadedByRole:
-                party.role === "expert" ? "CONSULTANT" : "LEARNER",
+              uploadedByRole: party.role === "expert" ? "EXPERT" : "LEARNER",
             });
             const document = await tx.appointmentDocument.create({
               data: documentRowData({

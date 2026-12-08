@@ -129,7 +129,7 @@ async function seedCompletedOrgConsultation(
       {
         appointmentId: appointment.id,
         userId: args.expertUserId,
-        role: ParticipantRole.CONSULTANT,
+        role: ParticipantRole.EXPERT,
         status: ParticipantStatus.ATTENDED,
         organizationId: args.hostOrgId,
       },

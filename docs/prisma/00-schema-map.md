@@ -254,7 +254,7 @@ erDiagram
         string userId
         string domainId
         ScheduleType scheduleType
-        ConsultantVerificationStatus verificationStatus
+        ExpertVerificationStatus verificationStatus
         boolean isVerified
         float rating
         int totalRevenue
@@ -930,7 +930,7 @@ erDiagram
     }
     ExpertProfile {
         string id
-        ConsultantVerificationStatus verificationStatus
+        ExpertVerificationStatus verificationStatus
     }
     ExpertProfileVerification {
         string id
@@ -1861,7 +1861,7 @@ erDiagram
 
 Every enum in the schema and its values.
 
-The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover.
+The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover. The `EXPERT` value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause` is stored as `CONSULTANT` (`@map("CONSULTANT")`) until the cutover; `PlatformRole` keeps `CONSULTANT`.
 
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1929,10 +1929,10 @@ The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRo
 | `CollaboratorRole`                  | CO_HOST, MODERATOR, GUEST_SPEAKER, TECHNICAL_SUPPORT (webinar); CO_INSTRUCTOR, TEACHING_ASSISTANT, GUEST_LECTURER, CONTENT_CREATOR (class)                                 |
 | `CollaboratorTier`                  | PRESENTER, CREW                                                                                                                                                            |
 | `CollaboratorType`                  | WEBINAR, CLASS                                                                                                                                                             |
-| `ConsultantVerificationStatus`      | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                     |
+| `ExpertVerificationStatus`          | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                     |
 | `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                        |
 | `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                     |
-| `DocumentUploadRole`                | LEARNER, CONSULTANT                                                                                                                                                        |
+| `DocumentUploadRole`                | LEARNER, EXPERT                                                                                                                                                            |
 | `ReferralStatus`                    | SIGNED_UP, QUALIFIED, REWARDED, EXPIRED, FRAUDULENT                                                                                                                        |
 | `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                             |
 | `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                   |

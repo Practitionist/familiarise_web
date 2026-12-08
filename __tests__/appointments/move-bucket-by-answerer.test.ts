@@ -14,14 +14,14 @@ const DAY = 86_400_000;
 const EXPERT = "u-expert";
 const LEARNER = "u-learner";
 
-const proposal = (initiatorRole: "CONSULTANT" | "LEARNER") => ({
+const proposal = (initiatorRole: "EXPERT" | "LEARNER") => ({
   id: "rr-1",
   status: "PENDING_REVIEW",
   reason: null,
   expiresAt: new Date(NOW.getTime() + 2 * DAY),
   originStatus: "APPROVED",
   initiatorRole,
-  initiatedById: initiatorRole === "CONSULTANT" ? EXPERT : LEARNER,
+  initiatedById: initiatorRole === "EXPERT" ? EXPERT : LEARNER,
   proposedTimes: [
     {
       startsAt: new Date(NOW.getTime() + 3 * DAY),
@@ -54,7 +54,7 @@ const consultation = {
   consultationPlan: plan,
   requestedBy: { user: { id: LEARNER, name: "Charlotte", image: null } },
 };
-const appointment = (initiatorRole: "CONSULTANT" | "LEARNER") => ({
+const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
   id: "appt-1",
   organizationId: null,
   occurrences: [released],
@@ -70,7 +70,7 @@ const appointment = (initiatorRole: "CONSULTANT" | "LEARNER") => ({
   rescheduleRequests: [proposal(initiatorRole)],
 });
 
-const learnerRow = (by: "CONSULTANT" | "LEARNER", viewerId?: string) =>
+const learnerRow = (by: "EXPERT" | "LEARNER", viewerId?: string) =>
   mapConsulteeEvents(
     {
       consultations: [{ ...consultation, appointment: appointment(by) }],
@@ -80,7 +80,7 @@ const learnerRow = (by: "CONSULTANT" | "LEARNER", viewerId?: string) =>
     viewerId,
   )[0];
 
-const expertRow = (by: "CONSULTANT" | "LEARNER", viewerUserId?: string) =>
+const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
   mapConsultantAppointments(
     {
       consultantId: "cp-1",
@@ -104,14 +104,14 @@ describe("a pending move is filed by who answers next", () => {
   });
 
   it("the expert's move needs the learner, to answer it", () => {
-    expect(learnerRow("CONSULTANT", LEARNER)).toMatchObject({
+    expect(learnerRow("EXPERT", LEARNER)).toMatchObject({
       bucket: "needsAction",
       needsActionReason: "ANSWER_MOVE",
     });
   });
 
   it("the expert's own move waits on the learner", () => {
-    expect(expertRow("CONSULTANT", EXPERT)).toMatchObject({
+    expect(expertRow("EXPERT", EXPERT)).toMatchObject({
       bucket: "waiting",
     });
   });
@@ -124,10 +124,10 @@ describe("a pending move is filed by who answers next", () => {
   });
 
   it("before the session loads, the list's own side decides", () => {
-    expect(learnerRow("CONSULTANT")).toMatchObject({
+    expect(learnerRow("EXPERT")).toMatchObject({
       needsActionReason: "ANSWER_MOVE",
     });
-    expect(expertRow("CONSULTANT")).toMatchObject({ bucket: "waiting" });
+    expect(expertRow("EXPERT")).toMatchObject({ bucket: "waiting" });
   });
 });
 
@@ -178,7 +178,7 @@ describe("a per-session move on a subscription", () => {
 
 describe("a booking with an open move keeps its time on the row", () => {
   it("lists the kept time, not 'Not scheduled'", () => {
-    const row = expertRow("CONSULTANT", EXPERT);
+    const row = expertRow("EXPERT", EXPERT);
     expect(row.nextAt).toBeNull();
     expect(listedAt(row)?.getTime()).toBe(released.startsAt.getTime());
   });
