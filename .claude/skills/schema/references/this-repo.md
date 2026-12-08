@@ -88,6 +88,24 @@ against a throwaway Postgres that gets the branch's `db push` + `db:sidecars`.
 `scripts/ci/check-db-sidecars.ts` against the live database daily and on manual
 trigger.
 
+## Delete rules
+
+A relation that holds evidence (an audit trail, a refund obligation, an invoice
+line) is `onDelete: Restrict`, so deleting its parent fails instead of erasing the
+record: `InvoiceLineItem.invoice`, `IncidentRemedy.incident`,
+`IncidentRemedy.occurrence`, `SupportCaseEvent.supportCase` and
+`ModerationAction.report`. Before restricting a relation, list every code path that
+deletes the parent or any ancestor that cascades to it, and make each one refuse
+or clear the children first; a user's hard delete is the usual ancestor, and
+`supportRetainedHistoryCount()` sends such an account to the scrub path.
+
+`AppointmentOccurrence.appointment` and `AppointmentParticipant.appointment` stay
+`Cascade`: a re-plan hard-deletes an appointment left with no session and no
+payment (`lib/booking/allocation/commit/release-tentative.ts`), and the seat rows
+go with it. The `payment: { none: {} }` guard on that delete is the protection, not
+the foreign key. A Restrict violation is SQLSTATE 23001, which Prisma reports as
+P2003. Record: `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`.
+
 ## Connections
 
 `prisma.config.ts` gives the CLI `process.env.DIRECT_URL`, falling back to a

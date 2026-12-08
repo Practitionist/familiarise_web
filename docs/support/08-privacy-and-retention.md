@@ -34,7 +34,7 @@ The export has no rate limit.
 
 ## Erasure
 
-When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasure.ts`) counts support rows that a hard delete cannot remove because other people's records reference them: the person's cases that have decisions, evidence, attachments or recommendations; evidence requests they received or sent; attachments they uploaded; decisions they made; recommendations they proposed or decided; and chat-access grants they opened and their cases with chat access. Any non-zero count sends the account down the scrub path.
+When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasure.ts`) counts support rows that a hard delete cannot remove because other people's records reference them: the person's cases that have decisions, evidence, attachments, recommendations or event history (every case has events, so any case sends the account down the scrub path); evidence requests they received or sent; attachments they uploaded; decisions they made; recommendations they proposed or decided; and chat-access grants they opened and their cases with chat access; and moderation actions on reports they filed or that name them, because `ModerationAction.report` restricts its report. Any non-zero count sends the account down the scrub path.
 
 `scrubSupportPiiTx()` then, in the erasure transaction:
 

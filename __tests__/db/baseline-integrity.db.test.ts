@@ -1,0 +1,133 @@
+/**
+ * Delete rules and the one-plan rule on real Postgres: the five relations that
+ * keep session and evidence rows refuse their parent's delete, the appointment
+ * pair still cascades, and a FAQ belongs to exactly one plan.
+ */
+import { randomUUID } from "node:crypto";
+import { isForeignKeyViolation } from "../../lib/db/pg-errors";
+import prisma from "../../lib/prisma";
+import { supportRetainedHistoryCount } from "../../lib/support/erasure";
+import { seedHost } from "./booking/harness";
+import { seedCase, seedUser } from "./seed";
+
+const RESTRICT = [
+  "InvoiceLineItem_invoiceId_fkey",
+  "IncidentRemedy_incidentId_fkey",
+  "IncidentRemedy_occurrenceId_fkey",
+  "SupportCaseEvent_caseId_fkey",
+  "ModerationAction_reportId_fkey",
+];
+const CASCADE = [
+  "AppointmentOccurrence_appointmentId_fkey",
+  "AppointmentParticipant_appointmentId_fkey",
+];
+
+async function deleteActions(names: string[]) {
+  const rows = await prisma.$queryRaw<{ conname: string; action: string }[]>`
+    SELECT conname, confdeltype::text AS action
+    FROM pg_constraint
+    WHERE contype = 'f' AND conname = ANY(${names})`;
+  return Object.fromEntries(rows.map((r) => [r.conname, r.action]));
+}
+
+describe("foreign-key delete actions", () => {
+  it.each(RESTRICT)("%s restricts", async (name) => {
+    expect(await deleteActions([name])).toEqual({ [name]: "r" });
+  });
+
+  it.each(CASCADE)("%s cascades", async (name) => {
+    expect(await deleteActions([name])).toEqual({ [name]: "c" });
+  });
+});
+
+describe("a support case with history", () => {
+  it("keeps its event rows against a delete and routes its requester's erasure to the scrub path", async () => {
+    const { userId } = await seedUser();
+    const supportCase = await seedCase(userId);
+    expect(
+      await prisma.supportCaseEvent.count({
+        where: { caseId: supportCase.id },
+      }),
+    ).toBeGreaterThan(0);
+
+    const refusal = await prisma.supportCase
+      .delete({ where: { id: supportCase.id } })
+      .catch((e: unknown) => e);
+    expect(isForeignKeyViolation(refusal)).toBe(true);
+    expect(
+      await prisma.supportCase.count({ where: { id: supportCase.id } }),
+    ).toBe(1);
+
+    expect(await supportRetainedHistoryCount(prisma, userId)).toBeGreaterThan(
+      0,
+    );
+    expect(
+      await supportRetainedHistoryCount(prisma, (await seedUser()).userId),
+    ).toBe(0);
+  });
+});
+
+describe("a report with a moderation action", () => {
+  it("keeps the action against the report's delete and routes both parties' erasure to the scrub path", async () => {
+    const reporter = await seedUser();
+    const target = await seedUser();
+    const report = await prisma.moderationReport.create({
+      data: {
+        type: "PROFILE",
+        reason: "Database tier report",
+        reportedById: reporter.userId,
+        targetUserId: target.userId,
+      },
+    });
+    await prisma.moderationAction.create({
+      data: { actionType: "NO_ACTION", reportId: report.id },
+    });
+
+    const refusal = await prisma.moderationReport
+      .delete({ where: { id: report.id } })
+      .catch((e: unknown) => e);
+    expect(isForeignKeyViolation(refusal)).toBe(true);
+    expect(
+      await prisma.moderationAction.count({ where: { reportId: report.id } }),
+    ).toBe(1);
+
+    expect(
+      await supportRetainedHistoryCount(prisma, reporter.userId),
+    ).toBeGreaterThan(0);
+    expect(
+      await supportRetainedHistoryCount(prisma, target.userId),
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe("PlanFaq_single_plan_fk_check", () => {
+  it("takes a FAQ on exactly one plan", async () => {
+    const host = await seedHost();
+    const classPlan = await prisma.classPlan.create({
+      data: {
+        title: "Database tier class",
+        pricePaise: BigInt(50_000),
+        consultantProfileId: host.consultantProfileId,
+      },
+    });
+    const webinarPlan = await prisma.webinarPlan.create({
+      data: {
+        title: "Database tier webinar",
+        pricePaise: BigInt(50_000),
+        consultantProfileId: host.consultantProfileId,
+      },
+    });
+    const faq = (plans: { classPlanId?: string; webinarPlanId?: string }) =>
+      prisma.planFaq.create({
+        data: { question: `Q ${randomUUID()}`, answer: "A", ...plans },
+      });
+
+    await expect(faq({ classPlanId: classPlan.id })).resolves.toMatchObject({
+      classPlanId: classPlan.id,
+    });
+    await expect(faq({})).rejects.toThrow(/PlanFaq_single_plan_fk_check/);
+    await expect(
+      faq({ classPlanId: classPlan.id, webinarPlanId: webinarPlan.id }),
+    ).rejects.toThrow(/PlanFaq_single_plan_fk_check/);
+  });
+});

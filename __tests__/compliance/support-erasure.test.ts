@@ -25,10 +25,16 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(4),
+      moderationAction: count(3),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
-      7,
+      10,
     );
+    expect(db.moderationAction.count).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+      },
+    });
     expect(db.supportCaseChatAccess.count).toHaveBeenCalledWith({
       where: { grantedById: "u1" },
     });
@@ -41,6 +47,7 @@ describe("support history routes an erasure to the scrub path", () => {
             { evidenceRequests: { some: {} } },
             { attachments: { some: {} } },
             { chatAccess: { some: {} } },
+            { events: { some: {} } },
           ]),
         },
       },
@@ -55,6 +62,7 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(0),
+      moderationAction: count(0),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
       0,

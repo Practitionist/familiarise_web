@@ -519,7 +519,7 @@ it("ops Set outcome expert absent on a completed, paid consultation refunds it i
   expect((await moneyOf(room)).refunds).toHaveLength(1);
 });
 
-/** A declared incident over the room's booked hour, removed with its remedies afterwards so no other suite sees it. */
+/** A declared incident over the room's booked hour; `removeIncident` clears it and its remedies afterwards so no other suite sees it. */
 const declareIncident = (room: Room) =>
   prisma.platformIncident.create({
     data: {
@@ -528,6 +528,12 @@ const declareIncident = (room: Room) =>
       reason: "Database tier incident",
     },
   });
+
+/** The incident's remedies first: a remedy restricts its incident's delete. */
+async function removeIncident(incidentId: string) {
+  await prisma.incidentRemedy.deleteMany({ where: { incidentId } });
+  await prisma.platformIncident.delete({ where: { id: incidentId } });
+}
 
 it("a claim that waited on the consultation's lock while an incident was declared over the hour cancels, refunds and strikes nothing", async () => {
   const room = await seedNoShow(9);
@@ -558,7 +564,7 @@ it("a claim that waited on the consultation's lock while an incident was declare
     });
   } finally {
     if (incidentId) {
-      await prisma.platformIncident.delete({ where: { id: incidentId } });
+      await removeIncident(incidentId);
     }
   }
 });
@@ -599,6 +605,6 @@ it("a claim that committed after its incident was enumerated and settled is stil
       ),
     ).toHaveLength(1);
   } finally {
-    await prisma.platformIncident.delete({ where: { id: incident.id } });
+    await removeIncident(incident.id);
   }
 });

@@ -1352,6 +1352,15 @@ ALTER TABLE "PlanMaterial"
 ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
+-- A FAQ belongs to exactly one plan.
+ALTER TABLE "PlanFaq" DROP CONSTRAINT IF EXISTS "PlanFaq_single_plan_fk_check";
+-- SPLIT
+ALTER TABLE "PlanFaq" ADD CONSTRAINT "PlanFaq_single_plan_fk_check"
+  CHECK (num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1) NOT VALID;
+-- SPLIT
+ALTER TABLE "PlanFaq" VALIDATE CONSTRAINT "PlanFaq_single_plan_fk_check";
+
+-- SPLIT
 -- Recording storage and marketplace listing invariants:
 -- Active PLATFORM rows require a storagePath; AVAILABLE rows require PLATFORM
 -- storage + storagePath; PUBLISHED listings require PLATFORM storage, storagePath,

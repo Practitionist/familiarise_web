@@ -38,6 +38,8 @@ export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
     dpdpGrievances: { none: {} },
     supportCasesSubmitted: { none: {} },
     supportCasesRequested: { none: {} },
+    reportsSubmitted: { none: {} },
+    reportsReceived: { none: {} },
     digitalProductPurchases: { none: {} },
   };
 }

@@ -1726,6 +1726,8 @@ erDiagram
 
 ```
 
+A case's `SupportCaseEvent` rows restrict the case's delete (`onDelete: Restrict`), so the audit trail cannot cascade away with its case; a requester whose cases have events is erased through the scrub path.
+
 Canonical case evidence, decisions, recommendations, holds, private attachments and the reference counter are documented in [the support schema](../support/11-schema-and-invariants.md). Private session ratings are documented in [feedback](../feedback/03-schema-reference.md).
 
 ---
@@ -1735,6 +1737,8 @@ Canonical case evidence, decisions, recommendations, holds, private attachments 
 Staff-operated content moderation with aggregated report counts and typed enforcement actions.
 
 A report points at the content it is about, and which pointer is set depends on the report type. A `REVIEW` report carries `reviewId`, and a `MESSAGE` report carries `streamMessageId` together with the `streamChannelCid` of the conversation it came from (#1270). Those two columns are what `CONTENT_REMOVED` deletes on Stream, and they are also the key that `POST /api/report` aggregates duplicate reports on, so two complaints about two different messages from the same author no longer collapse into one row. Both are nullable, because a report about a profile or a document has neither.
+
+`ModerationAction.report` is `onDelete: Restrict`: a report with actions cannot be deleted, so the enforcement history outlives the account of either party, whose erasure takes the scrub path instead.
 
 `ModerationAction.sideEffects` holds the post-hoc record of what each enforcement step actually did — sessions revoked, appointments cancelled, refunds issued, and the per-step outcome of the Stream write. It is read by the moderation queue, so a ban whose Stream revocation failed is visible as such, and by the retry sweep, which treats `stream: "failed"` as its work queue and stamps `stream: "gave_up"` once a row is past its retry budget.
 

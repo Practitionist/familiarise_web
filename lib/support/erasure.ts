@@ -6,9 +6,11 @@ import { SUPPORT_EVIDENCE_BUCKET } from "./attachment-policy";
 export const ERASED_SUPPORT_TEXT = "[erased]";
 
 /**
- * Support rows that a hard delete cannot remove: decisions, evidence,
- * recommendations, attachments and chat-access grants restrict their case and
- * author. An account with any of these takes the scrub path instead.
+ * Support and moderation rows that a hard delete cannot remove: decisions,
+ * evidence, recommendations, attachments and chat-access grants restrict their
+ * case and author, a case's event history restricts the case, and a moderation
+ * action restricts its report. An account with any of these takes the scrub
+ * path instead.
  */
 export async function supportRetainedHistoryCount(
   db: Pick<
@@ -19,38 +21,60 @@ export async function supportRetainedHistoryCount(
     | "supportCaseDecision"
     | "supportFinancialRecommendation"
     | "supportCaseChatAccess"
+    | "moderationAction"
   >,
   userId: string,
 ): Promise<number> {
-  const [cases, evidence, attachments, decisions, recommendations, grants] =
-    await Promise.all([
-      db.supportCase.count({
-        where: {
-          OR: [{ requesterUserId: userId }, { submitterUserId: userId }],
-          AND: {
-            OR: [
-              { decisions: { some: {} } },
-              { evidenceRequests: { some: {} } },
-              { attachments: { some: {} } },
-              { recommendations: { some: {} } },
-              { chatAccess: { some: {} } },
-            ],
-          },
+  const [
+    cases,
+    evidence,
+    attachments,
+    decisions,
+    recommendations,
+    grants,
+    moderationActions,
+  ] = await Promise.all([
+    db.supportCase.count({
+      where: {
+        OR: [{ requesterUserId: userId }, { submitterUserId: userId }],
+        AND: {
+          OR: [
+            { decisions: { some: {} } },
+            { evidenceRequests: { some: {} } },
+            { attachments: { some: {} } },
+            { recommendations: { some: {} } },
+            { chatAccess: { some: {} } },
+            { events: { some: {} } },
+          ],
         },
-      }),
-      db.supportCaseEvidenceRequest.count({
-        where: {
-          OR: [{ recipientUserId: userId }, { requestedById: userId }],
-        },
-      }),
-      db.supportCaseAttachment.count({ where: { uploadedById: userId } }),
-      db.supportCaseDecision.count({ where: { decidedById: userId } }),
-      db.supportFinancialRecommendation.count({
-        where: { OR: [{ proposedById: userId }, { decidedById: userId }] },
-      }),
-      db.supportCaseChatAccess.count({ where: { grantedById: userId } }),
-    ]);
-  return cases + evidence + attachments + decisions + recommendations + grants;
+      },
+    }),
+    db.supportCaseEvidenceRequest.count({
+      where: {
+        OR: [{ recipientUserId: userId }, { requestedById: userId }],
+      },
+    }),
+    db.supportCaseAttachment.count({ where: { uploadedById: userId } }),
+    db.supportCaseDecision.count({ where: { decidedById: userId } }),
+    db.supportFinancialRecommendation.count({
+      where: { OR: [{ proposedById: userId }, { decidedById: userId }] },
+    }),
+    db.supportCaseChatAccess.count({ where: { grantedById: userId } }),
+    db.moderationAction.count({
+      where: {
+        report: { OR: [{ reportedById: userId }, { targetUserId: userId }] },
+      },
+    }),
+  ]);
+  return (
+    cases +
+    evidence +
+    attachments +
+    decisions +
+    recommendations +
+    grants +
+    moderationActions
+  );
 }
 
 /**
