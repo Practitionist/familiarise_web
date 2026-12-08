@@ -1079,7 +1079,6 @@ function CreateProgramDialog({
     setMaxOveragePerCycleRupees("");
     setCreditsPerCycle("1000");
     setCoveredPlanTypes(["CONSULTATION"]);
-    setAllowedCategoriesInput("");
     setAcknowledgedDiscouraged(false);
     setError(null);
   };
@@ -1273,8 +1272,6 @@ function CreateProgramDialog({
             onCycleChange={setCycle}
             coveredPlanTypes={coveredPlanTypes}
             onCoveredPlanTypesChange={setCoveredPlanTypes}
-            allowedCategoriesInput={allowedCategoriesInput}
-            onAllowedCategoriesChange={setAllowedCategoriesInput}
             ratePerSeatRupees={ratePerSeatRupees}
             onRatePerSeatChange={setRatePerSeatRupees}
             coveredEngagementsPerCycle={coveredEngagementsPerCycle}

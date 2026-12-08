@@ -758,7 +758,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           sent: r.sent,
           retried: r.retried,
-          deadLettered: r.deadLettered,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),
