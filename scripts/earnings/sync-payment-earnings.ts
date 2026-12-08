@@ -321,8 +321,8 @@ function mapAppointmentType(type: AppointmentsType): AppointmentType {
       return "WEBINAR";
     case AppointmentsType.CLASS:
       return "CLASS";
-    case AppointmentsType.SUBSCRIPTION:
-      return "SUBSCRIPTION";
+    case AppointmentsType.MENTORSHIP:
+      return "MENTORSHIP";
     default:
       return "CONSULTATION"; // Default to consultation hold period
   }

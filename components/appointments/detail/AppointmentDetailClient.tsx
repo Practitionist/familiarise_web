@@ -562,7 +562,7 @@ export function AppointmentDetailClient({
   // total. SonarCloud (PR #1767) flagged the inline nested ternary this
   // replaced.
   const usesSessionProgress =
-    (vm.kind === "SUBSCRIPTION" || vm.kind === "CLASS") &&
+    (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
   const groupCountLine = usesSessionProgress
     ? presentation.sessionProgress
@@ -577,7 +577,7 @@ export function AppointmentDetailClient({
     detail.appointment.consultation ?? detail.appointment.mentorship;
   const requestKind = detail.appointment.consultation
     ? AppointmentsType.CONSULTATION
-    : AppointmentsType.SUBSCRIPTION;
+    : AppointmentsType.MENTORSHIP;
   const decision =
     role === "consultant" && request && consultantId
       ? {
@@ -592,7 +592,7 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${requestKind.toLowerCase()}`,
+          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
           requestsHref: `/dashboard/consultant/${consultantId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({

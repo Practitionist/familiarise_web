@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -63,7 +64,7 @@ const PLAN_DETAIL_PATH: Record<
   string
 > = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };
@@ -348,7 +349,7 @@ export default async function OrgProfilePage({
                           variant="outline"
                           className="text-[10px] px-1.5 py-0 capitalize"
                         >
-                          {plan.planType.toLowerCase()}
+                          {planTypeWord(plan.planType)}
                         </Badge>
                         {plan.pricePaise > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">

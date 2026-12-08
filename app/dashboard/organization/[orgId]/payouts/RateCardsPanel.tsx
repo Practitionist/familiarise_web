@@ -38,12 +38,7 @@ interface RateCard {
   effectiveTo: string | null;
 }
 
-const PLAN_TYPES = [
-  "CONSULTATION",
-  "SUBSCRIPTION",
-  "WEBINAR",
-  "CLASS",
-] as const;
+const PLAN_TYPES = ["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"] as const;
 const ALL_PLANS = "ALL";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 2)}%`;

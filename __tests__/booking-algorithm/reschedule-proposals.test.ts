@@ -130,7 +130,7 @@ describe("auto-confirmation is asymmetric", () => {
 describe("scope and shape guards", () => {
   it("offers proposals only for the two one-to-one booking types", () => {
     expect(supportsProposals("CONSULTATION")).toBe(true);
-    expect(supportsProposals("SUBSCRIPTION")).toBe(true);
+    expect(supportsProposals("MENTORSHIP")).toBe(true);
     // A webinar has N attendees — no coherent "other side" to accept or counter.
     expect(supportsProposals("WEBINAR")).toBe(false);
     expect(supportsProposals("CLASS")).toBe(false);

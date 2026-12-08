@@ -282,7 +282,7 @@ export function PaymentsPage({
                 options: [
                   { value: "all", label: "All Types" },
                   { value: "CONSULTATION", label: "Consultation" },
-                  { value: "SUBSCRIPTION", label: "Subscription" },
+                  { value: "MENTORSHIP", label: "Subscription" },
                   { value: "WEBINAR", label: "Webinar" },
                   { value: "CLASS", label: "Class" },
                 ],

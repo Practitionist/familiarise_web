@@ -152,7 +152,7 @@ export async function GET(req: NextRequest) {
 
     const where: Prisma.PaymentWhereInput = {
       appointment: {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         mentorship: subscriptionFilter,
       },
     };
@@ -177,7 +177,7 @@ export async function GET(req: NextRequest) {
     const baseWhere = {
       paymentStatus: "SUCCEEDED" as const,
       appointment: {
-        appointmentType: "SUBSCRIPTION" as const,
+        appointmentType: "MENTORSHIP" as const,
       },
     };
 
@@ -186,7 +186,7 @@ export async function GET(req: NextRequest) {
         where: {
           ...baseWhere,
           appointment: {
-            appointmentType: "SUBSCRIPTION",
+            appointmentType: "MENTORSHIP",
             mentorship: filterFor(bucket),
           },
         },

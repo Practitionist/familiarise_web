@@ -287,7 +287,7 @@ export async function stageAllocationNotices(
     ...notificationScope(context.organizationId),
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
-    appointmentType: eventType,
+    appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
     consultantName: context.consultantName,
     consulteeName: context.consulteeName,
     planTitle: context.planTitle,

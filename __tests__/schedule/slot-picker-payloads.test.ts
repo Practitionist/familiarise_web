@@ -270,7 +270,7 @@ describe("subscription checkout payload", () => {
   it("subscription payload carries start only", () => {
     const start = "2026-03-02T09:00:00.000Z";
     const payload = createCheckoutData({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       paymentGateway: "RAZORPAY",
       schedulingPeriodStartsAt: start,

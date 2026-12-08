@@ -151,7 +151,7 @@ export async function stampTrialEarningsOnCancel(
   const holdUntil = computeHoldUntil({
     capturedAt: now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
   const stamped = tx.expertEarnings
     ? await stampConsultantHolds(

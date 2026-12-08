@@ -26,7 +26,7 @@ const VOID_EFFECT: Record<string, string> = {
     "Confirming starts this voided session's 14 days, after which it is refunded.",
   CONSULTATION:
     "Confirming starts this voided session's 14 days, after which the booking is refunded in full.",
-  SUBSCRIPTION:
+  MENTORSHIP:
     "Confirming lets this voided session be settled with its plan: it is refunded at the plan's end if it is still unused then.",
 };
 

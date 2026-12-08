@@ -43,7 +43,7 @@ const APPOINTMENT_TYPE: Record<
   AppointmentsType
 > = {
   consultation: "CONSULTATION",
-  subscription: "SUBSCRIPTION",
+  subscription: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
 };

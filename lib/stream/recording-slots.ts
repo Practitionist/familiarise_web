@@ -1033,7 +1033,7 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  SUBSCRIPTION: "subscription",
+  MENTORSHIP: "subscription",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",

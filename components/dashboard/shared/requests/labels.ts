@@ -83,7 +83,7 @@ export const EMPTY_STATE: Record<InboxType, { title: string; body: string }> = {
 /** A paid plan whose week is done and whose next sessions await placing. */
 export const NEXT_CYCLE_BADGE = bookingStatusBadge(
   bookingStatus(
-    { kind: "SUBSCRIPTION", status: "APPROVED", planWait: "NEXT_CYCLE" },
+    { kind: "MENTORSHIP", status: "APPROVED", planWait: "NEXT_CYCLE" },
     "CONSULTANT",
   ),
 );

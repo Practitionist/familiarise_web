@@ -246,7 +246,7 @@ export function appointmentHeadline(
         durationMinutes: c.consultationPlan.durationInHours * 60,
       };
     }
-    case "SUBSCRIPTION": {
+    case "MENTORSHIP": {
       const s = row.mentorship;
       if (!s) return empty;
       return {
