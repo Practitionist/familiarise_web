@@ -28,3 +28,12 @@ export function lockDoubles() {
 export function hostTimeLocksModule() {
   return { lockHostTimeInTx: jest.fn(async () => undefined) };
 }
+
+/** `withCronLock` that runs the job at once, under a lease nothing takes over. */
+export function runWithLease<T>(
+  _job: string,
+  _opts: unknown,
+  fn: (lease: { signal: AbortSignal }) => T,
+): T {
+  return fn({ signal: new AbortController().signal });
+}

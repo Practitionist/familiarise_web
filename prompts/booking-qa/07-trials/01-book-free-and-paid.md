@@ -47,7 +47,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 1. Signed out: press **Book Trial**. Read the step.
 2. As a persona with no consultee profile (H2, if H2 has none): open the step, pick a time and press **Book trial**.
 3. As B4 (after TR-01): open the step again, pick a time and press **Book trial**.
-4. `GET /api/trials/check-eligibility?consulteeProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
+4. `GET /api/trials/check-eligibility?learnerProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
 
 **Expect:**
 

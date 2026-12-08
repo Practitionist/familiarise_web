@@ -127,7 +127,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             userDetails.role === "CONSULTEE" &&
             userDetails.learnerProfile?.id
           ) {
-            queryParam = `consulteeProfileId=${userDetails.learnerProfile.id}`;
+            queryParam = `learnerProfileId=${userDetails.learnerProfile.id}`;
           } else {
             // If role or profile is not found, use empty arrays
             if (cancelled) return;
@@ -141,7 +141,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         } else if (modeType === "consultant") {
           queryParam = `consultantProfileId=${identifier}`;
         } else {
-          queryParam = `consulteeProfileId=${identifier}`;
+          queryParam = `learnerProfileId=${identifier}`;
         }
 
         const [consultationsRes, subscriptionsRes, webinarsRes, classesRes] =
@@ -203,12 +203,12 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 // --- Public API (signatures unchanged) ---
 
 /** Fetch events for a consultee profile */
-export const useEvents = (consulteeProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: consulteeProfileId });
+export const useEvents = (learnerProfileId: string) =>
+  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
 /** Fetch events for a consultee profile */
-export const useEventsByConsultee = (consulteeProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: consulteeProfileId });
+export const useEventsByConsultee = (learnerProfileId: string) =>
+  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
 /** Fetch events for a consultant profile */
 export const useEventsByConsultant = (consultantProfileId: string) =>

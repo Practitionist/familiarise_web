@@ -155,7 +155,7 @@ async function paidBooking() {
     sessionUser.current = {
       id: buyer.userId,
       role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
+      learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
     };
@@ -164,7 +164,7 @@ async function paidBooking() {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
+      learnerProfileId: null,
       consultantProfileId: host.consultantProfileId,
       name: "Expert",
     };
@@ -361,7 +361,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
   sessionUser.current = {
     id: buyer.userId,
     role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
+    learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
   };

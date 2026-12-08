@@ -38,16 +38,16 @@ jest.mock("../../lib/prisma", () => ({
 
 const CONSULTANT = {
   consultantProfileId: "cp-1",
-  consulteeProfileId: null,
+  learnerProfileId: null,
 };
 const CONSULTEE = {
   consultantProfileId: null,
-  consulteeProfileId: "ce-1",
+  learnerProfileId: "ce-1",
 };
 /** One person holding both profiles — an ordinary shape, not an edge case. */
 const DUAL = {
   consultantProfileId: "cp-dual",
-  consulteeProfileId: "ce-dual",
+  learnerProfileId: "ce-dual",
 };
 
 /** Nothing found anywhere unless a test says otherwise. */

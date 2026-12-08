@@ -34,7 +34,7 @@ export async function GET() {
         consultantProfileId: user.consultantProfileId,
       }),
       consultantProfileId: user.consultantProfileId,
-      consulteeProfileId: user.consulteeProfileId,
+      learnerProfileId: user.learnerProfileId,
       orgWorkspaceProfileId: user.orgWorkspaceProfileId,
       staffProfileId: user.staffProfileId,
       memberships: rows.map((m) => ({

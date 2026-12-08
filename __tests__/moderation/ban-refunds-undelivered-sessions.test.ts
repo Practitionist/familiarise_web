@@ -282,7 +282,7 @@ const ban = (userId: string) =>
 
 const expertIsBanned = () =>
   mockUserFindUnique.mockResolvedValue({
-    consulteeProfileId: null,
+    learnerProfileId: null,
     consultantProfileId: "expert-profile",
   });
 
@@ -331,7 +331,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
   it("learner banned, same plan: the same ₹24,000", async () => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
+      learnerProfileId: "learner-profile",
       consultantProfileId: null,
     });
     mockContext.mockResolvedValue(
@@ -481,7 +481,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
 
   const learnerIsBanned = (seat: Partial<typeof mockSeat>) => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
+      learnerProfileId: "learner-profile",
       consultantProfileId: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
@@ -650,7 +650,7 @@ describe("a ban's transactions run under the allocation limits, not the 5-second
 
   it("the banned learner's seat release", async () => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
+      learnerProfileId: "learner-profile",
       consultantProfileId: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);

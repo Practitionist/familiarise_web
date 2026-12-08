@@ -60,7 +60,7 @@ model User {
   consultantProfile     ConsultantProfile?
   consultantProfileId   String?              @unique
   learnerProfile        LearnerProfile?
-  consulteeProfileId    String?              @unique
+  learnerProfileId      String?              @unique @map("consulteeProfileId")
   staffProfile          StaffProfile?
   staffProfileId        String?              @unique
   adminProfile          AdminProfile?
@@ -196,7 +196,7 @@ model User {
   supportChatAccessGranted       SupportCaseChatAccess[]          @relation("SupportChatAccessGrantor")
 
   @@index([consultantProfileId])
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
   @@index([adminProfileId])
   @@index([role])
   @@index([staffProfileId])
@@ -1471,8 +1471,8 @@ model Membership {
   departmentLabel String?
 
   // Profile FKs (at most one set, depending on role + org capability).
-  consulteeProfileId String?
-  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  learnerProfileId   String?           @map("consulteeProfileId")
+  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
   consultantProfile   ConsultantProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -1498,7 +1498,7 @@ model Membership {
   @@unique([userId, organizationId])
   @@index([organizationId, role, status])
   @@index([userId, status])
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
   @@index([consultantProfileId])
   @@index([departmentLabel])
   @@index([rateCardOverrideId])
@@ -3508,8 +3508,8 @@ model ConsultantReview {
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
-  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  consulteeProfileId String
+  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  learnerProfileId   String            @map("consulteeProfileId")
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
   // renders on their profile; this records which session prompted or last
@@ -3588,7 +3588,7 @@ model ConsultantReview {
   //
   // #1549 — the unique is the sidecar `consultant_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
-  @@index([consultantProfileId, consulteeProfileId])
+  @@index([consultantProfileId, learnerProfileId])
   // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
   // decay weights cannot be expressed as a Prisma aggregate.
   @@index([consultantProfileId, deletedAt, ratingUnitId])
@@ -3598,7 +3598,7 @@ model ConsultantReview {
   // whole review table. Also serves the FK join + rating>=4 social-proof reads.
   // (The @@unique above already prefixes consultantProfileId, so no separate
   // single-column index is needed for it.)
-  @@index([consulteeProfileId])
+  @@index([learnerProfileId])
 }
 
 /// #1300 — which reputation a review contributes to. No MIXED value: a review lands
@@ -4386,8 +4386,8 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  learnerProfile     LearnerProfile @relation(fields: [consulteeProfileId], references: [id])
-  consulteeProfileId String
+  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
+  learnerProfileId   String            @map("consulteeProfileId")
 
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
@@ -4445,7 +4445,7 @@ model Trial {
 
   // A pair keeps every trial; at most one blocks a new request, enforced by
   // `trial_one_blocking_per_pair_key` in prisma/sql/check-constraints.sql.
-  @@index([consulteeProfileId, consultantProfileId])
+  @@index([learnerProfileId, consultantProfileId])
   @@index([consultantProfileId])
   @@index([subscriptionPlanId])
   @@index([organizationId])

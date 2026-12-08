@@ -60,7 +60,7 @@ The transactional outbox pattern, as defined at microservices.io, exists to avoi
 | Trigger.dev             | Free with $5 compute credit; Hobby $10, Pro from $50                         | No, but runs on its own compute          | Tasks beyond a function's duration ceiling, per-run logs                                                                     |
 | Netlify Async Workloads | No separate line; billed as function compute                                 | No — wraps Netlify Functions and Blobs   | Escalating retry backoff (5 s → 20 s → 80 s → 8 min, up to about a week) and multi-step durable execution; ~500 KB per event |
 
-Every option with a "Yes" in the third column requires the always-on process that ledger group 1 shows the current host cannot supply, which is why ADR 14 rejected a broker. Of the "No" options, Async Workloads and QStash are the two that fit the existing CRON_SECRET routes without new infrastructure; #1010 should be decided between them.
+Every option with a "Yes" in the third column requires the always-on process that ledger group 1 shows the current host cannot supply, which is why a broker was rejected (`docs/decisions/2026-12-08-no-message-broker.md`). Of the "No" options, Async Workloads and QStash are the two that fit the existing CRON_SECRET routes without new infrastructure, and both were rejected on 31 October 2026 (`docs/decisions/2026-10-31-ticker-scale-path-and-queue.md`): they call back into functions that still run in Singapore, and they would be a second scheduler.
 
 ## Measured hosted job runtimes, 2026-10-31
 

@@ -387,7 +387,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const [currentUser, users] = await Promise.all([
       prisma.user.findUnique({
         where: { id: validatedUserId },
-        select: { consultantProfileId: true, consulteeProfileId: true },
+        select: { consultantProfileId: true, learnerProfileId: true },
       }),
       prisma.user.findMany({
         where: {
@@ -414,7 +414,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           image: true,
           role: true,
           consultantProfileId: true,
-          consulteeProfileId: true,
+          learnerProfileId: true,
         },
         take: SEARCH_CANDIDATE_LIMIT,
         orderBy: [{ name: "asc" }],
@@ -434,8 +434,8 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const resultConsultantProfileIds = users
       .map((u) => u.consultantProfileId)
       .filter((id): id is string => !!id);
-    const resultConsulteeProfileIds = users
-      .map((u) => u.consulteeProfileId)
+    const resultLearnerProfileIds = users
+      .map((u) => u.learnerProfileId)
       .filter((id): id is string => !!id);
 
     const relatedUserIds = new Set<string>();
@@ -444,10 +444,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     const relationshipQueries: Promise<void>[] = [];
 
     // Current user is consultant → find consultees among results
-    if (
-      currentUser.consultantProfileId &&
-      resultConsulteeProfileIds.length > 0
-    ) {
+    if (currentUser.consultantProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
@@ -455,7 +452,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               consultationPlan: {
                 consultantProfileId: currentUser.consultantProfileId,
               },
-              requestedById: { in: resultConsulteeProfileIds },
+              requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
@@ -480,7 +477,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               mentorshipPlan: {
                 consultantProfileId: currentUser.consultantProfileId,
               },
-              requestedById: { in: resultConsulteeProfileIds },
+              requestedById: { in: resultLearnerProfileIds },
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
@@ -498,10 +495,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     }
 
     // Current user is consultee → find consultants among results
-    if (
-      currentUser.consulteeProfileId &&
-      resultConsultantProfileIds.length > 0
-    ) {
+    if (currentUser.learnerProfileId && resultConsultantProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
@@ -509,7 +503,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               consultationPlan: {
                 consultantProfileId: { in: resultConsultantProfileIds },
               },
-              requestedById: currentUser.consulteeProfileId,
+              requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },
@@ -537,7 +531,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
               mentorshipPlan: {
                 consultantProfileId: { in: resultConsultantProfileIds },
               },
-              requestedById: currentUser.consulteeProfileId,
+              requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
               ...excludeNonDmDirectBooking(),
             },

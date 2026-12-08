@@ -182,7 +182,7 @@ export default function SubscriptionPricingToggle({
 
         // Check eligibility
         const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?consulteeProfileId=${learnerProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
+          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
         );
 
         if (eligibilityResponse.ok) {

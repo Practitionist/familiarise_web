@@ -232,13 +232,14 @@ export async function runAdvanceProgramCycles(opts: {
   return withCronLock(
     "advance-program-cycles",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => advanceProgramCycles(opts),
+    ({ signal }) => advanceProgramCycles({ ...opts, signal }),
   );
 }
 
 async function advanceProgramCycles(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<AdvanceStats> {
   const failures = createRunFailureReporter("jobs");
   const stats: AdvanceStats = {
@@ -288,6 +289,7 @@ async function advanceProgramCycles(opts: {
   let attempted = 0;
   let visited = 0;
   for (const a of due) {
+    if (opts.signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
     const cycle = resolveProgramCycle(a.program);

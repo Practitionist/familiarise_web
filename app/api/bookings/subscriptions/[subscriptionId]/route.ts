@@ -112,7 +112,7 @@ export async function GET(
         session.user.consultantProfileId;
     const isConsultee =
       !!subscriptionData.requestedById &&
-      subscriptionData.requestedById === session.user.consulteeProfileId;
+      subscriptionData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only view subscriptions you are a participant in",
@@ -240,7 +240,7 @@ export async function PATCH(
         session.user.consultantProfileId;
     const isConsultee =
       !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.consulteeProfileId;
+      existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
         "You can only modify subscriptions you are a participant in",

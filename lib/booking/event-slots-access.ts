@@ -17,7 +17,7 @@ import prisma from "@/lib/prisma";
 
 export interface EventSlotsFilter {
   consultantProfileId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 export interface EventSlotsEventIds {
@@ -114,15 +114,15 @@ export async function canReadEventSlots(params: {
 }): Promise<boolean> {
   const user = await prisma.user.findUnique({
     where: { id: params.userId },
-    select: { consultantProfileId: true, consulteeProfileId: true },
+    select: { consultantProfileId: true, learnerProfileId: true },
   });
   if (!user) return false;
 
-  const { consultantProfileId, consulteeProfileId } = params.filter;
+  const { consultantProfileId, learnerProfileId } = params.filter;
   // Grant 1: the filter names the caller's own (fresh) profile.
   if (consultantProfileId && consultantProfileId === user.consultantProfileId)
     return true;
-  if (consulteeProfileId && consulteeProfileId === user.consulteeProfileId)
+  if (learnerProfileId && learnerProfileId === user.learnerProfileId)
     return true;
 
   // Grant 2: a single named event, and the caller is one of its two parties.
@@ -130,8 +130,7 @@ export async function canReadEventSlots(params: {
   const parties = await eventParties(params.eventIds);
   if (!parties) return false;
   const isRequestingConsultee =
-    !!user.consulteeProfileId &&
-    parties.requestedById === user.consulteeProfileId;
+    !!user.learnerProfileId && parties.requestedById === user.learnerProfileId;
   if (isRequestingConsultee) return true;
   if (
     !user.consultantProfileId ||

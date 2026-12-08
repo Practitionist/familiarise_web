@@ -596,7 +596,7 @@ describe("Reschedule Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
       },
     });
@@ -710,14 +710,14 @@ describe("Reschedule Route Handler - POST", () => {
 
   it.each([
     ["learner", { consultantProfileId: undefined }],
-    ["expert", { consulteeProfileId: undefined }],
+    ["expert", { learnerProfileId: undefined }],
   ])(
     "lets the %s propose times inside 24 hours; the proposal lapses when the join window opens",
     async (_side, profile) => {
       (getSession as jest.Mock).mockResolvedValue({
         user: {
           id: "user-1",
-          consulteeProfileId: "ce-1",
+          learnerProfileId: "ce-1",
           consultantProfileId: "cp-1",
           ...profile,
         },
@@ -1321,7 +1321,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
         consultantProfileId: "cp-1",
       },
     });
@@ -1898,7 +1898,7 @@ describe("Cancel Route Handler - POST", () => {
       user: {
         id: "user-1",
         name: "John Doe",
-        consulteeProfileId: "ce-1",
+        learnerProfileId: "ce-1",
       },
     });
     (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(

@@ -96,7 +96,7 @@ describe("who-is-acting identity gates (#819)", () => {
     await expect(
       applyMembershipRoleEffects(tx, { userId: "u-1", role: "LEARNER" }),
     ).resolves.toEqual({
-      consulteeProfileId: "cp-1",
+      learnerProfileId: "cp-1",
       consultantProfileId: null,
       payoutRecipient: "SELF",
     });
@@ -104,8 +104,8 @@ describe("who-is-acting identity gates (#819)", () => {
       expect.objectContaining({ create: { userId: "u-1" } }),
     );
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "u-1", consulteeProfileId: null },
-      data: { consulteeProfileId: "cp-1" },
+      where: { id: "u-1", learnerProfileId: null },
+      data: { learnerProfileId: "cp-1" },
     });
   });
 });

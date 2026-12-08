@@ -239,7 +239,7 @@ beforeEach(() => {
       role: viewer.role,
       twoFactorEnabled: viewer.twoFactorEnabled,
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     },
     session: { createdAt: sessionCreatedAt },
   }));

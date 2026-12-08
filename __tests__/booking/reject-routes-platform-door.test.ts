@@ -107,7 +107,7 @@ const operator = (role: string, consultantProfileId: string | null = null) => ({
   id: "u-ops",
   role,
   consultantProfileId,
-  consulteeProfileId: null,
+  learnerProfileId: null,
 });
 
 beforeEach(() => jest.clearAllMocks());

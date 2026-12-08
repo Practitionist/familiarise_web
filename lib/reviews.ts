@@ -403,7 +403,7 @@ async function syncPresenterReviewCopy(
   presenterId: string,
   source: {
     appointmentId: string;
-    consulteeProfileId: string;
+    learnerProfileId: string;
     ratingUnitId: string;
     rating: number;
     reviewDescription: string | null;
@@ -432,7 +432,7 @@ async function syncPresenterReviewCopy(
         rating: source.rating,
         reviewDescription: source.reviewDescription,
         consultantProfileId: presenterId,
-        consulteeProfileId: source.consulteeProfileId,
+        learnerProfileId: source.learnerProfileId,
         appointmentId: source.appointmentId,
         isAnonymous: source.isAnonymous,
         track: "GROUP",
@@ -494,7 +494,7 @@ async function fanOutGroupSessionReviews(
     },
     select: {
       appointmentId: true,
-      consulteeProfileId: true,
+      learnerProfileId: true,
       ratingUnitId: true,
       rating: true,
       reviewDescription: true,
@@ -552,7 +552,7 @@ async function fanOutGroupSessionReviews(
   if (targetPresenterIds.length === 0) return;
 
   const consulteeIds = [
-    ...new Set(groupReviews.map((r) => r.consulteeProfileId)),
+    ...new Set(groupReviews.map((r) => r.learnerProfileId)),
   ];
   const unitIds = [
     ...new Set(
@@ -567,14 +567,14 @@ async function fanOutGroupSessionReviews(
   const existingRows = await tx.consultantReview.findMany({
     where: {
       consultantProfileId: { in: targetPresenterIds },
-      consulteeProfileId: { in: consulteeIds },
+      learnerProfileId: { in: consulteeIds },
       track: "GROUP",
       ratingUnitId: { in: unitIds },
     },
     select: {
       id: true,
       consultantProfileId: true,
-      consulteeProfileId: true,
+      learnerProfileId: true,
       ratingUnitId: true,
       rating: true,
       reviewDescription: true,
@@ -591,7 +591,7 @@ async function fanOutGroupSessionReviews(
   ): string => `${consultantId}|${consulteeId}|${unitId}`;
   const existingMap = new Map(
     existingRows.map((row) => [
-      keyOf(row.consultantProfileId, row.consulteeProfileId, row.ratingUnitId!),
+      keyOf(row.consultantProfileId, row.learnerProfileId, row.ratingUnitId!),
       row,
     ]),
   );
@@ -603,7 +603,7 @@ async function fanOutGroupSessionReviews(
       presentersByAppointment.get(source.appointmentId) ?? [];
     for (const presenterId of presenterIds) {
       const existing = existingMap.get(
-        keyOf(presenterId, source.consulteeProfileId, source.ratingUnitId),
+        keyOf(presenterId, source.learnerProfileId, source.ratingUnitId),
       );
       const updated = await syncPresenterReviewCopy(
         tx,
@@ -670,7 +670,7 @@ type AppointmentRow = Awaited<
 >[number];
 
 function loadReviewableAppointments(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   appointmentId?: string,
   consultantProfileId?: string,
@@ -683,7 +683,7 @@ function loadReviewableAppointments(
       ...(unreviewedOnly
         ? {
             consultantReviews: {
-              none: { consulteeProfileId, deletedAt: null },
+              none: { learnerProfileId, deletedAt: null },
             },
           }
         : {}),
@@ -692,7 +692,7 @@ function loadReviewableAppointments(
         // 1:1 arms — the wrapper IS the relationship, so ownership is the gate.
         {
           consultation: {
-            requestedById: consulteeProfileId,
+            requestedById: learnerProfileId,
             ...(consultantProfileId
               ? { consultationPlan: { consultantProfileId } }
               : {}),
@@ -701,7 +701,7 @@ function loadReviewableAppointments(
         },
         {
           mentorship: {
-            requestedById: consulteeProfileId,
+            requestedById: learnerProfileId,
             ...(consultantProfileId
               ? { mentorshipPlan: { consultantProfileId } }
               : {}),
@@ -710,7 +710,7 @@ function loadReviewableAppointments(
         },
         {
           trial: {
-            consulteeProfileId,
+            learnerProfileId,
             status: { in: ["COMPLETED", "CONVERTED"] },
             ...(consultantProfileId ? { consultantProfileId } : {}),
           },
@@ -948,13 +948,13 @@ export function pickExistingReview<
 
 /** This consultee's live reviews of each of the given consultants, all tracks and events. */
 async function reviewsByConsultant(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   consultantProfileIds: string[],
 ): Promise<Map<string, (ExistingReview & ReviewKey)[]>> {
   if (consultantProfileIds.length === 0) return new Map();
   const rows = await prisma.consultantReview.findMany({
     where: {
-      consulteeProfileId,
+      learnerProfileId,
       deletedAt: null,
       consultantProfileId: { in: consultantProfileIds },
     },
@@ -1022,7 +1022,7 @@ async function orgHostedAppointmentIds(
 /** Resolve a batch of appointment rows into reviewable sessions. */
 async function describeAll(
   rows: AppointmentRow[],
-  consulteeProfileId: string,
+  learnerProfileId: string,
 ): Promise<ReviewableSession[]> {
   const described = rows
     .map((row) => ({ row, session: describe(row, new Map()) }))
@@ -1042,7 +1042,7 @@ async function describeAll(
     ...new Set(eligible.map(({ session }) => session.consultantProfileId)),
   ];
   const byConsultant = await reviewsByConsultant(
-    consulteeProfileId,
+    learnerProfileId,
     consultantIds,
   );
   return eligible
@@ -1052,20 +1052,20 @@ async function describeAll(
 
 /** Every session this consultee may review, newest first. */
 export async function listReviewableSessions(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   consultantProfileId?: string,
   options?: { unreviewedOnly?: boolean },
 ): Promise<ReviewableSession[]> {
   await settleRecentAttendance(userId);
   const rows = await loadReviewableAppointments(
-    consulteeProfileId,
+    learnerProfileId,
     userId,
     undefined,
     consultantProfileId,
     options?.unreviewedOnly,
   );
-  const sessions = await describeAll(rows, consulteeProfileId);
+  const sessions = await describeAll(rows, learnerProfileId);
   return options?.unreviewedOnly
     ? sessions.filter((session) => !session.reviewed)
     : sessions;
@@ -1077,15 +1077,15 @@ export async function listReviewableSessions(
  * would leak whether an appointment exists.
  */
 export async function resolveReviewableSession(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   appointmentId: string,
 ): Promise<ReviewableSession | null> {
   await settleRecentAttendance(userId, { appointmentId });
   const rows = await loadReviewableAppointments(
-    consulteeProfileId,
+    learnerProfileId,
     userId,
     appointmentId,
   );
-  return (await describeAll(rows, consulteeProfileId))[0] ?? null;
+  return (await describeAll(rows, learnerProfileId))[0] ?? null;
 }

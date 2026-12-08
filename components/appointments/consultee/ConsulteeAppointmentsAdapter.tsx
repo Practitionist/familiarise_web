@@ -329,7 +329,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const consulteeId =
     options?.consulteeId ||
     params?.consulteeId ||
-    session?.user?.consulteeProfileId ||
+    session?.user?.learnerProfileId ||
     undefined;
 
   // ONE set of dialogs, keyed off the row that opened them.
@@ -399,8 +399,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consulteeProfileId &&
-        viewer.consulteeProfileId === consulteeId) ||
+      ((viewer.learnerProfileId && viewer.learnerProfileId === consulteeId) ||
         [consulteeUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
     );
 

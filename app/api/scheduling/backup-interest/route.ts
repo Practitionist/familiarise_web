@@ -38,7 +38,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 async function consultee() {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
-  if (!auth.session.user.consulteeProfileId) {
+  if (!auth.session.user.learnerProfileId) {
     return {
       error: NextResponse.json(
         { error: "Only a learner can wait on a time" },

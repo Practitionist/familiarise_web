@@ -34,7 +34,7 @@ export interface RescheduleSubject {
   /** Owner of the grid — the answer the consultee's route params cannot give. */
   consultantProfileId: string;
   /** The booking's consultee, for the page's ownership check. */
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   consulteeUserId?: string;
   /** Counterpart names for the page header — already on the plan/requestedBy
    * includes `readAppointmentDetail` selects, so no second query. */
@@ -106,7 +106,7 @@ export function buildRescheduleSubject(
 
   const resolved = ((): {
     consultantProfileId?: string;
-    consulteeProfileId?: string;
+    learnerProfileId?: string;
     consulteeUserId?: string;
     consultantName?: string;
     consulteeName?: string;
@@ -133,7 +133,7 @@ export function buildRescheduleSubject(
         const booked = bookedSessionMinutes(appointment.occurrences);
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: appointment.consultation?.requestedBy?.id,
+          learnerProfileId: appointment.consultation?.requestedBy?.id,
           consulteeUserId: appointment.consultation?.requestedBy?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
           consulteeName: appointment.consultation?.requestedBy?.user?.name,
@@ -150,7 +150,7 @@ export function buildRescheduleSubject(
         const subscription = appointment.mentorship;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: subscription?.requestedBy?.id,
+          learnerProfileId: subscription?.requestedBy?.id,
           consulteeUserId: subscription?.requestedBy?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
           consulteeName: subscription?.requestedBy?.user?.name,
@@ -211,7 +211,7 @@ export function buildRescheduleSubject(
         const plan = appointment.trial?.mentorshipPlan;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: appointment.trial?.learnerProfile?.id,
+          learnerProfileId: appointment.trial?.learnerProfile?.id,
           consulteeUserId: appointment.trial?.learnerProfile?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
           consulteeName: appointment.trial?.learnerProfile?.user?.name,
@@ -235,7 +235,7 @@ export function buildRescheduleSubject(
     title: resolved.title,
     typeLabel: resolved.typeLabel,
     consultantProfileId: resolved.consultantProfileId,
-    consulteeProfileId: resolved.consulteeProfileId,
+    learnerProfileId: resolved.learnerProfileId,
     consulteeUserId: resolved.consulteeUserId,
     consultantName: resolved.consultantName,
     consulteeName: resolved.consulteeName,

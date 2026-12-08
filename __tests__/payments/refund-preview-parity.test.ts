@@ -401,7 +401,7 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
         id: OPERATOR_USER,
         name: "Ops",
         consultantProfileId: null,
-        consulteeProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -412,13 +412,13 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
             id: CONSULTANT_USER,
             name: "Dr Who",
             consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
             consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -837,7 +837,7 @@ async function staffQuoteThenCancel(c: Case) {
       role: "ADMIN",
       twoFactorEnabled: true,
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
     },
   });
   mockAppointmentFindUnique.mockResolvedValue(appointmentRow(c.kind));

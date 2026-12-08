@@ -72,8 +72,8 @@ describe("DM eligibility rules and channel provisioning", () => {
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
           where.id === "consultant-u1"
-            ? { consultantProfileId: "cp-1", consulteeProfileId: null }
-            : { consultantProfileId: null, consulteeProfileId: "ce-2" },
+            ? { consultantProfileId: "cp-1", learnerProfileId: null }
+            : { consultantProfileId: null, learnerProfileId: "ce-2" },
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);

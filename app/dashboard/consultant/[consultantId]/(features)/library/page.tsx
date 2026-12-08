@@ -17,9 +17,9 @@ export default async function ConsultantLibraryRoute({
   const access = await requirePersonalProfileAccess("consultant", consultantId);
   const owner = await prisma.consultantProfile.findUnique({
     where: { id: consultantId },
-    select: { userId: true, user: { select: { consulteeProfileId: true } } },
+    select: { userId: true, user: { select: { learnerProfileId: true } } },
   });
-  const consulteeId = owner?.user.consulteeProfileId ?? null;
+  const consulteeId = owner?.user.learnerProfileId ?? null;
   return (
     <LibraryPage
       title="My library"

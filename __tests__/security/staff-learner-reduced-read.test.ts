@@ -67,7 +67,7 @@ const as = (role: string, profiles: Record<string, string | null> = {}) => {
     id: "u-caller",
     role,
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     ...profiles,
   };
 };
@@ -77,7 +77,7 @@ beforeEach(() => {
   mockFindMany.mockResolvedValue([]);
   mockTrial.mockResolvedValue({
     id: "trial-1",
-    consulteeProfileId: "cee-1",
+    learnerProfileId: "cee-1",
     consultantProfileId: "cp-1",
     learnerProfile: requester(),
   });
@@ -128,7 +128,7 @@ describe("the trial detail read", () => {
     ["ADMIN", () => as("ADMIN")],
     [
       "STAFF who is the learner",
-      () => as("STAFF", { consulteeProfileId: "cee-1" }),
+      () => as("STAFF", { learnerProfileId: "cee-1" }),
     ],
     ["the expert", () => as("CONSULTANT", { consultantProfileId: "cp-1" })],
   ])("shows %s the whole requester", async (_who, become) => {

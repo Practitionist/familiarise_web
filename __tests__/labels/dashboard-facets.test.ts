@@ -23,7 +23,7 @@ const keys = (input: DashboardFacetInput) => {
 describe("resolveDashboardFacets", () => {
   it("consultee only: Learner, can become an expert", () => {
     expect(
-      keys({ ...base, consulteeProfileId: "ce-1", canBecomeExpert: true }),
+      keys({ ...base, learnerProfileId: "ce-1", canBecomeExpert: true }),
     ).toEqual({
       you: ["Learner"],
       organizations: [],
@@ -50,7 +50,7 @@ describe("resolveDashboardFacets", () => {
       ...base,
       role: "CONSULTANT",
       consultantProfileId: "cp-1",
-      consulteeProfileId: "ce-1",
+      learnerProfileId: "ce-1",
     });
     // #1527 — end users read Expert / Learner, B2C as well as B2B.
     expect(f.you.map((x) => [x.label, x.sublabel, x.href])).toEqual([
@@ -62,7 +62,7 @@ describe("resolveDashboardFacets", () => {
   it("member of two orgs: bare org links, humanized roles, pending badge", () => {
     const f = resolveDashboardFacets({
       ...base,
-      consulteeProfileId: "ce-1",
+      learnerProfileId: "ce-1",
       memberships: [
         {
           organizationId: "o1",

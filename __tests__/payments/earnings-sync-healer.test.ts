@@ -69,10 +69,14 @@ jest.mock("../../lib/observability/report", () => ({
 
 // The lock is mutual exclusion, not correctness (#476/ADR 13); the sweep's
 // behaviour is what is under test.
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
 }));
 
 import { syncPaymentEarnings } from "@/scripts/earnings/sync-payment-earnings";
@@ -129,6 +133,7 @@ function servePayments(rows: unknown[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLease.controller = new AbortController();
   mockPaymentCount.mockResolvedValue(0);
   mockPaymentFindFirst.mockResolvedValue(null);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
@@ -396,6 +401,21 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
     expect(mockPaymentFindMany.mock.calls[0][0].where.AND).toEqual([
       notSettledElsewhereWhere,
     ]);
+  });
+
+  it("a lease lost while one payment is paged pages and retires nothing more", async () => {
+    servePayments([
+      unaccruablePayment("stuck-a", 5),
+      unaccruablePayment("stuck-b", 5),
+    ]);
+    mockRecordSystemError.mockImplementationOnce(async () => {
+      mockLease.controller.abort();
+    });
+
+    const result = await syncPaymentEarnings();
+
+    expect(mockRecordSystemError).toHaveBeenCalledTimes(1);
+    expect(result.retiredCount).toBe(0);
   });
 
   it("leaves a payment younger than a day alone", async () => {

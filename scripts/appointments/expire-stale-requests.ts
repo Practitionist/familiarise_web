@@ -11,7 +11,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import {
   createRunFailureReporter,
   type RunFailureReporter,
@@ -1666,8 +1666,8 @@ export async function expireUnallocatedPaidSubscriptionForOne(
   return withCronLock(
     "expire-stale-requests",
     { failMode: "closed" },
-    async () => {
-      const pastDeadline = startDeadline();
+    async ({ signal }) => {
+      const pastDeadline = untilAborted(startDeadline(), signal);
       const cohort = unallocatedCohortWhere();
       const row = await prisma.mentorship.findFirst({
         where: {
@@ -1883,6 +1883,7 @@ export function subscriptionNudgeDedupeKey(
  */
 async function nudgeUnscheduledSubscriptions(
   limits: StaleRequestRunLimits,
+  signal: AbortSignal,
 ): Promise<{
   nudged: number;
   errors: string[];
@@ -1992,6 +1993,8 @@ async function nudgeUnscheduledSubscriptions(
       dedupeKey,
       transactionId,
     } of candidates) {
+      // A lost lease starts no further candidate; the one in hand finishes.
+      if (signal.aborted) break;
       const bellDone = bellStaged.has(transactionId);
       const emailDone = emailStaged.has(
         unscheduledNudgeEntityRef(sub.id, stage),
@@ -2101,6 +2104,7 @@ export function requestExpiringDedupeKey(consultationId: string): string {
 /** Alerts the expert once, by the outbox claims, about a request lapsing within the window; follows their switches. */
 async function alertExpiringRequests(
   limits: StaleRequestRunLimits,
+  signal: AbortSignal,
   now: Date = new Date(),
 ): Promise<{ alerted: number; errors: string[] }> {
   const errors: string[] = [];
@@ -2174,6 +2178,8 @@ async function alertExpiringRequests(
     let renderFailures = 0;
     let bellFailures = 0;
     for (const x of candidates) {
+      // A lost lease starts no further candidate; the one in hand finishes.
+      if (signal.aborted) break;
       const bellDone = bellStaged.has(x.transactionId);
       const emailDone = emailStaged.has(requestExpiringEntityRef(x.c.id));
       if (bellDone && emailDone) continue;
@@ -2447,14 +2453,22 @@ export async function expireStaleRequests(opts?: {
       opts?.limits?.maxSlotReleases ?? DEFAULT_RUN_LIMITS.maxSlotReleases,
   };
   const pastDeadline = startDeadline(opts?.startedAt);
-  return withCronLock("expire-stale-requests", { failMode: "closed" }, () =>
-    expireStaleRequestsUnlocked(limits, pastDeadline),
+  return withCronLock(
+    "expire-stale-requests",
+    { failMode: "closed" },
+    ({ signal }) =>
+      expireStaleRequestsUnlocked(
+        limits,
+        untilAborted(pastDeadline, signal),
+        signal,
+      ),
   );
 }
 
 async function expireStaleRequestsUnlocked(
   limits: StaleRequestRunLimits,
   pastDeadline: () => boolean,
+  signal: AbortSignal,
 ): Promise<ExpireStaleRequestsResult> {
   const allErrors: string[] = [];
   const run: SweepRun = {
@@ -2486,10 +2500,13 @@ async function expireStaleRequestsUnlocked(
   allErrors.push(...consultationResult.errors);
 
   // Tell the expert once about a request lapsing within six hours.
-  const expiryAlerts = await startArm(() => alertExpiringRequests(limits), {
-    alerted: 0,
-    errors: [],
-  });
+  const expiryAlerts = await startArm(
+    () => alertExpiringRequests(limits, signal),
+    {
+      alerted: 0,
+      errors: [],
+    },
+  );
   allErrors.push(...expiryAlerts.errors);
 
   // Paid consultations parked after a failed restore and never re-placed.
@@ -2526,10 +2543,13 @@ async function expireStaleRequestsUnlocked(
   allErrors.push(...paidUnallocated.errors);
 
   // #1703 — nudge the consultant before that 30-day refund ever fires.
-  const nudges = await startArm(() => nudgeUnscheduledSubscriptions(limits), {
-    nudged: 0,
-    errors: [],
-  });
+  const nudges = await startArm(
+    () => nudgeUnscheduledSubscriptions(limits, signal),
+    {
+      nudged: 0,
+      errors: [],
+    },
+  );
   allErrors.push(...nudges.errors);
 
   // Every later plan week with sessions still to place: bell + email at +0/24/72 h.

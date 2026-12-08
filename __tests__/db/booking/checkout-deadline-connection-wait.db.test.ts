@@ -145,7 +145,7 @@ it("a ₹1,500 wallet booking whose connection arrives past the deadline answers
   const post = () => postCheckout(checkout, body);
   const rostered = () =>
     prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     });
 
   mockClock.passAt = 1;
@@ -273,7 +273,7 @@ it("a card commit whose connection arrives past the deadline holds nothing; its 
   ).toEqual([{ paymentStatus: "EXPIRED", clientIdempotencyKey: null }]);
   expect(
     await prisma.consultation.count({
-      where: { requestedById: buyer.consulteeProfileId },
+      where: { requestedById: buyer.learnerProfileId },
     }),
   ).toBe(0);
 });

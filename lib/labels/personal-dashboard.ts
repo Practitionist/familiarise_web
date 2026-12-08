@@ -46,7 +46,7 @@ export function userRoleLabel(role: string | null | undefined): string {
 export interface PersonalProfileIds {
   orgWorkspaceProfileId?: string | null;
   consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  learnerProfileId?: string | null;
 }
 
 export function resolvePersonalDashboardHref(
@@ -58,8 +58,8 @@ export function resolvePersonalDashboardHref(
   if (user.consultantProfileId) {
     return `/dashboard/consultant/${user.consultantProfileId}/home`;
   }
-  if (user.consulteeProfileId) {
-    return `/dashboard/consultee/${user.consulteeProfileId}/home`;
+  if (user.learnerProfileId) {
+    return `/dashboard/consultee/${user.learnerProfileId}/home`;
   }
   return null;
 }
@@ -151,13 +151,13 @@ export function resolveDashboardFacets(
       href: `/dashboard/consultant/${input.consultantProfileId}/home`,
     });
   }
-  if (input.consulteeProfileId) {
+  if (input.learnerProfileId) {
     you.push({
       kind: "client",
       key: "client",
       label: PERSONAL_SIDE_LABEL.consultee,
       sublabel: "Your bookings & learning",
-      href: `/dashboard/consultee/${input.consulteeProfileId}/home`,
+      href: `/dashboard/consultee/${input.learnerProfileId}/home`,
     });
   }
 

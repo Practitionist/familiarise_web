@@ -4,6 +4,8 @@
 **Stack:** Next.js 15 · Supabase (PostgreSQL + Supavisor) · Netlify · Upstash Redis  
 **Scope:** Pre-MVP; all data is mock/dev data in a shared Supabase project
 
+> **Reading note (December 2026).** This is a June 2026 snapshot. Its load-testing and connection-pool sections still apply. Its description of background work does not: scheduled work now runs on the single five-minute ticker (`netlify/functions/cron-tick.mts`) with Postgres leases, and no GitHub Actions workflow schedules a job. The queue verdicts in section 6 were re-checked on 8 December 2026 and are summarised in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md); the older QStash and Inngest recommendations are under "Deprecated & Superseded Approaches" at the end.
+
 ---
 
 ## 1. Executive Summary
@@ -12,8 +14,8 @@ This report answers five questions: whether the stack can handle concurrent work
 
 1. **The core architecture is well-designed for concurrency.** Distributed Redis locks, idempotency keys on every money flow, conditional-UPDATE atomic guards, and Prisma serializable-retry are already in place. The platform will not silently corrupt data under concurrent load.
 2. **The primary bottleneck at scale is the Supabase connection pool (60 direct connections), not the application logic.** Every Netlify serverless function that opens a Prisma connection competes for a pool slot. This is the single most important thing to validate before launch.
-3. **You do not need Kafka, RabbitMQ, BullMQ, or Amazon SQS.** All four are architecturally incompatible with Netlify's serverless model or introduce AWS infrastructure footprint that is unjustified at this stage.
-4. **Upstash QStash and Inngest are worth evaluating post-MVP**, specifically for parallelising the invoice/payout batch crons. (Email retry, the original QStash use case, has since been closed by #474 and #1298 without a queue; see Risk 5.) They are not blocking pre-launch.
+3. **You do not need Kafka, RabbitMQ, BullMQ, or Amazon SQS.** Their consumers are long-lived processes, and the platform has no always-on worker to host them. A broker would also still need the outbox tables, because Postgres and a broker cannot commit together.
+4. **No hosted queue (QStash, Inngest) is planned.** The decision of 31 October 2026 rejected both, and the 8 December 2026 record lists the triggers that would reopen it. (Email retry, the original QStash use case, was closed by the `EmailOutbox` without a queue; see Risk 5.)
 5. **Add k6 load tests now.** k6 runs as a single binary locally and in GitHub Actions with no Kubernetes required. A minimal smoke-test suite targeting the five endpoints the script below actually exercises (auth sign-in, slot availability, health, consultant search, checkout context) will expose the connection-pool ceiling before real users do.
 
 ---
@@ -42,12 +44,12 @@ Next.js Server Handler (Netlify Serverless Function)
    pooler: 200 conns)
 
 Background Work:
-  GitHub Actions (58 cron .yml files)
-    → HTTP calls to /api/cleanup/* endpoints
-    → TypeScript CLI scripts (jobs/**)
+  Netlify scheduled function cron-tick.mts (every 5 minutes)
+    → HTTP calls to /api/cleanup/<job> (CRON_SECRET bearer)
+    → one Postgres lease per job (SystemJobExecution)
 ```
 
-The GitHub Actions cron layer is the platform's substitute for a job queue. It is free, reliable, and already in use for 41 distinct scheduled operations. The architecture is appropriate for the current scale.
+The ticker plus the state-as-outbox tables (a nullable stamp or a retry row on the domain table, re-read by a sweep) are the platform's substitute for a job queue. The registry in `lib/cron/cleanup-registry.ts` lists every job, and the schedule in `lib/cron/schedule.ts` lists when each is due. The architecture is appropriate for the current scale; see [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
 
 ---
 
@@ -85,9 +87,9 @@ The codebase already implements several concurrency safeguards. This section cat
 
 ### 4.1 Distributed Locking (Upstash Redis)
 
-The file `lib/redis.ts` implements a Redis-backed distributed lock using an atomic Lua script for check-and-delete. All 41 cron jobs acquire a named lock before executing (e.g., `lock:payout:batch`, `lock:payout:process`). If the lock is held by another invocation — which can happen when GitHub Actions triggers overlap — the second invocation exits gracefully rather than running a duplicate batch.
+Cron jobs do not lock in Redis. `withCronLock` (`lib/cron/with-cron-lock.ts`) takes a Postgres lease, one `RUNNING` row per job in `SystemJobExecution`, so a second invocation of the same job (a retried tick, an operator's manual run) answers 409 instead of running a duplicate batch. Money and recovery jobs fail closed when the lease cannot be granted.
 
-The lock implementation includes a circuit breaker: after 5 consecutive Redis failures, the breaker opens and new lock acquisitions fail open (the operation proceeds without a lock) for non-money jobs, or fail closed (returning an error) for payout jobs. This prevents a Redis outage from silently duplicating financial work.
+Redis (`lib/redis.ts`, `utils/appointmentlock.ts`) holds only the short interactive locks, such as the checkout and slot locks, behind a circuit breaker. A Redis outage therefore stops those interactive paths, not the job fleet.
 
 ### 4.2 Rate Limiting (Upstash + Arcjet)
 
@@ -164,11 +166,11 @@ No scenario under `tests/typescript/race-conditions/` exercises this path, so th
 
 ### Risk 4 — Serial Invoice Generation at Scale (Severity: MEDIUM)
 
-**What can go wrong.** The subscription invoice cron (`jobs/billing/generate-subscription-invoices.ts`) iterates every `BillingSubscription` row with `nextInvoiceDate <= now` in a sequential for-loop. At 50 orgs this is trivial; at 500 orgs with non-trivial per-org computation (GST breakdown, sequential invoice numbering, ledger posting), the total runtime could exceed the GitHub Actions job timeout (6 hours) or, more critically, the per-HTTP-trigger Netlify function timeout (26 seconds) if the job is invoked via the API route pattern.
+**What can go wrong.** The subscription invoice cron (`jobs/billing/generate-subscription-invoices.ts`) iterates every `BillingSubscription` row with `nextInvoiceDate <= now` in a sequential for-loop. At 50 orgs this is trivial; at 500 orgs with non-trivial per-org computation (GST breakdown, sequential invoice numbering, ledger posting), the total runtime could exceed the Netlify function timeout (about 26 seconds at the edge) of the `/api/cleanup/generate-subscription-invoices` call the ticker makes.
 
 **Current mitigation.** None for the sequential processing pattern.
 
-**Acceptable pre-launch.** At pre-MVP scale this is not a blocker. Post-MVP, this is the primary candidate for Inngest's durable step execution, which would fan out one Inngest function per org and process them in parallel with automatic retries.
+**Acceptable pre-launch.** At pre-MVP scale this is not a blocker. If the loop ever outgrows one tick, the decided path is a bounded slice per run, or the Prisma `Job` table claimed with `SKIP LOCKED` (see the no-broker decision), not a hosted workflow engine.
 
 ### Risk 5 — Email Dispatch Without Retry (Severity: MEDIUM, superseded by #474 and #1298)
 
@@ -202,15 +204,15 @@ The following analysis covers each queue technology the question named. The verd
 
 ### 6.1 Apache Kafka — Verdict: Do Not Use
 
-Kafka is a distributed event-streaming platform designed for sustained throughput in the millions of messages per second range. It is operated as a long-running cluster of broker processes, each maintaining persistent TCP connections to producers and consumers. This fundamental architecture is incompatible with Netlify's serverless model in two ways.
+Kafka is a distributed event-streaming platform designed for sustained throughput in the millions of messages per second range. It is operated as a long-running cluster of broker processes, each maintaining persistent TCP connections to producers and consumers. This architecture does not fit Netlify's serverless model, for one reason that matters and one that does not.
 
-First, KafkaJS (the primary Node.js client) uses `net.connect()` for persistent TCP sockets. Netlify Functions are AWS Lambda under the hood; they do not support persistent TCP connections that survive across invocations. Attempting to import and use KafkaJS in a Netlify Function produces the error `net.connect is not a function` at cold start.
+A Netlify function can open an outbound TCP socket (the Postgres driver does), so a Kafka _producer_ can run inside one. The reason that matters is the consumer: a Kafka consumer is a long-running process that polls a topic continuously, and a Netlify function ends after one request. There is no mechanism to keep a consumer alive between invocations, and an always-on worker tier was rejected on cost (decision of 31 October 2026).
 
-Second, Kafka consumers are long-running worker processes that poll a topic continuously. Netlify Functions terminate after handling a single request. There is no mechanism to keep a consumer alive between function invocations.
+The second reason is the dual-write problem. Postgres and Kafka cannot commit together, so the usual pattern is an outbox table read by change-data-capture into Kafka. The platform would keep every outbox table and add a broker, a connector and consumers on top.
 
-The appropriate use cases for Kafka — telemetry ingestion, real-time analytics, event sourcing at millions-of-events-per-day scale — are not present in the current platform. Adding Kafka would introduce a managed broker cost ($100+/month via Confluent Cloud), an operational burden, and a fundamentally incompatible runtime model, all for capabilities that GitHub Actions crons and Supabase webhooks already cover.
+The appropriate use cases for Kafka — telemetry ingestion, real-time analytics, event sourcing at millions-of-events-per-day scale — are not present in the current platform. Adding Kafka would introduce a managed broker cost ($100+/month via Confluent Cloud), an operational burden, and a fundamentally incompatible runtime model, all for capabilities that the ticker, the outbox tables and the webhook inbox already cover.
 
-**If Kafka-style event streaming is ever needed**, Upstash Kafka (HTTP-based) is the only viable option for a Netlify deployment. It wraps Kafka topics behind an HTTP API, eliminating the persistent-TCP requirement. The throughput ceiling on the free tier is 10,000 messages per day.
+**If Kafka-style event streaming is ever needed**, Upstash Kafka (HTTP-based) is the only viable option for a Netlify deployment. It wraps Kafka topics behind an HTTP API, removing the need to run a client. The throughput ceiling on the free tier is 10,000 messages per day.
 
 ### 6.2 RabbitMQ — Verdict: Do Not Use
 
@@ -230,35 +232,26 @@ The architecture required to use BullMQ — a persistent worker server — would
 
 Amazon SQS is a fully managed message queue service that integrates natively with AWS Lambda. When a message is enqueued, Lambda automatically invokes a consumer function to process it. This is an excellent architecture for applications already deployed on AWS.
 
-The familiarise platform is deployed on Netlify, not AWS. SQS is not a Netlify-native service, and there is no direct trigger mechanism equivalent to the Lambda-SQS event source mapping. To use SQS with Netlify, one would need to either poll SQS from a cron (effectively replicating what GitHub Actions already does) or deploy a Lambda-based consumer alongside the Netlify deployment, introducing an AWS footprint.
+The familiarise platform is deployed on Netlify, not AWS. SQS is not a Netlify-native service, and there is no direct trigger mechanism equivalent to the Lambda-SQS event source mapping. To use SQS with Netlify, one would need to either poll SQS from the ticker (effectively replicating what the outbox tables already do) or deploy a Lambda-based consumer alongside the Netlify deployment, introducing an AWS footprint.
 
-The GitHub Actions cron architecture already provides what SQS would offer in this context: reliable, retryable, scheduled invocation of background jobs. GitHub Actions is free and already configured. SQS would add AWS account management, IAM policies, and billing complexity with no material benefit at current scale.
+The ticker and the outbox tables already provide what SQS would offer in this context: retryable, scheduled invocation of background jobs, with the retry state committed in the same Postgres transaction as the business change. SQS would add AWS account management, IAM policies, and billing complexity with no material benefit at current scale.
 
-### 6.5 Upstash QStash — Verdict: Recommended for Post-MVP (Not Blocking)
+### 6.5 Upstash QStash — Verdict: Do Not Adopt (decision of 31 October 2026)
 
-Upstash QStash is the only message queue tool in this list that is architecturally compatible with Netlify out of the box. It uses an HTTP API: the publisher sends a POST request to QStash, and QStash delivers that message to a configured HTTP endpoint (your Next.js route handler) with automatic retry on failure. No persistent connections, no worker processes, no VPS.
+QStash is the one tool in this list that works without a long-lived process: a publisher POSTs to QStash, and QStash calls a Next.js route back with retries. It was still rejected on 31 October 2026 ([ticker scale path and queue](../decisions/2026-10-31-ticker-scale-path-and-queue.md), decisions 2 and 3), for four reasons:
 
-**Pricing** is $1 per 100,000 messages (pay-as-you-go). The free tier includes 1,000 messages per day and 10 scheduled topics. At MVP scale, the monthly cost is negligible.
+- It calls back into our own Singapore functions, so it leaves the roughly 95 ms per database statement unchanged.
+- It would be a second scheduler beside the ticker, which root `AGENTS.md` §1.4 forbids.
+- It would hold money-adjacent state with a vendor.
+- The job-runtime experiments measured a 30-second function behind real QStash being retried and writing three side effects from one message ([evidence record](../decisions/2026-10-31-job-runtime-experiments.md), [experiment 06](../jobs/experiments/2026-10-31-job-runtime/06-netlify-real-qstash.md)).
 
-**Use cases where QStash would immediately improve reliability:**
+The outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) is drained by the `drain-webhook-outbox` job every 15 minutes, and a delivery row waits as `PENDING` or `RETRY` until then. That latency is accepted. The triggers that would reopen the question are in [the no-broker decision](../decisions/2026-12-08-no-message-broker.md).
 
-1. **Email retry queue — superseded.** This risk (originally: `lib/email.ts` calling Resend directly and silently dropping emails on transient errors) is closed by #474 and #1298 without QStash. `lib/email/deliver.ts` now dead-letters a failed or unconfigured send into the `EmailOutbox` table, and `jobs/email/retry-failed-emails.ts` replays it on a fixed backoff schedule with a content-hash idempotency key, which is the delivery-log-plus-retry behavior a QStash enqueue would have added.
+### 6.6 Inngest — Verdict: Do Not Adopt
 
-2. **Outbound webhook reliability.** The current outbound webhook worker (`lib/enterprise/outbound-webhooks/worker.ts`) runs in a cron every minute and processes up to 50 pending rows. QStash could replace the polling loop: when a webhook delivery is created, enqueue it to QStash immediately rather than waiting for the next cron tick. This reduces delivery latency from up to 60 seconds to near-zero.
+Inngest is a durable workflow platform with the same property as QStash: it calls back into our own functions, so it neither shortens the database path nor removes the need for the ticker. The job-runtime experiments measured it on serverless ([experiment 01](../jobs/experiments/2026-10-31-job-runtime/01-inngest-on-serverless.md)), and the 31 October decision rejected hosted job services as a class.
 
-3. **Replacing some GitHub Actions crons.** QStash supports cron schedule syntax and can trigger an HTTP endpoint on a schedule. This would consolidate schedule management from `.github/workflows/*.yml` files into the QStash dashboard, making it easier to observe, pause, and replay scheduled jobs.
-
-**Why not now.** Pre-MVP, the GitHub Actions cron architecture is adequate and already working. The reliability improvements from QStash are real but not launch-blocking. The recommendation is to add QStash at the first post-MVP sprint when the team has capacity to instrument email and webhook retry properly.
-
-### 6.6 Inngest — Verdict: Recommended for Post-MVP Batch Jobs (Not Blocking)
-
-Inngest is a durable workflow platform that integrates with Next.js as a single route handler (`/api/inngest`). An Inngest function is defined in application code and triggered by events or on a cron schedule. Each "step" within the function is automatically retried on failure, and the execution state survives across serverless invocations — meaning a multi-step job that spans minutes or hours works correctly even though each individual step runs in a 26-second Netlify Function window.
-
-**The primary use case in this codebase is the subscription invoice generation cron.** The current implementation iterates all due subscriptions sequentially in a single function invocation. With Inngest, the cron trigger would fan out one `inngest.send({ name: 'billing/invoice.generate', data: { subscriptionId } })` event per subscription, and Inngest would process them in parallel (subject to Inngest's concurrency limits), with each failure retried independently rather than blocking the entire batch.
-
-**Pricing** scales with the number of function runs. The free tier (50,000 function runs per month) is sufficient for pre-MVP and early post-MVP operations.
-
-**Why not now.** The sequential invoice generation does not cause correctness problems at current scale; it is a performance/reliability gap that becomes relevant at 500+ active subscriptions. Inngest requires restructuring the job code and adding the `/api/inngest` route, which is non-trivial. The recommendation is to add Inngest in the same sprint as QStash, as part of a dedicated background-jobs hardening initiative.
+The sequential subscription-invoice loop (`jobs/billing/generate-subscription-invoices.ts`) stays a bounded sweep on the ticker. If one job ever needs durable fan-out, the decided path is a Prisma `Job` table claimed with `SKIP LOCKED`, not a vendor.
 
 ---
 
@@ -653,13 +646,9 @@ The following improvements are not needed for launch but should be scheduled in 
 
 ### Sprint 1: Reliability Hardening
 
-**Add Upstash QStash for email retry — superseded.** This recommendation predates #474 and #1298; `lib/email/deliver.ts` plus `jobs/email/retry-failed-emails.ts` now provide the retry and delivery log a QStash publish would have added, so no QStash work is needed for email.
-
-**Add QStash for outbound webhook dispatch.** Replace the polling cron (`lib/enterprise/outbound-webhooks/worker.ts` triggered every minute) with a QStash enqueue at the moment a webhook delivery row is created. This reduces delivery latency from up to 60 seconds to near-zero and eliminates the cron polling overhead.
+No queue work is planned. Email retry is the `EmailOutbox` plus `drain-email-outbox`, and outbound webhooks are the `WebhookOutbox` plus `drain-webhook-outbox`.
 
 ### Sprint 2: Batch Job Parallelisation
-
-**Migrate invoice generation to Inngest.** Restructure `jobs/billing/generate-subscription-invoices.ts` to emit one `billing/invoice.generate` event per subscription and handle each event in a separate Inngest function step. Inngest will execute these in parallel (up to its concurrency limit) and retry each failure independently. This changes the job from O(n) sequential to O(1) wall-clock time regardless of org count.
 
 **Upgrade Supabase compute if needed.** Once real usage data is available, examine Supabase's connection metrics dashboard. If average pool utilisation is consistently above 80%, upgrade from the Micro ($0) to the Small ($15/month) or Medium ($50/month) compute tier. Each tier upgrade roughly doubles the connection ceiling.
 
@@ -685,6 +674,15 @@ At sustained production load (>1,000 daily active users, >10,000 bookings per mo
 | Razorpay       | No published QPS limit   | Standard | Contact support for burst limits        |
 | Stripe         | No published QPS limit   | Standard | 25 events/second on webhooks by default |
 | BetterStack    | 1 monitor, 1 status page | Free     | Paid tiers from $20/month               |
+
+---
+
+## Deprecated & Superseded Approaches
+
+- **GitHub Actions crons as the job queue** (the original sections 2 and 6.4: "58 cron .yml files", "41 scheduled operations"). The fleet workflows were deleted; every registered job runs on the Netlify ticker, and no workflow schedules a job.
+- **Redis locks for cron jobs** (the original section 4.1). Job mutual exclusion is a Postgres lease (`withCronLock`); Redis keeps only interactive locks.
+- **"QStash and Inngest are recommended post-MVP"** (the original sections 6.5, 6.6 and 9). Rejected on 31 October 2026 and re-checked on 8 December 2026; see the two decision records linked above.
+- **The `net.connect is not a function` rationale against Kafka** (the original section 6.1). A Netlify function can open an outbound TCP socket. The real obstacles are the consumer process and the dual write.
 
 ---
 

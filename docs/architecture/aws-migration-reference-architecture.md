@@ -173,7 +173,7 @@ CURRENT STACK → AWS EQUIVALENT MAPPING
 │  │  Custom attributes:                     Groups (→ RBAC):                                  │ │
 │  │  • custom:role                          • CONSULTEE                                       │ │
 │  │  • custom:consultantProfileId           • CONSULTANT                                      │ │
-│  │  • custom:consulteeProfileId            • STAFF                                           │ │
+│  │  • custom:learnerProfileId            • STAFF                                           │ │
 │  │  • custom:organizationId                • ADMIN                                           │ │
 │  │  • custom:orgRole (MemberRole)          • ORG_WORKSPACE                                       │ │
 │  │    OWNER/MAINTAINER/MANAGER/            • (MemberRole scoped to Membership row,           │ │
@@ -441,7 +441,7 @@ Browser (React SPA on CloudFront)
   ├─── POST /api/consultations/book ──────────────────────────────────────────────┐
   │                                                                                │
   │    ALB → Spring Boot                                                           │
-  │      → Validate JWT + extract userId, consulteeProfileId                      │
+  │      → Validate JWT + extract userId, learnerProfileId                      │
   │      → ConsultationService.book()                                             │
   │        → ElastiCache: acquire distributed lock on slot                        │
   │        → Aurora: create Consultation + Appointment + AppointmentOccurrence        │

@@ -282,7 +282,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const subscription = await prisma.mentorship.create({
       data: {
         subscriptionPlanId: plan.id,
-        requestedById: buyer.consulteeProfileId,
+        requestedById: buyer.learnerProfileId,
         status: "APPROVED",
         bookingSource: "DIRECT_CHECKOUT",
         sessionsTotal: 1,
@@ -328,7 +328,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     });
     const trial = await prisma.trial.create({
       data: {
-        consulteeProfileId: buyer.consulteeProfileId,
+        learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
         subscriptionPlanId: plan.id,
         status: "SCHEDULED",
@@ -609,7 +609,7 @@ async function labelsEverywhere(
 ) {
   const now = new Date();
   const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(b.learner.consulteeProfileId, {
+    await readConsulteeEvents(b.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,

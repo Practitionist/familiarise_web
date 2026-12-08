@@ -239,7 +239,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
       user: {
         id: "stranger",
         consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
+        learnerProfileId: "ce-stranger",
         role: "CONSULTEE",
       },
     });
@@ -267,7 +267,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
       user: {
         id: "stranger",
         consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
+        learnerProfileId: "ce-stranger",
         role: "CONSULTEE",
       },
     });
@@ -299,7 +299,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -362,7 +362,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -419,7 +419,7 @@ describe("Reschedule — 24-hour policy", () => {
       user: {
         id: "user-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -506,7 +506,7 @@ describe("Reschedule — Response shape", () => {
       user: {
         id: "consultant-1",
         consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });

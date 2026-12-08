@@ -126,7 +126,7 @@ export interface DueReviewReminder {
   buyerId: string;
   title: string;
   slug: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
   consultantProfileId: string | null;
 }
 

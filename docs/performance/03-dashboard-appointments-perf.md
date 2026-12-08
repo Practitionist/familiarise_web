@@ -60,7 +60,7 @@ The `findMany` fans out **LEFT JOINs across all 6 event types** for every row, a
 - **Parallelize independent reads**: run `requireApiAuth` membership/profile lookups and the list query concurrently with `Promise.all` where they don't depend on each other (membership feeds the `where`, but the session + any static lookups can overlap).
 - **Trim nested includes**: only one of `consultation/subscription/webinar/class` is non-null per appointment; consider selecting the title via a lighter projection or a discriminated fetch rather than including all six relation trees on every row.
 - **Defer/skip `count`** on first paint (or cache it) — pagination total isn't needed before the first rows render.
-- **Verify indexes** on the `where` columns used for scoping (consulteeProfileId/consultantProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
+- **Verify indexes** on the `where` columns used for scoping (learnerProfileId/consultantProfileId/organizationId + status + startsAt) so neither `count` nor `findMany` scans.
 - Confirm whether the remote-DB round-trip count can be reduced (the 3 sequential awaits are the bulk of wall-clock at ~0.46s each).
 
 ## How to reproduce

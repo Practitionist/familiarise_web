@@ -37,12 +37,12 @@ export async function countActiveConsultationRequests(
       }) => Promise<number>;
     };
   },
-  consulteeProfileId: string,
+  learnerProfileId: string,
   now: Date = new Date(),
 ): Promise<number> {
   return db.consultation.count({
     where: {
-      requestedById: consulteeProfileId,
+      requestedById: learnerProfileId,
       status: AppointmentStatus.PENDING,
       bookingSource: BookingSource.REQUEST_SUBMITTED,
       // A request past its hold window holds nothing, swept or not: occupancy

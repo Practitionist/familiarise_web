@@ -45,7 +45,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
+      session.user.learnerProfileId !== consulteeId
     ) {
       return forbiddenResponse("You can only access your own events");
     }
@@ -90,7 +90,7 @@ export async function GET(
       userRole: session.user.role,
       userId: session.user.id,
       // Self-scoped: route already rejects requests for someone else's
-      // consulteeProfileId, so `?orgScope=all` here means "my personal
+      // learnerProfileId, so `?orgScope=all` here means "my personal
       // + every org I belong to" — safe for any role.
       allowAllForOwner: true,
     });

@@ -121,7 +121,7 @@ function makeSession(overrides: Record<string, unknown> = {}) {
       name: "Test User",
       role: "CONSULTEE",
       consultantProfileId: null,
-      consulteeProfileId: null,
+      learnerProfileId: null,
       staffProfileId: null,
       adminProfileId: null,
       ...overrides,
@@ -134,7 +134,7 @@ function consultantSession() {
     id: "consultant-user",
     role: "CONSULTANT",
     consultantProfileId: "cp-001",
-    consulteeProfileId: null,
+    learnerProfileId: null,
   });
 }
 
@@ -143,7 +143,7 @@ function consulteeSession() {
     id: "consultee-user",
     role: "CONSULTEE",
     consultantProfileId: null,
-    consulteeProfileId: "ce-001",
+    learnerProfileId: "ce-001",
   });
 }
 
@@ -152,7 +152,7 @@ function strangerSession() {
     id: "stranger-user",
     role: "CONSULTEE",
     consultantProfileId: null,
-    consulteeProfileId: "ce-stranger",
+    learnerProfileId: "ce-stranger",
   });
 }
 
@@ -162,7 +162,7 @@ function adminSession() {
     role: "ADMIN",
     twoFactorEnabled: true,
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     adminProfileId: "admin-001",
   });
 }
@@ -173,7 +173,7 @@ function staffSession() {
     role: "STAFF",
     twoFactorEnabled: true,
     consultantProfileId: null,
-    consulteeProfileId: null,
+    learnerProfileId: null,
     staffProfileId: "staff-001",
   });
 }

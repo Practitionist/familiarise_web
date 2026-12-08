@@ -13,7 +13,7 @@ import type { IncidentRemedyKind, Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import {
@@ -179,8 +179,15 @@ export async function settlePlatformIncidents(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline(opts.startedAt);
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(opts.limit ?? DEFAULT_LIMIT, pastDeadline, null),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        opts.limit ?? DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        null,
+      ),
   );
 }
 
@@ -189,8 +196,15 @@ export async function settlePlatformIncidentForOne(
   incidentId: string,
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline();
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(DEFAULT_LIMIT, pastDeadline, incidentId),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        incidentId,
+      ),
   );
 }
 

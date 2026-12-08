@@ -415,7 +415,7 @@ export async function readConsulteeEvents(
       // Trial sessions requested by the consultee
       prisma.trial.findMany({
         where: {
-          consulteeProfileId: consulteeId,
+          learnerProfileId: consulteeId,
           ...(trialOrgWhere ?? {}),
           // TTFB bound: trials may be PENDING with no appointment/slot
           // yet, so bound by requestedAt (the orderBy field) rather than
