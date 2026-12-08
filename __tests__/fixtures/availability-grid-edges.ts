@@ -10,6 +10,9 @@ jest.mock("../../lib/prisma", () => ({
     expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
+    mentorship: { findFirst: jest.fn() },
+    appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
+    class: { findFirst: jest.fn() },
   },
 }));
 jest.mock("../../lib/auth-server", () => ({
