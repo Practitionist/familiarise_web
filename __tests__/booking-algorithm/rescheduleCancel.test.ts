@@ -128,6 +128,7 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 // ─── Imports ────────────────────────────────────────────────────────────────
 
 import "../fixtures/appointment-route-edges";
+import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
@@ -316,84 +317,7 @@ function makeClassAppointment(overrides: Record<string, unknown> = {}) {
 // ─── Mock Transaction Factory ───────────────────────────────────────────────
 
 function makeMockTx() {
-  return {
-    appointment: {
-      findUnique: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
-      // #1695 — the refund context is read on the tx client, under the lock.
-      findFirst: jest.fn().mockResolvedValue(null),
-      delete: jest.fn(),
-      deleteMany: jest.fn(),
-    },
-    consultation: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // Paid unless a case says otherwise (the proposal lead reads it).
-      count: jest.fn().mockResolvedValue(1),
-    },
-    mentorship: {
-      update: jest.fn(),
-      count: jest.fn().mockResolvedValue(1),
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // #448 / #1583 A-P0-03 — a PARTIAL (slotIds) subscription reschedule
-      // terminal-guards through a locking updateMany touch (no status write);
-      // the shared updateMany mock above answers count: 1 for it.
-    },
-    webinar: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    class: {
-      update: jest.fn(),
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // transitionOccurrenceCompletion reads the from-status, then moves the cohort
-    // with updateManyAndReturn so each moved id gets its history row.
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
-      deleteMany: jest.fn(),
-    },
-    // The cancel expires the booking's live payments in its own commit.
-    payment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    appointmentParticipant: {
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // An event cancel reads the seats it records history for, then reads back what its sweep released.
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
-    },
-    bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
-    },
-    // An expert's cancel of a confirmed booking records a reliability strike.
-    systemEvent: { create: jest.fn().mockResolvedValue({}) },
-    // Cancel closes any live reschedule proposal so the appointment's
-    // openForAppointmentId reservation is released and the expiry cron cannot
-    // act on a cancelled booking. Reschedule creates one when times are proposed.
-    rescheduleRequest: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      // The cancel route reads the open proposals, then CASes each by id.
-      findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      create: jest.fn().mockResolvedValue({ id: "reschedule-request-1" }),
-    },
-  };
+  return cancelRescheduleTx();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

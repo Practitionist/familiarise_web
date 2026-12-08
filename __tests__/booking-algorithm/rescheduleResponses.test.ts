@@ -28,6 +28,7 @@ jest.mock("../../lib/prisma", () => ({
 // ─── Imports ────────────────────────────────────────────────────────────────
 
 import "../fixtures/appointment-route-edges";
+import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
@@ -143,63 +144,7 @@ function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
 }
 
 function makeMockTx(appointmentData: unknown) {
-  return {
-    appointment: {
-      findUnique: jest.fn().mockResolvedValue(appointmentData),
-      findMany: jest.fn().mockResolvedValue([]),
-      delete: jest.fn(),
-    },
-    consultation: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    mentorship: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // #448 — a PARTIAL (slotIds) subscription reschedule only terminal-guards
-      // via count (no status write); positive count keeps the route on the
-      // happy path without flipping the whole subscription to PENDING.
-      count: jest.fn().mockResolvedValue(1),
-    },
-    webinar: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    class: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // transitionOccurrenceCompletion reads the from-status, then moves the cohort
-    // with updateManyAndReturn so each moved id gets its history row.
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
-      deleteMany: jest.fn(),
-    },
-    bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
-    },
-    rescheduleRequest: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "reschedule-request-1" }),
-    },
-    payment: { count: jest.fn().mockResolvedValue(0) },
-  };
+  return cancelRescheduleTx(appointmentData);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
