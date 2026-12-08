@@ -761,6 +761,7 @@ export async function processOrgPayout(
  */
 async function processOrgPayoutClaim(
   payoutId: string,
+  signal?: AbortSignal,
 ): Promise<OrgPayoutProcessOutcome> {
   const liveEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
 
@@ -1025,13 +1026,28 @@ async function processOrgPayoutClaim(
     return { status: "PROCESSING", submittedToGateway: false, claimed: true };
   }
   try {
-    await submitOrgPayoutToGateway(payoutId, atSend.destination);
+    const sdk = await loadPayoutSdk();
+    // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
+    if (signal?.aborted) {
+      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+    }
+    await submitOrgPayoutToGateway(
+      sdk,
+      payoutId,
+      atSend.destination,
+      undefined,
+      signal,
+    );
     return {
       status: "PROCESSING",
       submittedToGateway: true,
       claimed: true,
     };
   } catch (err) {
+    // The transport refused to start the request after the lease was lost: the claimed payout stays unsent.
+    if (signal?.aborted && err === signal.reason) {
+      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+    }
     const cls = classifyGatewaySubmissionError(err);
     if (cls === "PERMANENT_4XX") {
       reportSentryError(err, { subsystem: "payments", expected: true });
@@ -1306,13 +1322,19 @@ async function orgPayoutAccountRefusal(
 }
 
 /** Sends a claimed payout to the destination read just before it. */
+/** The RazorpayX client, loaded before a send so nothing awaits between the last lease check and the request. */
+async function loadPayoutSdk() {
+  const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
+  return getRazorpayPayoutsService();
+}
+
 async function submitOrgPayoutToGateway(
+  sdk: Awaited<ReturnType<typeof loadPayoutSdk>>,
   payoutId: string,
   destination: OrgPayoutDestination,
   deadlineAt?: number,
+  signal?: AbortSignal,
 ): Promise<string> {
-  const { getRazorpayPayoutsService } = await import("./razorpay-payouts");
-  const sdk = getRazorpayPayoutsService();
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
   const mode = sdk.determinePayoutMode(destination.amountPaise, "bank_account");
 
@@ -1327,6 +1349,7 @@ async function submitOrgPayoutToGateway(
     queueIfLowBalance: true,
     idempotencyKey,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
+    signal,
   });
 
   await prisma.organizationPayout.update({
@@ -1512,7 +1535,7 @@ export async function parkOrgPayoutForOperator(
  */
 export async function retryStagedOrgPayout(
   payoutId: string,
-  opts: { deadlineAt?: number } = {},
+  opts: { deadlineAt?: number; signal?: AbortSignal } = {},
 ): Promise<StagedPayoutRetry> {
   const livePayoutsEnabled = process.env.ENABLE_LIVE_PAYOUTS === "true";
   const moved = { kind: "moved" as const };
@@ -1578,12 +1601,13 @@ export async function retryStagedOrgPayout(
           await lockMemberOveragesForSend(tx, {
             organizationEarnings: { some: { orgPayoutId: payoutId } },
           });
+          const retryCount = row.retryCount;
           const attempt = await tx.organizationPayout.updateMany({
             where: {
               id: payoutId,
               ...ORG_PROCESSING_UNSENT,
               ...NOT_PARKED,
-              retryCount: row.retryCount,
+              retryCount,
               tdsDeductedAt: row.tdsDeductedAt,
             },
             data: {
@@ -1592,7 +1616,11 @@ export async function retryStagedOrgPayout(
             },
           });
           if (attempt.count === 0 || !destination) return moved;
-          return { kind: "send" as const, destination };
+          return {
+            kind: "send" as const,
+            destination,
+            retryCount,
+          };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -1611,12 +1639,27 @@ export async function retryStagedOrgPayout(
 
   try {
     const providerPayoutId = await submitOrgPayoutToGateway(
+      await loadPayoutSdk(),
       payoutId,
       decision.destination,
       opts.deadlineAt,
+      opts.signal,
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
+    // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
+    if (opts.signal?.aborted && error === opts.signal.reason) {
+      await prisma.organizationPayout.updateMany({
+        where: {
+          id: payoutId,
+          ...ORG_PROCESSING_UNSENT,
+          ...NOT_PARKED,
+          retryCount: decision.retryCount + 1,
+        },
+        data: { retryCount: decision.retryCount },
+      });
+      return { kind: "moved" };
+    }
     const message = error instanceof Error ? error.message : String(error);
     await prisma.organizationPayout.updateMany({
       where: { id: payoutId, ...ORG_PROCESSING_UNSENT },
@@ -1836,7 +1879,12 @@ function staleProcessingOrgPayoutWhere(
 
 /** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
 export async function processPendingOrgPayouts(
-  opts: { limit?: number; triggeredByUserId?: string } = {},
+  opts: {
+    limit?: number;
+    triggeredByUserId?: string;
+    /** The run's lease; once it aborts no further claim starts. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<OrgProcessingResult> {
   const result: OrgProcessingResult = { scanned: 0, advanced: 0, errors: [] };
 
@@ -1876,6 +1924,7 @@ export async function processPendingOrgPayouts(
   // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
   let claimedPaise = 0;
   for (const p of balance.ok ? disbursable : []) {
+    if (opts.signal?.aborted) break;
     if (
       opts.limit !== undefined &&
       result.advanced + result.errors.length >= opts.limit
@@ -1884,7 +1933,7 @@ export async function processPendingOrgPayouts(
     }
     if (claimedPaise + p.amountPaise > checkedPaise) continue;
     try {
-      const out = await processOrgPayoutClaim(p.id);
+      const out = await processOrgPayoutClaim(p.id, opts.signal);
       if (out.claimed || out.accountRefusal) result.advanced++;
       if (out.claimed) claimedPaise += p.amountPaise;
       if (out.heldAtSend) {
@@ -1926,8 +1975,12 @@ export async function processPendingOrgPayouts(
     }
   }
   refusals.flush();
+  if (opts.signal?.aborted) return result;
 
-  const redrive = await redriveStaleProcessingOrgPayouts(opts.limit);
+  const redrive = await redriveStaleProcessingOrgPayouts(
+    opts.limit,
+    opts.signal,
+  );
   result.scanned += redrive.scanned;
   result.advanced += redrive.advanced;
   result.errors.push(...redrive.errors);
@@ -2070,6 +2123,7 @@ export async function applyOrgGatewayStatus(
 
 async function redriveStaleProcessingOrgPayouts(
   limit = 100,
+  signal?: AbortSignal,
 ): Promise<OrgProcessingResult> {
   const result: OrgProcessingResult = { scanned: 0, advanced: 0, errors: [] };
   const staleBefore = new Date(Date.now() - ORG_PROCESSING_REDRIVE_AFTER_MS);
@@ -2085,6 +2139,7 @@ async function redriveStaleProcessingOrgPayouts(
     take: limit,
   });
   result.scanned = stale.length;
+  if (signal?.aborted) return result;
 
   // One report per run for the rows a read or an error left where they were.
   const held = createRunFailureReporter("payments");

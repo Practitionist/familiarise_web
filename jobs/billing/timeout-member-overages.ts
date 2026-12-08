@@ -42,14 +42,17 @@ export async function runTimeoutMemberOverages(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<TimeoutStats> {
-  return withCronLock("timeout-member-overages", { failMode: "closed" }, () =>
-    timeoutMemberOverages(opts),
+  return withCronLock(
+    "timeout-member-overages",
+    { failMode: "closed" },
+    ({ signal }) => timeoutMemberOverages({ ...opts, signal }),
   );
 }
 
 async function timeoutMemberOverages(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<TimeoutStats> {
   const stats: TimeoutStats = { scanned: 0, timedOut: 0, errored: 0 };
   const failures = createRunFailureReporter("jobs");
@@ -93,6 +96,7 @@ async function timeoutMemberOverages(opts: {
   stats.scanned = stale.length;
 
   for (const ev of stale) {
+    if (opts.signal.aborted) break;
     let claimed: Awaited<ReturnType<typeof restoreOverageBaseCarve>> | null;
     try {
       claimed = await prisma.$transaction(

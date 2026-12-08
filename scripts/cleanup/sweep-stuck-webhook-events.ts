@@ -131,7 +131,7 @@ export async function sweepStuckWebhookEvents(
   return withCronLock(
     "sweep-stuck-webhook-events",
     { failMode: "closed" },
-    () => sweepStuckWebhookEventsUnlocked(opts),
+    ({ signal }) => sweepStuckWebhookEventsUnlocked(opts, signal),
   );
 }
 
@@ -505,7 +505,8 @@ export async function hasStuckWebhookEventWork(
 }
 
 async function sweepStuckWebhookEventsUnlocked(
-  opts: SweepOptions = {},
+  opts: SweepOptions,
+  signal: AbortSignal,
 ): Promise<SweepResult> {
   const staleMinutes = opts.staleMinutes ?? DEFAULT_STALE_MINUTES;
   const warnAgeHours = opts.maxAgeHours ?? 72;
@@ -532,7 +533,7 @@ async function sweepStuckWebhookEventsUnlocked(
   let scanned = 0;
 
   try {
-    while (Date.now() - startMs < 15_000) {
+    while (Date.now() - startMs < 15_000 && !signal.aborted) {
       const stuck = await prisma.webhookEvent.findMany({
         where: stuckWebhookEventWhere(staleBefore),
         orderBy: [
@@ -555,6 +556,7 @@ async function sweepStuckWebhookEventsUnlocked(
 
       let passProgress = 0;
       for (const ev of stuck) {
+        if (signal.aborted) break;
         const claimed = await processOneStuckEvent(
           ev,
           giveUpOlderThan,

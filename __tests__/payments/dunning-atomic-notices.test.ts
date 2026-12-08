@@ -57,7 +57,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _options: unknown, run: () => unknown) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),

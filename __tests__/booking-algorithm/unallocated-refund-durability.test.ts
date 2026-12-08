@@ -72,7 +72,7 @@ jest.mock("@/lib/booking/event-waitlist", () => ({
   hasLapsedEventWaitlist: jest.fn(async () => false),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {

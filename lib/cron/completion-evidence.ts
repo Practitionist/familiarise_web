@@ -30,16 +30,24 @@ export function configSkipWhere(
 }
 
 /**
- * Each job's newest evidence of a run, read back only as far as its own budget:
- * a finished or partial run, an idle skip, or a config skip (which proves the job was reached).
+ * Each job's newest evidence of a run, read back only as far as its own budget,
+ * kept apart by kind: a completed run, a partial run, an idle skip, and a config
+ * skip (which proves the job was reached but not that its work was done).
  */
 export async function readCompletionEvidence(
   db: Db,
   environment: string,
   requirements: readonly CompletionRequirement[],
   now: Date,
-): Promise<{ completions: JobCompletion[]; configSkips: JobCompletion[] }> {
-  if (requirements.length === 0) return { completions: [], configSkips: [] };
+): Promise<{
+  completions: JobCompletion[];
+  partials: JobCompletion[];
+  idleSkips: JobCompletion[];
+  configSkips: JobCompletion[];
+}> {
+  if (requirements.length === 0) {
+    return { completions: [], partials: [], idleSkips: [], configSkips: [] };
+  }
   const lookback = (minutes: number) =>
     new Date(now.getTime() - minutes * MINUTE_MS);
   const rows = await db.systemJobExecution.groupBy({
@@ -88,12 +96,13 @@ export async function readCompletionEvidence(
     jobName: row.jobName,
     endedAt: row._max.endedAt,
   });
+  const ofStatus = (status: string) =>
+    rows.filter((row) => row.status === status).map(latest);
   return {
-    completions: [
-      ...rows.filter((row) => row.status !== "CANCELLED").map(latest),
-      ...idle,
-    ],
-    configSkips: rows.filter((row) => row.status === "CANCELLED").map(latest),
+    completions: ofStatus("COMPLETED"),
+    partials: ofStatus("FAILED"),
+    idleSkips: idle.map(({ jobName, endedAt }) => ({ jobName, endedAt })),
+    configSkips: ofStatus("CANCELLED"),
   };
 }
 

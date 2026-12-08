@@ -14,7 +14,7 @@ import {
   reportConfigSkip,
   type ConfigSkip,
 } from "@/lib/cron/config-skip";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -60,9 +60,9 @@ export async function healConsumerInvoices(opts: {
   return withCronLock(
     "heal-consumer-invoices",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const now = opts.now ?? new Date();
-      const pastDeadline = startDeadline(opts.startedAt);
+      const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
       const ids = await readCohort(now, opts.limit, opts.pivot ?? randomUUID());
       const failures = createRunFailureReporter("payments");
       const result: HealConsumerInvoicesResult = {
