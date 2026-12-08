@@ -213,7 +213,7 @@ baseline. Portable background: `id-strategy.md`. Record:
 The procedure until the cutover is short, and the ordering is what matters.
 
 Edit `prisma/schema.prisma`, keeping to the freeze: additive only, money columns
-as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a renamed field keeps its column with `@map` until the cutover), and enums declared below the models that use them. Add any
+as `BigInt` paise named with a `Paise` suffix (`*Minor` only where the currency varies; a renamed field keeps its column with `@map` until the cutover, and a rename that changes a JSON key, query parameter or enum value adds its rows to `docs/api/wire-change-ledger.md` in the same pull request), and enums declared below the models that use them. Add any
 constraint or trigger the change needs to the appropriate file in `prisma/sql/`
 rather than assuming `db push` will carry it. Update the seed suite so it
 populates the new shape from the first day, because new tables are written from every code path rather than backfilled. Run the type-check and the affected
