@@ -86,7 +86,7 @@ it("the pay page never re-mints a lapsed subscription order", async () => {
     paymentIntent: "order_1",
     expiresAt: new Date(Date.now() - 60_000),
     appointmentId: "appt-1",
-    user: { consulteeProfile: { id: "cp-buyer", billingStateCode: null } },
+    user: { learnerProfile: { id: "cp-buyer", billingStateCode: null } },
     appointment: {
       consultation: null,
       trial: null,

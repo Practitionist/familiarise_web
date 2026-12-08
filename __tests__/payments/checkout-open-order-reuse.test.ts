@@ -446,7 +446,7 @@ beforeEach(() => {
 function userRow() {
   return {
     id: "user-1",
-    consulteeProfile: { id: "cprof-1", billingStateCode: "29" },
+    learnerProfile: { id: "cprof-1", billingStateCode: "29" },
     consultantProfile: null,
   };
 }

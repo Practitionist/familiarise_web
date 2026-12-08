@@ -45,12 +45,12 @@ export async function GET(
     }
 
     // Fetch consultee profile to get their userId
-    const consulteeProfile = await prisma.learnerProfile.findUnique({
+    const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { id: true, userId: true },
     });
 
-    if (!consulteeProfile) {
+    if (!learnerProfile) {
       return NextResponse.json(
         { error: "Consultee profile not found" },
         { status: 404 },
@@ -175,7 +175,7 @@ export async function GET(
       prisma.payment.findMany({
         relationLoadStrategy: "join",
         where: {
-          userId: consulteeProfile.userId,
+          userId: learnerProfile.userId,
           paymentStatus: "PENDING",
           ...personalOrgPin,
           OR: [
@@ -266,7 +266,7 @@ export async function GET(
         return [];
       }),
       // Same posture as the lapsed rows: informational, never blocking.
-      readConsulteeFailedRefunds(consulteeProfile.userId).catch(
+      readConsulteeFailedRefunds(learnerProfile.userId).catch(
         (err: unknown) => {
           Sentry.captureException(err, {
             tags: { subsystem: "dashboard", op: "failed-refunds" },

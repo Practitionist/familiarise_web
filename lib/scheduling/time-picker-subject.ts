@@ -211,10 +211,10 @@ export function buildRescheduleSubject(
         const plan = appointment.trial?.subscriptionPlan;
         return {
           consultantProfileId: plan?.consultantProfile?.id,
-          consulteeProfileId: appointment.trial?.consulteeProfile?.id,
-          consulteeUserId: appointment.trial?.consulteeProfile?.userId,
+          consulteeProfileId: appointment.trial?.learnerProfile?.id,
+          consulteeUserId: appointment.trial?.learnerProfile?.userId,
           consultantName: plan?.consultantProfile?.user?.name,
-          consulteeName: appointment.trial?.consulteeProfile?.user?.name,
+          consulteeName: appointment.trial?.learnerProfile?.user?.name,
           title: plan?.title ?? "Trial session",
           typeLabel: "Trial",
           sessionDurationInHours: plan?.sessionDurationInHours,

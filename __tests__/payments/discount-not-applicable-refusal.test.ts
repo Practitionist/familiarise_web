@@ -9,7 +9,7 @@ const tx = {
   user: {
     findUnique: jest.fn(async () => ({
       id: "buyer",
-      consulteeProfile: { id: "ce-1", billingStateCode: null },
+      learnerProfile: { id: "ce-1", billingStateCode: null },
     })),
   },
   subscriptionPlan: { findUnique: jest.fn() },

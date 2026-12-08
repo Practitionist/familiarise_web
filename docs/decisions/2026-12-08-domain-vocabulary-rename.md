@@ -74,12 +74,12 @@ The back-office page still says "Subscribers" for the people on the list, becaus
 
 Word 2 renames `ConsulteeProfile` to `LearnerProfile` and every name the schema or the wire carries for a consultee. It touches about 1,400 files and 8,000 occurrences, so it lands in four pull requests by Prisma surface, each compiler-atomic and green on its own. They do not stack: each branches from `dev` after the one before merged.
 
-| Pull request | Surface                                                                                                                                                                                    | State |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- |
-| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names              | Built |
-| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Next  |
-| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | After |
-| 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `UserRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last  |
+| Pull request | Surface                                                                                                                                                                                    | State  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 1            | The model and its accessor: `ConsulteeProfile` becomes `LearnerProfile` with `@@map`, `prisma.consulteeProfile` becomes `prisma.learnerProfile`, and the generated type names              | Merged |
+| 2            | The relation fields: `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile` and `Trial.consulteeProfile` become `learnerProfile`                      | Built  |
+| 3            | Every `consulteeProfileId` becomes `learnerProfileId`: the four foreign keys (each with `@map("consulteeProfileId")`), the session field and the query parameter                           | Next   |
+| 4            | The role enum values `CONSULTEE` become `LEARNER` with `@map("CONSULTEE")` in `UserRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` | Last   |
 
 The schema has no `consulteeId` column: the foreign keys are all `consulteeProfileId`, and `consulteeId` is only a route parameter and a variable name, so it follows the post-cutover sweep below.
 
@@ -100,6 +100,18 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 ### Wire keys, vendor ids and copy
 
 None change in pull request 1. The interface already says "Learner" for the role, and no vendor-facing id carries the model name.
+
+### Pull request 2: what changed
+
+| Kind                                                     | Old                                                                                                                   | New                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| Relation fields (no column, so no `@map`)                | `User.consulteeProfile`, `Membership.consulteeProfile`, `ConsultantReview.consulteeProfile`, `Trial.consulteeProfile` | `learnerProfile`                 |
+| Relation name                                            | `ConsulteeMembership`                                                                                                 | `LearnerMembership`              |
+| Include, select, where and order-by keys, and every read | `user.consulteeProfile`, `{ consulteeProfile: { select: ... } }`, `trial.consulteeProfile?.user`                      | `user.learnerProfile`, and so on |
+| Zod keys                                                 | the onboarding payload key `consulteeProfile` in `schemas/user.ts` and `utils/onboarding.ts`                          | `learnerProfile`                 |
+| JSON keys that mirror the relation                       | `consulteeProfile` in a response that returns a `User`, `Membership`, `ConsultantReview` or `Trial` row               | `learnerProfile`                 |
+
+The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it (about 60 jest suites, the rest readers, seeds and docs); it is the same atomic exception as #3278. Local variables that held a relation (`const consulteeProfile = ...`) are renamed with it, because a shorthand property makes the key and the variable one token. Foreign keys (`consulteeProfileId`), the role values, route params and URLs are unchanged.
 
 ## Alternatives not chosen
 

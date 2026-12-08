@@ -73,7 +73,7 @@ async function run() {
     where: {
       role: "CONSULTEE",
       id: { notIn: Array.from(enrolledUserIds) },
-      consulteeProfile: { isNot: null },
+      learnerProfile: { isNot: null },
     },
     select: { id: true, email: true },
     take: STORM_SIZE,

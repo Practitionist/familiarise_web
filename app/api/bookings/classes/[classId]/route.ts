@@ -54,7 +54,7 @@ export async function GET(
           include: {
             occurrences: {
               include: {
-                // Changed from consulteeProfile to user
+                // Changed from learnerProfile to user
               },
             },
           },
@@ -146,7 +146,7 @@ export async function PUT(
           include: {
             occurrences: {
               include: {
-                // Changed from consulteeProfile to user
+                // Changed from learnerProfile to user
               },
             },
           },

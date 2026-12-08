@@ -60,7 +60,7 @@ describe("reduced 2-screen consultee flow", () => {
     expect(validated.data.role).toBe("CONSULTEE");
     if (validated.data.role !== "CONSULTEE") throw new Error("unreachable");
     // All enrichment fields optional → empty create object is legal.
-    expect(validated.data.consulteeProfile.create).toEqual({
+    expect(validated.data.learnerProfile.create).toEqual({
       aboutMe: undefined,
       preferredLanguage: undefined,
       goals: undefined,

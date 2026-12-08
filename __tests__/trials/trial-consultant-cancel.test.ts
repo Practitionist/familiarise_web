@@ -143,7 +143,7 @@ const trialRow = () => ({
   organizationId: null,
   subscriptionPlanId: "plan-1",
   consultantProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
-  consulteeProfile: { user: { id: "u-learner", name: "Learner" } },
+  learnerProfile: { user: { id: "u-learner", name: "Learner" } },
   subscriptionPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,
 });

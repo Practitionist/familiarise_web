@@ -57,7 +57,7 @@ const db = prisma as unknown as {
 const lapsed = {
   id: "trial-1",
   appointmentId: "appt-1",
-  consulteeProfile: { user: { id: "u1", name: "Sam" } },
+  learnerProfile: { user: { id: "u1", name: "Sam" } },
   subscriptionPlan: {
     title: "Plan",
     consultantProfile: { user: { name: "Olivia" } },

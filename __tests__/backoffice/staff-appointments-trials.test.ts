@@ -79,7 +79,7 @@ const pricedTrial = {
       consultantProfile: { userId: "u-expert" },
     },
     consultantProfile: { userId: "u-host" },
-    consulteeProfile: { userId: "u-learner" },
+    learnerProfile: { userId: "u-learner" },
   },
 };
 
@@ -151,7 +151,7 @@ it("searches a trial's plan, expert and learner", async () => {
         },
       },
       { trial: { consultantProfile: { user: people } } },
-      { trial: { consulteeProfile: { user: people } } },
+      { trial: { learnerProfile: { user: people } } },
     ]),
   );
   // The plan's author is not the trial's expert.

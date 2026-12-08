@@ -56,7 +56,7 @@ const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
   name: "Ada Lovelace",
   email: "ada@example.com",
   dateOfBirth: "1990-06-15",
-  consulteeProfile: { create: {} },
+  learnerProfile: { create: {} },
   termsAccepted: true,
   privacyAccepted: true,
   ...overrides,
