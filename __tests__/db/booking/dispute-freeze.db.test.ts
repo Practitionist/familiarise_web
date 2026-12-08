@@ -519,7 +519,7 @@ async function seedDisputableSeat() {
       {
         appointmentId: appointment.id,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
         sessionsPurchased: 8,

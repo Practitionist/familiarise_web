@@ -27,7 +27,7 @@ model User {
   onlineStatus        Boolean  @default(false)
   timezone            String?
   onboardingCompleted Boolean? @default(false)
-  role                PlatformRole @default(CONSULTEE)
+  role                PlatformRole @default(LEARNER)
 
   // New fields for enhanced user profile
   dateOfBirth         DateTime?
@@ -793,8 +793,8 @@ model AppointmentFeedback {
   // this a consultant's rating of their OWN session is indistinguishable from
   // an attendee's and lands in the org quality average. Nullable and never
   // backfilled: rows written before this column cannot be attributed, and
-  // asserting CONSULTEE over them would re-admit the very self-ratings being
-  // excluded. Aggregates filter on CONSULTEE, so unknown provenance fails
+  // asserting LEARNER over them would re-admit the very self-ratings being
+  // excluded. Aggregates filter on LEARNER, so unknown provenance fails
   // closed.
   raterRole AppointmentFeedbackRole?
 
@@ -826,7 +826,7 @@ model AppointmentFeedback {
 }
 
 enum AppointmentFeedbackRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   PROVIDER
 }
 
@@ -5103,7 +5103,7 @@ model AppointmentParticipant {
 
 enum ParticipantRole {
   CONSULTANT
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   COLLABORATOR
 }
 
@@ -5255,7 +5255,7 @@ model RescheduleRequest {
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   appointmentId String
 
-  /// Load-bearing, not descriptive: only a CONSULTEE proposal may auto-confirm.
+  /// Load-bearing, not descriptive: only a LEARNER proposal may auto-confirm.
   /// Publishing availability is standing consent to be booked inside it, so
   /// confirming there asks nothing new of the consultant. The reverse does not
   /// hold — a consultee being free at a time is not consent to be moved to it.
@@ -5362,7 +5362,7 @@ model RescheduleProposedTime {
 }
 
 enum RescheduleInitiatorRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   CONSULTANT
   OPERATOR
 }
@@ -5441,7 +5441,7 @@ model AppointmentDocument {
   reviewedBy   User?                @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   // Upload role - who uploaded this document
-  uploadedByRole DocumentUploadRole @default(CONSULTEE)
+  uploadedByRole DocumentUploadRole @default(LEARNER)
 
   // Response document linking - for consultant responses to consultee submissions
   responseToDocumentId String?
@@ -5507,7 +5507,7 @@ enum DocumentReviewStatus {
 }
 
 enum DocumentUploadRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   CONSULTANT
 }
 
@@ -7858,7 +7858,7 @@ enum PlanEmailSupport {
 
 enum PlatformRole {
   CONSULTANT
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   ADMIN
   STAFF
   ORG_WORKSPACE // Enterprise org operator — manages orgs, no booking/consulting

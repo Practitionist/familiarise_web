@@ -808,7 +808,7 @@ describe("provisionAppointmentMeeting", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "stranger-1",
-        role: "CONSULTEE",
+        role: "LEARNER",
         consultantProfileId: null,
         banned: false,
       },

@@ -61,7 +61,7 @@ const joinedAt = new Date("2026-09-01T00:00:00Z");
 const slot = { startsAt: new Date(), movedAt: null as Date | null };
 // The CAS returns the moved seat, so its SEAT history row can be written.
 const release = jest.fn(async (_args?: unknown) => [
-  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "CONSULTEE" },
+  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
 ]);
 const seatHistory = jest.fn(async (_args?: unknown) => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
@@ -177,7 +177,7 @@ it.each([
     expect(release).toHaveBeenCalledWith({
       where: {
         AND: [
-          { id: "part-1", role: "CONSULTEE" },
+          { id: "part-1", role: "LEARNER" },
           { status: { in: ["CONFIRMED"] } },
         ],
       },

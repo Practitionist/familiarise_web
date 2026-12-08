@@ -39,7 +39,7 @@ const db = prisma as unknown as {
   appointment: { findUnique: jest.Mock };
 };
 
-const signIn = (id: string, role = "CONSULTEE") =>
+const signIn = (id: string, role = "LEARNER") =>
   jest
     .mocked(requireApiAuth)
     .mockResolvedValue({ session: { user: { id, role } } } as never);

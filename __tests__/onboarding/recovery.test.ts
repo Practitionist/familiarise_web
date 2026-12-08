@@ -52,7 +52,7 @@ const mockFindUnique = prisma.user.findUnique as unknown as jest.Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 
 const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
-  role: "CONSULTEE",
+  role: "LEARNER",
   name: "Ada Lovelace",
   email: "ada@example.com",
   dateOfBirth: "1990-06-15",
@@ -65,7 +65,7 @@ const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
 function storedUser(overrides: Record<string, unknown> = {}) {
   return {
     id: USER_ID,
-    role: "CONSULTEE",
+    role: "LEARNER",
     onboardingCompleted: true,
     consultantProfileId: null,
     learnerProfileId: "cee_1",
@@ -113,7 +113,7 @@ describe("processOnboardingData claim-first CAS", () => {
       onboardingCompleted: { not: true },
     });
     expect(claim.data.onboardingCompleted).toBe(true);
-    expect(claim.data.role).toBe("CONSULTEE");
+    expect(claim.data.role).toBe("LEARNER");
     expect(claim.data.termsAcceptedAt).toBeInstanceOf(Date);
     expect(claim.data.privacyAcceptedAt).toBeInstanceOf(Date);
     expect(claim.data.adultConfirmedAt).toBeInstanceOf(Date);
@@ -196,7 +196,7 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ role: "CONSULTEE" }),
+      consulteeBody({ role: "LEARNER" }),
       PROVENANCE,
     );
     expect(result).toMatchObject({ success: false, code: "ALREADY_ONBOARDED" });

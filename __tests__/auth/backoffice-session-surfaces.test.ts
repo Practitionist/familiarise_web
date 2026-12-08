@@ -27,7 +27,7 @@ import type { PlatformRole } from "@prisma/client";
 /** Every value of the real `PlatformRole` enum — no invented roles. */
 const ROLES: PlatformRole[] = [
   "CONSULTANT",
-  "CONSULTEE",
+  "LEARNER",
   "STAFF",
   "ADMIN",
   "ORG_WORKSPACE",
@@ -62,7 +62,7 @@ describe("back-office session surfaces (#1856 review)", () => {
   });
 
   it("refuses the session surfaces to every non-staff role", () => {
-    for (const role of ["CONSULTANT", "CONSULTEE", "ORG_WORKSPACE"] as const) {
+    for (const role of ["CONSULTANT", "LEARNER", "ORG_WORKSPACE"] as const) {
       expect(hasBackofficePermission(role, "users.read")).toBe(false);
       expect(hasBackofficePermission(role, "users.moderate")).toBe(false);
     }

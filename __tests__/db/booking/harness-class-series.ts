@@ -89,7 +89,7 @@ export async function seatClassBuyer(
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: shape.sessions,

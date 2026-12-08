@@ -56,7 +56,7 @@ Seeded org shapes (`prisma/seedFiles/14a-create-organizations.ts`):
 Find concrete emails per role:
 
 ```bash
-npx tsx -e "import p from '@/lib/prisma'; p.user.findMany({ where: { role: 'CONSULTEE' }, select: { email: true }, take: 5 }).then(r => { console.log(r); process.exit(0); })"
+npx tsx -e "import p from '@/lib/prisma'; p.user.findMany({ where: { role: 'LEARNER' }, select: { email: true }, take: 5 }).then(r => { console.log(r); process.exit(0); })"
 ```
 
 ### 1.4 Server & harness

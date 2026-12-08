@@ -379,7 +379,7 @@ export async function learnerLeaves(seat: ClassSeat, exit = false) {
     seat,
     {
       id: seat.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       learnerProfileId: profile.id,
       consultantProfileId: null,
       name: "Learner",

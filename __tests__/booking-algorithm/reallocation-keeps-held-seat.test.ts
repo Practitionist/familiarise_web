@@ -77,7 +77,7 @@ function classWorld(
   const participants = memTable(
     opts.seats ?? [
       seat(HOST, "CONSULTANT"),
-      seat(LEARNER, "CONSULTEE", { status: "HELD", paymentId: "pay-held" }),
+      seat(LEARNER, "LEARNER", { status: "HELD", paymentId: "pay-held" }),
     ],
     "seat",
     { unique: [["appointmentId", "userId"]] },
@@ -278,11 +278,11 @@ describe("class reallocation keeps a HELD seat held", () => {
 describe("a re-plan carries learner seats only", () => {
   const staffedSeats = () => [
     seat(HOST, "CONSULTANT"),
-    seat(LEARNER, "CONSULTEE"),
+    seat(LEARNER, "LEARNER"),
     seat(COLLABORATOR, "COLLABORATOR"),
   ];
   const learnerSeats = (world: ReturnType<typeof classWorld>) =>
-    world.participants.rows.filter((s) => s.role === "CONSULTEE");
+    world.participants.rows.filter((s) => s.role === "LEARNER");
 
   it("re-seats the learner and never the collaborator when the payment-free wrapper is replaced", async () => {
     const world = classWorld(

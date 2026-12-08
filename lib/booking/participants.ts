@@ -96,7 +96,7 @@ export async function recordParticipants(
     await appendSeatHistory(
       tx,
       rows
-        .filter((row) => row.role === "CONSULTEE" && row.status !== "HELD")
+        .filter((row) => row.role === "LEARNER" && row.status !== "HELD")
         .map((row) => ({
           participantId: row.id,
           appointmentId,
@@ -133,7 +133,7 @@ export async function recordParticipants(
       },
     );
     // A learner seat that took over a staff row starts its history as a new seat would.
-    if (takenOver > 0 && registration && row.role === "CONSULTEE") {
+    if (takenOver > 0 && registration && row.role === "LEARNER") {
       inserted?.add(row.userId);
       await recordTakeoverRegistration(tx, appointmentId, row, registration);
     }
@@ -268,7 +268,7 @@ export function liveParticipant(
 
 /** A live learner seat. The host's row and a staff row are never one. */
 export function liveLearnerSeat(): Prisma.AppointmentParticipantWhereInput {
-  return { ...liveParticipant(), role: "CONSULTEE" };
+  return { ...liveParticipant(), role: "LEARNER" };
 }
 
 /**
@@ -362,7 +362,7 @@ export async function transitionParticipant(
 }
 
 const EVENT_LEARNER_SEAT = {
-  role: "CONSULTEE",
+  role: "LEARNER",
   appointment: { appointmentType: { in: ["WEBINAR", "CLASS"] } },
 } satisfies Prisma.AppointmentParticipantWhereInput;
 
@@ -406,7 +406,7 @@ async function moveSeatsWithHistory(
   await appendSeatHistory(
     tx,
     moved
-      .filter((row) => (before ? before.has(row.id) : row.role === "CONSULTEE"))
+      .filter((row) => (before ? before.has(row.id) : row.role === "LEARNER"))
       .map((row) => ({
         participantId: row.id,
         appointmentId: row.appointmentId,
@@ -446,7 +446,7 @@ export async function transitionParticipantSeats(
         data: { status: to },
         select: { userId: true, role: true },
       });
-  return moved.filter((p) => p.role === "CONSULTEE").map((p) => p.userId);
+  return moved.filter((p) => p.role === "LEARNER").map((p) => p.userId);
 }
 
 /** Stamp the Payment that funded every participant row of one appointment. */
@@ -491,7 +491,7 @@ export async function seatOrganizationId(
     where: { appointmentId_userId: { appointmentId: appointment.id, userId } },
     select: { role: true, organizationId: true },
   });
-  return seat?.role === "CONSULTEE"
+  return seat?.role === "LEARNER"
     ? seat.organizationId
     : appointment.organizationId;
 }

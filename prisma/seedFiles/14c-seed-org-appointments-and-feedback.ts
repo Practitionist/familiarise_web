@@ -120,7 +120,7 @@ async function seedCompletedOrgConsultation(
       {
         appointmentId: appointment.id,
         userId: args.learnerUserId,
-        role: ParticipantRole.CONSULTEE,
+        role: ParticipantRole.LEARNER,
         status: ParticipantStatus.ATTENDED,
         paymentId: payment.id,
         organizationId: args.learnerOrgId,
@@ -160,7 +160,7 @@ async function seedCompletedOrgConsultation(
       organizationId: args.appointmentOrgId,
       rating: args.rating,
       comment: args.comment,
-      raterRole: AppointmentFeedbackRole.CONSULTEE,
+      raterRole: AppointmentFeedbackRole.LEARNER,
     },
   });
 

@@ -55,7 +55,7 @@ describe("the expert's own open move", () => {
   });
 
   it("a learner's move or a closed proposal is not one", () => {
-    expect(ownMoveWaitingLine(row("CONSULTEE"))).toBeNull();
+    expect(ownMoveWaitingLine(row("LEARNER"))).toBeNull();
     expect(ownMoveWaitingLine(row("CONSULTANT", "WITHDRAWN"))).toBeNull();
   });
 });

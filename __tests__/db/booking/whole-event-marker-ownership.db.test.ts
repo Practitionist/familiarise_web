@@ -96,7 +96,7 @@ async function expectNothingCommitted(cls: {
   const seated = await prisma.appointmentParticipant.count({
     where: {
       appointmentId: cls.appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
     },
   });

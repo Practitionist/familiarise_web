@@ -166,7 +166,7 @@ describe("loadRecordingSource", () => {
         data: {
           appointmentId,
           userId: (await seedConsultee()).userId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status,
         },
       });

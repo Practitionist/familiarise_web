@@ -111,6 +111,36 @@ Novu Free is 10,000 workflow runs a month, counted across Development **and** Pr
 
 None are pending. The native-mute reset, the subscriber PII scrub, the Production sync, In-App HMAC and the outbox recount were all done on 2026-11-08 (go-live skill, step 14). A new Novu environment needs `npm run novu:sync -- --env <env>`, two clean `npm run novu:check -- --env <env>` runs five minutes apart, and In-App HMAC enabled on its in-app integration. The drift check does not read that setting, so verify HMAC by behaviour: an inbox session (`POST /v1/inbox/session`) with no `subscriberHash` or a wrong one must answer 400, and the correct `computeSubscriberHash` value 201.
 
+### Before the learner role sync
+
+Before the Novu sync that follows the learner role rename, rewrite the staged document-share notices. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`, the relay forwards the payload as stored, and the synced template (`lib/novu/templates/b2c.ts`, workflow `document-uploaded`) compares `payload.uploadedByRole == 'LEARNER'`, so the notice would name the expert as the uploader. There is no code alias for the old value, so the owner runs this once, in order:
+
+1. Count, read-only (rows that are not `SENT` are the ones that can still send or be replayed):
+
+   ```sql
+   SELECT status, count(*) FROM "NotificationOutbox"
+   WHERE "workflowId" = 'document-uploaded'
+     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE'
+   GROUP BY status;
+   ```
+
+2. If any count is above zero, update exactly those rows in one statement and check that the returned row count matches the sum of the counts. `transactionId` is a stored column and is not re-derived from the payload, so the dedupe key is unchanged:
+
+   ```sql
+   BEGIN;
+   UPDATE "NotificationOutbox"
+   SET payload = jsonb_set(payload, '{uploadedByRole}', '"LEARNER"')
+   WHERE "workflowId" = 'document-uploaded'
+     AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE';
+   COMMIT;
+   ```
+
+3. Run `npm run novu:sync -- --env <env>` and the two clean `npm run novu:check` runs.
+
+No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `consultant`/`consultee` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `CONSULTEE` in the database, which the Prisma client maps, so they need no update.
+
 ## Vendor configuration is not in the code
 
 Code audits and tests cannot see what is set in the Resend, Novu or Netlify dashboards, and that is how these drifted unnoticed until 2026-11-07: missing Resend webhook events, unknown Production HMAC and leftover subscriber PII. Check them with the vendor MCPs or CLIs (`mcp__resend__list-webhooks`, `mcp__novu__get_workflows` plus `npm run novu:check`, the Netlify env reader, and the Resend CLI at `~/.resend/bin/resend`). The list to check is go-live checklist §4.1. Resend's one webhook subscribes to `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`, `domain.updated` and `domain.deleted`. `contact.*` is not subscribed, because the app does not use Resend Contacts.

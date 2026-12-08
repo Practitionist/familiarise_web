@@ -50,11 +50,11 @@ const expected: Array<[string, string, unknown, unknown]> = [
     { where: { role: "CONSULTANT", onboardingCompleted: true } },
     21,
   ],
-  ["user", "count", { where: { role: "CONSULTEE" } }, 80],
+  ["user", "count", { where: { role: "LEARNER" } }, 80],
   [
     "user",
     "count",
-    { where: { role: "CONSULTEE", onboardingCompleted: true } },
+    { where: { role: "LEARNER", onboardingCompleted: true } },
     64,
   ],
   ["user", "count", { where: { role: "STAFF" } }, 4],

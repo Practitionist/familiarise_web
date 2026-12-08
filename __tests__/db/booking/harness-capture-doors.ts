@@ -130,7 +130,7 @@ export function atTheDoors<T extends SeatHold>(
   now?: Date,
 ): T {
   seatedOn.push(seat.appointmentId);
-  sessionUser.current = { id: seat.buyer.userId, role: "CONSULTEE" };
+  sessionUser.current = { id: seat.buyer.userId, role: "LEARNER" };
   if (now) fakeDateAt(now);
   return seat;
 }

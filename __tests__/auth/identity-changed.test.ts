@@ -37,7 +37,7 @@ beforeEach(() => {
     kind: "found",
     session: {
       session: { id: "s1" },
-      user: { id: "u-new", role: "CONSULTEE", banned: false },
+      user: { id: "u-new", role: "LEARNER", banned: false },
     },
   });
   requestHeaders = new Headers();

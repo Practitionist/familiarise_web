@@ -58,7 +58,7 @@ export async function readBookingOps(
       },
       participants: {
         where: {
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: { in: RELEASED_PARTICIPANT_STATUSES },
         },
         select: {

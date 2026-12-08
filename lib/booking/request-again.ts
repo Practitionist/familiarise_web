@@ -147,7 +147,7 @@ async function readOwnedArm(
       webinarId: true,
       classId: true,
       participants: {
-        where: { userId, role: "CONSULTEE" },
+        where: { userId, role: "LEARNER" },
         select: { id: true },
         take: 1,
       },
@@ -278,7 +278,7 @@ async function endBooking(
       const released = await releaseParticipant(tx, {
         appointmentId,
         userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "HELD",
         NOT: { payment: { is: { paymentStatus: "SUCCEEDED" } } },
       });

@@ -452,7 +452,7 @@ async function consulteeReleaseNoticeFloors(
 ): Promise<Map<number, number>> {
   const releases = await countedReleases(db, {
     appointmentId,
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
   });
   const floors = new Map<number, number>();
   for (const release of releases) {

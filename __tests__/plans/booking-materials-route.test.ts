@@ -50,7 +50,7 @@ const classBooking = {
     trial: null,
     webinar: null,
     class: { classPlan: plan },
-    participants: [{ userId: "learner-a", role: "CONSULTEE" }],
+    participants: [{ userId: "learner-a", role: "LEARNER" }],
     payment: [],
     rescheduleRequests: [],
   },

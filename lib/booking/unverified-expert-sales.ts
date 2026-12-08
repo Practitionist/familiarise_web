@@ -448,7 +448,7 @@ async function releaseUnpaidSeats(
 ): Promise<void> {
   const seats = await ctx.tx.appointmentParticipant.findMany({
     where: {
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
       NOT: { payment: { is: { paymentStatus: PaymentStatus.SUCCEEDED } } },
       appointment: {

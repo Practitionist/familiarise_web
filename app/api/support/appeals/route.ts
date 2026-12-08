@@ -50,7 +50,7 @@ async function decisionAppealScope(
     throw new CaseActionError("NOT_FOUND", "Decision not found.", 404);
   const canCorrespond = await canCorrespondOnCase(
     decision.supportCase,
-    { userId, role: "CONSULTEE" },
+    { userId, role: "LEARNER" },
     tx,
   );
   const evidenceParty = await tx.supportCaseEvidenceRequest.findFirst({

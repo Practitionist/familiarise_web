@@ -298,7 +298,7 @@ export function paymentRowSelect(userId: string) {
         class: { select: { status: true, classPlan: planSelect } },
         // The payer's own event seat, which the booking page reads too.
         participants: {
-          where: { ...liveParticipant(userId), role: "CONSULTEE" as const },
+          where: { ...liveParticipant(userId), role: "LEARNER" as const },
           select: { status: true },
           take: 1,
         },

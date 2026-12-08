@@ -50,7 +50,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "uploader", role: "CONSULTEE" } },
+    session: { user: { id: "uploader", role: "LEARNER" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({

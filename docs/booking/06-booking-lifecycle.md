@@ -464,7 +464,7 @@ sequenceDiagram
         SYS->>SYS: Validate user is not already registered
 
         SYS->>DB: Get or create shared Appointment (reuse existing)
-        SYS->>DB: Seat user as AppointmentParticipant (role=CONSULTEE, status=HELD)
+        SYS->>DB: Seat user as AppointmentParticipant (role=LEARNER, status=HELD)
     end
 
     SYS->>GW: Create payment intent
@@ -500,9 +500,9 @@ sequenceDiagram
 
 The following table describes the single row checkout adds for each enrollee.
 
-| Record                   | Key Fields                                                          | Notes                                                                  |
-| ------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `AppointmentParticipant` | `appointmentId` (shared), `userId`, `role=CONSULTEE`, `status=HELD` | One per enrollee. The occurrence itself is never duplicated or copied. |
+| Record                   | Key Fields                                                        | Notes                                                                  |
+| ------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `AppointmentParticipant` | `appointmentId` (shared), `userId`, `role=LEARNER`, `status=HELD` | One per enrollee. The occurrence itself is never duplicated or copied. |
 
 The webinar itself, its Appointment, and its single AppointmentOccurrence already exist, created by the consultant during scheduling. The checkout handler only adds a new AppointmentParticipant row for the enrolling user; it never creates another occurrence.
 
@@ -576,7 +576,7 @@ sequenceDiagram
         SYS->>SYS: Validate user not already enrolled (isUserEnrolled)
         SYS->>SYS: Validate every expected session is already scheduled
 
-        SYS->>DB: Seat user as AppointmentParticipant on the wrapper (role=CONSULTEE, status=HELD)
+        SYS->>DB: Seat user as AppointmentParticipant on the wrapper (role=LEARNER, status=HELD)
     end
 
     SYS->>GW: Create payment intent
@@ -612,7 +612,7 @@ sequenceDiagram
 Class enrollment does not touch the occurrence rows at all. The consultant already created the wrapper's M occurrences when scheduling the sessions, so checkout's only job is to seat the enrollee once:
 
 ```typescript
-await recordParticipants(tx, wrapper.id, [{ userId, role: "CONSULTEE" }], {
+await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {
   status: skipPayment ? "CONFIRMED" : "HELD",
 });
 ```

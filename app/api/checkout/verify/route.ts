@@ -115,7 +115,7 @@ async function deriveBookingState(
       holdExpiresAt: null,
       names: { payer: "you", consultant: "the consultant" },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   // #1763 — a terminal outcome (refund underway/done, or the booking itself

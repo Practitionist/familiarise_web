@@ -25,7 +25,7 @@ const ctx = (role: string, overrides: Record<string, unknown> = {}) => ({
   memberships: [
     { organizationId: ORG, status: "ACTIVE" as const, role: role as never },
   ],
-  userRole: "CONSULTEE",
+  userRole: "LEARNER",
   userId: USER,
   ...overrides,
 });
@@ -65,7 +65,7 @@ describe("?orgScope=<orgId> requires operations.read for the org-wide scope", ()
           role: "OWNER" as never,
         },
       ],
-      userRole: "CONSULTEE",
+      userRole: "LEARNER",
       userId: USER,
     });
     expect(res).toMatchObject({ ok: false, code: "ORG_MEMBERSHIP_REQUIRED" });
