@@ -577,6 +577,7 @@ it("rotates removed-membership recovery past a persistent processed prefix", asy
     expect.objectContaining({
       userId: "user-10",
       revokeTokensIssuedBefore: rows[10].updatedAt,
+      signal: mockLease.controller.signal,
     }),
   );
 });

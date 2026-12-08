@@ -417,6 +417,30 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(mockRevokeUserToken).toHaveBeenCalledWith("u1", expect.any(Date));
     });
 
+    it("starts no further Stream request once the signal aborts during the token revoke", async () => {
+      mockPrisma.webinar.findMany.mockResolvedValueOnce([{ id: "web-org-1" }]);
+      mockPrisma.appointmentOccurrence.findMany.mockResolvedValueOnce([
+        { id: "occ-1", meeting: { streamCallId: "occurrence-1" } },
+      ]);
+      const controller = new AbortController();
+      mockRevokeUserToken.mockImplementationOnce(async () => {
+        controller.abort();
+      });
+
+      const { revokeMemberStreamAccess } =
+        await import("../../lib/stream/org-access-revocation");
+      const res = await revokeMemberStreamAccess({
+        orgId: "org123456789",
+        userId: "u1",
+        signal: controller.signal,
+      });
+
+      expect(res.complete).toBe(false);
+      expect(mockQueryChannels).not.toHaveBeenCalled();
+      expect(mockChannelRemoveMembers).not.toHaveBeenCalled();
+      expect(mockUpdateCallMembers).not.toHaveBeenCalled();
+    });
+
     it("reports removal incomplete when the member sits in more open org calls than one pass covers", async () => {
       const page = (offset: number) =>
         Array.from({ length: 50 }, (_, i) => ({

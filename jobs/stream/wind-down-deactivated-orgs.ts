@@ -768,6 +768,7 @@ async function drainSingleRemovedMember(
       failureReporter: failures,
       revokeTokensIssuedBefore: row.updatedAt,
       deadlineMs: failures.deadlineMs,
+      signal: failures.signal,
     });
     if (outcome.complete) {
       result.removedMembersDrained++;
