@@ -17,16 +17,16 @@ datasource db {
 ////////////////////////////////////////// USER MODEL //////////////////////////////////////////
 
 model User {
-  id                  String   @id @default(cuid())
+  id                  String       @id @default(cuid())
   name                String
-  email               String   @unique
-  emailVerified       Boolean  @default(false)
+  email               String       @unique
+  emailVerified       Boolean      @default(false)
   image               String?
-  phone               String?  @unique
+  phone               String?      @unique
   address             String?
-  onlineStatus        Boolean  @default(false)
+  onlineStatus        Boolean      @default(false)
   timezone            String?
-  onboardingCompleted Boolean? @default(false)
+  onboardingCompleted Boolean?     @default(false)
   role                PlatformRole @default(CONSULTEE)
 
   // New fields for enhanced user profile
@@ -1471,8 +1471,8 @@ model Membership {
   departmentLabel String?
 
   // Profile FKs (at most one set, depending on role + org capability).
-  learnerProfileId   String?           @map("consulteeProfileId")
-  learnerProfile     LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
+  learnerProfileId String?         @map("consulteeProfileId")
+  learnerProfile   LearnerProfile? @relation("LearnerMembership", fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
   consultantProfileId String?
   consultantProfile   ExpertProfile? @relation("ConsultantMembership", fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: SetNull)
@@ -2877,7 +2877,7 @@ model OrganizationSSOSettings {
   organizationId String       @unique
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  enforceSSO             Boolean    @default(false)
+  enforceSSO             Boolean @default(false)
   defaultRoleForAutoJoin OrgRole @default(LEARNER)
 
   /// Optimistic-lock clock — same CAS contract as Organization.version.
@@ -3511,8 +3511,8 @@ model ExpertReview {
   consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultantProfileId String
 
-  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  learnerProfileId   String            @map("consulteeProfileId")
+  learnerProfile   LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  learnerProfileId String         @map("consulteeProfileId")
 
   // #705 — PROVENANCE, not subject. The review is about the consultant and
   // renders on their profile; this records which session prompted or last
@@ -4391,8 +4391,8 @@ model Trial {
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
   notes  String?     @db.Text // Consultee's questions/goals
 
-  learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
-  learnerProfileId   String            @map("consulteeProfileId")
+  learnerProfile   LearnerProfile @relation(fields: [learnerProfileId], references: [id])
+  learnerProfileId String         @map("consulteeProfileId")
 
   consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
