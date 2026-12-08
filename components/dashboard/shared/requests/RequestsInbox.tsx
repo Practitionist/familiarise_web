@@ -94,7 +94,7 @@ import {
 } from "./request-decision";
 
 export interface RequestsInboxProps {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** "personal" (default) or an organisation id; forwarded as `?orgScope=`. */
   orgScope?: string;
   /** The RSC page's zone, so the seeded HTML and the hydrated tree agree. */
@@ -200,7 +200,7 @@ function useInboxUrlState(landingType: InboxType | undefined) {
  * mount/focus refetch — manual Refresh is the truth).
  */
 export function RequestsInbox({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   orgScope = "personal",
   viewerZone,
   landingType,
@@ -213,7 +213,7 @@ export function RequestsInbox({
 
   const chip = params.chip;
   const queryArgs = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     scope: orgScope,
     type: params.type,
     chip,
@@ -347,7 +347,7 @@ export function RequestsInbox({
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = setTimeout(() => {
         const args = {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           scope: orgScope,
           type,
           chip,

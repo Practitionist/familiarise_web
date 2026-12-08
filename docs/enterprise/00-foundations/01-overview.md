@@ -206,7 +206,7 @@ sponsor/buyer organization whose member booked the session, while
 `Payment.hostOrganizationId` (`@relation("PaymentHostOrg")`) identifies the
 supply/host organization whose expert delivered it. On the host side,
 `OrganizationEarnings` carries the composite unique constraint
-`@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])` so
+`@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])` so
 multi-collaborator group sessions (`role`: `OWNER | COLLABORATOR`) where multiple
 collaborators belong to the same host org — as well as recurring subscription cycles
 (`cycleOrdinal`) — each get their own distinct `OrganizationEarnings` row.
@@ -422,9 +422,9 @@ erDiagram
     }
     OrganizationEarnings {
         string        id                   PK
-        string        paymentId            FK "UK (paymentId, organizationId, consultantProfileId, role, cycleOrdinal)"
+        string        paymentId            FK "UK (paymentId, organizationId, expertProfileId, role, cycleOrdinal)"
         string        organizationId       FK "onDelete: Restrict"
-        string        consultantProfileId  FK "nullable; onDelete: Restrict"
+        string        expertProfileId  FK "nullable; onDelete: Restrict"
         EarningRole   role                 "OWNER | COLLABORATOR"
         int           cycleOrdinal         "nullable; subscription cycle index"
         bigint        grossAmountPaise
@@ -489,7 +489,7 @@ erDiagram
         OrgRole   role
         MemberStatus status
         string       learnerProfileId FK
-        string       consultantProfileId FK
+        string       expertProfileId FK
         string       rateCardOverrideId FK
         PayoutRecipient payoutRecipient
     }
@@ -535,7 +535,7 @@ erDiagram
         string id PK "kind|org|consultant|currency"
         LedgerAccountKind kind
         string organizationId FK "nullable"
-        string consultantProfileId FK "nullable"
+        string expertProfileId FK "nullable"
         Currency currency
     }
     LedgerTransaction {
@@ -658,7 +658,7 @@ flowchart TD
     end
     subgraph SUPPLY["Supply / Host Side"]
         PayoutAcct["OrganizationPayoutAccount"]
-        OrgEarn["OrganizationEarnings\n@@unique([paymentId, organizationId, consultantProfileId, role, cycleOrdinal])\nbps snapshot · status"]
+        OrgEarn["OrganizationEarnings\n@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])\nbps snapshot · status"]
         OrgPayout["OrganizationPayout\ntds · mustPayByDate"]
     end
     subgraph LEDGER["Ledger (double-entry, immutable)"]
@@ -794,7 +794,7 @@ via `deriveCapabilityKind(canSponsor, canHost)` and reads fundingSource
 directly — labels come from `lib/labels/org-labels.ts`.
 
 At the user level (outside the `organizationMemberships[]` list) the
-session also carries the four profile-id FKs — `consultantProfileId`,
+session also carries the four profile-id FKs — `expertProfileId`,
 `learnerProfileId`, `staffProfileId`, `adminProfileId`,
 `orgWorkspaceProfileId` — surfaced from `lib/auth.ts` so client code can
 resolve the "Personal Dashboard" href via

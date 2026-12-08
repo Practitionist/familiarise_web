@@ -40,15 +40,15 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
   const product = await prisma.digitalProduct.findFirst({
     where: { id: productId, OR: opens },
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
   const page = await readProductReviewsAfter(productId, cursor);
   const manages = !user?.id
     ? false
-    : product.consultantProfileId
-      ? user.consultantProfileId === product.consultantProfileId
+    : product.expertProfileId
+      ? user.expertProfileId === product.expertProfileId
       : product.organizationId
         ? await isOrgCatalogManager(prisma, user.id, product.organizationId)
         : false;

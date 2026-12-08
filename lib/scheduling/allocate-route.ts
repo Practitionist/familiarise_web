@@ -212,7 +212,7 @@ export async function handleAllocate(
               await auditInTx?.(tx);
               freedNotices = await stageNoticesForFreedWindows(
                 tx,
-                moved.consultantProfileId,
+                moved.expertProfileId,
                 moved.freedWindows,
                 moved.placed,
               );

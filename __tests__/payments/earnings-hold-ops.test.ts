@@ -50,7 +50,7 @@ function db(
           args.where.reason
             ? activeHolds.map((h, i) => ({
                 id: `h${i}`,
-                consultantEarningsId: "e1",
+                expertEarningsId: "e1",
                 organizationEarningsId: null,
               }))
             : [],

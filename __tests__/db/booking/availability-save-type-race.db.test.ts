@@ -60,7 +60,7 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
   const host = await seedHost();
   sessionUser.current = { id: host.userId };
   const { domainId } = await prisma.expertProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     select: { domainId: true },
   });
   const customStart = futureAt(5, 9);
@@ -73,19 +73,19 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
       },
     ],
   };
-  const digest = await loadedDigest(host.consultantProfileId);
+  const digest = await loadedDigest(host.expertProfileId);
   nextTransactionHook.current = async () => {
     const switched = await save(
-      host.consultantProfileId,
+      host.expertProfileId,
       domainId,
       switchToCustom,
-      await loadedDigest(host.consultantProfileId),
+      await loadedDigest(host.expertProfileId),
     );
     expect(switched.status).toBe(200);
   };
 
   const weekly = await save(
-    host.consultantProfileId,
+    host.expertProfileId,
     domainId,
     {
       scheduleType: "WEEKLY",
@@ -106,7 +106,7 @@ it("refuses a Weekly save whose type read predates a committed switch to Custom"
     body: expect.objectContaining({ code: "SCHEDULE_SWITCH_CONFLICT" }),
   });
   const profile = await prisma.expertProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     select: {
       scheduleType: true,
       _count: {

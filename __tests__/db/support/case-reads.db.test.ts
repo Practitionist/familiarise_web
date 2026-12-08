@@ -98,7 +98,7 @@ async function seedCollaborator(
   const invitation = await prisma.collaborator.create({
     data: {
       ...plan,
-      consultantProfileId: member.consultantProfileId,
+      expertProfileId: member.expertProfileId,
       collaboratorType: "webinarPlanId" in plan ? "WEBINAR" : "CLASS",
       role,
       tier:
@@ -206,7 +206,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
   });
   await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId,
       grossAmount: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(20_000),
@@ -300,7 +300,7 @@ it("counts only confirmed delivery seats, the plan owner, accepted presenters an
       title: "Database tier class",
       pricePaise: BigInt(50_000),
       totalSessions: 4,
-      consultantProfileId: classHost.consultantProfileId,
+      expertProfileId: classHost.expertProfileId,
     },
   });
   const cls = await prisma.class.create({

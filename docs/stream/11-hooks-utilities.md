@@ -313,11 +313,9 @@ The hook automatically fetches appropriate profile data based on user role:
 // - User details
 // - Consultant profile
 // - Consultant reviews
-if (userData.role === "CONSULTANT" && userData.consultantProfileId) {
-  const consultantData = await fetchConsultantDetails(
-    userData.consultantProfileId,
-  );
-  const reviewsData = await fetchReviews(userData.consultantProfileId);
+if (userData.role === "CONSULTANT" && userData.expertProfileId) {
+  const consultantData = await fetchConsultantDetails(userData.expertProfileId);
+  const reviewsData = await fetchReviews(userData.expertProfileId);
 }
 ```
 

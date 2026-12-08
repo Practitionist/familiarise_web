@@ -22,7 +22,7 @@ export async function POST(
   if (rl) return rl;
   return remindPaymentResponse(consultationId, {
     userId: auth.session.user.id,
-    consultantProfileId: auth.session.user.consultantProfileId,
+    expertProfileId: auth.session.user.expertProfileId,
     privileged: isPrivileged(auth.session.user.role),
   });
 }

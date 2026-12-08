@@ -133,7 +133,7 @@ export async function getCurrentFYCumulativePayments(
 
   const result = await prisma.expertPayout.aggregate({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "COMPLETED",
       processedAt: { gte: start, lt: end },
     },
@@ -148,7 +148,7 @@ export async function getCurrentFYCumulativePayments(
  * Called after payout is processed to create an audit trail.
  */
 export async function recordTDSDeduction(params: {
-  consultantProfileId: string;
+  expertProfileId: string;
   financialYear: string;
   tdsDeducted: number;
   /** #781 §C — integer basis points (194-O = 10, no-PAN 206AA = 500). */
@@ -171,7 +171,7 @@ export async function recordTDSDeduction(params: {
 
   return db.tDSRecord.create({
     data: {
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       financialYear: params.financialYear,
       quarter,
       cumulativeAmountCredited: params.cumulativeAmountCredited,
@@ -255,7 +255,7 @@ export async function recordTdsReversal(
   tx: Tx | typeof prisma,
   params: {
     payoutId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     earningsId?: string;
     /** Refund slice in paise; proportion basis numerator. */
     refundAmountPaise: number;
@@ -271,7 +271,7 @@ export async function recordTdsReversal(
   const original = await tx.tDSRecord.findFirst({
     where: {
       payoutId: params.payoutId,
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       isReversal: false,
     },
   });
@@ -314,7 +314,7 @@ export async function recordTdsReversal(
   const priorReversals = await tx.tDSRecord.findMany({
     where: {
       payoutId: params.payoutId,
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       isReversal: true,
     },
     select: PRIOR_REVERSAL_SELECT,
@@ -341,7 +341,7 @@ export async function recordTdsReversal(
     tx,
     priorReversals,
     {
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       financialYear,
       quarter,
       cumulativeAmountCredited: original.cumulativeAmountCredited,
@@ -360,7 +360,7 @@ export async function recordTdsReversal(
   // without re-deriving history.
   await tx.tdsAdjustment.create({
     data: {
-      consultantProfileId: params.consultantProfileId,
+      expertProfileId: params.expertProfileId,
       tdsRecordId,
       payoutId: params.payoutId,
       refundId: params.refundId ?? null,
@@ -421,7 +421,7 @@ export async function recordOrgTDSDeduction(params: {
 
   return db.tDSRecord.create({
     data: {
-      consultantProfileId: null,
+      expertProfileId: null,
       organizationId: params.organizationId,
       financialYear: params.financialYear,
       quarter,
@@ -528,7 +528,7 @@ export async function recordOrgTdsReversal(
     tx,
     priorReversals,
     {
-      consultantProfileId: null,
+      expertProfileId: null,
       organizationId: params.organizationId,
       financialYear,
       quarter,
@@ -543,7 +543,7 @@ export async function recordOrgTdsReversal(
 
   await tx.tdsAdjustment.create({
     data: {
-      consultantProfileId: null,
+      expertProfileId: null,
       organizationId: params.organizationId,
       tdsRecordId,
       orgPayoutId: params.orgPayoutId,
@@ -603,7 +603,7 @@ export async function getTDSSummary(financialYear: string) {
  */
 export async function getConsultantTDSBreakdown(financialYear: string) {
   const rows = await prisma.tDSRecord.groupBy({
-    by: ["consultantProfileId", "tdsRateBps"],
+    by: ["expertProfileId", "tdsRateBps"],
     where: { financialYear },
     _sum: { tdsDeducted: true, cumulativeAmountCredited: true },
     _count: true,

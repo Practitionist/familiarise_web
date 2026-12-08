@@ -227,7 +227,7 @@ export function canSubmitVerification(args: {
 export interface OnboardingStateUser {
   role: string | null | undefined;
   onboardingCompleted: boolean | null | undefined;
-  consultantProfileId?: string | null | undefined;
+  expertProfileId?: string | null | undefined;
   staffProfileId?: string | null | undefined;
 }
 
@@ -238,7 +238,7 @@ export interface OnboardingStateUser {
  */
 export function isFullyOnboarded(user: OnboardingStateUser): boolean {
   if (user.onboardingCompleted !== true) return false;
-  if (user.role === "CONSULTANT") return !!user.consultantProfileId;
+  if (user.role === "CONSULTANT") return !!user.expertProfileId;
   if (user.role === "STAFF") return !!user.staffProfileId;
   return true;
 }
@@ -250,7 +250,7 @@ export function isFullyOnboarded(user: OnboardingStateUser): boolean {
 export function canAddConsultantIdentity(user: OnboardingStateUser): boolean {
   return (
     user.onboardingCompleted === true &&
-    !user.consultantProfileId &&
+    !user.expertProfileId &&
     (user.role === "LEARNER" || user.role === "ORG_WORKSPACE")
   );
 }

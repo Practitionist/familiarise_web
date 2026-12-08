@@ -27,7 +27,7 @@ import { GET as getReviewsPage } from "../../app/api/digital-products/[productId
 import { seedConsultee, seedHost } from "./booking/harness";
 
 jest.mock("server-only", () => ({}));
-let mockSessionUser: { id: string; consultantProfileId: string } | null = null;
+let mockSessionUser: { id: string; expertProfileId: string } | null = null;
 jest.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
     mockSessionUser ? { user: mockSessionUser } : null,
@@ -37,7 +37,7 @@ async function seedProduct() {
   const host = await seedHost();
   const product = await prisma.digitalProduct.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       title: "Reviewed product",
       slug: `db-review-${randomUUID()}`,
       description: "A product buyers review.",
@@ -45,7 +45,7 @@ async function seedProduct() {
       pricePaise: BigInt(50_000),
       status: "PUBLISHED",
     },
-    select: { id: true, slug: true, consultantProfileId: true },
+    select: { id: true, slug: true, expertProfileId: true },
   });
   return { ...product, hostUserId: host.userId };
 }
@@ -328,7 +328,7 @@ describe("the public read", () => {
     const first = await seedProduct();
     const second = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: first.consultantProfileId,
+        expertProfileId: first.expertProfileId,
         title: "Second product",
         slug: `db-review-${randomUUID()}`,
         description: "Another product of the same seller.",
@@ -351,7 +351,7 @@ describe("the public read", () => {
     });
     await seedPurchase(elsewhere.id, buyers[0].userId);
     const seller = {
-      consultantProfileId: first.consultantProfileId,
+      expertProfileId: first.expertProfileId,
       organizationId: null,
     };
     await expect(countSellerProductSales(seller)).resolves.toBe(2);
@@ -379,7 +379,7 @@ describe("a reviewer's erasure", () => {
     expect(purge).toContainEqual(
       expect.objectContaining({
         slug: product.slug,
-        consultantProfileId: product.consultantProfileId,
+        expertProfileId: product.expertProfileId,
       }),
     );
     await expect(
@@ -545,7 +545,7 @@ describe("every review stays in reach", () => {
     // The product's own seller also gets the state their reply and report controls need.
     mockSessionUser = {
       id: product.hostUserId,
-      consultantProfileId: product.consultantProfileId ?? "",
+      expertProfileId: product.expertProfileId ?? "",
     };
     try {
       const own = await getReviewsPage(

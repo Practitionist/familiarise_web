@@ -75,7 +75,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
         }
       : null,
     expertName: plan?.expertProfile?.user?.name ?? null,
-    consultantProfileId: plan?.consultantProfileId ?? null,
+    expertProfileId: plan?.expertProfileId ?? null,
     sessionMinutes: allocateSessionMinutes(appointment),
     learnerUserId:
       booking?.requestedBy?.userId ??

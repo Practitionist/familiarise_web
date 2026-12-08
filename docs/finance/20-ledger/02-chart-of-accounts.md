@@ -92,7 +92,7 @@ The arrows show where obligation points, not individual postings. Each liability
 An account belongs to the platform, an organisation or a consultant, and its id is its scope.
 
 ```
-<kind>|<organizationId or _>|<consultantProfileId or _>|<currency>
+<kind>|<organizationId or _>|<expertProfileId or _>|<currency>
 ```
 
 - **Platform-wide** (both owners `_`): `CASH`, `GATEWAY_CLEARING`, `GATEWAY_FEE`, `GST_INPUT_CREDIT`, `PLATFORM_FEE`, `PLATFORM_PROMO`, `DISCOUNT`, `TDS_PAYABLE`, `GST_PAYABLE`, `UNAPPLIED_RECEIPTS`, `REFERRAL_CREDIT_LIABILITY`.
@@ -101,7 +101,7 @@ An account belongs to the platform, an organisation or a consultant, and its id 
 
 Examples: `CASH|_|_|INR`, `WALLET|<org id>|_|INR`, `CONSULTANT_PAYABLE|_|<consultantProfileId>|INR`. `ledgerAccountId` in `lib/payments/ledger/post.ts` builds the string, and `resolveAccountId` upserts on it, so two concurrent first postings to one scope converge on one row. A composite unique index on the owner columns, kind and currency exists too, but Postgres treats `NULL` owners as distinct in a unique index, so the literal `_` inside the primary key is the guard that actually dedupes. The `ledger_account_currency_inr` CHECK rejects any account whose currency is not INR.
 
-The schema comment on `LedgerAccount.id` still says `membershipId`; the third segment is `consultantProfileId`.
+The schema comment on `LedgerAccount.id` still says `membershipId`; the third segment is `expertProfileId`.
 
 ## Worked example
 

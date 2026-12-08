@@ -93,7 +93,7 @@ import { redriveAccessRevocation } from "../../lib/stream/access-revocation";
 const webinarContext = {
   deletedAt: null,
   organizationId: null,
-  occurrences: [{ consultantProfileId: "cp-host" }],
+  occurrences: [{ expertProfileId: "cp-host" }],
   webinar: {
     id: "w1",
     status: "SCHEDULED",

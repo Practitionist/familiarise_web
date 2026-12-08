@@ -7,7 +7,7 @@
 
 type Earning = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   payoutId: string | null;
   consultantSharePaise: number;
@@ -26,7 +26,7 @@ const ready = () =>
   store.earnings.filter((e) => e.status === "READY" && e.payoutId === null);
 const earning = (id: string, share: number): Earning => ({
   id,
-  consultantProfileId: CP,
+  expertProfileId: CP,
   status: "READY",
   payoutId: null,
   consultantSharePaise: share,
@@ -95,7 +95,7 @@ jest.mock("../../lib/prisma", () => ({
       groupBy: async () => {
         const sum = ready().reduce((s, e) => s + e.consultantSharePaise, 0);
         return sum
-          ? [{ consultantProfileId: CP, _sum: { consultantSharePaise: sum } }]
+          ? [{ expertProfileId: CP, _sum: { consultantSharePaise: sum } }]
           : [];
       },
     },

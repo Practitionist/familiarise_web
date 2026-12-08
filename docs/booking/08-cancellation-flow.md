@@ -387,7 +387,7 @@ erDiagram
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     SLOT_OF_APPOINTMENT {
@@ -668,7 +668,7 @@ erDiagram
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     CONSULTEE_PROFILE {

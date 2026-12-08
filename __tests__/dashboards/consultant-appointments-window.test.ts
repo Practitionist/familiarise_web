@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
 const findMany = prisma.appointment.findMany as jest.Mock;
 const NOW = new Date("2026-10-27T12:00:00Z");
 const base = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   scope: { kind: "personal" } as const,
   now: NOW,
 };

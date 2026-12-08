@@ -50,7 +50,7 @@ jest.mock("react", () => ({
   ...jest.requireActual("react"),
   cache: <T>(fn: T) => fn,
 }));
-let mockSessionUser: { id: string; consultantProfileId: string | null } | null =
+let mockSessionUser: { id: string; expertProfileId: string | null } | null =
   null;
 jest.mock("../../lib/auth-server", () => ({
   getOptionalSession: async () =>
@@ -70,7 +70,7 @@ async function seedOrg() {
 }
 
 async function seedProduct(
-  owner: { consultantProfileId: string } | { organizationId: string },
+  owner: { expertProfileId: string } | { organizationId: string },
   data: { takenDownAt?: Date; status?: "PUBLISHED" | "ARCHIVED" } = {},
 ) {
   return prisma.digitalProduct.create({
@@ -122,7 +122,7 @@ const bellsTo = (workflowId: string, userId: string) =>
 async function consultantProductWithBuyer() {
   const host = await seedHost();
   const product = await seedProduct({
-    consultantProfileId: host.consultantProfileId,
+    expertProfileId: host.expertProfileId,
   });
   const buyer = await seedConsultee();
   await seedPurchase(product.id, buyer.userId);
@@ -315,8 +315,7 @@ describe("the review reminder", () => {
   ) {
     const host = await seedHost();
     const target =
-      product ??
-      (await seedProduct({ consultantProfileId: host.consultantProfileId }));
+      product ?? (await seedProduct({ expertProfileId: host.expertProfileId }));
     const buyer = await seedConsultee();
     const purchase = await seedPurchase(target.id, buyer.userId, {
       openedDaysAgo: 6,
@@ -384,7 +383,7 @@ describe("the review reminder", () => {
   it("skips a taken-down product and an erased buyer", async () => {
     const host = await seedHost();
     const takenDown = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { takenDownAt: new Date() },
     );
     const down = await eligible({}, takenDown);
@@ -437,7 +436,7 @@ describe("the review reminder", () => {
     const now = new Date(Date.now() + 400 * DAY_MS);
     const host = await seedHost();
     const product = await seedProduct({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     });
     const openedAt = async (daysBeforeNow: number) => {
       const buyer = await seedConsultee();
@@ -541,7 +540,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
   it("keeps a taken-down product closed to its seller", async () => {
     const host = await seedHost();
     const product = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { status: "ARCHIVED", takenDownAt: new Date() },
     );
     await expect(
@@ -552,7 +551,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
   it("serves later review pages to the seller of an archived product only", async () => {
     const host = await seedHost();
     const product = await seedProduct(
-      { consultantProfileId: host.consultantProfileId },
+      { expertProfileId: host.expertProfileId },
       { status: "ARCHIVED" },
     );
     const page = (user: typeof mockSessionUser) => {
@@ -570,12 +569,12 @@ describe("the seller reaches a review of an archived product from its bell", () 
         (
           await page({
             id: host.userId,
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
           })
         ).status,
       ).toBe(200);
       expect(
-        (await page({ id: stranger.userId, consultantProfileId: null })).status,
+        (await page({ id: stranger.userId, expertProfileId: null })).status,
       ).toBe(404);
       expect((await page(null)).status).toBe(404);
     } finally {

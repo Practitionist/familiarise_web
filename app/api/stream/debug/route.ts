@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
         name: true,
         email: isDev, // Only include email in dev
         role: true,
-        consultantProfileId: true,
+        expertProfileId: true,
         learnerProfileId: true,
       },
     });
@@ -89,11 +89,11 @@ export async function GET(req: NextRequest) {
 
     // Get event counts (simplified queries for performance)
     const eventCounts = await Promise.all([
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.consultation.count({
             where: {
               consultationPlan: {
-                consultantProfileId: user.consultantProfileId,
+                expertProfileId: user.expertProfileId,
               },
               status: "APPROVED",
             },
@@ -106,11 +106,11 @@ export async function GET(req: NextRequest) {
               },
             })
           : 0,
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.mentorship.count({
             where: {
               mentorshipPlan: {
-                consultantProfileId: user.consultantProfileId,
+                expertProfileId: user.expertProfileId,
               },
               status: "APPROVED",
             },
@@ -123,10 +123,10 @@ export async function GET(req: NextRequest) {
               },
             })
           : 0,
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.webinar.count({
             where: {
-              webinarPlan: { consultantProfileId: user.consultantProfileId },
+              webinarPlan: { expertProfileId: user.expertProfileId },
             },
           })
         : prisma.webinar.count({
@@ -138,10 +138,10 @@ export async function GET(req: NextRequest) {
               },
             },
           }),
-      user.consultantProfileId
+      user.expertProfileId
         ? prisma.class.count({
             where: {
-              classPlan: { consultantProfileId: user.consultantProfileId },
+              classPlan: { expertProfileId: user.expertProfileId },
             },
           })
         : prisma.class.count({
@@ -161,7 +161,7 @@ export async function GET(req: NextRequest) {
         id: user.id,
         name: user.name,
         role: user.role,
-        isConsultant: !!user.consultantProfileId,
+        isConsultant: !!user.expertProfileId,
         isConsultee: !!user.learnerProfileId,
       },
       stream: {

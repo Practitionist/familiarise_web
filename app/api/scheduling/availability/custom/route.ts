@@ -16,7 +16,7 @@ import { readJsonBody } from "@/lib/api/parse";
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     // #1583 D-P1-06 — the same validated, clamped paging the request lists
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     }
 
     const whereClause: Prisma.AvailabilityWindowCustomWhereInput = {
-      consultantProfileId: consultantProfileId,
+      expertProfileId: consultantProfileId,
     };
 
     if (startDate && endDate) {
@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
     const read = await readJsonBody(req);
     if (read.error) return read.error;
     const body = read.body;
-    const { consultantProfileId, startsAt, endsAt } = body;
+    const { expertProfileId: consultantProfileId, startsAt, endsAt } = body;
 
     if (!consultantProfileId || !startsAt || !endsAt) {
       return NextResponse.json(
@@ -174,7 +174,7 @@ export async function POST(req: NextRequest) {
           // Check for overlapping slots
           const overlappingSlot = await tx.availabilityWindowCustom.findFirst({
             where: {
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               OR: [
                 {
                   startsAt: { lte: startTime },
@@ -203,7 +203,7 @@ export async function POST(req: NextRequest) {
           // away, so the covering row is what the client is answered with.
           await tx.availabilityWindowCustom.create({
             data: {
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               startsAt: startTime,
               endsAt: endTime,
             },

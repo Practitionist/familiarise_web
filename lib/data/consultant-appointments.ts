@@ -56,7 +56,7 @@ import {
 
 export interface GetConsultantAppointmentsArgs {
   type?: AppointmentsType;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   userId?: string | null;
   statuses?: {
@@ -144,7 +144,7 @@ export function withPublicRequesterForStaff(
   viewer: {
     role?: string | null;
     learnerProfileId?: string | null;
-    consultantProfileId?: string | null;
+    expertProfileId?: string | null;
   },
 ) {
   const request = row.consultation ?? row.mentorship;
@@ -153,7 +153,7 @@ export function withPublicRequesterForStaff(
     row.mentorship?.mentorshipPlan.expertProfile.id;
   const isParty =
     (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
-    (!!hostProfileId && hostProfileId === viewer.consultantProfileId);
+    (!!hostProfileId && hostProfileId === viewer.expertProfileId);
   if (!isStaffNonParty(viewer.role, isParty)) return row;
   return {
     ...row,
@@ -179,7 +179,7 @@ export async function readConsultantAppointmentsPage(
 ): Promise<ConsultantAppointmentsPage> {
   const {
     type,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     learnerProfileId,
     userId,
     statuses,
@@ -241,17 +241,23 @@ export async function readConsultantAppointmentsPage(
       OR: [
         {
           consultation: {
-            consultationPlan: { consultantProfileId, ...planHost },
+            consultationPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
           mentorship: {
-            mentorshipPlan: { consultantProfileId, ...planHost },
+            mentorshipPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
           webinar: {
-            webinarPlan: { consultantProfileId, ...planHost },
+            webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -261,7 +267,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -270,7 +276,7 @@ export async function readConsultantAppointmentsPage(
         },
         {
           class: {
-            classPlan: { consultantProfileId, ...planHost },
+            classPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -280,7 +286,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -398,7 +404,7 @@ export async function readConsultantAppointmentsPage(
     where: { status: "ACCEPTED" as const },
     select: {
       ...planCollaboratorScalars,
-      consultantProfileId: true,
+      expertProfileId: true,
       expertProfile: {
         select: { id: true, userId: true, user: { select: hostUserSelect } },
       },

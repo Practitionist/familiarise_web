@@ -33,7 +33,7 @@ const accountOf = (id: string) => {
   return {
     kind,
     organizationId: org === "_" ? null : org,
-    consultantProfileId: cp === "_" ? null : cp,
+    expertProfileId: cp === "_" ? null : cp,
   };
 };
 const entriesWhere = (w: EntryWhere) =>

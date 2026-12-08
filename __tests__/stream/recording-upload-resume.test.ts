@@ -11,7 +11,7 @@
 jest.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({
-    user: { id: "host-1", consultantProfileId: "cp-1" },
+    user: { id: "host-1", expertProfileId: "cp-1" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({

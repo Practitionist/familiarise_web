@@ -161,7 +161,7 @@ function bookingRow(run: Run) {
   const groupPlan = {
     id: world.planId,
     title: "Plan",
-    consultantProfileId: "host",
+    expertProfileId: "host",
     organizationId: null,
     collaborators: [],
   };
@@ -401,7 +401,7 @@ function answerQueries() {
               occurrence: {
                 appointmentId: run.appointmentId,
                 ordinal: s.ordinal,
-                consultantProfileId: "host",
+                expertProfileId: "host",
               },
             },
           };
@@ -512,7 +512,7 @@ async function play(viewer: Viewer, recordingId: string) {
     user: {
       id: userId,
       role: "USER",
-      consultantProfileId: userId === "u-host" ? "host" : null,
+      expertProfileId: userId === "u-host" ? "host" : null,
     },
   });
   const res = await GET(

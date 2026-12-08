@@ -124,7 +124,7 @@ const read = (
   chip?: "declined",
 ) =>
   readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     chip,
     sort,

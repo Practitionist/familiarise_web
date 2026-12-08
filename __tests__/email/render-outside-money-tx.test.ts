@@ -275,7 +275,7 @@ it("payout batch: a broken payout template commits every payout with one trace r
 
 it("moderation: the takedown commits with a broken template, rendered before the decision's transaction", async () => {
   mockDb.expertReview.findUnique.mockResolvedValue({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
   });

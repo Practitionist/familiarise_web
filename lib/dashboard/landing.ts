@@ -14,7 +14,7 @@ export interface LandingUser {
   role: string | null | undefined;
   staffProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   learnerProfileId?: string | null;
   /** The session's ACTIVE memberships of ACTIVE orgs. */
   organizationMemberships?: readonly FallbackOrgCandidate[] | null;
@@ -56,8 +56,8 @@ export function resolveDashboardLanding(
   let roleHome: string | null = null;
   if (user.role === "LEARNER" && user.learnerProfileId) {
     roleHome = `/dashboard/consultee/${user.learnerProfileId}/home`;
-  } else if (user.role === "CONSULTANT" && user.consultantProfileId) {
-    roleHome = `/dashboard/consultant/${user.consultantProfileId}/home`;
+  } else if (user.role === "CONSULTANT" && user.expertProfileId) {
+    roleHome = `/dashboard/consultant/${user.expertProfileId}/home`;
   }
   const firstOrg = selectFallbackOrgMembership(memberships)?.organizationId;
   return (

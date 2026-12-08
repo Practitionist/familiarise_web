@@ -103,7 +103,7 @@ async function seedUnpaidApproval(
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };

@@ -162,12 +162,12 @@ export async function readExclusionDropsBelowGate(
 ): Promise<boolean> {
   const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
   if (!review) return false;
   const counted = await prisma.expertReview.findMany({
     where: {
-      consultantProfileId: review.consultantProfileId,
+      expertProfileId: review.expertProfileId,
       deletedAt: null,
       excludedFromAggregateAt: null,
     },

@@ -639,7 +639,7 @@ function seedSinglePartyWalletPayment({
   state.expertEarnings.set("ce-1", {
     id: "ce-1",
     paymentId,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantSharePaise,
     grossAmount: amount,
     platformFeePaise,
@@ -847,7 +847,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
       state.expertEarnings.set(id, {
         id,
         paymentId: "pay-mc",
-        consultantProfileId: cp,
+        expertProfileId: cp,
         consultantSharePaise: share,
         grossAmount: role === "OWNER" ? 10000 : 0,
         platformFeePaise: role === "OWNER" ? 2000 : 0,
@@ -1426,7 +1426,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
     state.expertEarnings.set("ce-neg", {
       id: "ce-neg",
       paymentId: "pay-neg",
-      consultantProfileId: "cp-neg",
+      expertProfileId: "cp-neg",
       consultantSharePaise: 8500, // allocated off originalAmountPaise
       grossAmount: 10000,
       platformFeePaise: 1500,
@@ -1499,7 +1499,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
     state.expertEarnings.set("ce-inv", {
       id: "ce-inv",
       paymentId: "pay-inv",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       consultantSharePaise: 8000,
       grossAmount: amount,
       platformFeePaise: 1000,
@@ -1723,7 +1723,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       state.expertEarnings.set(`tr-${k}`, {
         id: `tr-${k}`,
         paymentId: "pay-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantSharePaise: 3_000,
         grossAmount: 3_333,
         platformFeePaise: 333,
@@ -1817,7 +1817,7 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
     state.expertEarnings.set("ce-fv", {
       id: "ce-fv",
       paymentId: "pay-fv",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       consultantSharePaise: 8000,
       grossAmount: 10000,
       platformFeePaise: 2000,

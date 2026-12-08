@@ -54,7 +54,7 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
 
 type Row = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   webinarPlanId: string | null;
   classPlanId: string | null;
   status: string;
@@ -64,7 +64,7 @@ type Row = {
 };
 type Where = {
   id?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   webinarPlanId?: string;
   status?: string | { in: string[] };
   updatedAt?: Date | { lt: Date; gte?: Date };
@@ -88,7 +88,7 @@ let rows: Row[] = [];
 let reminded: Set<string> = new Set();
 const row = (over: Partial<Row> = {}): Row => ({
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "plan-1",
   classPlanId: null,
   status: "PENDING",
@@ -110,10 +110,7 @@ function matches(r: Row, where: Where): boolean {
     if (!(r.updatedAt < updatedAt.lt)) return false;
     if (updatedAt.gte && r.updatedAt < updatedAt.gte) return false;
   }
-  if (
-    expertProfile &&
-    USER_OF[r.consultantProfileId] !== expertProfile.userId
-  ) {
+  if (expertProfile && USER_OF[r.expertProfileId] !== expertProfile.userId) {
     return false;
   }
   if (where.OR) {
@@ -125,8 +122,8 @@ function matches(r: Row, where: Where): boolean {
   }
   return (
     (where.id === undefined || r.id === where.id) &&
-    (where.consultantProfileId === undefined ||
-      r.consultantProfileId === where.consultantProfileId) &&
+    (where.expertProfileId === undefined ||
+      r.expertProfileId === where.expertProfileId) &&
     (where.webinarPlanId === undefined ||
       r.webinarPlanId === where.webinarPlanId)
   );
@@ -250,7 +247,7 @@ describe("endCollaboration", () => {
         collaboratorId: "c-1",
         to: "REMOVED",
         endedByUserId: null,
-        where: { consultantProfileId: "cp-other" },
+        where: { expertProfileId: "cp-other" },
       }),
     ).resolves.toBeNull();
     expect(rows[0].status).toBe("PENDING");
@@ -323,7 +320,7 @@ describe("endCollaborationsForUser", () => {
       row({ id: "c-1" }),
       onTeam({ id: "c-2", webinarPlanId: null, classPlanId: "class-9" }),
       row({ id: "c-3", status: "DECLINED" }),
-      onTeam({ id: "c-4", consultantProfileId: "cp-other" }),
+      onTeam({ id: "c-4", expertProfileId: "cp-other" }),
     ];
 
     const ended = await endCollaborationsForUser(tx, "u-guest", {
@@ -424,7 +421,7 @@ describe("leaving and removing through the service", () => {
     leaveCollaboration({
       ref,
       collaboratorId: "c-1",
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       userId: "u-guest",
     });
   const remove = (planId = "plan-1") =>

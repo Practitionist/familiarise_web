@@ -53,7 +53,7 @@ export type RoleEffectInput = {
 
 export type RoleEffectResult = {
   learnerProfileId: string | null;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   payoutRecipient: "SELF" | "ORGANIZATION";
 };
 
@@ -75,7 +75,7 @@ export async function applyMembershipRoleEffects(
     const learnerProfileId = await ensureConsulteeProfile(tx, userId);
     return {
       learnerProfileId,
-      consultantProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
     };
   }
@@ -84,7 +84,7 @@ export async function applyMembershipRoleEffects(
     const consultantProfileId = await ensureConsultantProfile(tx, userId);
     return {
       learnerProfileId: null,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       payoutRecipient: "SELF",
     };
   }
@@ -97,7 +97,7 @@ export async function applyMembershipRoleEffects(
   // it's a finance-only operator role; it has no booking-side surface.
   return {
     learnerProfileId: null,
-    consultantProfileId: null,
+    expertProfileId: null,
     payoutRecipient: "SELF",
   };
 }
@@ -120,9 +120,9 @@ async function ensureConsultantProfile(
 ): Promise<string> {
   const user = await tx.user.findUnique({
     where: { id: userId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
-  if (user?.consultantProfileId) return user.consultantProfileId;
+  if (user?.expertProfileId) return user.expertProfileId;
 
   // Guard against seeded users whose ConsultantProfile row exists but
   // User.consultantProfileId was never backfilled (e.g. faker seed data).
@@ -132,8 +132,8 @@ async function ensureConsultantProfile(
   });
   if (existing) {
     await tx.user.updateMany({
-      where: { id: userId, consultantProfileId: null },
-      data: { consultantProfileId: existing.id },
+      where: { id: userId, expertProfileId: null },
+      data: { expertProfileId: existing.id },
     });
     return existing.id;
   }
@@ -153,8 +153,8 @@ async function ensureConsultantProfile(
     select: { id: true },
   });
   await tx.user.updateMany({
-    where: { id: userId, consultantProfileId: null },
-    data: { consultantProfileId: created.id },
+    where: { id: userId, expertProfileId: null },
+    data: { expertProfileId: created.id },
   });
   return created.id;
 }
@@ -184,7 +184,7 @@ export async function recomputeConsultantIsIndependent(
 ): Promise<void> {
   const activeExpertCount = await tx.membership.count({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       role: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true },
@@ -203,12 +203,12 @@ export async function recomputeConsultantIsIndependent(
  */
 export async function recomputeIndependenceAcross(
   tx: PrismaLike,
-  rows: Array<{ role: string; consultantProfileId: string | null }>,
+  rows: Array<{ role: string; expertProfileId: string | null }>,
 ): Promise<void> {
   const ids = new Set(
     rows
-      .filter((r) => r.role === "EXPERT" && r.consultantProfileId)
-      .map((r) => r.consultantProfileId as string),
+      .filter((r) => r.role === "EXPERT" && r.expertProfileId)
+      .map((r) => r.expertProfileId as string),
   );
   for (const id of ids) await recomputeConsultantIsIndependent(tx, id);
 }

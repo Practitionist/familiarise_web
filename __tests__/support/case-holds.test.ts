@@ -64,7 +64,7 @@ function world() {
       for (const hold of store.holds) {
         Object.assign(hold, {
           expertEarnings: store.consultant.find(
-            (e) => e.id === hold.consultantEarningsId,
+            (e) => e.id === hold.expertEarningsId,
           ),
           organizationEarnings: store.org.find(
             (e) => e.id === hold.organizationEarningsId,
@@ -253,7 +253,7 @@ it("releases every case hold, restoring status but never another owner's hold", 
   events.push(applied("case-1", "pay-1"));
   store.holds.push({
     id: "dispute-hold",
-    consultantEarningsId: null,
+    expertEarningsId: null,
     organizationEarningsId: "oe-1",
     reason: EarningsHoldReason.DISPUTE,
     sourceRef: "dispute-1",

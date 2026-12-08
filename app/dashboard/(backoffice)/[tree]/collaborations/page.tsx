@@ -153,7 +153,7 @@ export default async function BackofficeCollaborationsPage({
                 {holdsHref ? (
                   <TableCell>
                     <Link
-                      href={`${holdsHref}?consultantProfileId=${encodeURIComponent(row.consultantProfileId)}`}
+                      href={`${holdsHref}?expertProfileId=${encodeURIComponent(row.expertProfileId)}`}
                       className="underline"
                     >
                       Earnings holds

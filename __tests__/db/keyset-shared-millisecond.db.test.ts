@@ -39,7 +39,7 @@ async function seedRequests() {
     data: {
       title: "Keyset consultation",
       pricePaise: BigInt(100_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const suffix = randomUUID();
@@ -85,7 +85,7 @@ describe("consultant appointments: Load older continues inside a shared millisec
           startsAt,
           endsAt: new Date(startsAt.getTime() + HOUR_MS),
           isTentative: false,
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           completionStatus: "COMPLETED",
         },
       });
@@ -99,7 +99,7 @@ describe("consultant appointments: Load older continues inside a shared millisec
     });
 
     const page = await readConsultantAppointmentsPage({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       scope: { kind: "personal" },
       window: "older",
       before: cursorRow,
@@ -116,7 +116,7 @@ describe("requests inbox: one source pages inside a shared millisecond", () => {
     let after: string | null = null;
     for (let guard = 0; guard < 10; guard++) {
       const page = await readRequestsInbox({
-        consultantProfileId: cp,
+        expertProfileId: cp,
         type: "consultation",
         chip: "declined",
         sort,
@@ -134,14 +134,12 @@ describe("requests inbox: one source pages inside a shared millisecond", () => {
 
   it("walks oldest first in exact key order, one row a page", async () => {
     const { host, ids } = await seedRequests();
-    expect(await walk(host.consultantProfileId, "old")).toEqual(ids);
+    expect(await walk(host.expertProfileId, "old")).toEqual(ids);
   });
 
   it("walks newest first in exact key order, one row a page", async () => {
     const { host, ids } = await seedRequests();
-    expect(await walk(host.consultantProfileId, "new")).toEqual(
-      [...ids].reverse(),
-    );
+    expect(await walk(host.expertProfileId, "new")).toEqual([...ids].reverse());
   });
 
   it("continues past a cursor whose millisecond holds rows on both sides", async () => {
@@ -152,7 +150,7 @@ describe("requests inbox: one source pages inside a shared millisecond", () => {
       select: { id: true, requestedAt: true },
     });
     const page = await readRequestsInbox({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       type: "consultation",
       chip: "declined",
       sort: "old",
@@ -167,7 +165,7 @@ describe("requests inbox: one source pages inside a shared millisecond", () => {
   it("a time sort over several sources pages a window, never a cursor", async () => {
     const { host } = await seedRequests();
     const page = await readRequestsInbox({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       type: "consultation",
       sort: "new",
       page: 1,

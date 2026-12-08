@@ -23,7 +23,7 @@ export const DELETE = withOpsAction(
       const reviewId = params.reviewId ?? "";
       const review = await tx.expertReview.findUnique({
         where: { id: reviewId },
-        select: { consultantProfileId: true, deletedAt: true, removedBy: true },
+        select: { expertProfileId: true, deletedAt: true, removedBy: true },
       });
       if (!review) throw new OpsRefusal("NOT_FOUND", "Review not found", 404);
 
@@ -48,7 +48,7 @@ export const DELETE = withOpsAction(
           notes: body.reason,
         },
       });
-      await recomputeConsultantRating(tx, review.consultantProfileId);
+      await recomputeConsultantRating(tx, review.expertProfileId);
       return {
         target: { kind: "ConsultantReview", id: reviewId },
         before: {
@@ -60,7 +60,7 @@ export const DELETE = withOpsAction(
           success: true,
           message: "Review removed and consultant rating recalculated",
         },
-        afterCommit: () => purgeReviewSurfaces(review.consultantProfileId),
+        afterCommit: () => purgeReviewSurfaces(review.expertProfileId),
       };
     },
   },

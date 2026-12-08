@@ -25,7 +25,7 @@ async function invite(
   const role = terms.role ?? "GUEST_SPEAKER";
   return prisma.collaborator.create({
     data: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role,
@@ -54,7 +54,7 @@ describe("the state machine", () => {
     await expect(
       prisma.collaborator.create({
         data: {
-          consultantProfileId: invitees[0].consultantProfileId,
+          expertProfileId: invitees[0].expertProfileId,
           collaboratorType: "WEBINAR",
           webinarPlanId: planId,
           role: "GUEST_SPEAKER",
@@ -67,7 +67,7 @@ describe("the state machine", () => {
 
     const pending = await prisma.collaborator.create({
       data: {
-        consultantProfileId: invitees[0].consultantProfileId,
+        expertProfileId: invitees[0].expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: planId,
         role: "GUEST_SPEAKER",
@@ -86,7 +86,7 @@ describe("the state machine", () => {
 
   it("stamps the accept, then fixes the terms", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
-    const row = await invite(planId, invitees[0].consultantProfileId);
+    const row = await invite(planId, invitees[0].expertProfileId);
 
     await prisma.collaborator.update({
       where: { id: row.id },
@@ -130,7 +130,7 @@ describe("the state machine", () => {
     "stamps the response of a move to %s with its %s instant on a non-UTC session",
     async (status, period) => {
       const { planId, invitees } = await seedPlanAndExperts(1);
-      const row = await invite(planId, invitees[0].consultantProfileId);
+      const row = await invite(planId, invitees[0].expertProfileId);
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Kolkata'`;
         await tx.collaborator.update({
@@ -146,7 +146,7 @@ describe("the state machine", () => {
 
   it("stamps each change with the time it happens, later than the start of its transaction", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
-    const row = await invite(planId, invitees[0].consultantProfileId);
+    const row = await invite(planId, invitees[0].expertProfileId);
     const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 
     const opened = await prisma.$transaction(async (tx) => {
@@ -172,7 +172,7 @@ describe("the state machine", () => {
 
   it("ends a row once, records who ended it, and never reopens it", async () => {
     const { planId, host, invitees } = await seedPlanAndExperts(1);
-    const row = await invite(planId, invitees[0].consultantProfileId);
+    const row = await invite(planId, invitees[0].expertProfileId);
     const accepted = await move(row.id, "ACCEPTED");
 
     const removed = await prisma.collaborator.update({
@@ -205,7 +205,7 @@ describe("the state machine", () => {
   it("lets the foreign keys clear the ender and the inviter on an ended row", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
     const operator = await seedUser("STAFF");
-    const row = await invite(planId, invitees[0].consultantProfileId);
+    const row = await invite(planId, invitees[0].expertProfileId);
     await prisma.collaborator.update({
       where: { id: row.id },
       data: { status: "REMOVED", endedByUserId: operator.userId },
@@ -222,7 +222,7 @@ describe("the state machine", () => {
   it("separates a decline, an expiry and a departure", async () => {
     const { planId, invitees } = await seedPlanAndExperts(3);
     const [declines, lapses, leaves] = await Promise.all(
-      invitees.map((expert) => invite(planId, expert.consultantProfileId)),
+      invitees.map((expert) => invite(planId, expert.expertProfileId)),
     );
 
     await expect(move(leaves.id, "WITHDRAWN")).rejects.toThrow(
@@ -249,7 +249,7 @@ describe("the state machine", () => {
 describe("one live row per expert per plan, with history kept", () => {
   it("invites again as a new row and refuses a second live row", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
-    const expert = invitees[0].consultantProfileId;
+    const expert = invitees[0].expertProfileId;
     const first = await invite(planId, expert, { revenueShareBps: 3000 });
     await move(first.id, "ACCEPTED");
     await move(first.id, "REMOVED");
@@ -260,7 +260,7 @@ describe("one live row per expert per plan, with history kept", () => {
     );
 
     const periods = await prisma.collaborator.findMany({
-      where: { webinarPlanId: planId, consultantProfileId: expert },
+      where: { webinarPlanId: planId, expertProfileId: expert },
       orderBy: { createdAt: "asc" },
       select: { id: true, status: true, revenueShareBps: true },
     });
@@ -272,7 +272,7 @@ describe("one live row per expert per plan, with history kept", () => {
 
   it("commits exactly one of two simultaneous invitations to the same expert", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
-    const expert = invitees[0].consultantProfileId;
+    const expert = invitees[0].expertProfileId;
 
     const { fulfilled, rejected } = settledValues(
       await raceBehindLock(lockPlanRow(planId), [
@@ -285,14 +285,14 @@ describe("one live row per expert per plan, with history kept", () => {
     expect(rejected).toHaveLength(1);
     expect(
       await prisma.collaborator.count({
-        where: { webinarPlanId: planId, consultantProfileId: expert },
+        where: { webinarPlanId: planId, expertProfileId: expert },
       }),
     ).toBe(1);
   });
 
   it("ends a row no earlier than its accept when the removal's transaction opened before a simultaneous accept committed", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
-    const row = await invite(planId, invitees[0].consultantProfileId);
+    const row = await invite(planId, invitees[0].expertProfileId);
 
     let reachTheRow = () => {};
     const acceptHoldsTheRow = new Promise<void>((resolve) => {
@@ -343,30 +343,30 @@ describe("the team and share caps", () => {
     const { planId, invitees } = await seedPlanAndExperts(4);
     const rows = [];
     for (const expert of invitees.slice(0, 3)) {
-      rows.push(await invite(planId, expert.consultantProfileId));
+      rows.push(await invite(planId, expert.expertProfileId));
     }
-    await expect(
-      invite(planId, invitees[3].consultantProfileId),
-    ).rejects.toThrow(/at most 3 pending or accepted/);
+    await expect(invite(planId, invitees[3].expertProfileId)).rejects.toThrow(
+      /at most 3 pending or accepted/,
+    );
 
     await move(rows[0].id, "DECLINED");
     await expect(
-      invite(planId, invitees[3].consultantProfileId),
+      invite(planId, invitees[3].expertProfileId),
     ).resolves.toMatchObject({ status: "PENDING" });
   });
 
   it("holds live shares to 9000 basis points on an invite and on an edit", async () => {
     const { planId, invitees } = await seedPlanAndExperts(2);
-    const first = await invite(planId, invitees[0].consultantProfileId, {
+    const first = await invite(planId, invitees[0].expertProfileId, {
       revenueShareBps: 5000,
     });
     await expect(
-      invite(planId, invitees[1].consultantProfileId, {
+      invite(planId, invitees[1].expertProfileId, {
         revenueShareBps: 4001,
       }),
     ).rejects.toThrow(/9000 basis points/);
 
-    await invite(planId, invitees[1].consultantProfileId, {
+    await invite(planId, invitees[1].expertProfileId, {
       revenueShareBps: 4000,
     });
     await expect(
@@ -385,7 +385,7 @@ describe("the team and share caps", () => {
         lockPlanRow(planId),
         invitees.map(
           (expert) => () =>
-            invite(planId, expert.consultantProfileId, {
+            invite(planId, expert.expertProfileId, {
               revenueShareBps: 5000,
             }),
         ),

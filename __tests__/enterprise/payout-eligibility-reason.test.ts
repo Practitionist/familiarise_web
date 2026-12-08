@@ -53,7 +53,7 @@ import { checkPayoutEligibility } from "@/lib/payments/payouts/payout-service";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
 const base: PayoutRequirementsInput = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   taxInfo: null,
   defaultAccount: null,
   earningsCount: 1,

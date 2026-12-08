@@ -96,7 +96,7 @@ describe("NotifyMeButton", () => {
 
 describe("NotifyWhenFreeButton", () => {
   const window = {
-    consultantProfileId: "c1",
+    expertProfileId: "c1",
     windowStart: "2030-01-01T10:00:00.000Z",
     windowEnd: "2030-01-01T11:00:00.000Z",
     planKind: "CONSULTATION" as const,

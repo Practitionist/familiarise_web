@@ -35,8 +35,7 @@ export async function GET(
     // Capability, not PlatformRole (#org-appts): the id match IS the ownership
     // proof; the `role === "CONSULTANT"` conjunct wrongly excluded an org EXPERT
     // who owns this profile.
-    const ownsProfile =
-      session.user.consultantProfileId === consultantProfileId;
+    const ownsProfile = session.user.expertProfileId === consultantProfileId;
 
     if (!isPrivileged && !ownsProfile) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

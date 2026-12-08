@@ -81,7 +81,7 @@ async function expertVm(status: string, pay: Pay, moving = false) {
   const { consultation, appointment } = storedConsultation(status, pay, moving);
   mockRows.appointment = [{ ...appointment, consultation }];
   const page = await readConsultantAppointmentsPage({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
@@ -384,7 +384,7 @@ describe("a move past its deadline reads as the original on every list, before a
       { ...lapsed.appointment, consultation: lapsed.consultation },
     ];
     const page = await readConsultantAppointmentsPage({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       scope: { kind: "personal" },
       now: NOW,
     } as Parameters<typeof readConsultantAppointmentsPage>[0]);

@@ -69,7 +69,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
     id: buyer.userId,
     role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
-    consultantProfileId: null,
+    expertProfileId: null,
     name: "Buyer",
   };
   refundDoor.refundBookingPayment.mockReset();

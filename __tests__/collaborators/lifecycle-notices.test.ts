@@ -72,7 +72,7 @@ jest.mock("@/lib/db/serializable-retry", () => ({
 
 const row = {
   id: "c-1",
-  consultantProfileId: "cp-guest",
+  expertProfileId: "cp-guest",
   webinarPlanId: "wp-1",
   classPlanId: null,
   invitedById: "cp-host",

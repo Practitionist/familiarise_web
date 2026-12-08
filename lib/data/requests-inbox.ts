@@ -82,7 +82,7 @@ import { toPlain } from "@/lib/data/serialize";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 
 export interface ReadRequestsInboxArgs {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** Absent → personal (B2C), exactly as the list routes default. */
   orgScope?: Scope;
   type: InboxType;
@@ -816,7 +816,7 @@ function strandedApprovedConsultationWhere(
   return {
     status: "APPROVED",
     consultationPlan: {
-      consultantProfileId: cp,
+      expertProfileId: cp,
       ...scopeToPlanHostWhere(scope),
     },
     appointment: {
@@ -1083,7 +1083,7 @@ export async function readRequestsInbox(
   const now = args.now ?? new Date();
   const scope = args.orgScope ?? PERSONAL;
   const limit = args.limit ?? INBOX_DEFAULT_LIMIT;
-  const cp = args.consultantProfileId;
+  const cp = args.expertProfileId;
   const sources = planSources(cp, scope, args.type, args.chip, now);
   // One source pages in its own SQL order; several are merged in a window.
   const cursorPaged = isCursorSort(args.sort) && sources.length === 1;

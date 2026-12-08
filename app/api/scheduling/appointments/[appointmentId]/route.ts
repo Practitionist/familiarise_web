@@ -48,13 +48,13 @@ async function appointmentAccess(
       consultation: {
         select: {
           requestedById: true,
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
       mentorship: {
         select: {
           requestedById: true,
-          mentorshipPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       },
       webinar: { select: { webinarPlanId: true } },
@@ -86,8 +86,8 @@ async function appointmentAccess(
   if (appointment.participants.length > 0) return EVERY_ROW;
   const request = appointment.consultation ?? appointment.mentorship;
   const requestPlanConsultantId =
-    appointment.consultation?.consultationPlan.consultantProfileId ??
-    appointment.mentorship?.mentorshipPlan.consultantProfileId;
+    appointment.consultation?.consultationPlan.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan.expertProfileId;
   if (
     request &&
     ((!!consultantProfileId &&
@@ -113,7 +113,7 @@ export async function GET(
       ? EVERY_ROW
       : await appointmentAccess(
           session.user.id,
-          session.user.consultantProfileId,
+          session.user.expertProfileId,
           session.user.learnerProfileId,
           appointmentId,
         );
@@ -228,11 +228,11 @@ export async function GET(
 
     const request = appointment.consultation ?? appointment.mentorship;
     const hostProfileId =
-      appointment.consultation?.consultationPlan.consultantProfileId ??
-      appointment.mentorship?.mentorshipPlan.consultantProfileId;
+      appointment.consultation?.consultationPlan.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan.expertProfileId;
     const isParty =
       (!!request && request.requestedById === session.user.learnerProfileId) ||
-      (!!hostProfileId && hostProfileId === session.user.consultantProfileId);
+      (!!hostProfileId && hostProfileId === session.user.expertProfileId);
     const data = isStaffNonParty(session.user.role, isParty)
       ? {
           ...appointment,

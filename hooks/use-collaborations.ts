@@ -232,7 +232,7 @@ function useCollaborationWrite<TArgs>(
 }
 
 type InviteArgs = {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: CollaboratorRole;
   sharePercent: number;
 };

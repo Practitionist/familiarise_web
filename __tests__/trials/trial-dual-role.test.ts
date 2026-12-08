@@ -13,7 +13,7 @@ const session = {
     id: "u-dual",
     role: "CONSULTANT",
     learnerProfileId: "cee-dual",
-    consultantProfileId: "cp-dual",
+    expertProfileId: "cp-dual",
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -137,7 +137,7 @@ jest.mock("../../lib/prisma", () => {
         findUnique: jest.fn(async () => ({
           id: "plan-1",
           title: "Mentorship",
-          consultantProfileId: state.planOwner,
+          expertProfileId: state.planOwner,
           trialEnabled: true,
           trialDurationMinutes: 30,
           trialPricePaise: 0,
@@ -182,7 +182,7 @@ const post = (body: Record<string, unknown> = {}) =>
       method: "POST",
       body: JSON.stringify({
         learnerProfileId: "cee-dual",
-        consultantProfileId: state.planOwner,
+        expertProfileId: state.planOwner,
         mentorshipPlanId: "plan-1",
         slot: pickedSlot,
         ...body,
@@ -193,7 +193,7 @@ const post = (body: Record<string, unknown> = {}) =>
 beforeEach(() => {
   jest.clearAllMocks();
   session.user.role = "CONSULTANT";
-  session.user.consultantProfileId = "cp-dual";
+  session.user.expertProfileId = "cp-dual";
   state.planOwner = "cp-other";
   state.maxOpenRequests = null;
   state.lockedSettings = null;

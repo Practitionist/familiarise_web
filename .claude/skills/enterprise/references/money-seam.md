@@ -13,7 +13,7 @@ Four fields on `Payment` divide the responsibility of tracking buyer funding vs 
 - `billingAccountId`: the settlement pointer identifying which buyer `BillingAccount` was charged.
 - `billableToOrgInvoiceId`: stamped once an `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` leg is rolled into a specific `OrganizationInvoice`.
 
-## Multi-collaborator same-org `OrganizationEarnings` (`consultantProfileId`, `role`, `cycleOrdinal`)
+## Multi-collaborator same-org `OrganizationEarnings` (`expertProfileId`, `role`, `cycleOrdinal`)
 
 `OrganizationEarnings` carries the 5-column unique constraint `organization_earnings_split_key` (`UNIQUE NULLS NOT DISTINCT ("paymentId", "organizationId", "consultantProfileId", "role", "cycleOrdinal")` in `prisma/sql/check-constraints.sql`). When a group session (webinar or class) has a primary expert (`role = OWNER`) and one or more collaborators (`role = COLLABORATOR`) who belong to the **same** Host Org — or when a subscription releases earnings across recurring cycles (`cycleOrdinal`) — each expert's slice writes its own `OrganizationEarnings` row with its own frozen `rateCardIdApplied`, `platformBpsApplied`, `orgBpsApplied`, and `consultantBpsApplied` snapshot.
 

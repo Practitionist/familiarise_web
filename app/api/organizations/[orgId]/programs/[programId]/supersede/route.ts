@@ -293,11 +293,11 @@ async function copyConsultantAllowlistToSuccessor(
   tx: TxClient,
   old: {
     id: string;
-    expertAllowlist?: Array<{ consultantProfileId: string }>;
+    expertAllowlist?: Array<{ expertProfileId: string }>;
   },
   successorId: string,
 ): Promise<void> {
-  let allowlistRows: Array<{ consultantProfileId: string }> = [];
+  let allowlistRows: Array<{ expertProfileId: string }> = [];
   if (Array.isArray(old.expertAllowlist)) {
     allowlistRows = old.expertAllowlist;
   } else if (typeof tx.programExpertAllowlist?.findMany === "function") {
@@ -313,7 +313,7 @@ async function copyConsultantAllowlistToSuccessor(
     await tx.programExpertAllowlist.createMany({
       data: allowlistRows.map((entry) => ({
         programId: successorId,
-        consultantProfileId: entry.consultantProfileId,
+        expertProfileId: entry.expertProfileId,
       })),
       skipDuplicates: true,
     });

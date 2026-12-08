@@ -252,7 +252,7 @@ Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight m
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | 1            | The eight `Consultant…` models and their accessors: `ConsultantProfile` becomes `ExpertProfile` with `@@map`, and `prisma.consultantProfile` becomes `prisma.expertProfile` | Built |
 | 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`               | Built |
-| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | After |
+| 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | Built |
 | 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                                         | Last  |
 
 ### Pull request 1: what changed
@@ -287,6 +287,21 @@ No wire change: no JSON or query key is a model name, and every key that mirrors
 The two implicit many-to-many relations, `ConsultantProfileToSubDomain` and `ConsultantProfileToTag`, keep their names: Prisma derives the join table names (`_ConsultantProfileToTag`) from them, so renaming them would be a table rename. They go with the cutover. The ninth model, `ProgramConsultantAllowlist` (a curated expert panel per program), is renamed here: `ProgramExpertAllowlist` with `@@map("ProgramConsultantAllowlist")`, its accessor `programExpertAllowlist`, and the field `Program.consultantAllowlist`, which becomes `expertAllowlist`; the default index and constraint names derive from the mapped table name, so the schema diff stays empty. The foreign keys (`consultantProfileId`, `consultantEarningsId`), the enum values, the route params and the URLs are unchanged, and so is the `owner: "consultantProfile"` label in `lib/storage/profile-folders.ts`, which names a storage folder owner and not a relation.
 
 The pull request is over 150 files because Prisma renames the field and the compiler then fails every file that reads it; it is the same atomic exception as pull request 1.
+
+### Pull request 3: what changed
+
+| Kind                                                                    | Old                                                                                                                                                                 | New                                   |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Foreign keys (column kept by `@map("<old column>")`)                    | `consultantProfileId` on 28 models, `EarningsHold.consultantEarningsId`                                                                                             | `expertProfileId`, `expertEarningsId` |
+| Session field                                                           | `User.consultantProfileId`, the Better Auth `additionalFields` key and `session.user.consultantProfileId`                                                           | `expertProfileId`                     |
+| Compound unique keys that Prisma derives from the field names           | `programId_consultantProfileId`, `consultantProfileId_buyerUserId`, `referralId_consultantProfileId`, `consultantProfileId_userId_windowStart`, and two longer ones | the same names with `expertProfileId` |
+| Index and unique field lists, `where`, `select`, `data`, `groupBy` keys | `by: ["consultantProfileId"]`, `{ consultantProfileId }`, `Pick<T, "consultantProfileId">`                                                                          | the `expert…` names                   |
+| Query parameters and request body keys                                  | `?consultantProfileId=` on thirteen routes, `consultantProfileId` in the plan, slot, trial, backup-interest, catalog, discount and fee-waiver bodies                | `expertProfileId`                     |
+| JSON keys that mirror a foreign key                                     | `consultantProfileId` in any response row of the 29 models and in the session user                                                                                  | `expertProfileId`                     |
+
+The default index, unique and foreign-key names derive from the mapped column, so the schema diff stays empty and no `map:` was needed. The pull request is over 150 files for the same reason as pull request 1: Prisma drops the old field and the compiler fails every reader.
+
+What stays old on purpose: every `$queryRaw` string and sidecar (they name the column; the one raw read that feeds a renamed row type, `lib/digital-products/review-reminders.ts`, aliases the column `AS "expertProfileId"`), the `[consultantProfileId]` route segment of `/api/consultants/[consultantProfileId]/plan-client`, the plural body key `consultantProfileIds` of the admin payout batch (it is not a schema field), the log and Sentry context keys and the stored `SystemEvent.context` key of the expert-reliability strike (the identifier sweep takes them after the cutover), local variables, prose and comments. The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps` are not foreign keys and move in their own pull request before the cutover.
 
 ## Alternatives not chosen
 

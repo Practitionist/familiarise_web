@@ -18,7 +18,7 @@ const MAX_ACCOUNTS_PER_CONSULTANT = 2;
 const VERIFICATION_RATE = 0.8; // 80% verified
 
 interface PayoutAccountData {
-  consultantProfileId: string;
+  expertProfileId: string;
   provider: PaymentGateway;
   accountType: PayoutAccountType;
   accountHolderName?: string;
@@ -96,7 +96,7 @@ function generatePayoutAccountData(
   }
 
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     isVerified: faker.datatype.boolean({ probability: VERIFICATION_RATE }),
     isDefault,
     ...accountDetails,
@@ -182,7 +182,7 @@ export async function createPayoutAccounts(): Promise<void> {
     try {
       await prisma.payoutAccount.createMany({
         data: batch.map((account) => ({
-          consultantProfileId: account.consultantProfileId,
+          expertProfileId: account.expertProfileId,
           provider: account.provider,
           accountType: account.accountType,
           accountHolderName: account.accountHolderName,

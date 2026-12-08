@@ -30,7 +30,7 @@ export function heldPlanWhere(
   return {
     deletedAt: null,
     status: { in: LIVE_SUBSCRIPTION_STATUSES },
-    mentorshipPlan: { consultantProfileId },
+    mentorshipPlan: { expertProfileId: consultantProfileId },
     NOT: { appointment: buildDeadHoldFilter(now) },
   };
 }
@@ -43,7 +43,7 @@ export function heldPlanWhere(
 export async function readUnplacedPlanSessions(
   db: Pick<Tx, "mentorship">,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     /** Week boundaries, `weeks + 1` instants. */
     weekStarts: readonly number[];
     excludeSubscriptionIds: readonly string[];
@@ -56,7 +56,7 @@ export async function readUnplacedPlanSessions(
   if (weeks <= 0) return reserved;
   const rows = await db.mentorship.findMany({
     where: {
-      ...heldPlanWhere(params.consultantProfileId, now),
+      ...heldPlanWhere(params.expertProfileId, now),
       id: { notIn: [...params.excludeSubscriptionIds] },
       schedulingPeriodStartsAt: { lt: new Date(weekStarts[weeks]) },
       OR: [
@@ -203,20 +203,20 @@ export async function planBuyBlockedFor(
 export async function assertPlanClientRoom(
   tx: Pick<Tx, "expertProfile" | "mentorship">,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     learnerProfileId: string;
     now?: Date;
   },
 ): Promise<void> {
   const profile = await tx.expertProfile.findUnique({
-    where: { id: params.consultantProfileId },
+    where: { id: params.expertProfileId },
     select: { maxActivePlanClients: true },
   });
   const limit = profile?.maxActivePlanClients ?? null;
   if (limit === null) return;
   const clients = await activePlanClientIds(
     tx,
-    params.consultantProfileId,
+    params.expertProfileId,
     params.now,
   );
   if (clients.includes(params.learnerProfileId)) return;

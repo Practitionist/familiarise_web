@@ -129,20 +129,20 @@ export async function loadPublishedCoverage(
   const storedWeekly =
     scheduleType === "WEEKLY"
       ? await db.availabilityWindowWeekly.findMany({
-          where: { consultantProfileId },
+          where: { expertProfileId: consultantProfileId },
           select: WEEKLY_COVERAGE_SELECT,
         })
       : [];
   const { usable: weeklyRows, refused } = partitionWeeklyRows(storedWeekly);
   reportIncompleteWeeklyRows(refused, {
     op: "load-published-coverage",
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
   });
   const customRows =
     scheduleType === "CUSTOM"
       ? await db.availabilityWindowCustom.findMany({
           where: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             startsAt: { lt: end },
             endsAt: { gt: start },
           },

@@ -17,7 +17,7 @@ type PaymentRow = {
 };
 
 type CollaboratorRow = {
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   tier: string;
 };
@@ -92,7 +92,7 @@ function fakeDb(
         webinar: options.webinarCollaborators
           ? {
               webinarPlan: {
-                consultantProfileId: "host-profile",
+                expertProfileId: "host-profile",
                 collaborators,
               },
             }
@@ -151,17 +151,17 @@ describe("deliveringPartiesByAppointment", () => {
     const db = fakeDb({
       webinarCollaborators: [
         {
-          consultantProfileId: "presenter-profile",
+          expertProfileId: "presenter-profile",
           status: "ACCEPTED",
           tier: "PRESENTER",
         },
         {
-          consultantProfileId: "crew-profile",
+          expertProfileId: "crew-profile",
           status: "ACCEPTED",
           tier: "CREW",
         },
         {
-          consultantProfileId: "pending-presenter",
+          expertProfileId: "pending-presenter",
           status: "PENDING",
           tier: "PRESENTER",
         },

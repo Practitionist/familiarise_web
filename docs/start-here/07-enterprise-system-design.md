@@ -391,7 +391,7 @@ determines org access.
 
 The `Membership` unique key `(userId, organizationId)` allows one role in one organization. The same user can still have a different role in
 another. Because LEARNER and EXPERT are disjoint within one membership, changing between them requires removal and a fresh invitation. That keeps
-`learnerProfileId` and `consultantProfileId` consistent with the role and avoids self-dealing against an org's funded program.
+`learnerProfileId` and `expertProfileId` consistent with the role and avoids self-dealing against an org's funded program.
 
 `OrgWorkspaceProfile` is not a membership or a row per org. It is one optional profile per user (`userId @unique`) holding default landing
 organization, locale and currency display (notification channels are the operator's personal switches). Its ID keys the cross-org portfolio route. `OrgBrandingProfile` is an optional

@@ -15,7 +15,7 @@
 type Org = { status: string; canHost: boolean };
 type Row = {
   id: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   visibility: string;
   status: string;
@@ -41,7 +41,7 @@ function mockMatches(row: Row, where: Record<string, unknown>): boolean {
         );
       case "id":
       case "takenDownAt":
-      case "consultantProfileId":
+      case "expertProfileId":
       case "organizationId":
       case "status":
       case "visibility": {
@@ -85,7 +85,7 @@ jest.mock("../../lib/prisma", () => {
       mockMatches(mockRow, where)
         ? {
             id: mockRow.id,
-            consultantProfileId: mockRow.consultantProfileId,
+            expertProfileId: mockRow.expertProfileId,
             organizationId: mockRow.organizationId,
           }
         : null,
@@ -137,7 +137,7 @@ import { checkProductForSale } from "../../lib/digital-products/sale";
 import { digitalProductDiscoverableWhere } from "../../lib/api/plans/visibility";
 import { lockDeliverableDigitalProduct } from "../../lib/digital-products/product-lock";
 
-const buyer = { id: "u_buyer", consultantProfileId: null };
+const buyer = { id: "u_buyer", expertProfileId: null };
 const lock = () =>
   prisma.$transaction((tx) =>
     lockDeliverableDigitalProduct(tx as unknown as Tx, "dp_1"),
@@ -151,7 +151,7 @@ const discoverable = () =>
 function orgProduct(): Row {
   return {
     id: "dp_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_a",
     visibility: "PUBLIC",
     status: "PUBLISHED",
@@ -244,7 +244,7 @@ describe("a consultant's product (unchanged)", () => {
   beforeEach(() => {
     mockRow = {
       ...orgProduct(),
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       organizationId: null,
     };
   });
@@ -260,7 +260,7 @@ describe("a consultant's product (unchanged)", () => {
 
   it("is still the owner's own product", async () => {
     await expect(
-      checkProductForSale("dp_1", { id: "u_cp", consultantProfileId: "cp_1" }),
+      checkProductForSale("dp_1", { id: "u_cp", expertProfileId: "cp_1" }),
     ).resolves.toEqual({ ok: false, code: "OWN_PRODUCT" });
   });
 });

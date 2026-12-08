@@ -249,8 +249,12 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
       return `/dashboard/organization/${info.organizationId}/appointments`;
     }
 
-    const { role, consultantProfileId, learnerProfileId, staffProfileId } =
-      session.user;
+    const {
+      role,
+      expertProfileId: consultantProfileId,
+      learnerProfileId,
+      staffProfileId,
+    } = session.user;
 
     if (role === "CONSULTANT" && consultantProfileId) {
       return `/dashboard/consultant/${consultantProfileId}/home`;

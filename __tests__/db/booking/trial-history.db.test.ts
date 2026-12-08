@@ -28,7 +28,7 @@ async function seedPair() {
     data: {
       title: "Trial history plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -48,7 +48,7 @@ function book({ host, buyer, plan }: Pair, startsAt: Date) {
   return prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
@@ -131,7 +131,7 @@ describe("trial history per pair (real Postgres)", () => {
       prisma.trial.create({
         data: {
           learnerProfileId: buyer.learnerProfileId,
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           mentorshipPlanId: plan.id,
           status: TrialStatus.SCHEDULED,
         },
@@ -153,7 +153,7 @@ describe("trial history per pair (real Postgres)", () => {
         await tx.$executeRawUnsafe(`DROP INDEX "${TRIAL_PAIR_BLOCKING_INDEX}"`);
         await bookTrialInTx(tx, {
           learnerProfileId: pair.buyer.learnerProfileId,
-          consultantProfileId: pair.host.consultantProfileId,
+          expertProfileId: pair.host.expertProfileId,
           mentorshipPlanId: pair.plan.id,
           organizationId: null,
           consulteeUserId: pair.buyer.userId,
@@ -180,7 +180,7 @@ describe("trial history per pair (real Postgres)", () => {
         prisma.trial.create({
           data: {
             learnerProfileId: buyer.learnerProfileId,
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             mentorshipPlanId: plan.id,
             status: s,
           },

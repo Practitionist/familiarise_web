@@ -18,7 +18,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const mockSessionUser = {
   id: "u_expert",
   role: "CONSULTANT",
-  consultantProfileId: "cp_expert",
+  expertProfileId: "cp_expert",
   organizationMemberships: [],
 };
 jest.mock("next/navigation", () => ({
@@ -140,12 +140,12 @@ describe("organisation catalog experts", () => {
   it("hands the client only a boolean for each member's verification", async () => {
     mockFindMany.mockResolvedValue([
       {
-        consultantProfileId: "cp_a",
+        expertProfileId: "cp_a",
         expertProfile: { verificationStatus: "VERIFIED" },
         user: { name: "Ananya Anderson", email: "a@example.com" },
       },
       {
-        consultantProfileId: "cp_b",
+        expertProfileId: "cp_b",
         expertProfile: { verificationStatus: "UNDER_REVIEW" },
         user: { name: null, email: "b@example.com" },
       },
@@ -154,12 +154,12 @@ describe("organisation catalog experts", () => {
     expect(JSON.parse(screen.getByTestId("experts").textContent ?? "")).toEqual(
       [
         {
-          consultantProfileId: "cp_a",
+          expertProfileId: "cp_a",
           name: "Ananya Anderson",
           isVerified: true,
         },
         {
-          consultantProfileId: "cp_b",
+          expertProfileId: "cp_b",
           name: "b@example.com",
           isVerified: false,
         },
@@ -181,8 +181,8 @@ describe("Delivered by picker", () => {
         <CatalogClient
           orgId="o1"
           experts={[
-            { consultantProfileId: "cp_a", name: "Ananya", isVerified: true },
-            { consultantProfileId: "cp_b", name: "Alex", isVerified: false },
+            { expertProfileId: "cp_a", name: "Ananya", isVerified: true },
+            { expertProfileId: "cp_b", name: "Alex", isVerified: false },
           ]}
           materials={[]}
           materialsTotal={0}
@@ -209,7 +209,7 @@ describe("Delivered by picker", () => {
       <QueryClientProvider client={client()}>
         <CatalogClient
           orgId="o1"
-          experts={[{ consultantProfileId: "cp_a", name: "Ana", isVerified }]}
+          experts={[{ expertProfileId: "cp_a", name: "Ana", isVerified }]}
           materials={[]}
           materialsTotal={0}
           orgPlans={[]}
@@ -236,7 +236,7 @@ describe("Delivered by picker", () => {
         <CatalogClient
           orgId="o1"
           experts={[
-            { consultantProfileId: "cp_b", name: "Alex", isVerified: false },
+            { expertProfileId: "cp_b", name: "Alex", isVerified: false },
           ]}
           materials={[]}
           materialsTotal={0}

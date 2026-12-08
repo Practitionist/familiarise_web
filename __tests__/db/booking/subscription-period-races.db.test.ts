@@ -122,12 +122,12 @@ import {
 /** One published hour at 09:00 UTC on each of `days`. */
 async function publishMornings(host: SeededHost, days: number[]) {
   await prisma.expertProfile.update({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.createMany({
     data: days.map((day) => ({
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       startsAt: futureAt(day, 9),
       endsAt: futureAt(day, 10),
     })),
@@ -235,7 +235,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     expect(outcomes[2]).toBe("committed");
     expect(await paymentsOf(b1.userId)).toBe(0);
     expect(await paymentsOf(b2.userId)).toBe(0);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 
   it("checkouts holding the earliest times first: the allocator re-searches around them, a late buyer is refused before paying", async () => {
@@ -294,7 +294,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
     );
     expect(refusedBeforePayment(late)).toBe(true);
     expect(await paymentsOf(b3.userId)).toBe(0);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 
   it("a checkout committing between the allocator's search and its lock: re-validated, never an overlap", async () => {
@@ -332,7 +332,7 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
       httpStatus: 400,
     });
     expect(await placedStarts(sub.mentorshipId)).toEqual([]);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 
   it("a checkout committing after the allocator validated, before its write: the in-transaction re-check refuses it as taken", async () => {
@@ -369,6 +369,6 @@ describe("subscription period allocation × 3 consultee checkouts", () => {
       httpStatus: 409,
     });
     expect(await placedStarts(sub.mentorshipId)).toEqual([]);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 45_000);
 });

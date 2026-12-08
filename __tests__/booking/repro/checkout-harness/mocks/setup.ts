@@ -87,7 +87,7 @@ export const webinarPlan = {
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
+  expertProfileId: "cons-profile",
   expertProfile: {
     id: "cons-profile",
     userId: "cons-user",
@@ -119,7 +119,7 @@ export const webinar = {
 /** The in-lock event-plan lookup: owned by `cons-profile`, no collaborators. */
 export function eventPlanLookup() {
   return {
-    consultantProfileId: "cons-profile",
+    expertProfileId: "cons-profile",
     organizationId: null,
     collaborators: [],
   };

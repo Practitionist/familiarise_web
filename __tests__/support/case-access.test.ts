@@ -236,8 +236,8 @@ it("resolves presenters from the booking's accepted collaborators only", async (
       mentorship: null,
       webinar: {
         webinarPlan: {
-          consultantProfileId: "host-profile",
-          collaborators: [{ consultantProfileId: "presenter-profile" }],
+          expertProfileId: "host-profile",
+          collaborators: [{ expertProfileId: "presenter-profile" }],
         },
       },
       class: null,

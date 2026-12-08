@@ -20,7 +20,7 @@ export default async function OrgProductPage({
     redirect(`/dashboard/organization/${orgId}/catalog`);
   }
   const owned = await prisma.digitalProduct.findFirst({
-    where: { id: productId, organizationId: orgId, consultantProfileId: null },
+    where: { id: productId, organizationId: orgId, expertProfileId: null },
     select: { id: true },
   });
   if (!owned) notFound();

@@ -51,7 +51,7 @@ async function seedExpert(): Promise<SeededHost & { domainId: string }> {
     data: { timezone: "Asia/Kolkata" },
   });
   const { domainId } = await prisma.expertProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     select: { domainId: true },
   });
   return { ...host, domainId };
@@ -60,9 +60,9 @@ async function seedExpert(): Promise<SeededHost & { domainId: string }> {
 async function loadTab(host: SeededHost & { domainId: string }): Promise<Tab> {
   const res = await GET(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.consultantProfileId}`,
+      `http://localhost/api/user/consultants/${host.expertProfileId}`,
     ),
-    { params: Promise.resolve({ id: host.consultantProfileId }) },
+    { params: Promise.resolve({ id: host.expertProfileId }) },
   );
   expect(res.status).toBe(200);
   const { data } = (await res.json()) as {
@@ -78,10 +78,10 @@ async function put(
 ) {
   const res = await PUT(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.consultantProfileId}${query}`,
+      `http://localhost/api/user/consultants/${host.expertProfileId}${query}`,
       { method: "PUT", body: JSON.stringify(body) },
     ),
-    { params: Promise.resolve({ id: host.consultantProfileId }) },
+    { params: Promise.resolve({ id: host.expertProfileId }) },
   );
   return { status: res.status, body: (await res.json()) as { code?: string } };
 }
@@ -115,7 +115,7 @@ const saveProfile = (host: SeededHost, tab: Tab) =>
 
 async function weeklyRows(host: SeededHost) {
   const rows = await prisma.availabilityWindowWeekly.findMany({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: {
       timezone: true,
       localStartDay: true,
@@ -197,7 +197,7 @@ it("a stale custom tab cannot put back a date the expert removed", async () => {
   expect(second.status).toBe(409);
   expect(second.body.code).toBe("AVAILABILITY_CHANGED");
   const rows = await prisma.availabilityWindowCustom.findMany({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
     select: { startsAt: true },
   });
   expect(rows.map((row) => row.startsAt.toISOString())).toEqual([
@@ -250,7 +250,7 @@ it("a Profile save after an Availability change leaves the hours alone", async (
   expect(profileSave.status).toBe(200);
   expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 600-720"]);
   const { headline } = await prisma.expertProfile.findUniqueOrThrow({
-    where: { id: host.consultantProfileId },
+    where: { id: host.expertProfileId },
     select: { headline: true },
   });
   expect(headline).toBe("Career coach");

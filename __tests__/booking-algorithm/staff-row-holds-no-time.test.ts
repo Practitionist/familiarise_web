@@ -16,10 +16,8 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
   webinar: {
     status: "SCHEDULED",
     webinarPlan: {
-      consultantProfileId: "host-profile",
-      collaborators: [
-        { consultantProfileId: PROFILE, status: collaboratorStatus },
-      ],
+      expertProfileId: "host-profile",
+      collaborators: [{ expertProfileId: PROFILE, status: collaboratorStatus }],
     },
   },
   participants: [

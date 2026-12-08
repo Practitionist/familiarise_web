@@ -77,7 +77,7 @@ describe("the plans an expert hosts with collaborators", () => {
   const stored = (standing: string) => [
     {
       id: "wp-personal",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       organizationId: null,
       organization: null,
       archivedAt: null,
@@ -85,11 +85,11 @@ describe("the plans an expert hosts with collaborators", () => {
     },
     {
       id: "wp-org",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       organizationId: "org-1",
       organization: {
         memberships: [
-          { consultantProfileId: "cp-1", status: standing, role: "EXPERT" },
+          { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
         ],
       },
       archivedAt: null,

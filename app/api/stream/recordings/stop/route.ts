@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     // (incl. an org EXPERT whose marketplace identity is LEARNER) may control
     // their own recordings — the per-appointment ownership check below is the
     // real authz. ADMIN/STAFF are handled by that check too.
-    if (!session.user.consultantProfileId) return fileApiError("FORBIDDEN");
+    if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");
 
     const { meetingId } = await parseJsonBody(req, stopRecordingSchema);
 
@@ -47,14 +47,14 @@ export async function POST(req: NextRequest) {
                   include: {
                     webinarPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter may stop too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
                             expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -64,14 +64,14 @@ export async function POST(req: NextRequest) {
                   include: {
                     classPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter may stop too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
                             expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     consultationPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
                   include: {
                     mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                       },
                     },
                   },

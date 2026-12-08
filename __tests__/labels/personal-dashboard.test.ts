@@ -5,7 +5,7 @@ describe("resolvePersonalDashboardHref", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: "ow-1",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/org-workspace/ow-1/home");
@@ -15,7 +15,7 @@ describe("resolvePersonalDashboardHref", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: null,
-        consultantProfileId: "cp-9",
+        expertProfileId: "cp-9",
         learnerProfileId: "ce-1",
       }),
     ).toBe("/dashboard/consultant/cp-9/home");
@@ -25,7 +25,7 @@ describe("resolvePersonalDashboardHref", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: null,
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: "ce-7",
       }),
     ).toBe("/dashboard/consultee/ce-7/home");
@@ -35,7 +35,7 @@ describe("resolvePersonalDashboardHref", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: null,
-        consultantProfileId: null,
+        expertProfileId: null,
         learnerProfileId: null,
       }),
     ).toBeNull();
@@ -45,7 +45,7 @@ describe("resolvePersonalDashboardHref", () => {
     expect(
       resolvePersonalDashboardHref({
         orgWorkspaceProfileId: undefined,
-        consultantProfileId: undefined,
+        expertProfileId: undefined,
         learnerProfileId: "ce-only",
       }),
     ).toBe("/dashboard/consultee/ce-only/home");

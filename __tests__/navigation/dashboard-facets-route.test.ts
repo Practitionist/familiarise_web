@@ -42,7 +42,7 @@ describe("GET /api/user/dashboard-facets", () => {
         id: "u1",
         role: "CONSULTANT",
         onboardingCompleted: true,
-        consultantProfileId: "c1",
+        expertProfileId: "c1",
       },
     });
     mockMemberships.mockResolvedValue([ORG_ROW]);
@@ -68,7 +68,7 @@ describe("GET /api/user/dashboard-facets", () => {
         id: "u2",
         role,
         onboardingCompleted: true,
-        consultantProfileId: "c2",
+        expertProfileId: "c2",
         learnerProfileId: "l2",
         staffProfileId: "s2",
       },

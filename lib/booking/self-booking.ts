@@ -11,13 +11,13 @@ import { Refusal } from "@/lib/errors/refusal";
 export function assertNotSelfBooking(
   buyerConsultantProfileId: string | null | undefined,
   plan: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     collaboratorProfileIds?: readonly string[];
   },
 ): void {
   if (!buyerConsultantProfileId) return;
   if (
-    plan.consultantProfileId === buyerConsultantProfileId ||
+    plan.expertProfileId === buyerConsultantProfileId ||
     (plan.collaboratorProfileIds ?? []).includes(buyerConsultantProfileId)
   ) {
     throw new Refusal({

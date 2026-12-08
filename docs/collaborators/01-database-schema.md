@@ -13,24 +13,24 @@ All collaborator state is one table, `Collaborator`, in `prisma/schema.prisma`. 
 
 One row is one period of one expert on one plan's team.
 
-| Column                | Type                         | Meaning                                                                                                                                           |
-| --------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                  | `String` (cuid)              | Primary key.                                                                                                                                      |
-| `consultantProfileId` | `String`                     | The invited expert. Deleting the profile deletes the row.                                                                                         |
-| `collaboratorType`    | `WEBINAR` or `CLASS`         | Which of the two plan columns is set.                                                                                                             |
-| `webinarPlanId`       | `String?`                    | Set for a webinar plan. Deleting the plan deletes the row.                                                                                        |
-| `classPlanId`         | `String?`                    | Set for a class plan. Deleting the plan deletes the row.                                                                                          |
-| `role`                | `CollaboratorRole`           | One of the four webinar roles or the four class roles.                                                                                            |
-| `tier`                | `PRESENTER` or `CREW`        | What the role grants, written with the role by `tierForRole` (`lib/collaborators/roles.ts`).                                                      |
-| `revenueShareBps`     | `Int`                        | The share in basis points: 2,000 is 20%.                                                                                                          |
-| `status`              | `CollaboratorStatus`         | `PENDING`, `ACCEPTED`, `DECLINED`, `EXPIRED`, `REMOVED` or `WITHDRAWN`.                                                                           |
-| `invitedById`         | `String?`                    | The inviting expert's profile. Null when an organisation operator with no profile of their own invited, or once that profile is deleted.          |
-| `acceptedAt`          | `DateTime?` (with time zone) | When the row joined the team. Stamped by the database.                                                                                            |
-| `endedAt`             | `DateTime?` (with time zone) | When the row ended. Stamped by the database.                                                                                                      |
-| `endedByUserId`       | `String?`                    | The person who ended the row. Null when the platform did (expiry, erasure, account deletion), or once that user is deleted.                       |
-| `respondedAt`         | `DateTime?`                  | Maintained by the database on accept and decline. Web code neither reads nor writes it; the mobile backend reads `respondedAt`.                   |
-| `createdAt`           | `DateTime`                   | When the invitation was created.                                                                                                                  |
-| `updatedAt`           | `DateTime`                   | When the row last changed. For a pending row this is when it was sent or its terms last changed, which is what the invitation window counts from. |
+| Column             | Type                         | Meaning                                                                                                                                           |
+| ------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`               | `String` (cuid)              | Primary key.                                                                                                                                      |
+| `expertProfileId`  | `String`                     | The invited expert. Deleting the profile deletes the row.                                                                                         |
+| `collaboratorType` | `WEBINAR` or `CLASS`         | Which of the two plan columns is set.                                                                                                             |
+| `webinarPlanId`    | `String?`                    | Set for a webinar plan. Deleting the plan deletes the row.                                                                                        |
+| `classPlanId`      | `String?`                    | Set for a class plan. Deleting the plan deletes the row.                                                                                          |
+| `role`             | `CollaboratorRole`           | One of the four webinar roles or the four class roles.                                                                                            |
+| `tier`             | `PRESENTER` or `CREW`        | What the role grants, written with the role by `tierForRole` (`lib/collaborators/roles.ts`).                                                      |
+| `revenueShareBps`  | `Int`                        | The share in basis points: 2,000 is 20%.                                                                                                          |
+| `status`           | `CollaboratorStatus`         | `PENDING`, `ACCEPTED`, `DECLINED`, `EXPIRED`, `REMOVED` or `WITHDRAWN`.                                                                           |
+| `invitedById`      | `String?`                    | The inviting expert's profile. Null when an organisation operator with no profile of their own invited, or once that profile is deleted.          |
+| `acceptedAt`       | `DateTime?` (with time zone) | When the row joined the team. Stamped by the database.                                                                                            |
+| `endedAt`          | `DateTime?` (with time zone) | When the row ended. Stamped by the database.                                                                                                      |
+| `endedByUserId`    | `String?`                    | The person who ended the row. Null when the platform did (expiry, erasure, account deletion), or once that user is deleted.                       |
+| `respondedAt`      | `DateTime?`                  | Maintained by the database on accept and decline. Web code neither reads nor writes it; the mobile backend reads `respondedAt`.                   |
+| `createdAt`        | `DateTime`                   | When the invitation was created.                                                                                                                  |
+| `updatedAt`        | `DateTime`                   | When the row last changed. For a pending row this is when it was sent or its terms last changed, which is what the invitation window counts from. |
 
 A row is on the team **now** when `status = ACCEPTED`. A row was on the team **at time T** when `acceptedAt <= T` and `endedAt` is null or later than T. Both readers are in `lib/collaborators/team.ts` (`currentTeam`, `teamAsOf`).
 
@@ -114,7 +114,7 @@ Team changes and schedule changes on one plan queue behind a row lock on the pla
 
 ## Deprecated & Superseded Approaches
 
-- **`@@unique([consultantProfileId, webinarPlanId])` and the class twin.** One row per expert per plan, re-activated on re-invite. Replaced by the partial unique indexes over live rows, so history survives.
+- **`@@unique([expertProfileId, webinarPlanId])` and the class twin.** One row per expert per plan, re-activated on re-invite. Replaced by the partial unique indexes over live rows, so history survives.
 - **`respondedAt` as the response time read by the web.** Replaced by `acceptedAt` and `endedAt`.
 - **`assertCollaboratorPlanXor()` in application code.** The check constraint is the rule; the mirror is gone.
 - **A status list without `EXPIRED`.** A lapsed invitation was recorded as `DECLINED`; it has its own status.
