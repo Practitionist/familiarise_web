@@ -6,7 +6,11 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { isExpectedError } from "@/lib/observability/expected";
-import { BATCH_KINDS_EXTRA } from "@/lib/observability/batch-kinds";
+import {
+  BATCH_KINDS_EXTRA,
+  BUDGET_ADMITTED_TAG,
+  failureKind,
+} from "@/lib/observability/batch-kinds";
 import { isTranslateDomMutationNoise } from "@/lib/observability/translate-dom-noise";
 import {
   scrubSentryBreadcrumb,
@@ -250,7 +254,8 @@ function budgetKeys(event: Sentry.Event, family: string | null): string[] {
   const key = budgetKey(event, family);
   const kinds = event.extra?.[BATCH_KINDS_EXTRA];
   if (family || !Array.isArray(kinds) || kinds.length === 0) return [key];
-  return kinds.map((kind) => `${key}|kind:${normaliseForKey(String(kind))}`);
+  // The sender's own kind normaliser, which keeps an HTTP status: a 503 and a 401 are two keys.
+  return kinds.map((kind) => `${key}|kind:${failureKind(String(kind))}`);
 }
 
 /** The `beforeSend` budget stage, exported so a test can drive it directly. */
@@ -260,6 +265,7 @@ export function applyErrorBudget<E extends Sentry.Event>(event: E): E | null {
   const family = fingerprintFamily(event);
   if (family) event.fingerprint = [family];
   if (family === "prisma-schema-drift") event.level = "fatal";
+  if (event.tags?.[BUDGET_ADMITTED_TAG] === "true") return event;
   return exceedsErrorBudget(budgetKeys(event, family), event.level === "fatal")
     ? null
     : event;
