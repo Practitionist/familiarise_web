@@ -177,7 +177,7 @@ export async function GET(
           grossAmountPaise: true,
           orgSharePaise: true,
           platformFeePaise: true,
-          consultantSharePaise: true,
+          expertSharePaise: true,
           refundedAmountPaise: true,
           currency: true,
           status: true,

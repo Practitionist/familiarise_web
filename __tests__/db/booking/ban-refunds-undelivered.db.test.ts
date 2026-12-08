@@ -113,7 +113,7 @@ async function seedPlan(shape: {
         paymentId: payment.id,
         grossAmount: BigInt(PRICE / 12),
         platformFeePaise: BigInt(60_000),
-        consultantSharePaise: BigInt(240_000),
+        expertSharePaise: BigInt(240_000),
         cycleOrdinal,
         status: "PENDING",
         holdUntil:

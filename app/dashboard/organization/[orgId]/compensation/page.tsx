@@ -200,7 +200,7 @@ export default async function MyArrangementPage({
                           Pre-payment sessions show "—". */}
                         {s.earning
                           ? formatCurrencyAmount(
-                              s.earning.consultantSharePaise,
+                              s.earning.expertSharePaise,
                               "INR",
                             )
                           : "—"}
@@ -305,11 +305,7 @@ export default async function MyArrangementPage({
           <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
             <SplitCard label="Platform" bps={rateCard.platformBps} />
             <SplitCard label="Organisation" bps={rateCard.orgBps} />
-            <SplitCard
-              label="Your share"
-              bps={rateCard.consultantBps}
-              emphasised
-            />
+            <SplitCard label="Your share" bps={rateCard.expertBps} emphasised />
           </div>
           {member.payoutRecipient === "ORGANIZATION" && (
             <p className="mt-3 text-xs text-muted-foreground">
@@ -323,11 +319,7 @@ export default async function MyArrangementPage({
             , the organisation takes{" "}
             {formatCurrencyAmount(Math.round(rateCard.orgBps * 10), "INR")},
             your share is{" "}
-            {formatCurrencyAmount(
-              Math.round(rateCard.consultantBps * 10),
-              "INR",
-            )}
-            .
+            {formatCurrencyAmount(Math.round(rateCard.expertBps * 10), "INR")}.
           </p>
         </section>
 
@@ -349,7 +341,7 @@ export default async function MyArrangementPage({
                   <span className="text-xs text-muted-foreground">
                     Platform {bpsPercent(card.platformBps)} · Organisation{" "}
                     {bpsPercent(card.orgBps)} · Your share{" "}
-                    {bpsPercent(card.consultantBps)}
+                    {bpsPercent(card.expertBps)}
                   </span>
                 </li>
               ))}
@@ -428,7 +420,7 @@ export default async function MyArrangementPage({
                           {formatCurrencyAmount(e.grossAmount, "INR")}
                         </td>
                         <td className="px-4 py-2 text-right whitespace-nowrap">
-                          {formatCurrencyAmount(e.consultantSharePaise, "INR")}
+                          {formatCurrencyAmount(e.expertSharePaise, "INR")}
                         </td>
                         <td className="px-4 py-2 text-xs whitespace-nowrap">
                           {EARNING_STATUS_LABEL[e.status] ??

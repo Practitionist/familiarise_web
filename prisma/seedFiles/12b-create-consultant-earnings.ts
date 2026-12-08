@@ -182,7 +182,7 @@ export async function createConsultantEarnings(): Promise<void> {
             paymentId: payment.id,
             grossAmount,
             platformFeePaise,
-            consultantSharePaise,
+            expertSharePaise: consultantSharePaise,
             status,
             holdUntil,
             paidAt,
@@ -225,14 +225,14 @@ export async function createConsultantEarnings(): Promise<void> {
     by: ["status"],
     _count: true,
     _sum: {
-      consultantSharePaise: true,
+      expertSharePaise: true,
     },
   });
 
   console.log("\nEarnings by Status:");
   for (const item of statusSummary) {
     // #780 — groupBy _sum bypasses the result extension: bigint at runtime.
-    const totalAmount = sumPaise(item._sum.consultantSharePaise);
+    const totalAmount = sumPaise(item._sum.expertSharePaise);
     console.log(
       `  ${item.status}: ${item._count} records (Total Share: ${(totalAmount / 100).toFixed(2)} INR)`,
     );

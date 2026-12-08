@@ -30,7 +30,7 @@ export interface OrgWizardData {
   // points to avoid float drift; sum must equal 10000 at submit.
   platformBps: number;
   orgBps: number;
-  consultantBps: number;
+  expertBps: number;
 
   // Step 2: Invite Team
   inviteEmails: string[];

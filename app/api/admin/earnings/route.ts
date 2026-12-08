@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
       id: r.id,
       paymentId: r.paymentId,
       expertProfileId: r.expertProfileId,
-      consultantSharePaise: r.consultantSharePaise,
+      expertSharePaise: r.expertSharePaise,
       status: r.status,
       holdUntil: r.holdUntil,
       expertProfile: {
