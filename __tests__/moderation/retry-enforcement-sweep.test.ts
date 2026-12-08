@@ -153,12 +153,26 @@ const matchesStatus = (status: string, filter: StatusFilter): boolean =>
     : (filter.in === undefined || filter.in.includes(status)) &&
       (filter.not === undefined || status !== filter.not);
 
+const OWED = ["PENDING", "RETRY", "IN_FLIGHT", "FAILED", "DEAD_LETTER"];
+
+/** The completion write: an IN_PROGRESS request with no owed outbox step. */
+const completes = (id: string) => ({
+  where: {
+    id,
+    status: "IN_PROGRESS",
+    streamRevocationRetries: { none: { status: { in: OWED } } },
+    vendorErasureRetries: { none: { status: { in: OWED } } },
+  },
+  data: { status: "COMPLETED", completedAt: expect.any(Date) },
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockStreamConfigured = true;
   mockOffboardNotificationVendor.mockResolvedValue(["novu down"]);
   vendorOutboxUpdate.mockResolvedValue({});
   vendorOutboxCount.mockResolvedValue(0);
+  erasureRequestUpdateMany.mockResolvedValue({ count: 1 });
   findUser.mockResolvedValue({ banned: true, banExpires: null });
   enforce.mockResolvedValue(undefined);
   outboxFindMany.mockResolvedValue([]);
@@ -446,10 +460,7 @@ describe("retryModerationEnforcement", () => {
       where: { id: "retry-1" },
       data: { status: "SENT", attempts: 2, completedAt: expect.any(Date) },
     });
-    expect(erasureRequestUpdateMany).toHaveBeenCalledWith({
-      where: { id: "er-1", status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: expect.any(Date) },
-    });
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
   });
@@ -663,10 +674,9 @@ describe("retryModerationEnforcement", () => {
       where: { id: "vr-1" },
       data: { status: "SENT", attempts: 2, completedAt: expect.any(Date) },
     });
-    expect(erasureRequestUpdateMany).toHaveBeenCalledWith({
-      where: { id: "er-vendor-1", status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: expect.any(Date) },
-    });
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(
+      completes("er-vendor-1"),
+    );
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
   });
@@ -731,20 +741,30 @@ describe("retryModerationEnforcement", () => {
         return {};
       },
     );
-    vendorOutboxCount.mockImplementation(
+    const completed: string[] = [];
+    erasureRequestUpdateMany.mockImplementation(
       async (args: {
-        where: { erasureRequestId: string; status: StatusFilter };
-      }) =>
-        rows.filter(
+        where: {
+          id: string;
+          vendorErasureRetries: { none: { status: StatusFilter } };
+        };
+      }) => {
+        const owed = rows.some(
           (r) =>
-            r.erasureRequestId === args.where.erasureRequestId &&
-            matchesStatus(r.status, args.where.status),
-        ).length,
+            r.erasureRequestId === args.where.id &&
+            matchesStatus(
+              r.status,
+              args.where.vendorErasureRetries.none.status,
+            ),
+        );
+        if (!owed) completed.push(args.where.id);
+        return { count: owed ? 0 : 1 };
+      },
     );
 
     await retryModerationEnforcement();
 
-    expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
+    expect(completed).toEqual([]);
     expect(rows.map((r) => r.status)).toEqual(["SENT", "DEAD_LETTER"]);
   });
 
@@ -984,22 +1004,11 @@ describe("retryModerationEnforcement", () => {
         erasureRequest: { userId: "u-erased" },
       },
     ]);
-    // Another leg of this request is capped, so it is still outstanding: an
-    // unconfirmed processor copy must not be counted as a completed erasure.
-    outboxCount.mockResolvedValue(1);
 
     await retryModerationEnforcement();
 
-    // The count that gates completion carries no attempts filter, so a capped
-    // leg is still outstanding and the request must not be completed.
-    expect(outboxCount).toHaveBeenCalledWith({
-      where: {
-        erasureRequestId: "er-1",
-        status: {
-          in: ["PENDING", "RETRY", "IN_FLIGHT", "FAILED", "DEAD_LETTER"],
-        },
-      },
-    });
-    expect(erasureRequestUpdateMany).not.toHaveBeenCalled();
+    // The completion write carries no attempts filter, so a capped leg is
+    // still outstanding and blocks the request.
+    expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
   });
 });

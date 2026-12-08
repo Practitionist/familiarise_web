@@ -51,6 +51,15 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
+    },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
     },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),

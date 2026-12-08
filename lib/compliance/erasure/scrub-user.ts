@@ -99,6 +99,7 @@ import {
 } from "@/lib/observability/run-failures";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nextRetryAt } from "@/lib/retry/backoff";
+import { REVOCATION_ATTEMPT_CAP } from "@/lib/stream/revocation-retry-policy";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
@@ -769,12 +770,17 @@ async function settleVendorErasureOutbox(
   await prisma.vendorErasureOutbox
     .update({
       where: whereKey,
+      // Past the cap the sweep no longer picks the row up, so a refusal there is a dead letter.
       data: error
         ? {
-            status: "RETRY",
+            status:
+              nextAttempt >= REVOCATION_ATTEMPT_CAP ? "DEAD_LETTER" : "RETRY",
             attempts: { increment: 1 },
             lastError: error,
-            nextRetryAt: nextRetryAt(nextAttempt, now),
+            nextRetryAt:
+              nextAttempt >= REVOCATION_ATTEMPT_CAP
+                ? null
+                : nextRetryAt(nextAttempt, now),
           }
         : {
             status: "SENT",

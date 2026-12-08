@@ -122,6 +122,12 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   the user's 1:1 recordings; the row is marked `EXPIRED` only after the vendor
   confirms. A failed vendor delete fails the erasure and stays retryable —
   never downgrade it to a database-only delete.
+- An `ErasureRequest` becomes `COMPLETED` only through
+  `completeErasureRequestIfSettled` (`lib/compliance/erasure/request-completion.ts`):
+  one conditional write that also requires every Stream revocation and vendor
+  erasure step to be `SENT`. A dead-lettered step is still owed, so the request
+  stays `IN_PROGRESS`; reprocessing it from the admin route re-arms that step
+  for the retry sweep.
 
 ## Marketing consent, newsletter, cookies, mail erasure
 

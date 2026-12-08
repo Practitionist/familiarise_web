@@ -86,6 +86,12 @@ jest.mock("../../lib/prisma", () => ({
         status: "PENDING",
       })),
       update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+    },
+    // No vendor erasure step is owed, so a clean scrub completes the request.
+    vendorErasureOutbox: {
+      updateMany: jest.fn(async () => ({ count: 0 })),
+      findMany: jest.fn(async () => []),
     },
     user: {
       findUnique: jest.fn(async () => ({

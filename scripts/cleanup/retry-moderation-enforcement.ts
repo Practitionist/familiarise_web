@@ -44,7 +44,8 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 import { nextRetryAt } from "@/lib/retry/backoff";
-import { OUTBOX_DRAINABLE, OUTBOX_OWED } from "@/lib/outbox/status";
+import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
+import { completeErasureRequestIfSettled } from "@/lib/compliance/erasure/request-completion";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadlineShare,
@@ -745,19 +746,7 @@ async function finalizeCompletedErasureRequests(
   const now = new Date();
   for (const erasureRequestId of settledRequestIds) {
     // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
-    const pendingFilter = {
-      where: { erasureRequestId, status: { in: [...OUTBOX_OWED] } },
-    };
-    const pendingStream =
-      (await prisma.streamRevocationOutbox?.count?.(pendingFilter)) ?? 0;
-    const pendingVendor =
-      (await prisma.vendorErasureOutbox?.count?.(pendingFilter)) ?? 0;
-    if (pendingStream > 0 || pendingVendor > 0) continue;
-
-    await prisma.erasureRequest.updateMany?.({
-      where: { id: erasureRequestId, status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: now },
-    });
+    await completeErasureRequestIfSettled(prisma, erasureRequestId, now);
   }
 }
 

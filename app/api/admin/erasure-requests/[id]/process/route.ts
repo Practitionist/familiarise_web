@@ -2,11 +2,10 @@
  * POST /api/admin/erasure-requests/[id]/process
  *
  * Admin executes the scrub. The route flips the request status to
- * IN_PROGRESS (visible to a watching dashboard), invokes `scrubUser`,
- * and finalizes the row to COMPLETED on success. Idempotent: a
- * second invocation observes `erasedAt IS NOT NULL`, the helper
- * short-circuits, and we still mark the request COMPLETED so the
- * queue page advances.
+ * IN_PROGRESS (visible to a watching dashboard), re-arms any dead-lettered
+ * vendor step, invokes `scrubUser`, and completes the request only once no
+ * outbox step is owed. A repeat call on an erased user retries the vendor
+ * legs; while a step is owed the request stays IN_PROGRESS and callable.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -23,6 +22,11 @@ import {
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
+import {
+  completeErasureRequestIfSettled,
+  owedVendorErasureSteps,
+  rearmDeadLetteredVendorErasure,
+} from "@/lib/compliance/erasure/request-completion";
 
 /** The operator's 409 for a user who still hosts or holds a live booking: what is live, and what to do. */
 function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
@@ -116,6 +120,8 @@ export async function POST(
     where: { id },
     data: { status: "IN_PROGRESS", processedByAdminId: auth.session.user.id },
   });
+  // Reprocessing is the operator's retry: a step the sweep gave up on is queued again.
+  await rearmDeadLetteredVendorErasure(prisma, id);
 
   try {
     const result = await scrubUser(prisma, request.userId);
@@ -139,16 +145,33 @@ export async function POST(
       );
     }
 
-    await prisma.erasureRequest.update({
-      where: { id },
-      data: {
-        status: "COMPLETED",
-        completedAt: new Date(),
-        notes: result.scrubbed
-          ? `Scrubbed across ${result.affectedOrganizationIds.length} org(s); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`
-          : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
-      },
-    });
+    const completed = await completeErasureRequestIfSettled(
+      prisma,
+      id,
+      new Date(),
+      result.scrubbed
+        ? `Scrubbed across ${result.affectedOrganizationIds.length} org(s); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`
+        : `User was already erased (idempotent); pseudonymousId=${result.pseudonymousId.slice(0, 12)}…`,
+    );
+    if (!completed) {
+      const owedSteps = await owedVendorErasureSteps(prisma, id);
+      await prisma.erasureRequest.update({
+        where: { id },
+        data: {
+          notes: `PII scrubbed (pseudonymousId=${result.pseudonymousId.slice(0, 12)}…); erasure steps still owed, re-driven by the retry sweep: ${owedSteps.join(", ") || "Stream revocations"}`,
+        },
+      });
+      return NextResponse.json(
+        {
+          ok: true,
+          status: "IN_PROGRESS",
+          affectedOrganizationIds: result.affectedOrganizationIds,
+          pseudonymousId: result.pseudonymousId,
+          owedSteps,
+        },
+        { status: 202 },
+      );
+    }
     return NextResponse.json({
       ok: true,
       affectedOrganizationIds: result.affectedOrganizationIds,

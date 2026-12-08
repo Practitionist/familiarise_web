@@ -87,6 +87,11 @@ jest.mock("../../lib/prisma", () => {
           status: "PENDING",
         })),
         update: jest.fn(async () => ({})),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+      vendorErasureOutbox: {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findMany: jest.fn(async () => []),
       },
       membership: { findMany: jest.fn(async () => []) },
       expertPayout: zero,
