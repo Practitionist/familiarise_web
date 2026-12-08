@@ -657,6 +657,7 @@ export function useSupportThread(
         {
           ...vars,
           binding,
+          // Random v4, not newId(): an idempotency key.
           clientTurnId: vars.clientTurnId ?? crypto.randomUUID(),
         },
         { onSettled: () => (inFlight.current = false) },

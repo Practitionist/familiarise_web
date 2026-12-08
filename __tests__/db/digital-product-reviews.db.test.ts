@@ -125,6 +125,8 @@ describe("the review insert proves an opened purchase in its own statement", () 
     expect(written.outcome).toBe("created");
     await expect(reviewsOf(product.id)).resolves.toEqual([
       expect.objectContaining({
+        // uuidv7(): the version digit is 7.
+        id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/),
         purchaseId: purchase.id,
         rating: 5,
         revisionNo: 1,

@@ -152,6 +152,7 @@ export function createHandleApiError(
 // server CASes on Payment.clientIdempotencyKey and replays the original
 // response instead of minting a duplicate order.
 function mintClientIdempotencyKey(): string {
+  // Random v4, not newId(): an idempotency key.
   return globalThis.crypto?.randomUUID
     ? `ck_${globalThis.crypto.randomUUID().replace(/-/g, "")}`
     : `ck_${Date.now()}_${Math.random().toString(36).slice(2)}`;

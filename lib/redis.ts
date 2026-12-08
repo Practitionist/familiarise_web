@@ -319,6 +319,7 @@ export async function acquireLock(
 ): Promise<string | null> {
   return withCircuitBreaker(
     async () => {
+      // Random v4, not newId(): a lock token only its holder can present.
       const token = crypto.randomUUID();
       const result = await redis.set(key, token, { nx: true, px: ttl });
       return result === "OK" ? token : null;
