@@ -56,7 +56,17 @@ const PatchBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPerCycle: z.coerce.number().int().min(1).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce
@@ -82,7 +92,7 @@ const MONEY_FIELDS = [
   "coveredPlanTypes",
   "ratePerSeatPaise",
   "coveredEngagementsPerCycle",
-  "creditBudgetPerCycle",
+  "creditBudgetPaise",
   "overageBehavior",
   "overageSurchargeBps",
   "priceCapPerEngagementPaise",
@@ -364,8 +374,8 @@ async function applyProgramPatch(
     }
   } else if (current.type === "CREDIT_POOL") {
     const poolData = {
-      ...(body.creditBudgetPerCycle !== undefined && {
-        creditBudgetPerCycle: body.creditBudgetPerCycle,
+      ...(body.creditBudgetPaise !== undefined && {
+        creditBudgetPaise: body.creditBudgetPaise,
       }),
       ...(body.overageBehavior !== undefined && {
         overageBehavior: body.overageBehavior,

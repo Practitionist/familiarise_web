@@ -156,6 +156,8 @@ export async function deleteExistingAppointments(
         occurrences: {
           include: {
             meeting: { select: { id: true, endedAt: true } },
+            // An incident remedy restricts its session's delete.
+            _count: { select: { incidentRemedies: true } },
           },
         },
         // The payment guard on the empty-appointment delete below rides in
@@ -180,12 +182,14 @@ export async function deleteExistingAppointments(
       const protectedFutureSlots = futureSlots.filter(
         (slot) =>
           new Date(slot.startsAt) < imminentCutoff ||
-          (slot.meeting && !slot.meeting.endedAt),
+          (slot.meeting && !slot.meeting.endedAt) ||
+          slot._count.incidentRemedies > 0,
       );
       const deletableFutureSlots = futureSlots.filter(
         (slot) =>
           new Date(slot.startsAt) >= imminentCutoff &&
-          (!slot.meeting || slot.meeting.endedAt !== null),
+          (!slot.meeting || slot.meeting.endedAt !== null) &&
+          slot._count.incidentRemedies === 0,
       );
 
       preservedSlotCount += pastSlots.length + protectedFutureSlots.length;

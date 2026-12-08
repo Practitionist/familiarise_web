@@ -651,7 +651,7 @@ flowchart TD
     subgraph PROGRAMS["Programs & Entitlements"]
         Program["Program\ntype: LICENSED_SEAT | CREDIT_POOL\nconfigLockedAt · archivedAt"]
         LicSeat["LicensedSeatConfig\noverageSurchargeBps · maxOveragePerCyclePaise"]
-        CreditPool["CreditPoolConfig\ncreditBudgetPerCycle (1 credit = ₹1)\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
+        CreditPool["CreditPoolConfig\ncreditBudgetPaise\npriceCapPerEngagementPaise · overageSurchargeBps · maxOveragePerCyclePaise"]
         Assignment["ProgramAssignment\nstatus · engagementsUsed · consumedPaise\nrolledTo (chain)"]
         BookUtil["BookingUtilization\nbps snapshot"]
         Overage["OverageEvent\nbase+surcharge=marginal · chargeStatus"]
