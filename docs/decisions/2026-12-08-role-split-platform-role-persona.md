@@ -309,7 +309,7 @@ Each pull request adds its rows to [the mobile wire-change ledger](../api/wire-c
 
 Unchanged on the wire: `participants[].role` and `seat.role` on appointment, booking and event JSON (`ParticipantRole`), `initiatorRole`, `uploadedByRole`, `raterRole`, the collaborator roles and Stream. Every account is a plain Stream `user` (`mapRoleToStream()` in `lib/user.ts`), so no Stream object changes. The Sentry `user.role` tag takes the new values; any saved Sentry search that filters on `CONSULTANT` or `LEARNER` is an owner step after merge.
 
-**For the mobile backend that reads the database directly:** the `"UserRole"` type loses `CONSULTANT` and `CONSULTEE` and gains `USER` and `ORG_OPERATOR` (the latter replacing `ORG_WORKSPACE`); `"MemberRole"` loses `EXPERT` and `LEARNER` and gains `MEMBER`; `Membership` and `Invitation` gain a `persona` column; and the `User` profile-pointer columns are dropped. A reader that needs a persona joins the profile table on `userId`.
+**For the mobile backend that reads the database directly:** after the cutover the enum types carry their real names (`"PlatformRole"` with `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`; `"OrgRole"` with `MEMBER` in place of `EXPERT` and `LEARNER`; a new `"Persona"`); `Membership` and `Invitation` gain a `persona` column; and the `User` profile-pointer columns are gone. A reader that needs a persona joins the profile table on `userId`.
 
 ## 3. Every current check and its new check
 
@@ -393,36 +393,34 @@ Every writer in section 1.2 changes in the cutover schema pull request: sign-up 
 
 ### 4.1 Where the split sits
 
-The split removes enum values and drops columns, so it is a shape change and belongs in step 2 of the cutover ([the freeze plan](../prisma/02-schema-freeze-and-migration-cutover.md), "Land the shape changes"): the last guarded `db push` before `0_baseline` is generated. Postgres has no `ALTER TYPE ... DROP VALUE`, so Prisma recreates each enum type and casts the column; that is free on the baseline path and expensive after launch.
+The split removes enum values and drops columns, so it is a shape change and lands in step 2 of the cutover ([the freeze plan](../prisma/02-schema-freeze-and-migration-cutover.md), "Land the shape changes on the integration branch"). Pull request B squash-merges, after review and CI, into the long-lived `feat/cutover-baseline` branch, whose previews and tests run against a throwaway or local Postgres 17, never against a shared project. Nothing is pushed to any project before the cutover: there is no `db push` window and no `known-drift.json` allowlist entry for the split.
 
-The posture is the repository's pre-launch rule: no backfill, no dual read and no compatibility shim. Every row is seed data, the seed writes the new shape from its first run, and the cutover already reseeds for the UUIDv7 retype. The split rides that same reseed. A row that still holds a removed value makes the enum cast fail and stops the push, which is the intended fail-closed behaviour.
+`0_baseline` is then generated from `prisma/schema.prisma` with `migrate diff --from-empty` (step 3), so it creates the new enum types and columns directly: no enum type is recreated, no column is cast, and no row is mapped from an old value to a new one. Postgres's missing `ALTER TYPE ... DROP VALUE` does not arise, because no database holding the old values is migrated.
 
-### 4.2 The owner's step-2 push
+The posture is the repository's pre-launch rule: no backfill, no dual read and no compatibility shim. Today's project holds seed and QA data only, so nothing is carried across: production starts empty and today's project is rebuilt.
 
-Clearing and reseeding applies only while the shared database holds seed data alone, which is true today and which the owner confirms at the cutover. The freeze plan keeps production's existing rows once real users and payments exist; if any real row exists at the cutover, the clear step below is not available, and the destructive statements must instead cast each removed value to its new value (the old-to-new table in section 2.8), which is an owner decision at that time.
+### 4.2 How the split reaches each database
 
-While the data is seed data alone, the owner takes the manual `pg_dump`, adds the exact destructive statements from `npm run db:preflight -- --print` to `destructiveStatementsAllowed` in `prisma/sql/known-drift.json` with an expiry, clears the old seed data, runs the push and the sidecars, reseeds with the new seed (the same reseed the UUIDv7 retype needs), and empties the list again. The order matters: the new seed writes `USER` and `MEMBER`, which the old enum types do not have, and the push cannot cast rows that still hold a removed value.
+The owner runs both steps, in the order the freeze plan and `.claude/skills/schema/references/runbook-cutover.md` give.
 
-### 4.3 The database statements the push will carry
+- **Production (step 6).** A new company-owned Supabase project in Mumbai on the Pro plan, built by `npx prisma migrate deploy` from the history. It starts empty. It is never seeded with the synthetic seed; the reference data it needs at launch (for example the TDS rate table or the platform cancellation policy) is an owner decision recorded in the launch tracker. The role split adds no reference data of its own: production's first `ADMIN` comes from `scripts/bootstrap-admin.ts`, every other account signs up as `USER`, and personas and memberships are created by use.
+- **Dev and previews (step 7).** Today's project is rebuilt from the same history: the owner takes a manual `pg_dump` and proves it restores, resets the schema, runs `npx prisma migrate deploy`, and runs the guarded seed (`npm run db:seed` with `SEED_TARGET_CONFIRM` set to that project's host). This is the only reseed, and the seed writes the new shape (section 4.4).
 
-For review in the cutover schema pull request, not to run by hand:
+### 4.3 What the baseline carries for the split
 
-- `"UserRole"` recreated with `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`, and `users.role` cast to it with default `'USER'`.
-- `"MemberRole"` recreated with `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER`; `Membership.role`, `Invitation.role` cast.
-- A new `"Persona"` type; `Membership.persona`, `Invitation.persona`, `OrganizationSSOSettings.defaultPersonaForAutoJoin` added; `defaultRoleForAutoJoin` dropped.
-- `OnboardingDraft.role` dropped; a new `"OnboardingPath"` type and `path` added.
-- The five `User` mirror columns and their unique indexes dropped (D8).
-- In `prisma/sql/check-constraints.sql`: the persona and profile-link constraint and the `MEMBER` needs a persona constraint, each written as a `DROP CONSTRAINT IF EXISTS` followed by `ADD CONSTRAINT`, like the rest of the file.
+For review in pull request B and in `0_baseline`, not to run by hand:
 
-The enum type names keep their database spelling until the baseline drops the `@@map`, as the vocabulary rename decided.
+- The enum types under their real names, because the baseline drops the rename C `@@map`s: `"PlatformRole"` with `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN` and `users.role` defaulting to `'USER'`; `"OrgRole"` with `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER`; `"Persona"`; `"OnboardingPath"`.
+- `Membership.persona`, `Invitation.persona` and `OrganizationSSOSettings.defaultPersonaForAutoJoin`; no `defaultRoleForAutoJoin`, no `OnboardingDraft.role`, and none of the five `User` mirror columns or their unique indexes (D8).
+- In `prisma/sql/check-constraints.sql`, folded into the hand-written sidecar migration that follows `0_baseline` (step 4): the persona and profile-link constraint and the `MEMBER` needs a persona constraint, each written as a `DROP CONSTRAINT IF EXISTS` followed by `ADD CONSTRAINT`, like the rest of the file.
 
 ### 4.4 The seed
 
 `prisma/seedFiles/1a-create-users.ts` writes `USER`, `ORG_OPERATOR`, `STAFF` and `ADMIN` and creates profiles for the personas; `14a-create-organizations.ts` writes role and persona together (Charlotte Anderson becomes `OWNER` with persona `EXPERT`); `prisma/seedFiles/validation/impossible-cases.ts` gains the impossible shapes (a `MEMBER` without a persona, persona `EXPERT` with a learner link, a back-office account with a persona). The seeded cast in `docs/onboarding/02-identity-and-org-permutations.md` and the permutation table in `docs/authorization/01-authorization-matrices.md` are rewritten from the new seed.
 
-### 4.5 Owner steps after the merge of the cutover schema pull request
+### 4.5 Owner steps after the cutover
 
-The step-2 push and reseed; a Novu sync for the organisation templates that print the role; any Sentry saved search or alert that filters `user.role` on a removed value; and the mobile repository's schema refresh, from the ledger rows in section 2.8.
+Steps 6 and 7 of the cutover (section 4.2); a Novu sync for the organisation templates that print the role; any Sentry saved search or alert that filters `user.role` on a removed value; and the mobile repository's schema refresh, from the ledger rows in section 2.8.
 
 ## 5. Implementation order
 
@@ -451,13 +449,13 @@ Word 4's last pull request renames the `CONSULTANT` value in `ParticipantRole`, 
 
 **Not verified by jest.** A preview pass as the two-persona seed account and as the `ORG_WORKSPACE` seed account, checking the landing page, the switcher and verification resubmit.
 
-### 5.3 Pull request B: the cutover schema split (step-2 window, with the reseed)
+### 5.3 Pull request B: the cutover schema split (into the integration branch)
 
 **What it changes.** The enums and fields in section 2.2; the session shape in section 2.7; every site marked **B** or **A+B** in section 3.2; all of sections 3.3, 3.4 and 3.5; the back-office helper renames (D7); the dropped mirrors (D8); the CHECK constraint; the program self-assignment refusal; the back-office persona refusal in each profile creator (section 2.4, rule 2); the seed; the ledger rows; and the docs that describe today's roles (`docs/authorization/`, `docs/onboarding/02-identity-and-org-permutations.md`, the enterprise and support skills).
 
 **Onboarding is decided here, not in A.** `isFullyOnboarded()` (`utils/onboarding-shared.ts`) stays unchanged in the readers-only pull request (#3329), as the owner decided on 8 December 2026: the section 3.2 rule would send every invite-gate member back to the wizard, because the gate finishes onboarding with no profile. This pull request decides onboarding with the new `Membership.persona`, so an invite-gate member counts as onboarded through their membership persona. The persona pin's allowlist entry for `utils/onboarding-shared.ts` is removed with it.
 
-**Size and timing.** Removing an enum value fails every literal that names it, so this pull request is compiler-atomic and may pass 150 files; its body states the count and the reason, the same exception the renames used. It merges in the cutover's step-2 window, and the owner runs the push and the reseed in the order section 4.2 gives.
+**Size and timing.** Removing an enum value fails every literal that names it, so this pull request is compiler-atomic and may pass 150 files; its body states the count and the reason, the same exception the renames used. It squash-merges into `feat/cutover-baseline` in step 2 of the cutover and reaches the databases only through `0_baseline`, in the order section 4.2 gives.
 
 ## 6. Test plan
 
@@ -479,7 +477,7 @@ Each behaviour gets one pin, through the real reader output where a function ser
 | The CHECK constraints refuse a half-linked membership and a `MEMBER` without a persona | Inserts against the disposable database                                                                                                                                                                                                       | Database tier | B   |
 | Money readers find experts by persona                                                  | The earnings and payout-routing database tests with an `OWNER` plus persona `EXPERT` row                                                                                                                                                      | Database tier | B   |
 
-A preview pass after the reseed proves what jest cannot: sign in as Charlotte Anderson, Priya Anderson, Samantha Anderson, Daniel Anderson, an account holding both personas, a `STAFF` and an `ADMIN` seed account, and check the landing page, the org sidebar, "My program", "My arrangement", an invitation with a persona, a program self-assignment refusal, and an SSO join.
+A pass on the rebuilt dev project after step 7 proves what jest cannot: sign in as Charlotte Anderson, Priya Anderson, Samantha Anderson, Daniel Anderson, an account holding both personas, a `STAFF` and an `ADMIN` seed account, and check the landing page, the org sidebar, "My program", "My arrangement", an invitation with a persona, a program self-assignment refusal, and an SSO join.
 
 ## 7. Industry practice
 
@@ -519,7 +517,7 @@ The owner accepted all ten on 8 December 2026. The alternatives each one rejecte
 
 **D9. Landing puts the expert home first.** An account with both personas lands on its expert home and reaches the learner home through the switcher, the order `resolvePersonalDashboardHref()` already uses. Example: a learner who becomes an expert lands on the expert home from then on, which is also what the `LEARNER` to `CONSULTANT` flip does today.
 
-**D10. Delivery is in three steps.** Word 4's last pull request skips `PlatformRole`, the readers-only pull request goes in now, and the schema pull request lands at the cutover with the reseed (section 5). Example: the mobile app sees `user.role` change once, from `"CONSULTANT"` to `"USER"` plus `personas`.
+**D10. Delivery is in three steps.** Word 4's last pull request skips `PlatformRole`, the readers-only pull request goes in now, and the schema pull request lands in the cutover baseline, and today's project is reseeded as dev (section 5). Example: the mobile app sees `user.role` change once, from `"CONSULTANT"` to `"USER"` plus `personas`.
 
 ## Deprecated & Superseded Approaches
 
@@ -550,4 +548,5 @@ The owner accepted all ten on 8 December 2026. The alternatives each one rejecte
 - **Per-organisation custom roles**, as GitHub Enterprise Cloud and Razorpay offer. No organisation has asked for one, and AGENTS.md section 1.2 forbids building for a flow nobody uses.
 - **Naming the new platform value `ORG_ADMIN` or `ORG_OWNER`.** `ORG_ADMIN` reads as a kind of `ADMIN`; `ORG_OWNER` collides with `OrgRole.OWNER`, a fact about one organisation held by accounts that are not organisation operators.
 - **Deriving the membership persona from which profile link is set, with no column.** Every reader would test two columns for one question, no index could serve the filter, and a write setting both links would be a silent fourth state; one column with a CHECK constraint makes that state impossible.
-- **A staged expand-and-contract with dual reads.** Pre-launch, with seed data only, a dual-read window is the kind of shim AGENTS.md section 1.2 forbids. The readers-only pull request is not that: it reads the profiles, which are already the truth, and adds no second read.
+- **A staged expand-and-contract with dual reads.** Pre-launch, with seed data only, a dual-read window is the kind of shim AGENTS.md section 1.2 forbids; the split lands once, in the cutover baseline. The readers-only pull request is not that: it reads the profiles, which are already the truth, and adds no second read.
+- **Landing the split with a guarded `db push` on the shared project (superseded on 8 December 2026).** An earlier draft of this record had the owner recreate the enum types on today's project through the destructive-statement allowlist, clear the seed data and reseed in place. The rewritten freeze plan builds production empty with `migrate deploy` and rebuilds today's project as dev, so the split needs no push, no cast and no clearing.
