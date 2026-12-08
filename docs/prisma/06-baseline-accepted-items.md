@@ -8,11 +8,11 @@ last-reviewed: 2026-12-08
 
 # Baseline accepted items (per-change specification)
 
-The mechanical changes the owner accepted wholesale on 8 December 2026: types and enums, untyped bags, length limits, number types, nullability, keys, CHECKs, uniques, indexes and names. How to read an entry, how the live numbers were taken, and the open calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Drops are in [`04-baseline-drops.md`](./04-baseline-drops.md), adds in [`05-baseline-adds.md`](./05-baseline-adds.md). Everything here is **(planned)**.
+The mechanical changes the owner accepted wholesale on 8 December 2026: types and enums, untyped bags, length limits, number types, nullability, keys, CHECKs, uniques, indexes and names. How to read an entry, how the live numbers were taken, and the owner's calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Drops are in [`04-baseline-drops.md`](./04-baseline-drops.md), adds in [`05-baseline-adds.md`](./05-baseline-adds.md). Everything here is **(planned)**.
 
 Because the database is rebuilt, no entry carries a backfill. A "live data" figure tells the builder what the seeds and the old writers left behind, so the seed is fixed in the same pull request and a new constraint is not first discovered by a failing reseed.
 
-CHECKs and partial uniques go in `prisma/sql/check-constraints.sql` (the file's `-- SPLIT` convention, `DROP CONSTRAINT IF EXISTS` then `ADD CONSTRAINT`), and `scripts/ci/check-db-sidecars.ts` then guards their presence without extra work. After the cutover that file becomes a migration (`.claude/skills/schema/references/sidecars-as-migrations.md`).
+CHECKs go in `prisma/sql/check-constraints.sql` (the file's `-- SPLIT` convention, `DROP CONSTRAINT IF EXISTS` then `ADD CONSTRAINT`). Partial uniques go in the same file as `DROP INDEX IF EXISTS` then `CREATE UNIQUE INDEX … WHERE …` (the file's existing partial uniques, such as `invitations_org_email_pending_key`, are written this way). In both cases `scripts/ci/check-db-sidecars.ts` then guards their presence without extra work. After the cutover that file becomes a migration (`.claude/skills/schema/references/sidecars-as-migrations.md`).
 
 | Group | Entries                                                    |
 | ----- | ---------------------------------------------------------- |
@@ -54,7 +54,7 @@ enum PaymentMethod {
 // model Payment: paymentMethod PaymentMethod
 ```
 
-`NONE` is for a payment with no instrument (a licence-funded or zero-amount booking). `BANK_TRANSFER` is open call 6. The rail is not a payment-level column at all: it is `PaymentLeg.source` (`CARD`, `WALLET`, `REFERRAL_CREDIT`, `INVOICE_ACCRUAL`, `OVERAGE_INVOICE_ACCRUAL`, `LICENSE` and the two reversal sources), which every payment already has through `@@unique([paymentId, source])`.
+`NONE` is for a payment with no instrument (a licence-funded or zero-amount booking). `BANK_TRANSFER` is in because the owner decided so on 8 December (22 live rows mean one). The rail is not a payment-level column at all: it is `PaymentLeg.source` (`CARD`, `WALLET`, `REFERRAL_CREDIT`, `INVOICE_ACCRUAL`, `OVERAGE_INVOICE_ACCRUAL`, `LICENSE` and the two reversal sources), which every payment already has through `@@unique([paymentId, source])`.
 
 **Code change.** `ORG_FUNDED_PAYMENT_METHODS` becomes a typed set over `PaymentLegSource` (`WALLET`, `INVOICE_ACCRUAL`, `LICENSE`), queried through the legs relation; the same for the turnover list. `gatewayPaymentMethod` maps Razorpay's `method` to the enum through a Zod `z.enum` with an explicit `wallet` to `GATEWAY_WALLET` branch and anything unknown to `CARD`, as today. Seed `8b` writes enum values; the other seeds already write upper-case ones.
 
@@ -66,7 +66,7 @@ enum PaymentMethod {
 
 **Today.** `String?`. The support sheet (`components/support/PlatformSupportSheet.tsx`) sends `SUPPORT_FLOW`; the product feedback page (`components/dashboard/shared/feedback/ProductFeedbackPage.tsx`) sends none; `schemas/feedbacks.ts` accepts any string up to a length. The writer is `app/api/user/feedbacks/route.ts`. **Live:** 35 rows with five labels (`Bug Report` 9, `Feature Request` 8, `General` 6, `Performance` 6, `UI/UX` 6), none null, none `SUPPORT_FLOW`, from seed `9a-create-platform-feedback.ts`.
 
-**Baseline edit.** `enum PlatformFeedbackCategory { BUG_REPORT FEATURE_REQUEST GENERAL PERFORMANCE UI_UX SUPPORT_FLOW }`, `category PlatformFeedbackCategory` required (open call 7 gives the alternative). **Code change.** The page sends a category from a select; the schema becomes `z.enum`; seed `9a` uses the enum. **Risk.** None; a missing category on the product page becomes a required field in the form, which is a small UI change. **Proof.** `__tests__/feedback/` route test **(new)** posts each value and rejects `"Other"`.
+**Baseline edit.** `enum PlatformFeedbackCategory { BUG_REPORT FEATURE_REQUEST GENERAL PERFORMANCE UI_UX SUPPORT_FLOW }`, `category PlatformFeedbackCategory` required, as the owner decided on 8 December (the rejected alternative was a two-value source enum). **Code change.** The page sends a category from a select; the schema becomes `z.enum`; seed `9a` uses the enum. **Risk.** None; a missing category on the product page becomes a required field in the form, which is a small UI change. **Proof.** `__tests__/feedback/` route test **(new)** posts each value and rejects `"Other"`.
 
 ### AC-A3. `Meeting.endedReason`
 
@@ -155,7 +155,7 @@ Vendor ids (Razorpay `pay_`, `order_`, `rfnd_`, `pout_`, Svix, Resend, Stream) g
 
 ### AC-D3. Plan durations become whole minutes
 
-**Today.** `Float` hours on `ConsultationPlan.durationInHours`, `WebinarPlan.durationInHours`, `MentorshipPlan.sessionDurationInHours`, `ClassPlan.sessionDurationInHours`, `ClassContent.hoursAllotted` and `MentorshipContent.hoursAllotted`, while the booking engine works in 30-minute atoms and siblings use whole minutes (`trialDurationMinutes Int`, `Recording.durationInMinutes Int`). Production files naming them: `durationInHours` 66, `sessionDurationInHours` 52, `hoursAllotted` 11; tests 74, 65 and 6. **Live:** every duration is a whole number of minutes; one `WebinarPlan` is not a multiple of 30 minutes (so minutes, not atoms, is the right unit). **Baseline edit.** `durationMinutes Int @db.SmallInt` on the four plans, `minutesAllotted Int` on the two contents; 1.5 hours becomes `90`. **Code change.** About 130 files, mechanical, the compiler-led sweep; pair it with the rename C sweeps. The wire keys (`durationInHours` in JSON bodies the mobile repository reads) change too; the pull request body carries the old-to-new table, as rename pull requests do. **Risk.** The widest type change; the one that touches the planner, the pricing display and the booking engine. **Proof.** `__tests__/booking-algorithm/` and plan pricing tests with 90-minute fixtures; a **(new)** property test that formatting minutes to a label and back is the identity for 30, 60, 90 and 150.
+**Today.** `Float` hours on `ConsultationPlan.durationInHours`, `WebinarPlan.durationInHours`, `MentorshipPlan.sessionDurationInHours`, `ClassPlan.sessionDurationInHours`, `ClassContent.hoursAllotted` and `MentorshipContent.hoursAllotted`, while the booking engine works in 30-minute atoms and siblings use whole minutes (`trialDurationMinutes Int`, `Recording.durationInMinutes Int`). Production files naming them: `durationInHours` 66, `sessionDurationInHours` 52, `hoursAllotted` 11; tests 74, 65 and 6. **Live:** every duration is a whole number of minutes; one `WebinarPlan` is not a multiple of 30 minutes (so minutes, not atoms, is the right unit). **Baseline edit.** `durationMinutes Int @db.SmallInt` on the four plans, `minutesAllotted Int` on the two contents; 1.5 hours becomes `90`. **Code change.** About 130 files, mechanical, the compiler-led sweep; pair it with the rename C sweeps. The wire keys (`durationInHours` in JSON bodies the mobile repository reads) change too; the pull request body carries the old-to-new table, as rename pull requests do. Compatibility follows the rename C rule (`docs/decisions/2026-12-08-domain-vocabulary-rename.md`): no alias and no dual-key window, because the platform is pre-launch. The mobile release that reads `durationMinutes` must therefore ship with, or before, the pull request that removes `durationInHours`; if the mobile repository (#3156) cannot ship first, the sweep waits for it rather than carrying both keys. **Risk.** The widest type change; the one that touches the planner, the pricing display and the booking engine. **Proof.** `__tests__/booking-algorithm/` and plan pricing tests with 90-minute fixtures; a **(new)** property test that formatting minutes to a label and back is the identity for 30, 60, 90 and 150.
 
 ## AC-E. Nullability that lies
 
@@ -284,11 +284,11 @@ Each is a rename inside the baseline; where the entry says "relation", the datab
 | --------------------------------------------------------- | --------------------------------------------------- |
 | (a) Drop `Program.allowedCategories`                      | DR-13                                               |
 | (b) Plan durations become whole minutes                   | AC-D3                                               |
-| (c) `Organization.defaultRefundPolicy`: check #3156 first | DR-07, open call 5                                  |
+| (c) `Organization.defaultRefundPolicy`: check #3156 first | DR-07, checked 8 December: dropped unconditionally  |
 | (d) Keep `OrganizationPayout.gatewayResponseRaw`          | No change; the column stays and no entry touches it |
 | (e) Keep `Recording.uploadAttestedAt`                     | No change; consent evidence                         |
 | (f) Drop `SupportFlowOutcome.helpfulRating`               | DR-11                                               |
-| (g) Drop the newsletter `IMPORT` source                   | DR-14, open call 4                                  |
+| (g) Drop the newsletter `IMPORT` source                   | DR-14, with `LANDING_PAGE` and `BLOG` (call 4)      |
 
 ## Deprecated & Superseded Approaches
 

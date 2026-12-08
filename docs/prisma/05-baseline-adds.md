@@ -1,14 +1,14 @@
 ---
 title: Baseline adds (per-change specification)
 type: reference
-audience: the engineers who write the baseline add pull requests, and the owner who signs the open calls
+audience: the engineers who write the baseline add pull requests, and the owner who decided the calls
 status: planned
 last-reviewed: 2026-12-08
 ---
 
 # Baseline adds (per-change specification)
 
-The columns the cutover baseline adds, with proposed names and types. How to read an entry, how the live numbers were taken and the open calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Everything here is **(planned)**.
+The columns the cutover baseline adds, with proposed names and types. How to read an entry, how the live numbers were taken and the owner's calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Everything here is **(planned)**.
 
 Each add had to earn its place: before proposing a column, the entry shows that the fact is not already stored. Names follow the meaning of the fact (`prisma/AGENTS.md`, rules 7 and 8): `buyerGstin`, not `gstin`; `gatewayOrderId`, not `providerOrderId` for a gateway's order id. The collection UI for the new address is a follow-up issue for the enterprise session, as the owner decided; it is not part of these entries.
 
@@ -57,7 +57,7 @@ Sources read for this page, all on 8 December 2026:
 
 **Why a fact not stored.** No organisation address exists anywhere in the schema: `Organization`, `OrganizationTaxInfo` and `BillingAccount` have none (`git grep -ni "address\|pincode" prisma/schema.prisma` finds only `User.address`, the consumer and supplier invoice snapshots and unrelated vendor text). `lib/compliance/irp-payload.ts` builds `BuyerDtls` with `Gstin`, `LglNm`, `Pos` and `Stcd` only, so every upload would fail the portal's mandatory-field check once e-invoicing is switched on.
 
-**The state column the owner listed.** The decision names "state code" among the address columns. This spec adds none: `OrganizationTaxInfo.gstStateCode` (`String? @db.VarChar(2)`) already holds the organisation's GST state, `app/api/organizations/[orgId]/route.ts` derives it from the GSTIN prefix when there is one, and `lib/compliance/state-codes.ts` (`numericStateCode`) turns it into the numeric code the portal wants. A second state column on the same row could disagree with it. This is open call 1. One related defect is left for the owner to widen: `gstStateCode` holds either alpha (`KA`, as seeds `14a` write it) or numeric (`29`) values, and every consumer normalises through `numericStateCode`; a baseline CHECK `"gstStateCode" ~ '^[0-9]{2}$'` plus a numeric-only write would end that, at the cost of the seeds and the patch route changing to numeric. That is not in the audit; it is listed as an alternative, not proposed.
+**The state column the owner listed.** The decision names "state code" among the address columns. This spec adds none: `OrganizationTaxInfo.gstStateCode` (`String? @db.VarChar(2)`) already holds the organisation's GST state, `app/api/organizations/[orgId]/route.ts` derives it from the GSTIN prefix when there is one, and `lib/compliance/state-codes.ts` (`numericStateCode`) turns it into the numeric code the portal wants. A second state column on the same row could disagree with it. The owner decided this on 8 December: reuse `gstStateCode`, no second column. One related defect is left for the owner to widen: `gstStateCode` holds either alpha (`KA`, as seeds `14a` write it) or numeric (`29`) values, and every consumer normalises through `numericStateCode`; a baseline CHECK `"gstStateCode" ~ '^[0-9]{2}$'` plus a numeric-only write would end that, at the cost of the seeds and the patch route changing to numeric. That is not in the audit; it is listed as an alternative, not proposed.
 
 **Writers and readers.** None today. Writers to add: the organisation patch route (`app/api/organizations/[orgId]/route.ts`: the Zod patch schema and `buildTaxInfoUpsert`) and, later, the enterprise follow-up's form. Readers to add: `createOrgInvoice` (`lib/payments/billing/create-org-invoice.ts`), the monthly rollup (`lib/payments/billing/invoice-rollup.ts`) and `jobs/billing/generate-subscription-invoices.ts` copy the fields into AD-02's snapshot at issue time; nothing else reads the live address.
 
@@ -87,7 +87,7 @@ ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_
 
 The CHECK makes the address all-or-nothing, so a half-filled address can never reach an invoice. (The PIN pattern is the usual Indian form, six digits without a leading zero; it is not taken from an official source here, see above.)
 
-**Code change.** Add the four fields to the organisation patch schema and to `buildTaxInfoUpsert`; add a refusal `ORG_ADDRESS_REQUIRED` in `createOrgInvoice` beside the existing `GST_STATE_REQUIRED`, raised when an invoice is issued (not when it is drafted) and the organisation has no complete address. Recommendation: require it for every issued organisation invoice, because Rule 46 clause (d) needs the address of a registered recipient and clause (e) that of an unregistered one above ₹50,000, and one rule is simpler to explain than two. Alternative: require it only for registered buyers and for supplies of ₹50,000 (5,000,000 paise) or more. Seed `14a-create-organizations.ts` must be extended to write an address for each seeded organisation (Wipro Limited, IIT Madras and the others), or no seeded invoice can issue.
+**Code change.** Add the four fields to the organisation patch schema and to `buildTaxInfoUpsert`; add a refusal `ORG_ADDRESS_REQUIRED` in `createOrgInvoice` beside the existing `GST_STATE_REQUIRED`, raised when an invoice is issued (not when it is drafted) and the organisation has no complete address; a draft may be created without one, and the issue step takes the snapshot (AD-02). Recommendation: require it for every issued organisation invoice, because Rule 46 clause (d) needs the address of a registered recipient and clause (e) that of an unregistered one above ₹50,000, and one rule is simpler to explain than two. Alternative: require it only for registered buyers and for supplies of ₹50,000 (5,000,000 paise) or more. Seed `14a-create-organizations.ts` must be extended to write an address for each seeded organisation (Wipro Limited, IIT Madras and the others), or no seeded invoice can issue.
 
 **Risk.** Issuing an invoice starts to fail for an organisation with no address. That is the intent, and the refusal text must tell the owner of the organisation where to add it, which is why the form follow-up must ship before the first real invoice. The CHECK rejects a PATCH that sends line 1 without a city.
 
@@ -100,18 +100,32 @@ The CHECK makes the address all-or-nothing, so a half-filled address can never r
 | Field               | Type                      | Meaning                                                                                                   |
 | ------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `buyerGstin`        | `String? @db.VarChar(15)` | **Rename** of today's `gstin`. The buyer's GSTIN, null for an unregistered buyer                          |
-| `buyerLegalName`    | `String`                  | The recipient's legal name on the day of issue: `OrganizationTaxInfo.legalName`, else `Organization.name` |
-| `buyerAddressLine1` | `String`                  | From AD-01                                                                                                |
+| `buyerLegalName`    | `String?`                 | The recipient's legal name on the day of issue: `OrganizationTaxInfo.legalName`, else `Organization.name` |
+| `buyerAddressLine1` | `String?`                 | From AD-01                                                                                                |
 | `buyerAddressLine2` | `String?`                 | From AD-01                                                                                                |
-| `buyerCity`         | `String`                  | From AD-01                                                                                                |
-| `buyerPincode`      | `String @db.VarChar(6)`   | From AD-01                                                                                                |
-| `buyerStateCode`    | `String @db.VarChar(2)`   | The numeric GST state code of the buyer, normalised by `numericStateCode`                                 |
-| `supplierName`      | `String`                  | `COMPANY_INFO.name` on the day of issue                                                                   |
-| `supplierGstin`     | `String @db.VarChar(15)`  | The platform's GSTIN (`PLATFORM_GSTIN`) on the day of issue                                               |
-| `supplierAddress`   | `String`                  | `COMPANY_INFO.registeredAddress` on the day of issue                                                      |
-| `supplierStateCode` | `String @db.VarChar(2)`   | The supplier's numeric state code                                                                         |
+| `buyerCity`         | `String?`                 | From AD-01                                                                                                |
+| `buyerPincode`      | `String? @db.VarChar(6)`  | From AD-01                                                                                                |
+| `buyerStateCode`    | `String? @db.VarChar(2)`  | The numeric GST state code of the buyer, normalised by `numericStateCode`                                 |
+| `supplierName`      | `String?`                 | `COMPANY_INFO.name` on the day of issue                                                                   |
+| `supplierGstin`     | `String? @db.VarChar(15)` | The platform's GSTIN (`PLATFORM_GSTIN`) on the day of issue                                               |
+| `supplierAddress`   | `String?`                 | `COMPANY_INFO.registeredAddress` on the day of issue                                                      |
+| `supplierStateCode` | `String? @db.VarChar(2)`  | The supplier's numeric state code                                                                         |
 
-That is 10 new columns and 1 rename. The two address-line columns and the city and PIN are required, not nullable, because an invoice is only issued with a complete address (AD-01). `DRAFT` invoices are written with the snapshot too, taken at creation and refreshed when the draft is issued, so no issued row ever has nulls; a draft is never printed as a tax invoice.
+That is 10 new columns and 1 rename. All ten are **nullable in the schema and required at issue**. A `DRAFT` invoice can be created for an organisation that has no address yet (it has no `issuedAt`), so a draft carries whatever the organisation has at creation, possibly nothing. The snapshot is taken again, in full, in the same update that moves the invoice to `ISSUED` (the two callers of `transitionOrgInvoice` that issue a draft: the invoice `PATCH` route and the issue helper in `create-org-invoice.ts`), and a CHECK then guarantees every issued invoice has all ten. A draft is never printed as a tax invoice.
+
+```sql
+-- prisma/sql/check-constraints.sql
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
+  CHECK (
+    "issuedAt" IS NULL
+    OR ("buyerLegalName" IS NOT NULL AND "buyerAddressLine1" IS NOT NULL AND "buyerCity" IS NOT NULL
+        AND "buyerPincode" IS NOT NULL AND "buyerStateCode" IS NOT NULL
+        AND "supplierName" IS NOT NULL AND "supplierGstin" IS NOT NULL
+        AND "supplierAddress" IS NOT NULL AND "supplierStateCode" IS NOT NULL)
+  );
+```
+
+`buyerGstin` and `buyerAddressLine2` stay optional at issue: an unregistered buyer has no GSTIN, and a second line is optional on the portal.
 
 **Why the facts are not already stored.** The invoice stores only the buyer's `gstin`. The PDF route (`app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pdf/route.ts`) re-renders after its cache window with the **live** `Organization.name`, the **live** `OrganizationTaxInfo.gstin` (not the invoice's own `gstin`) and today's `getPlatformSupplier()` identity. The IRP uploader (`jobs/compliance/irp-uploader.ts`) takes `candidate.organization.taxInfo?.gstin` from the live organisation as well, while filtering on the invoice's own `gstin`. The credit-note PDF route (`credit-notes/[creditNoteId]/pdf/route.ts`) does the same. So an issued tax invoice can change after it is issued. `ConsumerInvoice` already avoids this by snapshotting at issue time; the organisation invoice has nothing.
 
@@ -131,16 +145,17 @@ That is 10 new columns and 1 rename. The two address-line columns and the city a
 model OrganizationInvoice {
   // rename: gstin → buyerGstin   (no @map after the cutover: the column is born as "buyerGstin")
   buyerGstin        String? @db.VarChar(15)
-  buyerLegalName    String
-  buyerAddressLine1 String
+  buyerLegalName    String?
+  buyerAddressLine1 String?
   buyerAddressLine2 String?
-  buyerCity         String
-  buyerPincode      String  @db.VarChar(6)
-  buyerStateCode    String  @db.VarChar(2)
-  supplierName      String
-  supplierGstin     String  @db.VarChar(15)
-  supplierAddress   String
-  supplierStateCode String  @db.VarChar(2)
+  buyerCity         String?
+  buyerPincode      String? @db.VarChar(6)
+  buyerStateCode    String? @db.VarChar(2)
+  supplierName      String?
+  supplierGstin     String? @db.VarChar(15)
+  supplierAddress   String?
+  supplierStateCode String? @db.VarChar(2)
+  // CHECK organization_invoice_parties_complete: all ten are set once issuedAt is
 }
 ```
 
@@ -192,7 +207,7 @@ model WalletTopUp {
 
 **Code change.**
 
-1. The top-up route: the claim compare-and-set moves from `notes` to `orderMintClaimId` (`updateMany({ where: { id, status: "PENDING", orderMintClaimId: null }, data: { orderMintClaimId: claimId } })`), the mint stamps `gatewayOrderId`, and reuse answers from `gatewayOrderId`. The `typeof prisma.walletTopUp?.updateMany === "function"` guards in that file are runtime duck-typing on a typed client (root `AGENTS.md` section 4.1) and are deleted in the same rewrite.
+1. The top-up route: the claim compare-and-set moves from `notes` to `orderMintClaimId` (`updateMany({ where: { id, status: "PENDING", orderMintClaimId: null }, data: { orderMintClaimId: claimId } })`), the mint stamps `gatewayOrderId`, and reuse answers from `gatewayOrderId`. Takeover of a claim that was never completed is preserved as it works today and not given an age limit: the claim compare-and-set matches on the claim value the retry last read (now `orderMintClaimId`, or null for a placeholder), so a retry with the same client key can take over a row whose claimant died before stamping `gatewayOrderId`, and `scripts/cleanup/cleanup-abandoned-org-top-ups.ts` reaps rows that never complete. Whether to add an age limit (for example, derived from `updatedAt` with a constant beside the route) is a question for the builder to raise with the owner; this spec adds none, and the claim path was not re-read line by line. The `typeof prisma.walletTopUp?.updateMany === "function"` guards in that file are runtime duck-typing on a typed client (root `AGENTS.md` section 4.1) and are deleted in the same rewrite.
 2. `capture-rail.ts`: `findUnique({ where: { gatewayOrderId: orderId } })`; delete `parseMintedOrderId`.
 3. `cleanup-abandoned-org-top-ups.ts`: filter on `gatewayOrderId: { not: null }`.
 4. Seeds write `gatewayOrderId` for confirmed top-ups.

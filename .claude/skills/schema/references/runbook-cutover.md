@@ -15,7 +15,10 @@ operational order.
    accepted schema-audit changes (drops, adds, types, keys, CHECKs, indexes, names)
    are specified per change in `docs/prisma/03-baseline-changes-overview.md` to
    `docs/prisma/06-baseline-accepted-items.md`; they land in the baseline pull
-   requests, and the open calls in `03` are signed here.
+   requests, and the owner's calls in `03` are signed here. The mobile
+   repository (#3156) declares the same database in its own
+   `backend/prisma/schema.prisma`; each baseline pull request posts its old-to-new
+   table there, and that schema is updated before the swap.
 2. **Take a manual dump and prove it restores, before any shape change. [O]**
    On the Free plan there are no automatic backups (`supabase.md`), and the
    freeze table can approve drops and type changes, so the push in step 3 has no
