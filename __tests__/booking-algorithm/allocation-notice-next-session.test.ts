@@ -50,7 +50,7 @@ const tx = {
             o.isTentative === where.isTentative),
       ).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
       return {
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly coaching",
           consultantProfile: { user: { id: "consultant-1", name: "Host" } },
         },

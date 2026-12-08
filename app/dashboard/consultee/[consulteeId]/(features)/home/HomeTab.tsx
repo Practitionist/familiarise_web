@@ -375,9 +375,9 @@ function proposalsAwaiting(
     })),
     ...(eventsData.subscriptions ?? []).map((s) => ({
       appointment: s.appointment as WithProposals | null | undefined,
-      title: s.subscriptionPlan?.title ?? "Subscription",
+      title: s.mentorshipPlan?.title ?? "Subscription",
       counterpartName:
-        s.subscriptionPlan?.consultantProfile?.user?.name ?? "Your expert",
+        s.mentorshipPlan?.consultantProfile?.user?.name ?? "Your expert",
     })),
   ];
   return rows.flatMap((row) => {
@@ -441,7 +441,7 @@ function lowSessionSubscriptions(
 
     if (hasLiveRenewal(readSubscriptionRenewal(sub))) return [];
 
-    const planId = sub.subscriptionPlan.id ?? sub.subscriptionPlanId;
+    const planId = sub.mentorshipPlan.id ?? sub.subscriptionPlanId;
     if (!planId) return [];
 
     const planTotal = schedulableSessionsOf(sub);
@@ -454,9 +454,9 @@ function lowSessionSubscriptions(
     const remaining = Math.max(0, planTotal - completedOrPast);
 
     if (remaining > 1) return [];
-    const title = sub.subscriptionPlan.title || "Subscription";
+    const title = sub.mentorshipPlan.title || "Subscription";
     const consultantName =
-      sub.subscriptionPlan.consultantProfile?.user?.name ?? "your expert";
+      sub.mentorshipPlan.consultantProfile?.user?.name ?? "your expert";
     return [
       {
         key: `renew-subscription:${sub.id}`,

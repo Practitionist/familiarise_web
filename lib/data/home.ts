@@ -64,7 +64,7 @@ export const getHomeExperts = unstable_cache(
           take: 10,
         },
         // #1527 Q4 — drafts, archived and ORG_ONLY plans are not on the card.
-        subscriptionPlans: {
+        mentorshipPlans: {
           where: oneOnOnePlanDiscoverableWhere(),
           select: {
             id: true,

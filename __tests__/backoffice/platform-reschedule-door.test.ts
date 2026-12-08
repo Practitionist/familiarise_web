@@ -150,7 +150,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -162,10 +162,10 @@ function subscriptionAppointment() {
     appointmentType: "SUBSCRIPTION",
     occurrences: [slot("slot-1", IN_TWO_DAYS), slot("slot-2", IN_THREE_DAYS)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: consultationAppointment().consultation.consultationPlan,
+      mentorshipPlan: consultationAppointment().consultation.consultationPlan,
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },

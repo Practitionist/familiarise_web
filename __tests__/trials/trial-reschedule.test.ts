@@ -128,7 +128,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
         consultantProfileId: "cp-1",
         consultantProfile: { userId: "u-expert" },
         learnerProfile: { userId: "u-learner" },
-        subscriptionPlan: { trialDurationMinutes: 30 },
+        mentorshipPlan: { trialDurationMinutes: 30 },
       },
     },
     ...overrides,

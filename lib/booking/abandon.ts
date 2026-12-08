@@ -309,7 +309,7 @@ async function resolveTarget(
       consultation: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
-      subscription: {
+      mentorship: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
       trial: {
@@ -330,9 +330,9 @@ async function resolveTarget(
       ? { ...base, kind: "consultation", requestId: appt.consultation.id }
       : null;
   }
-  if (appt.subscription) {
-    return appt.subscription.requestedBy.userId === userId
-      ? { ...base, kind: "subscription", requestId: appt.subscription.id }
+  if (appt.mentorship) {
+    return appt.mentorship.requestedBy.userId === userId
+      ? { ...base, kind: "subscription", requestId: appt.mentorship.id }
       : null;
   }
   if (appt.trial) {

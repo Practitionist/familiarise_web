@@ -163,10 +163,10 @@ export async function ensureChannelsForAppointment(
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               organizationId: true,
               consultantProfile: { select: { userId: true } },
@@ -211,7 +211,7 @@ export async function ensureChannelsForAppointment(
 
   const consultantProfile =
     appointment.consultation?.consultationPlan?.consultantProfile ||
-    appointment.subscription?.subscriptionPlan?.consultantProfile ||
+    appointment.mentorship?.mentorshipPlan?.consultantProfile ||
     appointment.webinar?.webinarPlan?.consultantProfile ||
     appointment.class?.classPlan?.consultantProfile ||
     appointment.trial?.consultantProfile;
@@ -246,7 +246,7 @@ export async function ensureChannelsForAppointment(
 
   const dmOrgId = bookingOrgId({
     consultationPlan: appointment.consultation?.consultationPlan,
-    subscriptionPlan: appointment.subscription?.subscriptionPlan,
+    mentorshipPlan: appointment.mentorship?.mentorshipPlan,
     webinarPlan: appointment.webinar?.webinarPlan,
     classPlan: appointment.class?.classPlan,
     appointment,
@@ -259,7 +259,7 @@ export async function ensureChannelsForAppointment(
     dmOrgId,
     buyerIds,
     consultationId: appointment.consultation?.id,
-    subscriptionId: appointment.subscription?.id,
+    subscriptionId: appointment.mentorship?.id,
     webinarId: appointment.webinar?.id,
     classId: appointment.class?.id,
   });

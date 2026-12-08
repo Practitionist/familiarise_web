@@ -91,7 +91,7 @@ describe("bookingAnomalies", () => {
             id: "appt-awaiting",
             appointmentType: "SUBSCRIPTION",
             occurrences: [],
-            subscription: { status: "APPROVED" },
+            mentorship: { status: "APPROVED" },
           },
           {
             id: "appt-cancelled",

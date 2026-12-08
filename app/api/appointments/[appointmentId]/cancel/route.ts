@@ -278,7 +278,7 @@ async function readRequestStatus(
   tx: Tx,
   appointment: {
     consultation: { id: string } | null;
-    subscription: { id: string } | null;
+    mentorship: { id: string } | null;
   },
 ): Promise<AppointmentStatus | null> {
   if (appointment.consultation) {
@@ -288,9 +288,9 @@ async function readRequestStatus(
     });
     return row?.status ?? null;
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     const row = await tx.mentorship.findUnique({
-      where: { id: appointment.subscription.id },
+      where: { id: appointment.mentorship.id },
       select: { status: true },
     });
     return row?.status ?? null;
@@ -311,7 +311,7 @@ async function replayCommittedCancel(
   appointment: {
     id: string;
     consultation: { id: string } | null;
-    subscription: { id: string } | null;
+    mentorship: { id: string } | null;
   },
   userId: string,
 ) {
@@ -332,9 +332,9 @@ async function replayCommittedCancel(
       where: { id: appointment.consultation.id },
       select,
     });
-  } else if (appointment.subscription) {
+  } else if (appointment.mentorship) {
     request = await prisma.mentorship.findUnique({
-      where: { id: appointment.subscription.id },
+      where: { id: appointment.mentorship.id },
       select,
     });
   }
@@ -708,9 +708,9 @@ export async function POST(
             },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
                 consultantProfile: PROFILE_WITH_USER_SELECT,
               },
@@ -811,16 +811,16 @@ export async function POST(
       consulteeName =
         appointment.consultation.requestedBy?.user?.name || undefined;
       planTitle = appointment.consultation.consultationPlan?.title;
-    } else if (appointment.subscription) {
+    } else if (appointment.mentorship) {
       consultantUserId =
-        appointment.subscription.subscriptionPlan?.consultantProfile?.user?.id;
-      consulteeUserId = appointment.subscription.requestedBy?.user?.id;
+        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.id;
+      consulteeUserId = appointment.mentorship.requestedBy?.user?.id;
       consultantName =
-        appointment.subscription.subscriptionPlan?.consultantProfile?.user
-          ?.name || undefined;
+        appointment.mentorship.mentorshipPlan?.consultantProfile?.user?.name ||
+        undefined;
       consulteeName =
-        appointment.subscription.requestedBy?.user?.name || undefined;
-      planTitle = appointment.subscription.subscriptionPlan?.title;
+        appointment.mentorship.requestedBy?.user?.name || undefined;
+      planTitle = appointment.mentorship.mentorshipPlan?.title;
     } else if (appointment.webinar || appointment.class) {
       // #1003 — group events had no recipients assembled at all, so cancelling
       // one told nobody. The organiser is the consultant on the plan; the
@@ -851,7 +851,7 @@ export async function POST(
     }
 
     const isExclusiveType =
-      !!appointment.consultation || !!appointment.subscription;
+      !!appointment.consultation || !!appointment.mentorship;
 
     // #1006 — the refund facts are resolved BEFORE the cancel writes and, as
     // of #1695, INSIDE the appointment lock and transaction (see below).
@@ -1000,7 +1000,7 @@ export async function POST(
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
-                      isSubscription: !!appointment.subscription,
+                      isSubscription: !!appointment.mentorship,
                       isConsultantInitiated,
                       // Both halves are load-bearing: `free_` with a
                       // non-zero amount is a mixed payment on the money arm.
@@ -1064,14 +1064,14 @@ export async function POST(
                     fromIn: cancellableFrom,
                   });
                   moved = true;
-                } else if (appointment.subscription) {
+                } else if (appointment.mentorship) {
                   await transitionSubscriptionRequest(tx, {
                     ...auditMeta,
                     appointmentId,
                     // Pinned to the removed-session count the quote read, so a
                     // support refund committing meanwhile makes this re-quote.
                     where: {
-                      id: appointment.subscription.id,
+                      id: appointment.mentorship.id,
                       ...(bookingCtx
                         ? { sessionsRefunded: bookingCtx.sessionsRefunded }
                         : {}),
@@ -1107,9 +1107,9 @@ export async function POST(
                 // contract stays NOT_CANCELLABLE rather than ILLEGAL_TRANSITION.
                 if (!(err instanceof IllegalTransitionError)) throw err;
               }
-              if (!moved && appointment.subscription && bookingCtx) {
+              if (!moved && appointment.mentorship && bookingCtx) {
                 const now = await tx.mentorship.findUnique({
-                  where: { id: appointment.subscription.id },
+                  where: { id: appointment.mentorship.id },
                   select: { sessionsRefunded: true },
                 });
                 if (now && now.sessionsRefunded !== bookingCtx.sessionsRefunded)
@@ -1205,7 +1205,7 @@ export async function POST(
               if (
                 !owed &&
                 paidPayment &&
-                appointment.subscription &&
+                appointment.mentorship &&
                 !quote?.creditReturnNeedsReview
               ) {
                 await stampTranchesOnCancel(tx, {
@@ -1272,7 +1272,7 @@ export async function POST(
               // from-set, so a status left there is silently discarded.
               // #1778 — a cancelled 1:1 frees its times: tell anyone waiting.
               const holdNotices =
-                appointment.consultation || appointment.subscription
+                appointment.consultation || appointment.mentorship
                   ? await stageNoticesForAppointmentHolds(tx, appointmentId, {
                       includeConfirmed: true,
                     })
@@ -1430,7 +1430,7 @@ export async function POST(
       // cycles and a failed or pending refund does not release them for payout.
       if (
         owed &&
-        appointment.subscription &&
+        appointment.mentorship &&
         (refund.status === "REFUNDED" || refund.status === "NOTHING_REFUNDABLE")
       ) {
         try {

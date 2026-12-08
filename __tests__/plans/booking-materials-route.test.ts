@@ -46,7 +46,7 @@ const classBooking = {
     appointmentType: "CLASS",
     organizationId: null,
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: { classPlan: plan },
@@ -63,9 +63,9 @@ const oneToOneBooking = {
     appointmentType: "SUBSCRIPTION",
     organizationId: null,
     consultation: null,
-    subscription: {
+    mentorship: {
       requestedBy: { userId: "learner-1" },
-      subscriptionPlan: { consultantProfile: { userId: "host" } },
+      mentorshipPlan: { consultantProfile: { userId: "host" } },
     },
     trial: null,
     webinar: null,
@@ -92,7 +92,7 @@ beforeEach(() => {
     args.where.id === "appt-a"
       ? {
           consultation: null,
-          subscription: null,
+          mentorship: null,
           trial: null,
           webinar: null,
           class: {
@@ -104,7 +104,7 @@ beforeEach(() => {
         }
       : {
           consultation: null,
-          subscription: { subscriptionPlanId: "sub-plan" },
+          mentorship: { subscriptionPlanId: "sub-plan" },
           trial: null,
           webinar: null,
           class: null,

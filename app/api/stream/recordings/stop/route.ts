@@ -88,9 +88,9 @@ export async function POST(req: NextRequest) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
                         consultantProfileId: true,
                       },
@@ -123,14 +123,14 @@ export async function POST(req: NextRequest) {
 
     const normalizedMeeting =
       meeting.occurrence?.appointment?.trial &&
-      !meeting.occurrence.appointment.subscription
+      !meeting.occurrence.appointment.mentorship
         ? {
             ...meeting,
             occurrence: {
               ...meeting.occurrence,
               appointment: {
                 ...meeting.occurrence.appointment,
-                subscription: meeting.occurrence.appointment.trial,
+                mentorship: meeting.occurrence.appointment.trial,
               },
             },
           }

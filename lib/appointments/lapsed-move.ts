@@ -57,7 +57,7 @@ function restoredParent<P extends { status?: unknown } | null | undefined>(
 export function withLapsedMoveRestored<
   A extends LapsableAppointment & {
     consultation?: { status?: unknown } | null;
-    subscription?: { status?: unknown } | null;
+    mentorship?: { status?: unknown } | null;
   },
 >(appointment: A, now: Date = new Date()): A {
   const move = lapsedMoveOf(appointment, now);
@@ -74,7 +74,7 @@ export function withLapsedMoveRestored<
       ? { consultation: restoredParent(appointment.consultation, move) }
       : {}),
     ...("subscription" in appointment
-      ? { subscription: restoredParent(appointment.subscription, move) }
+      ? { mentorship: restoredParent(appointment.mentorship, move) }
       : {}),
   };
 }

@@ -147,7 +147,7 @@ jest.mock("../../lib/prisma", () => ({
         paymentDueAt: state.trialDueAt ?? null,
         // A row from before the column: the price falls back to the parent plan's.
         agreedPricePaise: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Trial Plan",
           pricePaise: 500_000,
           priceCurrency: Currency.INR,

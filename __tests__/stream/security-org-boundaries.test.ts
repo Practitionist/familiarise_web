@@ -496,7 +496,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
       const defaultParams = new URLSearchParams("q=test");
       expect(
-        buildBookingOrgScopeWhere(defaultParams, "subscriptionPlan"),
+        buildBookingOrgScopeWhere(defaultParams, "mentorshipPlan"),
       ).toBeUndefined();
     });
   });

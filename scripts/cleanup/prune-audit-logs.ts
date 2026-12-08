@@ -144,7 +144,7 @@ function bookingHistoryPruneWhere(
             OR: [
               { subscriptionId: null },
               {
-                subscription: {
+                mentorship: {
                   is: { status: { in: TERMINAL_REQUEST }, ...ended },
                 },
               },

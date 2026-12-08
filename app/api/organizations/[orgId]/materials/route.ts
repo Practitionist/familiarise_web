@@ -57,7 +57,7 @@ export async function GET(
         uploadedAt: true,
         // Which catalog entry the material hangs off (exactly one is set).
         consultationPlan: { select: { id: true, title: true } },
-        subscriptionPlan: { select: { id: true, title: true } },
+        mentorshipPlan: { select: { id: true, title: true } },
         webinarPlan: { select: { id: true, title: true } },
         classPlan: { select: { id: true, title: true } },
         ...materialScopeSelect,

@@ -18,7 +18,7 @@ const PLAN_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
 } satisfies Prisma.MentorshipSelect;
 
 /**

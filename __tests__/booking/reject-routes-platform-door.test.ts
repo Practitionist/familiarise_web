@@ -30,7 +30,7 @@ const requestRow = () => ({
     user: { id: "u-learner", name: "Priya", email: "p@x.test", image: null },
   },
   consultationPlan: party,
-  subscriptionPlan: party,
+  mentorshipPlan: party,
 });
 
 jest.mock("../../lib/prisma", () => ({

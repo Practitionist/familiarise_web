@@ -63,7 +63,7 @@ function detailWith(
         requestedBy: { userId: "u-buyer" },
         consultationPlan: { consultantProfile: { userId: "u-expert" } },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       participants: [],
       payment: [],

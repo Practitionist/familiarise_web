@@ -75,9 +75,9 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               consultantProfileId: true,
               consultantProfile: { select: { userId: true } },
@@ -131,7 +131,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
   for (const a of appointments) {
     const consultantProfileId =
       a.consultation?.consultationPlan?.consultantProfileId ??
-      a.subscription?.subscriptionPlan?.consultantProfileId ??
+      a.mentorship?.mentorshipPlan?.consultantProfileId ??
       a.webinar?.webinarPlan?.consultantProfileId ??
       a.class?.classPlan?.consultantProfileId ??
       null;
@@ -140,7 +140,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
     // PROVIDER, never CONSULTEE.
     const consultantUserId =
       a.consultation?.consultationPlan?.consultantProfile?.userId ??
-      a.subscription?.subscriptionPlan?.consultantProfile?.userId ??
+      a.mentorship?.mentorshipPlan?.consultantProfile?.userId ??
       a.webinar?.webinarPlan?.consultantProfile?.userId ??
       a.class?.classPlan?.consultantProfile?.userId ??
       null;

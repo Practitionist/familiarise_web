@@ -146,9 +146,9 @@ export async function getOperatorInvoices(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               include: {
-                subscriptionPlan: {
+                mentorshipPlan: {
                   include: {
                     consultantProfile: {
                       select: {
@@ -214,8 +214,7 @@ export async function getOperatorInvoices(
     return (
       appointment.consultation?.consultationPlan?.consultantProfile?.user
         ?.name ||
-      appointment.subscription?.subscriptionPlan?.consultantProfile?.user
-        ?.name ||
+      appointment.mentorship?.mentorshipPlan?.consultantProfile?.user?.name ||
       appointment.webinar?.webinarPlan?.consultantProfile?.user?.name ||
       appointment.class?.classPlan?.consultantProfile?.user?.name ||
       undefined

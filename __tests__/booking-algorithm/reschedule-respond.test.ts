@@ -117,7 +117,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     mentorship: {
       findUnique: async () => ({
-        subscriptionPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { consultantProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -288,7 +288,7 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
         requestedBy: { userId: CONSULTEE_USER },
         consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -322,7 +322,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
           },
         },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -1117,9 +1117,9 @@ describe("the respond route drives the loop for the counterparty", () => {
           consultationId: null,
           subscriptionId: "sub-1",
           consultation: null,
-          subscription: {
+          mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
-            subscriptionPlan: {
+            mentorshipPlan: {
               consultantProfile: { userId: CONSULTANT_USER },
             },
           },
@@ -1204,7 +1204,7 @@ describe("who counts as the counterparty", () => {
           requestedBy: { userId: CONSULTEE_USER },
           consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
         },
-        subscription: null,
+        mentorship: null,
       },
     });
   }

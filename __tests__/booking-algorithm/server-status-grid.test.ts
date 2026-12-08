@@ -55,8 +55,8 @@ describe("extractOverlapTitleAndParticipant", () => {
       id: "a2",
       appointmentType: "SUBSCRIPTION",
       occurrences: [],
-      subscription: {
-        subscriptionPlan: { title: "Monthly Mentorship" },
+      mentorship: {
+        mentorshipPlan: { title: "Monthly Mentorship" },
         requestedBy: { user: { name: "John Smith" } },
       },
     });

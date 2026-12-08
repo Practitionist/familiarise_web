@@ -54,7 +54,7 @@ function dbWith(storedCustom: { startsAt: Date; endsAt: Date }[]) {
             consultationPlan: { title: "Career chat" },
             requestedBy: { user: { name: "Priya Nair" } },
           },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
           trial: null,

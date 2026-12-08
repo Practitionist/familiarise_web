@@ -233,7 +233,7 @@ it("resolves presenters from the booking's accepted collaborators only", async (
       id: "appt-presenter",
       participants: [],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         webinarPlan: {
           consultantProfileId: "host-profile",

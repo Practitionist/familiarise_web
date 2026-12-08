@@ -807,7 +807,7 @@ export async function escalateAgedNeedsHuman(
     where: {
       AND: [
         where,
-        { appointment: { subscription: { planEndsAt: { lte: now } } } },
+        { appointment: { mentorship: { planEndsAt: { lte: now } } } },
       ],
     },
   });

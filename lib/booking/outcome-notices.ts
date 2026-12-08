@@ -79,8 +79,8 @@ const SEAT_PAYMENT = {
 const PARTIES_SELECT = {
   organizationId: true,
   consultation: { select: { consultationPlan: { select: TITLED_PLAN } } },
-  subscription: { select: { subscriptionPlan: { select: TITLED_PLAN } } },
-  trial: { select: { subscriptionPlan: { select: TITLED_PLAN } } },
+  mentorship: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
+  trial: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
   webinar: {
     select: {
       webinarPlan: {
@@ -139,8 +139,8 @@ function bookingOf(row: OutcomePartiesRow) {
     ["class", row.class?.classPlan],
     ["webinar", row.webinar?.webinarPlan],
     ["consultation", row.consultation?.consultationPlan],
-    ["subscription", row.subscription?.subscriptionPlan],
-    ["trial", row.trial?.subscriptionPlan],
+    ["subscription", row.mentorship?.mentorshipPlan],
+    ["trial", row.trial?.mentorshipPlan],
   ];
   const found = shapes.find(([, plan]) => plan !== undefined);
   return found?.[1] ? { booking: found[0], plan: found[1] } : null;

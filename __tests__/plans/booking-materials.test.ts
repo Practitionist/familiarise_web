@@ -35,7 +35,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(prisma.appointment.findFirst).mockResolvedValue({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
@@ -134,7 +134,7 @@ it("binds a session to its live make-up, not the cancelled original that shares 
   jest.mocked(prisma.planMaterial.count).mockResolvedValue(0);
   jest.mocked(prisma.appointment.findFirst).mockResolvedValueOnce({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {

@@ -74,7 +74,7 @@ export async function handleSubscriptionCheckout(
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       planEndsAt: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           totalSessions: true,
           sessionsPerWeek: true,
@@ -207,7 +207,7 @@ export async function handleSubscriptionCheckout(
 
   return {
     appointment,
-    subscription,
+    mentorship: subscription,
     plan,
     amount: plan.pricePaise,
     isSchedulingPeriodRequest: !!isSchedulingPeriodRequest,

@@ -86,7 +86,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
       organization: null,
       deletedAt: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       trial: null,
       webinarId: "web-1",

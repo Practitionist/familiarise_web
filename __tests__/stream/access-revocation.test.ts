@@ -181,7 +181,7 @@ const webinarSeatContext = {
   webinar: { id: "w1", status: "SCHEDULED", webinarPlan: plan("host-1") },
   class: null,
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
 };
 
@@ -198,7 +198,7 @@ const directSeatContext = (status: string) => ({
       consultantProfile: { userId: "host-1" },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
 });
 
@@ -636,7 +636,7 @@ describe("refund revocation", () => {
       trial: {
         status: "CANCELLED",
         consultantProfile: { userId: "host-1" },
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
       },
     });
     const { revokeRefundedSeatAccess } =
@@ -746,7 +746,7 @@ describe("sweep redrive", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1132,7 +1132,7 @@ describe("refund intent keyed by the Refund row", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1403,7 +1403,7 @@ describe("a writer settles only the intent generation it wrote", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },
@@ -1438,7 +1438,7 @@ describe("a writer settles only the intent generation it wrote", () => {
         webinar: null,
         class: null,
         consultation: { status: "SCHEDULED" },
-        subscription: null,
+        mentorship: null,
         trial: null,
       },
     });
@@ -1574,7 +1574,7 @@ describe("Stream keys missing or refused", () => {
           webinar: null,
           class: null,
           consultation: { status: "SCHEDULED" },
-          subscription: null,
+          mentorship: null,
           trial: null,
         },
       },

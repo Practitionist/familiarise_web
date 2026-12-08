@@ -137,7 +137,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
           consultantProfile: { userId: "hannah" },
         },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: null,
       class: null,
@@ -213,7 +213,7 @@ describe("who may report on each side", () => {
     const parties = reportParties(
       {
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: {
@@ -244,7 +244,7 @@ describe("which learner seats count for a session", () => {
     ...participants: (ReturnType<typeof seatTimes> & { userId: string })[]
   ) => ({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
@@ -312,7 +312,7 @@ describe("the window-close pass", () => {
             subscriptionId: null,
             participants: [{ userId: "priya", createdAt: at(-600) }],
             consultation: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             webinar: null,
             class: {
@@ -889,7 +889,7 @@ describe("set-outcome", () => {
     verdict("a", {
       ordinal: 1,
       seatsSettledAt: null,
-      appointment: { classId: null, subscription: null },
+      appointment: { classId: null, mentorship: null },
       ...overrides,
     });
 

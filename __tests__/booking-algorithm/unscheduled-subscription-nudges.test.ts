@@ -81,7 +81,7 @@ function waitingSubscription(ageHours: number) {
   return {
     id: "sub_1",
     requestedBy: { user: { name: "Olivia" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
       consultantProfile: { id: "cp_1", user: { id: "u_consultant" } },
     },

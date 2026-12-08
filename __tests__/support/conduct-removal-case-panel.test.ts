@@ -7,7 +7,7 @@ const mockAppointment = {
   appointmentType: "CLASS",
   occurrences: [{ startsAt: new Date("2026-11-20T10:00:00Z") }],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: {

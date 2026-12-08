@@ -665,13 +665,13 @@ async function collectConsultantDmPairs(
     }),
     prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: { consultantProfileId },
+        mentorshipPlan: { consultantProfileId },
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
       },
       include: {
         requestedBy: { include: { user: { select: { id: true } } } },
-        subscriptionPlan: { select: { organizationId: true } },
+        mentorshipPlan: { select: { organizationId: true } },
         appointment: { select: { organizationId: true } },
       },
     }),
@@ -719,7 +719,7 @@ async function collectConsulteeDmPairs(
         ...excludeNonDmDirectBooking(),
       },
       include: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: {
               include: { user: { select: { id: true } } },
@@ -742,7 +742,7 @@ async function collectConsulteeDmPairs(
     });
   }
   for (const s of subscriptions) {
-    const consultantUserId = s.subscriptionPlan?.consultantProfile?.user?.id;
+    const consultantUserId = s.mentorshipPlan?.consultantProfile?.user?.id;
     if (!consultantUserId || consultantUserId === userId) continue;
     const organizationId = bookingOrgId(s);
     const channelId = getDmChannelId(consultantUserId, userId, organizationId);

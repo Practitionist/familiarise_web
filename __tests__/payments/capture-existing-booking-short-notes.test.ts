@@ -293,11 +293,11 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
             consultationPlan: { consultantProfileId: "consultant-profile-1" },
           }
         : null,
-    subscription:
+    mentorship:
       kind === "SUBSCRIPTION"
         ? {
             id: "sub-1",
-            subscriptionPlan: { consultantProfileId: "consultant-profile-1" },
+            mentorshipPlan: { consultantProfileId: "consultant-profile-1" },
           }
         : null,
     webinar: null,

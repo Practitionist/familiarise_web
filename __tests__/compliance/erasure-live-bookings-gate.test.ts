@@ -101,7 +101,7 @@ jest.mock("../../lib/prisma", () => {
       },
       mentorship: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "subscriptionPlan" in where ? 0 : live.plans,
+          "mentorshipPlan" in where ? 0 : live.plans,
         ),
       },
       trial: {

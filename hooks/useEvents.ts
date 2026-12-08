@@ -36,7 +36,7 @@ export type TTrialWithPlan = {
   pendingPaymentUrl: string | null;
   /** Deadline for that pay-link — 24h from acceptance, or the session start. */
   paymentDueAt: string | null;
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
     trialDurationMinutes: number;

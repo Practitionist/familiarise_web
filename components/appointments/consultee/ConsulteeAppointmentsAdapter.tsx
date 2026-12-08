@@ -133,7 +133,7 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         consultationPlan?: PlanRef;
-        subscriptionPlan?: PlanRef;
+        mentorshipPlan?: PlanRef;
         webinarPlan?: PlanRef;
         classPlan?: PlanRef;
       }
@@ -141,18 +141,18 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const appt = vm.raw.appointment as
     | {
         consultation?: { consultationPlan?: PlanRef } | null;
-        subscription?: { subscriptionPlan?: PlanRef } | null;
+        mentorship?: { mentorshipPlan?: PlanRef } | null;
         webinar?: { webinarPlan?: PlanRef } | null;
         class?: { classPlan?: PlanRef } | null;
       }
     | undefined;
   return firstUser(
     src?.consultationPlan?.consultantProfile?.user,
-    src?.subscriptionPlan?.consultantProfile?.user,
+    src?.mentorshipPlan?.consultantProfile?.user,
     src?.webinarPlan?.consultantProfile?.user,
     src?.classPlan?.consultantProfile?.user,
     appt?.consultation?.consultationPlan?.consultantProfile?.user,
-    appt?.subscription?.subscriptionPlan?.consultantProfile?.user,
+    appt?.mentorship?.mentorshipPlan?.consultantProfile?.user,
     appt?.webinar?.webinarPlan?.consultantProfile?.user,
     appt?.class?.classPlan?.consultantProfile?.user,
   );
@@ -168,7 +168,7 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
-    appt?.subscription?.requestedBy?.user,
+    appt?.mentorship?.requestedBy?.user,
     src?.requestedBy?.user,
     src?.learnerProfile?.user,
   );

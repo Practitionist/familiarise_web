@@ -30,7 +30,7 @@ export function heldPlanWhere(
   return {
     deletedAt: null,
     status: { in: LIVE_SUBSCRIPTION_STATUSES },
-    subscriptionPlan: { consultantProfileId },
+    mentorshipPlan: { consultantProfileId },
     NOT: { appointment: buildDeadHoldFilter(now) },
   };
 }
@@ -72,7 +72,7 @@ export async function readUnplacedPlanSessions(
       sessionsPerWeek: true,
       sessionMinutes: true,
       sessionsRefunded: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           totalSessions: true,
           sessionsPerWeek: true,

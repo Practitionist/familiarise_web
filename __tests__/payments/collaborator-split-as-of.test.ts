@@ -125,7 +125,7 @@ function seatPayment(over: Row = {}): Row {
       appointmentType: "CLASS",
       organizationId: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       trial: null,
       class: {
@@ -449,7 +449,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         appointmentType: "WEBINAR",
         organizationId: null,
         consultation: null,
-        subscription: null,
+        mentorship: null,
         class: null,
         trial: null,
         webinar: {

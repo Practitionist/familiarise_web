@@ -132,7 +132,7 @@ function abandonedConsultation() {
       },
     ],
     consultation: { id: "cons_1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [{ id: "slot_1", isTentative: true }],

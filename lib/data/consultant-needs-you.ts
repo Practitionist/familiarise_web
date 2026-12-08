@@ -58,8 +58,8 @@ const personalOneToOne = (
       },
     },
     {
-      subscription: {
-        subscriptionPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+      mentorship: {
+        mentorshipPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
       },
     },
   ],
@@ -192,7 +192,7 @@ const deliveredBy = (
 ): Prisma.AppointmentWhereInput => ({
   OR: [
     { consultation: { consultationPlan: { consultantProfileId } } },
-    { subscription: { subscriptionPlan: { consultantProfileId } } },
+    { mentorship: { mentorshipPlan: { consultantProfileId } } },
     { webinar: { webinarPlan: { consultantProfileId } } },
     { class: { classPlan: { consultantProfileId } } },
   ],

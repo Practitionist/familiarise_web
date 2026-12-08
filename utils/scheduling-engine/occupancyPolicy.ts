@@ -68,9 +68,9 @@ export function buildOccupiedAppointmentFilter(
       },
     },
     {
-      subscription: {
+      mentorship: {
         ...(consultantProfileId
-          ? { subscriptionPlan: { consultantProfileId } }
+          ? { mentorshipPlan: { consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
@@ -229,7 +229,7 @@ export const LIVE_OCCUPANCY_READ = {
   consultation: {
     select: { status: true, bookingSource: true, requestedAt: true },
   },
-  subscription: {
+  mentorship: {
     select: { status: true, bookingSource: true, requestedAt: true },
   },
   payment: { select: { expiresAt: true, paymentStatus: true } },
@@ -303,7 +303,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
+        mentorship: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
         ...allPaymentsDead,
       },
       {
@@ -314,14 +314,14 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: {
+        mentorship: {
           status: AppointmentStatus.PENDING,
           bookingSource: BookingSource.DIRECT_CHECKOUT,
         },
         ...allPaymentsDead,
       },
       { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
-      { subscription: unanswered("SUBSCRIPTION"), ...notBeingMoved },
+      { mentorship: unanswered("SUBSCRIPTION"), ...notBeingMoved },
     ],
   };
 }

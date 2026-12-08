@@ -234,7 +234,7 @@ export async function readConsulteeEvents(
           ...(manyApptOrgWhere && { appointment: manyApptOrgWhere }),
         },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 select: {
@@ -423,7 +423,7 @@ export async function readConsulteeEvents(
           requestedAt: { gte: since },
         },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
               consultantProfile: {
                 select: {

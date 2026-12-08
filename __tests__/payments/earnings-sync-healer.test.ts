@@ -95,7 +95,7 @@ function healablePayment(id: string, ageDays: number) {
       consultation: {
         consultationPlan: { consultantProfileId: CONSULTANT_PROFILE },
       },
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
     },

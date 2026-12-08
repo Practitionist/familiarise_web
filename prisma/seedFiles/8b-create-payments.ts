@@ -43,12 +43,12 @@ export function buildSeedPaymentLegs(
 
 /** A plan is paid at purchase by its requester, so an approved subscription's row is their SUCCEEDED payment. */
 export function seedPaymentOutcome(
-  appointment: { subscription: { requestedBy: { userId: string } } | null },
+  appointment: { mentorship: { requestedBy: { userId: string } } | null },
   drawnUserId: string,
 ): { userId: string; paymentStatus: PaymentStatus } {
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return {
-      userId: appointment.subscription.requestedBy.userId,
+      userId: appointment.mentorship.requestedBy.userId,
       paymentStatus: PaymentStatus.SUCCEEDED,
     };
   }
@@ -71,7 +71,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       },
       OR: [
         { consultation: { status: "APPROVED" } },
-        { subscription: { status: "APPROVED" } },
+        { mentorship: { status: "APPROVED" } },
         { webinar: { status: "SCHEDULED" } },
         { class: { status: "SCHEDULED" } },
       ],
@@ -82,9 +82,9 @@ export async function createPayments(users: UserWithProfiles[]) {
           consultationPlan: true,
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: true,
+          mentorshipPlan: true,
           requestedBy: { select: { userId: true } },
         },
       },
@@ -118,9 +118,9 @@ export async function createPayments(users: UserWithProfiles[]) {
       if (appointment.consultation?.consultationPlan) {
         amount = appointment.consultation.consultationPlan.pricePaise;
         description = `Payment for Consultation: ${appointment.consultation.consultationPlan.title}`;
-      } else if (appointment.subscription?.subscriptionPlan) {
-        amount = appointment.subscription.subscriptionPlan.pricePaise;
-        description = `Payment for Subscription: ${appointment.subscription.subscriptionPlan.title}`;
+      } else if (appointment.mentorship?.mentorshipPlan) {
+        amount = appointment.mentorship.mentorshipPlan.pricePaise;
+        description = `Payment for Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
       } else if (appointment.webinar?.webinarPlan) {
         amount = appointment.webinar.webinarPlan.pricePaise;
         description = `Payment for Webinar: ${appointment.webinar.webinarPlan.title}`;

@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
             },
             requestedBy: { userId: "u-client" },
           },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
           payment: [],

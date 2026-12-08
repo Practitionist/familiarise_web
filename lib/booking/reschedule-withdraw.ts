@@ -36,10 +36,10 @@ const WITHDRAW_APPOINTMENT_SELECT = {
       consultationPlan: EXPERT_USER,
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      ...RESCHEDULE_SIDE_APPOINTMENT_SELECT.subscription.select,
-      subscriptionPlan: EXPERT_USER,
+      ...RESCHEDULE_SIDE_APPOINTMENT_SELECT.mentorship.select,
+      mentorshipPlan: EXPERT_USER,
     },
   },
 } as const;
@@ -64,9 +64,9 @@ export type WithdrawableRequest = {
       requestedBy: { userId: string };
       consultationPlan: ExpertUser;
     } | null;
-    subscription: {
+    mentorship: {
       requestedBy: { userId: string };
-      subscriptionPlan: ExpertUser;
+      mentorshipPlan: ExpertUser;
     } | null;
     trial: {
       consultantProfileId: string;
@@ -106,8 +106,7 @@ export async function rescheduleWithdrawAuthority(
       ? consulteeUserIdOf(open.appointment)
       : (open.appointment.consultation?.consultationPlan.consultantProfile
           .userId ??
-        open.appointment.subscription?.subscriptionPlan.consultantProfile
-          .userId);
+        open.appointment.mentorship?.mentorshipPlan.consultantProfile.userId);
   const sameSideActor =
     !isInitiator && actsForSide && open.initiatedById !== sidePartyUserId;
   if (!isInitiator && !sameSideActor) {

@@ -66,7 +66,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
   it("resolves null when nothing is org-funded", () => {
     expect(
       bookingOrgId({
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
         appointment: { organizationId: null },
       }),
     ).toBeNull();
@@ -80,7 +80,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
   it("has no plural arm left to disagree over", () => {
     expect(
       bookingOrgId({
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
         appointment: { organizationId: "org_funded" },
       }),
     ).toBe("org_funded");
@@ -112,13 +112,16 @@ describe("no site re-types the precedence chain", () => {
     expect(read(rel)).toContain("bookingOrgId");
   });
 
-  it.each(CONSUMERS)("%s has not drifted back to a local chain", (_label, rel) => {
-    const src = read(rel);
-    expect(src).not.toContain("consultationPlan?.organizationId ??");
-    expect(src).not.toContain("subscriptionPlan?.organizationId ??");
-    expect(src).not.toContain("consultationPlan.organizationId ??");
-    expect(src).not.toContain("subscriptionPlan.organizationId ??");
-  });
+  it.each(CONSUMERS)(
+    "%s has not drifted back to a local chain",
+    (_label, rel) => {
+      const src = read(rel);
+      expect(src).not.toContain("consultationPlan?.organizationId ??");
+      expect(src).not.toContain("subscriptionPlan?.organizationId ??");
+      expect(src).not.toContain("consultationPlan.organizationId ??");
+      expect(src).not.toContain("subscriptionPlan.organizationId ??");
+    },
+  );
 
   it.each([
     ["creators", "actions/stream/chat/channel.action.ts"],

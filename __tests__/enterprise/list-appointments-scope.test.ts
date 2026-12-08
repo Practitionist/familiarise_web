@@ -30,7 +30,7 @@ describe("buildWhere — personal and org scopes", () => {
       organizationId: null,
       OR: [
         { consultation: { requestedBy: { userId: "u1" } } },
-        { subscription: { requestedBy: { userId: "u1" } } },
+        { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
             some: { userId: "u1", status: live, ...learnerOrHost },
@@ -89,8 +89,8 @@ describe("buildWhere — personal and org scopes", () => {
         },
       },
       {
-        subscription: {
-          subscriptionPlan: { organizationId: "org1", organization: readable },
+        mentorship: {
+          mentorshipPlan: { organizationId: "org1", organization: readable },
         },
       },
       {
@@ -117,7 +117,7 @@ describe("buildWhere — personal and org scopes", () => {
       organizationId: "org1",
       OR: [
         { consultation: { requestedBy: { userId: "u1" } } },
-        { subscription: { requestedBy: { userId: "u1" } } },
+        { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
             some: { userId: "u1", status: live, ...learnerOrHost },
@@ -137,7 +137,7 @@ describe("buildWhere — personal and org scopes", () => {
     expect(w.OR).toContainEqual({
       trial: {
         consultantProfile: { userId: "u1" },
-        subscriptionPlan: { organizationId: "org1" },
+        mentorshipPlan: { organizationId: "org1" },
       },
     });
     expect(JSON.stringify(w)).not.toContain("learnerProfile");

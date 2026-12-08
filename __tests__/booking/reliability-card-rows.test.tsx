@@ -41,7 +41,7 @@ const db = {
           id: "appt-1",
           appointmentType: "WEBINAR",
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: { webinarPlan: { title: "Pricing for founders" } },
           class: null,
           trial: null,

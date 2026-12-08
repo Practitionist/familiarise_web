@@ -67,7 +67,7 @@ const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
   schedulingTimezone: "Asia/Kolkata",
   planEndsAt: null,
   requestedBy: { user: { name: consulteeName } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Weekly coaching",
     totalSessions: 72,
     sessionsPerWeek: 3,
@@ -205,7 +205,7 @@ describe("rotation", () => {
     const { where, take } = mockPrisma.mentorship.findMany.mock.calls[0][0];
     expect(take).toBeUndefined();
     expect(where.AND[1]).toEqual({
-      subscriptionPlan: { consultantProfileId: { in: ["cp-1"] } },
+      mentorshipPlan: { consultantProfileId: { in: ["cp-1"] } },
     });
     expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
       expect.objectContaining({ consulteeName: "Priya" }),

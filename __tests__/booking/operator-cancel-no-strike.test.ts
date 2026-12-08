@@ -38,7 +38,7 @@ const appointment = {
       consultantProfile: { user: { id: "u-expert" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };

@@ -38,23 +38,22 @@ function allocateSessionMinutes(appointment: Appointment): number | null {
       Math.round(appointment.consultation.consultationPlan.durationInHours * 60)
     );
   }
-  if (appointment.subscription)
-    return soldSessionMinutes(appointment.subscription);
+  if (appointment.mentorship) return soldSessionMinutes(appointment.mentorship);
   return null;
 }
 
 /** ADR 20 metadata only: what the Everyone list already shows, no content. */
 function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
-  const booking = appointment.consultation ?? appointment.subscription;
+  const booking = appointment.consultation ?? appointment.mentorship;
   const plan =
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.trial?.mentorshipPlan ??
     null;
   const status = (appointment.consultation?.status ??
-    appointment.subscription?.status ??
+    appointment.mentorship?.status ??
     appointment.webinar?.status ??
     appointment.class?.status ??
     appointment.trial?.status ??
@@ -162,7 +161,7 @@ export default async function OrgAppointmentDetailPage({
   const owns =
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||
-      appointment.subscription?.requestedBy?.id === profile.id ||
+      appointment.mentorship?.requestedBy?.id === profile.id ||
       appointment.trial?.learnerProfile?.id === profile.id ||
       appointment.participants.some((seat) => seat.userId === userId));
   if (owns) {
@@ -213,7 +212,7 @@ export default async function OrgAppointmentDetailPage({
     "appointments.allocate.calendarRead",
   );
 
-  const booking = appointment.consultation ?? appointment.subscription;
+  const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
   const fundedByOrg =
     booking !== null
@@ -221,7 +220,7 @@ export default async function OrgAppointmentDetailPage({
           {
             organizationId: appointment.organizationId,
             consultationId: appointment.consultation?.id ?? null,
-            subscriptionId: appointment.subscription?.id ?? null,
+            subscriptionId: appointment.mentorship?.id ?? null,
           },
           orgId,
         )
@@ -257,7 +256,7 @@ export default async function OrgAppointmentDetailPage({
         booking !== null &&
         !hasConfirmedLiveSession
       }
-      isSubscription={appointment.subscription !== null}
+      isSubscription={appointment.mentorship !== null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
       opsHref={operatorOpsHref(access.session.user, false, appointmentId)}
     />

@@ -88,7 +88,7 @@ it("escalates aged sessions as a standing finding with one Sentry warning", asyn
     [{ where: { AND: unknown[] } }],
   ];
   expect(blockingQuery[0].where.AND[1]).toEqual({
-    appointment: { subscription: { planEndsAt: { lte: NOW } } },
+    appointment: { mentorship: { planEndsAt: { lte: NOW } } },
   });
 });
 

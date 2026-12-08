@@ -116,7 +116,7 @@ describe("reading an organization-filed case", () => {
         id: "appt-1",
         participants: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           webinarPlan: {
             consultantProfileId: null,
@@ -182,7 +182,7 @@ describe("evidence parties", () => {
         id: "appt-1",
         participants: [{ userId: "consultant-user" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
           webinarPlan: {
             consultantProfileId: "host-profile",

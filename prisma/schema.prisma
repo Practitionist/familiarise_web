@@ -74,7 +74,7 @@ model User {
   removedSeats                AppointmentParticipant[] @relation("AppointmentParticipantRemovedBy")
   bookingStatusActions        BookingStatusHistory[]   @relation("BookingStatusHistoryActor")
   consultationsCancelled      Consultation[]           @relation("ConsultationCancelledBy")
-  subscriptionsCancelled      Mentorship[]             @relation("SubscriptionCancelledBy")
+  mentorshipsCancelled        Mentorship[]             @relation("SubscriptionCancelledBy")
   rescheduleRequestsResolved  RescheduleRequest[]      @relation("RescheduleResolver")
   rescheduleTimesProposed     RescheduleProposedTime[] @relation("ProposedTimeAuthor")
 
@@ -1292,7 +1292,7 @@ model Organization {
 
   // Plan catalog back-relations
   consultationPlans ConsultationPlan[]
-  subscriptionPlans MentorshipPlan[]
+  mentorshipPlans   MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
 
@@ -3345,7 +3345,7 @@ model ConsultantProfile {
   availabilityWindowsCustom AvailabilityWindowCustom[]
 
   consultationPlans ConsultationPlan[]
-  subscriptionPlans MentorshipPlan[]
+  mentorshipPlans   MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
   digitalProducts   DigitalProduct[]
@@ -3659,7 +3659,7 @@ model LearnerProfile {
   // Education and work experience are at User level (WorkExperience, Education models)
 
   consultationRequests Consultation[]
-  subscriptionRequests Mentorship[]
+  mentorshipRequests   Mentorship[]
   consultantReviews    ConsultantReview[]
   trials               Trial[]
 
@@ -4200,11 +4200,11 @@ model MentorshipPlan {
   // #1527 Q4 — see ConsultationPlan.status.
   status OfferingPlanStatus @default(PUBLISHED)
 
-  subscriptions        Mentorship[]
-  subscriptionContents MentorshipContent[]
-  trials               Trial[]
-  materials            PlanMaterial[]
-  faqs                 PlanFaq[]
+  mentorships        Mentorship[]
+  mentorshipContents MentorshipContent[]
+  trials             Trial[]
+  materials          PlanMaterial[]
+  faqs               PlanFaq[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4258,7 +4258,7 @@ model Mentorship {
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionPlanId String
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
@@ -4322,7 +4322,7 @@ model Mentorship {
 model RegularTime {
   id                String     @id @default(cuid())
   subscriptionId    String
-  subscription      Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorship        Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   /// ISO weekday 1..7 in `timezone`.
   weekday           Int
   /// Minutes after local midnight, 0..1439.
@@ -4352,7 +4352,7 @@ enum PlanEndChoiceStatus {
 model PlanEndChoice {
   id                 String              @id @default(cuid())
   subscriptionId     String              @unique
-  subscription       Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorship         Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   status             PlanEndChoiceStatus @default(OFFERED)
   unusedAtOffer      Int
   /// Null = refund only.
@@ -4392,7 +4392,7 @@ model Trial {
   consultantProfile   ConsultantProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
   subscriptionPlanId String
 
   /// Trial price (paise) the buyer agreed to at request; plan edits never move
@@ -4412,7 +4412,7 @@ model Trial {
   paymentId String?  @unique
 
   // Outcome tracking
-  convertedToSubscription   Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
+  convertedToMentorship     Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
   convertedToSubscriptionId String?     @unique
 
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
@@ -4769,7 +4769,7 @@ model MentorshipContent {
   sectionLabel  String?
   outcomes      String[] @default([])
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
   subscriptionPlanId String
 
   createdAt DateTime @default(now())
@@ -4795,7 +4795,7 @@ model Topic {
   webinarPlans      WebinarPlan[]      @relation("TopicToWebinarPlan")
   classPlans        ClassPlan[]        @relation("TopicToClassPlan")
   consultationPlans ConsultationPlan[] @relation("TopicToConsultationPlan")
-  subscriptionPlans MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
+  mentorshipPlans   MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4949,7 +4949,7 @@ model Appointment {
 
   // #1554 — one Appointment per purchase: a subscription or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
-  subscription   Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorship     Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionId String?     @unique
 
   webinar   Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -5537,7 +5537,7 @@ model PlanMaterial {
 
   // Relations
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -5590,7 +5590,7 @@ model PlanFaq {
   classPlanId        String?
 
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 

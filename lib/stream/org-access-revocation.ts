@@ -197,7 +197,7 @@ export async function loadOrgStreamSurfaces(
       ...(userId
         ? {
             OR: [
-              { subscriptionPlan: { consultantProfile: { userId } } },
+              { mentorshipPlan: { consultantProfile: { userId } } },
               { requestedBy: { userId } },
             ],
           }
@@ -205,7 +205,7 @@ export async function loadOrgStreamSurfaces(
       AND: [
         {
           OR: [
-            { subscriptionPlan: { organizationId: orgId } },
+            { mentorshipPlan: { organizationId: orgId } },
             { appointment: { organizationId: orgId, deletedAt: null } },
           ],
         },
@@ -213,7 +213,7 @@ export async function loadOrgStreamSurfaces(
     },
     take: ORG_STREAM_SURFACE_LIMIT + 1,
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
           consultantProfile: { select: { userId: true } },
@@ -238,7 +238,7 @@ export async function loadOrgStreamSurfaces(
     dmChannelIds,
     orgId,
     subscriptions.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
-      plan: s.subscriptionPlan,
+      plan: s.mentorshipPlan,
       requestedBy: s.requestedBy,
       appointment: s.appointment,
     })),
@@ -359,7 +359,7 @@ function readMemberCallPage(
           { webinar: { webinarPlan: { organizationId: orgId } } },
           { class: { classPlan: { organizationId: orgId } } },
           { consultation: { consultationPlan: { organizationId: orgId } } },
-          { subscription: { subscriptionPlan: { organizationId: orgId } } },
+          { mentorship: { mentorshipPlan: { organizationId: orgId } } },
         ],
       },
     },

@@ -54,7 +54,7 @@ interface SubscriptionPlanDetails {
   // crosses the RSC boundary; the fetcher `include`s it, it was simply never
   // declared here and so never rendered (#1167).
   trialPricePaise?: number | null;
-  subscriptionContents?: SubscriptionContentItem[] | null;
+  mentorshipContents?: SubscriptionContentItem[] | null;
   targetAudience?: string[];
   whatsIncluded?: string[];
   faqs?: { id?: string; question: string; answer: string }[];
@@ -64,7 +64,7 @@ interface ConsultantDetailsForSubscription {
   id: string;
   /** Server-derived: the expert's limit on live plan clients is reached. */
   planClientsFull?: boolean;
-  subscriptionPlans?: SubscriptionPlanDetails[];
+  mentorshipPlans?: SubscriptionPlanDetails[];
   user?: {
     name?: string | null;
   };
@@ -137,7 +137,7 @@ export default function SubscriptionPricingToggle({
   // so duplicate-duration plans resolve to the exact one the user selected.
   const selectedPlanDetails = useMemo(() => {
     if (!selectedOption?.id) return null;
-    return consultantDetails?.subscriptionPlans?.find(
+    return consultantDetails?.mentorshipPlans?.find(
       (p: SubscriptionPlanDetails) => p.id === selectedOption.id,
     );
   }, [selectedOption, consultantDetails]);

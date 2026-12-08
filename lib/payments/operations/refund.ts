@@ -1275,7 +1275,7 @@ export async function applyRefundCascade(
       bookingUtilization: true,
       appointment: {
         select: {
-          subscription: { select: { status: true } },
+          mentorship: { select: { status: true } },
           trial: { select: { status: true } },
         },
       },
@@ -2180,7 +2180,7 @@ export async function applyRefundCascade(
     throw err;
   }
 
-  if (payment.appointment?.subscription?.status === "CANCELLED") {
+  if (payment.appointment?.mentorship?.status === "CANCELLED") {
     await stampTranchesOnCancel(tx, {
       paymentId: payment.id,
       now: new Date(),

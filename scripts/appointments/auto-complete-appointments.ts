@@ -809,7 +809,7 @@ async function completeSubscriptions(
       ...completableSubscriptionWhere(endedAndSettled(bufferTime)),
     },
     include: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           totalSessions: true,
@@ -868,7 +868,7 @@ async function completeSubscriptions(
         subscription.appointment?.occurrences[0]?.endsAt ?? null;
 
       console.log(`\nCompleting subscription ${subscription.id}`);
-      console.log(`   Title: ${subscription.subscriptionPlan.title}`);
+      console.log(`   Title: ${subscription.mentorshipPlan.title}`);
       console.log(`   Previous status: ${subscription.status}`);
       console.log(
         `   Last slot ended: ${latestEnd?.toISOString() || "Unknown"}`,
@@ -902,7 +902,7 @@ async function completeSubscriptions(
       completed++;
 
       const consultantUserId =
-        subscription.subscriptionPlan?.consultantProfile?.userId;
+        subscription.mentorshipPlan?.consultantProfile?.userId;
       const consulteeUserId = subscription.requestedBy?.userId;
       const userIds = [consultantUserId, consulteeUserId].filter(
         (id): id is string => !!id,
@@ -919,11 +919,11 @@ async function completeSubscriptions(
               ...notificationScope(subscription.appointment?.organizationId),
               appointmentType: "subscription",
               consultantName:
-                subscription.subscriptionPlan?.consultantProfile?.user?.name ??
+                subscription.mentorshipPlan?.consultantProfile?.user?.name ??
                 "Consultant",
               consulteeName:
                 subscription.requestedBy?.user?.name ?? "Consultee",
-              planTitle: subscription.subscriptionPlan.title,
+              planTitle: subscription.mentorshipPlan.title,
               dashboardUrl,
             },
             { deferAttempt: true },
@@ -937,7 +937,7 @@ async function completeSubscriptions(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: subscription.appointment?.id ?? subscription.id,
             userIds,
-            planTitle: subscription.subscriptionPlan.title,
+            planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",
             dashboardUrl,
           }).catch((error) => {
@@ -995,7 +995,7 @@ async function completeTrials(
       ...completableTrialWhere(bufferTime),
     },
     include: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfile: {
@@ -1028,7 +1028,7 @@ async function completeTrials(
     try {
       const lastSlot = trial.appointment?.occurrences[0];
       console.log(`\nCompleting trial ${trial.id}`);
-      console.log(`   Plan: ${trial.subscriptionPlan.title}`);
+      console.log(`   Plan: ${trial.mentorshipPlan.title}`);
       console.log(`   Consultee: ${trial.learnerProfile.user.name}`);
       console.log(`   Previous status: ${trial.status}`);
       console.log(
@@ -1057,8 +1057,7 @@ async function completeTrials(
       console.log(`   ✅ Marked as COMPLETED`);
       completed++;
 
-      const consultantUserId =
-        trial.subscriptionPlan?.consultantProfile?.userId;
+      const consultantUserId = trial.mentorshipPlan?.consultantProfile?.userId;
       const consulteeUserId = trial.learnerProfile?.user?.id;
       if (consultantUserId || consulteeUserId) {
         const staged = await stageTrialCompletedNotices({
@@ -1066,10 +1065,9 @@ async function completeTrials(
           consultantUserId,
           consulteeUserId,
           consultantName:
-            trial.subscriptionPlan?.consultantProfile?.user?.name ??
-            "Consultant",
+            trial.mentorshipPlan?.consultantProfile?.user?.name ?? "Consultant",
           consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
-          planTitle: trial.subscriptionPlan.title,
+          planTitle: trial.mentorshipPlan.title,
           subscriptionPlanId: trial.subscriptionPlanId,
           startsAt: lastSlot?.startsAt ?? null,
           dashboardUrl: notificationHref(

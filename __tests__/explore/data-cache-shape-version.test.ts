@@ -52,7 +52,7 @@ import {
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const OLD_SHAPE = [{ id: "stale", subscriptionPlans: [{ price: 50000 }] }];
+const OLD_SHAPE = [{ id: "stale", mentorshipPlans: [{ price: 50000 }] }];
 
 const cases: {
   name: string;

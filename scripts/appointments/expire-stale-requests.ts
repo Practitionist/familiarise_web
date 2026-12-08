@@ -311,7 +311,7 @@ function staleRescheduledHoldWhere(cutoff: Date) {
     updatedAt: { lt: cutoff },
     appointment: {
       subscriptionId: { not: null },
-      subscription: { status: AppointmentStatus.APPROVED },
+      mentorship: { status: AppointmentStatus.APPROVED },
     },
   };
 }
@@ -848,7 +848,7 @@ async function expirePendingSubscriptions(
         requestedBy: {
           include: { user: { select: { email: true, name: true } } },
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
             consultantProfile: {
               include: { user: { select: { email: true, name: true } } },
@@ -874,7 +874,7 @@ async function expirePendingSubscriptions(
         `   Requested by: ${subscription.requestedBy.user.name || "Unknown"}`,
       );
       console.log(
-        `   Consultant: ${subscription.subscriptionPlan.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${subscription.mentorshipPlan.consultantProfile.user.name || "Unknown"}`,
       );
       console.log(`   Requested at: ${subscription.requestedAt.toISOString()}`);
     }
@@ -968,11 +968,11 @@ const STALE_RESCHEDULE_RETURN_REASON = "STALE_RESCHEDULE_RETURNED";
 const STALE_RELEASE_PARTIES_SELECT = {
   id: true,
   organizationId: true,
-  subscription: {
+  mentorship: {
     select: {
       id: true,
       requestedBy: { select: { user: { select: { id: true, name: true } } } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfile: {
@@ -1057,9 +1057,9 @@ async function releaseStaleRescheduledSlots(
             where: { id: appointmentId },
             select: STALE_RELEASE_PARTIES_SELECT,
           });
-          const sub = wrapper?.subscription;
+          const sub = wrapper?.mentorship;
           if (!sub) return { moved, bells: [], emails: [] };
-          const expert = sub.subscriptionPlan.consultantProfile.user;
+          const expert = sub.mentorshipPlan.consultantProfile.user;
           const consultee = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
@@ -1080,7 +1080,7 @@ async function releaseStaleRescheduledSlots(
                 recipients: [userId],
                 payload: {
                   appointmentType: "subscription session",
-                  planTitle: sub.subscriptionPlan.title,
+                  planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
                   consulteeName: consultee.name ?? "Client",
                   cancelledBy: "Familiarise",
@@ -1234,7 +1234,7 @@ async function expireApprovedUnallocatedSubscriptions(
       },
       select: {
         ...EXPIRY_NOTICE_SELECT,
-        subscriptionPlan: EXPIRY_NOTICE_PLAN_SELECT,
+        mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
       },
       // Same per-run cap and oldest-first drain as the cohorts above, now that
       // this arm expires one subscription per transaction (#1423).
@@ -1307,7 +1307,7 @@ async function expireApprovedUnallocatedSubscriptions(
         const notice = expiryNoticeFor(
           "subscription",
           subscription,
-          subscription.subscriptionPlan,
+          subscription.mentorshipPlan,
           UNSCHEDULED_SUBSCRIPTION_REASON,
         );
         if (notice) await notifyConsulteeRequestExpired(notice);
@@ -1372,7 +1372,7 @@ async function stageUnallocatedRefundBell(
   row: {
     id: string;
     requestedBy: { user: { id: string; name: string | null } } | null;
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: true extends boolean ? string : string;
       consultantProfile: { user: { id: string } };
     };
@@ -1387,9 +1387,9 @@ async function stageUnallocatedRefundBell(
   );
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_UNALLOCATED_REFUNDED,
-    recipients: [consulteeId, row.subscriptionPlan.consultantProfile.user.id],
+    recipients: [consulteeId, row.mentorshipPlan.consultantProfile.user.id],
     payload: {
-      planTitle: row.subscriptionPlan.title,
+      planTitle: row.mentorshipPlan.title,
       consulteeName: row.requestedBy?.user.name ?? "The buyer",
       dashboardUrl,
     },
@@ -1399,7 +1399,7 @@ async function stageUnallocatedRefundBell(
     bell,
     emailArgs: {
       appointmentId: row.id,
-      userIds: [consulteeId, row.subscriptionPlan.consultantProfile.user.id],
+      userIds: [consulteeId, row.mentorshipPlan.consultantProfile.user.id],
       cancelledBy: "Familiarise",
       reason:
         "Subscription was not scheduled within 48 hours of payment and is being refunded in full.",
@@ -1540,7 +1540,7 @@ function unallocatedCohortWhere(nowMs = Date.now()) {
 
 const UNALLOCATED_SELECT = {
   ...EXPIRY_NOTICE_SELECT,
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       consultantProfile: {
@@ -1691,7 +1691,7 @@ export async function expireUnallocatedPaidSubscriptionForOne(
             where: {
               appointment: {
                 subscriptionId,
-                subscription: { status: AppointmentStatus.EXPIRED },
+                mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
                     entity: "SUBSCRIPTION",
@@ -1898,7 +1898,7 @@ async function nudgeUnscheduledSubscriptions(
       select: {
         id: true,
         requestedBy: { select: { user: { select: { name: true } } } },
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             consultantProfile: {
@@ -1932,7 +1932,7 @@ async function nudgeUnscheduledSubscriptions(
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());
       if (!stage || !sub.appointment) return [];
-      const consultantUserId = sub.subscriptionPlan.consultantProfile.user.id;
+      const consultantUserId = sub.mentorshipPlan.consultantProfile.user.id;
       const dedupeKey = subscriptionNudgeDedupeKey(sub.id, stage);
       const refundAt = new Date(
         capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
@@ -2001,8 +2001,8 @@ async function nudgeUnscheduledSubscriptions(
       if (!appointment) continue;
       try {
         const consulteeName = sub.requestedBy.user.name ?? "A consultee";
-        const planTitle = sub.subscriptionPlan.title;
-        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.subscriptionPlan.consultantProfile.id}/appointments/${appointment.id}/timings`;
+        const planTitle = sub.mentorshipPlan.title;
+        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.consultantProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
           // On a transaction, so a write failure throws here instead of reporting per plan.
           const bell = await stageBellQuietly((tx) =>
@@ -2353,7 +2353,7 @@ async function expirePaymentPendingRequests(
       where: unpaidLapsedSubscriptionWhere(expirationDate),
       select: {
         ...EXPIRY_NOTICE_SELECT,
-        subscriptionPlan: EXPIRY_NOTICE_PLAN_SELECT,
+        mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
       },
     });
     warnIfCapped("subscription", staleSubscriptions.length, limits);
@@ -2385,7 +2385,7 @@ async function expirePaymentPendingRequests(
         const notice = expiryNoticeFor(
           "subscription",
           subscription,
-          subscription.subscriptionPlan,
+          subscription.mentorshipPlan,
           PAY_LINK_LAPSED_REASON,
         );
         if (notice) await notifyConsulteeRequestExpired(notice);

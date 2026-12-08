@@ -54,19 +54,19 @@ const DIGEST_SELECT = {
               },
             },
           },
-          subscription: {
+          mentorship: {
             select: {
               status: true,
               planEndsAt: true,
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: { title: true, durationInMonths: true },
               },
             },
           },
           trial: {
-            select: { status: true, subscriptionPlan: TITLE, ...EXPERT_NAME },
+            select: { status: true, mentorshipPlan: TITLE, ...EXPERT_NAME },
           },
           class: { select: { classPlan: TITLE } },
           webinar: { select: { webinarPlan: TITLE } },
@@ -82,7 +82,7 @@ type DigestRow = Prisma.IncidentRemedyGetPayload<{
 
 function digestItem(row: DigestRow): IncidentDigestItem {
   const appt = row.occurrence.appointment;
-  const sub = appt.subscription;
+  const sub = appt.mentorship;
   const planEnd = sub ? subscriptionPlanEnd(sub) : null;
   return {
     kind: row.kind,
@@ -101,8 +101,8 @@ function digestItem(row: DigestRow): IncidentDigestItem {
         : isRebookableParent("consultation", appt.consultation?.status)),
     planTitle:
       appt.consultation?.consultationPlan.title ??
-      appt.trial?.subscriptionPlan.title ??
-      sub?.subscriptionPlan.title ??
+      appt.trial?.mentorshipPlan.title ??
+      sub?.mentorshipPlan.title ??
       appt.class?.classPlan.title ??
       appt.webinar?.webinarPlan.title ??
       "Your session",

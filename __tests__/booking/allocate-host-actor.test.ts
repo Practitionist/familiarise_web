@@ -203,7 +203,7 @@ describe("sponsor-org allocate", () => {
       consultationId: "c1",
       subscriptionId: null,
       consultation: { status },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {
@@ -337,7 +337,7 @@ describe("an allocation refusal carries what the client acts on", () => {
       consultationId: "c1",
       subscriptionId: null,
       consultation: { status: "APPROVED" },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {

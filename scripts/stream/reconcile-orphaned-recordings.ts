@@ -71,8 +71,8 @@ const orphanedSessionInclude = {
       appointment: {
         include: {
           consultation: { include: { consultationPlan: true } },
-          subscription: { include: { subscriptionPlan: true } },
-          trial: { include: { subscriptionPlan: true } },
+          mentorship: { include: { mentorshipPlan: true } },
+          trial: { include: { mentorshipPlan: true } },
           webinar: { include: { webinarPlan: true } },
           class: { include: { classPlan: true } },
         },

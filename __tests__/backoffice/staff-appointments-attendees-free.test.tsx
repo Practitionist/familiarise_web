@@ -82,7 +82,7 @@ const freeConsultation = {
     },
     requestedBy: { userId: "u-learner" },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,

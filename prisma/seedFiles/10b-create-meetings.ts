@@ -59,7 +59,7 @@ export async function createMeetings(): Promise<void> {
       appointment: {
         include: {
           consultation: true,
-          subscription: true,
+          mentorship: true,
           webinar: true,
           class: true,
         },

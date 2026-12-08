@@ -143,7 +143,7 @@ describe("the consultant appointments rows", () => {
       consultationPlan: { consultantProfile: { id: "cp-1" } },
       requestedBy: requester(),
     },
-    subscription: null,
+    mentorship: null,
   } as unknown as ConsultantListAppointment;
 
   it("narrow the requester for STAFF who are not a party", () => {

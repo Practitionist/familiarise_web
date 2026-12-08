@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
         include: {
           consultantProfile: { select: planConsultantSelect },
           topics: true,
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" },
           },
           // The offering editor hydrates from this list and PUTs the whole FAQ
@@ -214,7 +214,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle subscription contents (roadmap)
-    const subscriptionContents = body.subscriptionContents as
+    const subscriptionContents = body.mentorshipContents as
       | Array<{
           title: string;
           description: string;
@@ -260,7 +260,7 @@ export async function POST(request: NextRequest) {
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }
             : undefined,
-        subscriptionContents:
+        mentorshipContents:
           subscriptionContents && subscriptionContents.length > 0
             ? curriculumCreateNested(
                 subscriptionContents.map((c) => ({
@@ -274,7 +274,7 @@ export async function POST(request: NextRequest) {
         consultantProfile: PROFILE_OWNER_SELECT,
         topics: true,
         faqs: { orderBy: { order: "asc" } },
-        subscriptionContents: {
+        mentorshipContents: {
           orderBy: { order: "asc" },
         },
       },

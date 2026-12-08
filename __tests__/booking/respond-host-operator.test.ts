@@ -57,7 +57,7 @@ const open = (
     subscriptionId: null,
     organizationId: null,
     consultation: { requestedBy: { userId: "consultee-user" } },
-    subscription: null,
+    mentorship: null,
   },
 });
 

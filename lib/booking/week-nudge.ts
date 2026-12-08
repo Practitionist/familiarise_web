@@ -162,7 +162,7 @@ const NUDGE_PLAN_SELECT = {
   schedulingTimezone: true,
   planEndsAt: true,
   requestedBy: { select: { user: { select: { name: true } } } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       totalSessions: true,
@@ -205,7 +205,7 @@ async function readNudgeablePlans(
 ): Promise<NudgePlan[]> {
   const plans = nudgeablePlans(now);
   const where: Prisma.ConsultantProfileWhereInput = {
-    subscriptionPlans: { some: { subscriptions: { some: plans } } },
+    mentorshipPlans: { some: { mentorships: { some: plans } } },
   };
   const total = await prisma.consultantProfile.count({ where });
   const offset = rotationOffset(total, budget, now);
@@ -246,7 +246,7 @@ async function readNudgeablePlans(
     where: {
       AND: [
         plans,
-        { subscriptionPlan: { consultantProfileId: { in: consultantIds } } },
+        { mentorshipPlan: { consultantProfileId: { in: consultantIds } } },
       ],
     },
     select: NUDGE_PLAN_SELECT,
@@ -264,7 +264,7 @@ function dueNudgeFor(
   zone: string;
   plan: DuePlan;
 } | null {
-  const plan = sub.subscriptionPlan;
+  const plan = sub.mentorshipPlan;
   const consultant = plan.consultantProfile;
   const zone = consultant.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;

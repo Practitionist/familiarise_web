@@ -358,7 +358,7 @@ async function loadDmPairs(): Promise<{
       orderBy: { requestedAt: "desc" },
       select: {
         ...bookingSelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             organizationId: true,
             consultantProfile: { select: { user: { select: { id: true } } } },
@@ -453,7 +453,7 @@ async function loadDmPairs(): Promise<{
     add(
       "subscription",
       sub.id,
-      sub.subscriptionPlan?.consultantProfile?.user?.id,
+      sub.mentorshipPlan?.consultantProfile?.user?.id,
       sub.requestedBy?.user?.id,
       bookingOrgId(sub),
       latest,

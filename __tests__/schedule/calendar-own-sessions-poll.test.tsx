@@ -49,7 +49,7 @@ const ONE_OWN_SESSION = {
     {
       id: "apt-1",
       appointmentType: "SUBSCRIPTION",
-      subscription: { status: "ACTIVE" },
+      mentorship: { status: "ACTIVE" },
       occurrences: [
         {
           startsAt: SESSION_START,

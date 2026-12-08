@@ -97,7 +97,7 @@ const presenterBooking = () => ({
   id: "appt-1",
   participants: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: {
     webinarPlan: {
       consultantProfileId: null,

@@ -56,7 +56,7 @@ const APPOINTMENT_ROW = {
       consultantProfile: { user: { id: "host-1", name: "Arjun" } },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,

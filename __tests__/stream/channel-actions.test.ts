@@ -785,7 +785,7 @@ describe("Entity Channel Creation", () => {
     it("should create messaging channel for subscription", async () => {
       mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: "subscriber-1" } },
@@ -828,7 +828,7 @@ describe("Entity Channel Creation", () => {
     it("should throw error when participants missing", async () => {
       mockPrisma.mentorship.findUnique.mockResolvedValueOnce({
         id: "subscription-101",
-        subscriptionPlan: {
+        mentorshipPlan: {
           consultantProfile: { user: { id: "consultant-4" } },
         },
         requestedBy: { user: { id: null } },

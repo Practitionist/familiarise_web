@@ -55,10 +55,10 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue({
         id: "apt-1",
         organizationId: null,
-        subscription: {
+        mentorship: {
           id: "sub-1",
           requestedBy: { user: { id: "u-learner", name: "Asha" } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Mentoring",
             consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
           },

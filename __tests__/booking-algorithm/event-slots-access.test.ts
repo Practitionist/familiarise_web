@@ -39,7 +39,7 @@ describe("canReadEventSlots", () => {
     jest.clearAllMocks();
     subscriptionFindUnique.mockResolvedValue({
       requestedById: "consultee-1",
-      subscriptionPlan: { consultantProfileId: "consultant-1" },
+      mentorshipPlan: { consultantProfileId: "consultant-1" },
     });
   });
 

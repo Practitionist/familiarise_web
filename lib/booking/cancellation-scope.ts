@@ -222,11 +222,11 @@ export async function resolveBookingRefundContext(
         orderBy: { createdAt: "asc" },
       },
       // #1766 — the unused-session quote measures against the plan.
-      subscription: {
+      mentorship: {
         select: {
           sessionsTotal: true,
           sessionsRefunded: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
       occurrences: {
@@ -347,14 +347,14 @@ export async function resolveBookingRefundContext(
 
   const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
   const alreadyRefundedPaise =
-    row?.subscription && payment
+    row?.mentorship && payment
       ? (await occurrenceRefundsPaise(db, payment.id)) +
         (await moneyOnlySupportRefundsPaise(db, payment.id))
       : 0;
-  const sessionsTotal = row?.subscription
-    ? sessionsTotalOf(row.subscription)
+  const sessionsTotal = row?.mentorship
+    ? sessionsTotalOf(row.mentorship)
     : null;
-  const sessionsRefunded = row?.subscription?.sessionsRefunded ?? 0;
+  const sessionsRefunded = row?.mentorship?.sessionsRefunded ?? 0;
   // Sessions a support refund removed are not unscheduled entitlement.
   const schedulable =
     sessionsTotal === null ? null : sessionsTotal - sessionsRefunded;
@@ -370,7 +370,7 @@ export async function resolveBookingRefundContext(
       .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
       .map((s) => s.ordinal),
   );
-  const unsettledVoidIds = row?.subscription
+  const unsettledVoidIds = row?.mentorship
     ? []
     : slots
         .filter(

@@ -173,9 +173,9 @@ function mapSubscription(
     id: `subscription-${s.id}`,
     appointmentId: target?.id ?? null,
     kind: "SUBSCRIPTION",
-    title: s.subscriptionPlan.title,
-    counterpart: person(s.subscriptionPlan.consultantProfile?.user),
-    consultantProfileId: s.subscriptionPlan.consultantProfile?.id ?? null,
+    title: s.mentorshipPlan.title,
+    counterpart: person(s.mentorshipPlan.consultantProfile?.user),
+    consultantProfileId: s.mentorshipPlan.consultantProfile?.id ?? null,
     status,
     ...deriveBucket(
       {
@@ -357,9 +357,9 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     trialId: t.id,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
-    title: t.subscriptionPlan.title,
-    counterpart: person(t.subscriptionPlan.consultantProfile?.user),
-    consultantProfileId: t.subscriptionPlan.consultantProfile?.id ?? null,
+    title: t.mentorshipPlan.title,
+    counterpart: person(t.mentorshipPlan.consultantProfile?.user),
+    consultantProfileId: t.mentorshipPlan.consultantProfile?.id ?? null,
     status,
     ...deriveBucket(
       { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },
@@ -370,8 +370,8 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
     occurrences,
     group: null,
     meta: trialMeta(
-      t.subscriptionPlan.trialPricePaise,
-      t.subscriptionPlan.trialDurationMinutes,
+      t.mentorshipPlan.trialPricePaise,
+      t.mentorshipPlan.trialDurationMinutes,
     ),
     organizationId: t.appointment?.organizationId ?? null,
     // Paid trials carry a live pay-link while AWAITING_PAYMENT; fall back to

@@ -123,12 +123,12 @@ function fetchDirectBookings(directions: Direction[]) {
         status: dmEligibleStatusFilter(),
         ...excludeNonDmDirectBooking(),
         OR: directions.map((d) => ({
-          subscriptionPlan: { consultantProfileId: d.consultantProfileId },
+          mentorshipPlan: { consultantProfileId: d.consultantProfileId },
           requestedById: d.requestedById,
         })),
       },
       select: {
-        subscriptionPlan: { select: { organizationId: true } },
+        mentorshipPlan: { select: { organizationId: true } },
         appointment: { select: { organizationId: true } },
       },
     }),
@@ -293,10 +293,10 @@ export type ContextAppointmentRow = {
       consultantProfile?: { userId: string } | null;
     } | null;
   } | null;
-  subscription?: {
+  mentorship?: {
     status: string;
     requestedBy?: { userId: string } | null;
-    subscriptionPlan?: {
+    mentorshipPlan?: {
       title: string;
       consultantProfile?: { userId: string } | null;
     } | null;
@@ -430,13 +430,13 @@ export function resolveVerifiedBookingContextTitle(
       counterpartyUserId,
     );
   }
-  if (appt.subscription) {
+  if (appt.mentorship) {
     return resolveDirectBookingTitle(
-      appt.subscription.status,
-      appt.subscription.subscriptionPlan?.title,
+      appt.mentorship.status,
+      appt.mentorship.mentorshipPlan?.title,
       "Subscription",
-      appt.subscription.subscriptionPlan?.consultantProfile?.userId,
-      appt.subscription.requestedBy?.userId,
+      appt.mentorship.mentorshipPlan?.consultantProfile?.userId,
+      appt.mentorship.requestedBy?.userId,
       userId,
       counterpartyUserId,
     );
@@ -550,7 +550,7 @@ async function hasSubscriptionLink(
       status: dmEligibleStatusFilter(),
       ...excludeNonDmDirectBooking(),
       OR: directions.map((d) => ({
-        subscriptionPlan: { consultantProfileId: d.consultantProfileId },
+        mentorshipPlan: { consultantProfileId: d.consultantProfileId },
         requestedById: d.requestedById,
       })),
     },

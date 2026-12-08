@@ -188,7 +188,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
             consultation: { id: "c1" },
-            subscription: null,
+            mentorship: null,
             webinar: null,
             class: null,
           }),
@@ -442,7 +442,7 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         findUnique: jest.fn().mockResolvedValue({
           id: "appt-1",
           consultation: { id: "c1" },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
         }),

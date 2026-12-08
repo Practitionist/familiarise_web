@@ -700,10 +700,10 @@ function loadReviewableAppointments(
           occurrences: { some: heldOccurrence(userId) },
         },
         {
-          subscription: {
+          mentorship: {
             requestedById: consulteeProfileId,
             ...(consultantProfileId
-              ? { subscriptionPlan: { consultantProfileId } }
+              ? { mentorshipPlan: { consultantProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
@@ -781,9 +781,9 @@ function loadReviewableAppointments(
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               consultantProfileId: true,
@@ -883,7 +883,7 @@ function describe(
 ): ReviewableSession | null {
   const consultantProfileId =
     row.consultation?.consultationPlan?.consultantProfileId ??
-    row.subscription?.subscriptionPlan?.consultantProfileId ??
+    row.mentorship?.mentorshipPlan?.consultantProfileId ??
     row.trial?.consultantProfileId ??
     row.webinar?.webinarPlan?.consultantProfileId ??
     row.class?.classPlan?.consultantProfileId ??
@@ -893,7 +893,7 @@ function describe(
 
   const profile =
     row.consultation?.consultationPlan?.consultantProfile ??
-    row.subscription?.subscriptionPlan?.consultantProfile ??
+    row.mentorship?.mentorshipPlan?.consultantProfile ??
     row.trial?.consultantProfile ??
     row.webinar?.webinarPlan?.consultantProfile ??
     row.class?.classPlan?.consultantProfile ??
@@ -919,7 +919,7 @@ function describe(
     appointmentType: row.appointmentType,
     title:
       row.consultation?.consultationPlan?.title ??
-      row.subscription?.subscriptionPlan?.title ??
+      row.mentorship?.mentorshipPlan?.title ??
       row.webinar?.webinarPlan?.title ??
       row.class?.classPlan?.title ??
       "Session",

@@ -80,7 +80,7 @@ export const TRIAL_CREATED_INCLUDE = {
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
-  subscriptionPlan: true,
+  mentorshipPlan: true,
 } satisfies Prisma.TrialInclude;
 
 export interface BookTrialArgs {

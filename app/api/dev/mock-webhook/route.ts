@@ -93,9 +93,9 @@ async function handleMockPaymentCaptured(
             consultationPlan: { select: { consultantProfileId: true } },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: { select: { consultantProfileId: true } },
+            mentorshipPlan: { select: { consultantProfileId: true } },
           },
         },
         webinar: {
@@ -151,7 +151,7 @@ async function handleMockPaymentCaptured(
     if (!apt) return "";
     return (
       apt.consultation?.consultationPlan?.consultantProfileId ||
-      apt.subscription?.subscriptionPlan?.consultantProfileId ||
+      apt.mentorship?.mentorshipPlan?.consultantProfileId ||
       apt.webinar?.webinarPlan?.consultantProfileId ||
       apt.class?.classPlan?.consultantProfileId ||
       ""

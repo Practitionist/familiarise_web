@@ -155,7 +155,7 @@ describe("DM eligibility rules and channel provisioning", () => {
         : [
             {
               consultationPlan: { organizationId: null },
-              subscriptionPlan: { organizationId: null },
+              mentorshipPlan: { organizationId: null },
               appointment: { organizationId: null },
             },
           ];
@@ -182,7 +182,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       payment: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-2",
         webinarPlan: {
@@ -210,7 +210,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       organizationId: null,
       payment: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: { consultantProfile: { userId: "consultant-1" } },
@@ -237,7 +237,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       payment: [{ userId: "buyer-1" }],
       participants: [{ userId: "buyer-1" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: {
         id: "web-1",
         webinarPlan: {

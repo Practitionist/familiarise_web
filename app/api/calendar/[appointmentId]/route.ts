@@ -42,12 +42,12 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
-      trial: { select: { subscriptionPlan: { select: { title: true } } } },
+      trial: { select: { mentorshipPlan: { select: { title: true } } } },
       occurrences: {
         where: {
           deletedAt: null,
@@ -63,10 +63,10 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
   if (!appointment || appointment.occurrences.length === 0) return null;
   const title = planTitleOrSessionLabel(
     appointment.consultation?.consultationPlan?.title ??
-      appointment.subscription?.subscriptionPlan?.title ??
+      appointment.mentorship?.mentorshipPlan?.title ??
       appointment.webinar?.webinarPlan?.title ??
       appointment.class?.classPlan?.title ??
-      appointment.trial?.subscriptionPlan?.title,
+      appointment.trial?.mentorshipPlan?.title,
     appointment.appointmentType,
   );
   return { title, sessions: appointment.occurrences };

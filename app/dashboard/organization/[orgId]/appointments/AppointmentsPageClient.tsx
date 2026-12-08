@@ -84,10 +84,10 @@ export interface AppointmentRow {
     consultationPlan: { title: string };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
-  subscription: {
+  mentorship: {
     status: string;
     bookingSource?: string | null;
-    subscriptionPlan: { title: string };
+    mentorshipPlan: { title: string };
     requestedBy: { user: { id: string; name: string | null; email: string } };
   } | null;
   webinar: { status: string; webinarPlan: { title: string } } | null;
@@ -138,7 +138,7 @@ const STATUS_OPTIONS = [
 function getPlanTitle(row: AppointmentRow): string {
   return (
     row.consultation?.consultationPlan?.title ??
-    row.subscription?.subscriptionPlan?.title ??
+    row.mentorship?.mentorshipPlan?.title ??
     row.webinar?.webinarPlan?.title ??
     row.class?.classPlan?.title ??
     "—"
@@ -147,7 +147,7 @@ function getPlanTitle(row: AppointmentRow): string {
 
 function getMember(row: AppointmentRow): string {
   const u =
-    row.consultation?.requestedBy?.user ?? row.subscription?.requestedBy?.user;
+    row.consultation?.requestedBy?.user ?? row.mentorship?.requestedBy?.user;
   if (u) return u.name || u.email;
 
   // Group events share one appointment across every registrant, so there is no
@@ -213,11 +213,10 @@ export function rowStatus(stored: AppointmentRow): {
       kind: row.appointmentType,
       status:
         row.consultation?.status ??
-        row.subscription?.status ??
+        row.mentorship?.status ??
         row.webinar?.status ??
         row.class?.status,
-      source:
-        row.consultation?.bookingSource ?? row.subscription?.bookingSource,
+      source: row.consultation?.bookingSource ?? row.mentorship?.bookingSource,
       paid: (row._count?.payment ?? 0) > 0,
       reschedule: openMove(row),
       parkedSessions: row.parkedSessions,

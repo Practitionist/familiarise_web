@@ -272,10 +272,10 @@ function abandonedInclude(paymentWhere: Prisma.PaymentWhereInput) {
         consultationPlan: LAPSED_LINK_PLAN_SELECT,
       },
     },
-    subscription: {
+    mentorship: {
       include: {
         ...LAPSED_LINK_PARTIES,
-        subscriptionPlan: LAPSED_LINK_PLAN_SELECT,
+        mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
       },
     },
     webinar: true,
@@ -667,14 +667,14 @@ async function expireRequestAndReleaseSlots(
 
   // #1703 D2 — a lapsed pay-link is claimed by the narrow CAS first, so the
   // consultee's notice is tied to that win whichever pass got here.
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   let notice: RequestExpiredNotice | null = null;
   if (request && (await expireLapsedPayLink(tx, kind, request.id))) {
     notice = lapsedLinkNotice(
       kind,
       request,
       appointment.consultation?.consultationPlan ??
-        appointment.subscription?.subscriptionPlan ??
+        appointment.mentorship?.mentorshipPlan ??
         null,
       appointment,
     );
@@ -694,12 +694,12 @@ async function expireRequestAndReleaseSlots(
       },
       to: AppointmentStatus.EXPIRED,
     });
-  } else if (appointment.subscription) {
+  } else if (appointment.mentorship) {
     // #1554 — one wrapper per subscription: the money predicate rides in the
     // CAS WHERE as "its wrapper carries no succeeded payment".
     await transitionSubscriptionRequest(tx, {
       where: {
-        id: appointment.subscription.id,
+        id: appointment.mentorship.id,
         appointment: {
           payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
@@ -802,7 +802,7 @@ async function cleanupAbandonedAppointment(
       }
       let notice: RequestExpiredNotice | null = null;
       let holdNotices: StagedBackupInterestNotices | null = null;
-      if (appointment.consultation || appointment.subscription) {
+      if (appointment.consultation || appointment.mentorship) {
         const expired = await expireRequestAndReleaseSlots(tx, appointment);
         notice = expired.notice;
         holdNotices = expired.holdNotices;
@@ -1098,7 +1098,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
         include: {
           appointment: lapsedAppointment,
           ...LAPSED_LINK_PARTIES,
-          subscriptionPlan: LAPSED_LINK_PLAN_SELECT,
+          mentorshipPlan: LAPSED_LINK_PLAN_SELECT,
         },
       }),
     ]);
@@ -1121,7 +1121,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       await expireOneLapsedRequest(
         "subscription",
         subscription,
-        subscription.subscriptionPlan,
+        subscription.mentorshipPlan,
         result,
       );
     }
@@ -1325,7 +1325,7 @@ async function findReminderCandidates(
         updatedAt: true,
         pendingPaymentUrl: true,
         ...REMINDER_PARTY_SELECT,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             consultantProfile: { select: { user: { select: { name: true } } } },
           },
@@ -1360,7 +1360,7 @@ async function findReminderCandidates(
       pendingPaymentUrl: row.pendingPaymentUrl,
       consultee: row.requestedBy.user,
       consultantName:
-        row.subscriptionPlan.consultantProfile.user.name ?? "Consultant",
+        row.mentorshipPlan.consultantProfile.user.name ?? "Consultant",
       payment: { ...payment, expiresAt: payment.expiresAt },
     });
   }

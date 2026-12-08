@@ -122,7 +122,7 @@ const lowSessionSubscription = {
   sessionsTotal: 1,
   sessionsRefunded: 0,
   renewal: null,
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: "plan_1",
     title: "Basic Subscription",
     totalSessions: 1,

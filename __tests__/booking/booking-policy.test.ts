@@ -29,7 +29,7 @@ const tx = {
       deletedAt: null,
       appointment: {
         organizationId: null,
-        subscription: {
+        mentorship: {
           id: "sub-1",
           status: "APPROVED",
           requestedById: "cee-1",
@@ -38,7 +38,7 @@ const tx = {
           schedulingPeriodStartsAt: new Date("2026-10-30T00:00:00.000Z"),
           schedulingTimezone: "UTC",
           requestedBy: { user: { name: "Asha" } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Weekly",
             durationInMonths: 1,
             consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
@@ -315,7 +315,7 @@ describe("expert reliability strikes", () => {
         id: "appt-1",
         appointmentType: "CONSULTATION",
         consultation: { consultationPlan: { title } },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,

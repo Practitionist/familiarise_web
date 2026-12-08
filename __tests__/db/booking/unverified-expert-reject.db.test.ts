@@ -228,7 +228,7 @@ const statusOf = {
         select: { status: true },
       })
     ).status,
-  subscription: async (id: string) =>
+  mentorship: async (id: string) =>
     (
       await prisma.mentorship.findUniqueOrThrow({
         where: { id },
@@ -370,7 +370,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     ]);
     // Paid bookings are honoured.
     expect(await statusOf.consultation(paid.consultationId!)).toBe("APPROVED");
-    expect(await statusOf.subscription(boughtPlan.subscriptionId!)).toBe(
+    expect(await statusOf.mentorship(boughtPlan.subscriptionId!)).toBe(
       "PENDING",
     );
     expect(await statusOf.payment(paid.payment!.id)).toBe("SUCCEEDED");

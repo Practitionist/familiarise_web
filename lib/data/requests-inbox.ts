@@ -193,7 +193,7 @@ const SUBSCRIPTION_SELECT = {
   sessionsPerWeek: true,
   sessionMinutes: true,
   sessionsRefunded: true,
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       id: true,
       title: true,
@@ -217,7 +217,7 @@ const TRIAL_SELECT = {
   requestedAt: true,
   paymentDueAt: true,
   learnerProfile: PROFILE_WITH_USER_SELECT,
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       id: true,
       title: true,
@@ -585,7 +585,7 @@ const ENTITLEMENT_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   planEndsAt: true,
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       sessionsPerWeek: true,
       durationInMonths: true,
@@ -641,7 +641,7 @@ function subscriptionRow(
   kind: "subscription" | "next-cycle",
 ): InboxRowInput {
   const s = withLapsedRequestRestored(stored, now);
-  const request = lifecycleOf({ subscription: s });
+  const request = lifecycleOf({ mentorship: s });
   const facts = wrapperFacts(s.appointment, "SUBSCRIPTION");
   const entitlement = entitlementOf(s, now);
   const holdDeadline =
@@ -662,8 +662,8 @@ function subscriptionRow(
     ...facts,
     request,
     holdExpiresAt: kind === "next-cycle" ? null : clock,
-    plan: planOf({ subscription: s }),
-    names: namesOf(s.requestedBy, s.subscriptionPlan.consultantProfile),
+    plan: planOf({ mentorship: s }),
+    names: namesOf(s.requestedBy, s.mentorshipPlan.consultantProfile),
   };
   const slotsPerSession = Math.max(
     1,
@@ -682,15 +682,15 @@ function subscriptionRow(
       kind,
       appointmentId: s.appointment?.id ?? null,
       reminderExpiresAt: liveInboxReminderExpiry(s, now),
-      planTitle: s.subscriptionPlan.title,
+      planTitle: s.mentorshipPlan.title,
       requester: {
         name: s.requestedBy.user.name ?? "Learner",
         image: s.requestedBy.user.image ?? null,
       },
       requestedAt: s.requestedAt,
       deadline,
-      amountPaise: money(s.subscriptionPlan.pricePaise),
-      currency: s.subscriptionPlan.priceCurrency,
+      amountPaise: money(s.mentorshipPlan.pricePaise),
+      currency: s.mentorshipPlan.priceCurrency,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -736,16 +736,16 @@ function trialRow(
     request,
     holdExpiresAt: deadline,
     plan: planOf({ trial: t }),
-    names: namesOf(t.learnerProfile, t.subscriptionPlan.consultantProfile),
+    names: namesOf(t.learnerProfile, t.mentorshipPlan.consultantProfile),
   };
-  const price = money(t.subscriptionPlan.trialPricePaise);
+  const price = money(t.mentorshipPlan.trialPricePaise);
   return finish(
     {
       id: t.id,
       kind: "trial",
       appointmentId: t.appointment?.id ?? null,
       reminderExpiresAt: null,
-      planTitle: t.subscriptionPlan.title,
+      planTitle: t.mentorshipPlan.title,
       requester: {
         name: t.learnerProfile.user.name ?? "Learner",
         image: t.learnerProfile.user.image ?? null,
@@ -753,7 +753,7 @@ function trialRow(
       requestedAt: t.requestedAt,
       deadline,
       amountPaise: price && price > 0 ? price : null,
-      currency: t.subscriptionPlan.priceCurrency,
+      currency: t.mentorshipPlan.priceCurrency,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -773,7 +773,7 @@ function trialRow(
       schedulingTimezone: null,
       entitlement: null,
       trial: {
-        durationMinutes: t.subscriptionPlan.trialDurationMinutes,
+        durationMinutes: t.mentorshipPlan.trialDurationMinutes,
         consulteeUserId: t.learnerProfile.user.id,
       },
       checkoutHold: null,

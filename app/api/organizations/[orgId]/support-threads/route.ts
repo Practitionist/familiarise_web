@@ -79,8 +79,8 @@ const THREAD_METADATA_SELECT = {
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -166,7 +166,7 @@ export async function GET(
             startsAt: t.appointment?.occurrences[0]?.startsAt ?? null,
             planTitle:
               t.appointment?.consultation?.consultationPlan?.title ??
-              t.appointment?.subscription?.subscriptionPlan?.title ??
+              t.appointment?.mentorship?.mentorshipPlan?.title ??
               t.appointment?.webinar?.webinarPlan?.title ??
               t.appointment?.class?.classPlan?.title ??
               null,
