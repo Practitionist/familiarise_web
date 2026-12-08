@@ -85,6 +85,13 @@ export interface JobRunMetrics {
 export const istDay = (at: Date) =>
   new Date(at.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
+/**
+ * SQL for the IST day of a timestamp column, as YYYY-MM-DD. Read through the
+ * epoch, so it is right for a plain or a timestamptz column on any session zone.
+ */
+export const istDayOf = (column: Prisma.Sql) =>
+  Prisma.sql`to_char(to_timestamp(EXTRACT(EPOCH FROM ${column})) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')`;
+
 /** The last `count` IST days ending today, oldest first. */
 export function istDayKeys(now: Date, count = METRICS_DAYS): string[] {
   return Array.from({ length: count }, (_, i) =>
@@ -309,7 +316,7 @@ export async function readJobRunMetrics(
   const daily = z.array(DailyRow).parse(
     await prisma.$queryRaw(Prisma.sql`
       SELECT "jobName",
-        to_char(("startedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+        ${istDayOf(Prisma.sql`"startedAt"`)} AS day,
         count(*)::int AS runs,
         (count(*) FILTER (WHERE "status" = 'FAILED'))::int AS failures
       FROM "SystemJobExecution"

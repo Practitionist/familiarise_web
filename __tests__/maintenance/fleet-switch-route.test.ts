@@ -127,8 +127,34 @@ describe("POST", () => {
         id: intent.data.id,
         after: { path: ["status"], equals: "REQUESTED" },
       },
-      data: { after: { value: "netlify", status: "SUCCEEDED" } },
+      data: {
+        before: { value: "paused-prelaunch" },
+        after: { value: "netlify", status: "SUCCEEDED" },
+      },
     });
+  });
+
+  it("settles each row with the value its own write replaced when two changes overlap", async () => {
+    await redis.set(KEY, "netlify");
+    // Both changes read before either writes.
+    jest.spyOn(redis, "get").mockResolvedValue("netlify");
+
+    await post({ platform: "paused-prelaunch", reason: "Pause fleet" });
+    await post({ platform: "netlify", reason: "Resume fleet" });
+
+    const settled = mockAuditSettle.mock.calls.map(
+      ([args]) => (args as { data: unknown }).data,
+    );
+    expect(settled).toEqual([
+      {
+        before: { value: "netlify" },
+        after: { value: "paused-prelaunch", status: "SUCCEEDED" },
+      },
+      {
+        before: { value: "paused-prelaunch" },
+        after: { value: "netlify", status: "SUCCEEDED" },
+      },
+    ]);
   });
 
   it("writes nothing and answers 503 when the audit intent cannot be stored", async () => {

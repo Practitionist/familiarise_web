@@ -34,7 +34,15 @@ it("builds the maintenance client with no retry and a fresh one-second abort per
     jest.requireActual<typeof RedisModule>("../../lib/redis");
   });
 
-  const config = mockRedisConfigs.find((c) => c.signal !== undefined);
+  // Three clients: the shared one retries, the fleet-switch and maintenance ones send once.
+  expect(mockRedisConfigs).toHaveLength(3);
+  const [shared, singleAttempt, config] = mockRedisConfigs;
+  expect(shared).toEqual({ url: "https://redis.example", token: "token" });
+  expect(singleAttempt).toEqual({
+    url: "https://redis.example",
+    token: "token",
+    retry: { retries: 0 },
+  });
   expect(config).toMatchObject({ retry: { retries: 0 } });
   const signal = config?.signal;
   expect(typeof signal).toBe("function");

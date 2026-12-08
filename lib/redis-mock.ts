@@ -66,11 +66,12 @@ export class MockRedis {
   async set(
     key: string,
     value: string,
-    opts?: { nx?: boolean; px?: number; ex?: number },
+    opts?: { nx?: boolean; px?: number; ex?: number; get?: boolean },
   ): Promise<string | null> {
     this.cleanupExpiredKey(key);
+    const previous = this.store.get(key)?.value ?? null;
     if (opts?.nx && this.store.has(key)) {
-      return null;
+      return opts.get ? previous : null;
     }
 
     const entry: StoreEntry = { value: String(value) };
@@ -81,7 +82,7 @@ export class MockRedis {
     }
 
     this.store.set(key, entry);
-    return "OK";
+    return opts?.get ? previous : "OK";
   }
 
   async get<T = string>(key: string): Promise<T | null> {
