@@ -4,7 +4,7 @@
  * and a payout is a batch payout unless it says it is instant.
  */
 import { inRolledBackTransaction } from "./rollback-harness";
-import { relaxedInsert, type Values } from "./relaxed-insert";
+import { relaxedInsert, type Values } from "./relaxed-insert-harness";
 
 const outcome = (table: string, values: Values) =>
   inRolledBackTransaction((tx) => relaxedInsert(tx, table, values)).then(
