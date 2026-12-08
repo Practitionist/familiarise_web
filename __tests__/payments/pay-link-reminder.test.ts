@@ -51,8 +51,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   cancelRazorpayOrder: jest.fn().mockResolvedValue("no_live_payment"),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
 }));

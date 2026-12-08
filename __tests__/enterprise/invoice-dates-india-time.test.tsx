@@ -28,7 +28,7 @@ jest.mock("@sentry/nextjs", () => ({
   logger: { info: jest.fn() },
 }));
 jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,

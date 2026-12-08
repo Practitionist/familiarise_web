@@ -142,12 +142,13 @@ export async function performStreamUserSync(
       failMode: "closed",
       ttlMs: SYNC_LOCK_TTL,
     },
-    () => performStreamUserSyncUnlocked(options),
+    ({ signal }) => performStreamUserSyncUnlocked(options, signal),
   );
 }
 
 async function performStreamUserSyncUnlocked(
-  options: SyncOptions = {},
+  options: SyncOptions,
+  signal: AbortSignal,
 ): Promise<SyncSummary> {
   const {
     pageLimit = 100,
@@ -189,6 +190,7 @@ async function performStreamUserSyncUnlocked(
       if (deleteCallsIssued > 0 && batchDelayMs > 0) {
         await sleep(batchDelayMs);
       }
+      if (signal.aborted) return;
       deleteCallsIssued++;
       try {
         const deleteResponse = await serverStreamClient.deleteUsers(batch, {
@@ -213,6 +215,10 @@ async function performStreamUserSyncUnlocked(
   try {
     // Paginate through all Stream users (including deactivated/soft-deleted)
     for (let page = 0; page < MAX_PAGES_PER_RUN; page++) {
+      if (signal.aborted) {
+        hasMore = true;
+        break;
+      }
       console.log(
         `   Fetching users (after: ${lastStreamUserId || "start"})...`,
       );
@@ -295,7 +301,7 @@ async function performStreamUserSyncUnlocked(
       });
       if (scrubs.length > 0) {
         totalContactFieldsScrubbed += scrubs.length;
-        if (!dryRun) {
+        if (!dryRun && !signal.aborted) {
           try {
             await serverStreamClient.partialUpdateUsers(scrubs);
           } catch (error) {

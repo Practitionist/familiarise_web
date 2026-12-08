@@ -113,7 +113,7 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
  * before it are selected, so a later slice never re-invoices a billed org.
  */
 export async function settleInvoiceAccruals(
-  opts: { limit?: number; windowStart?: Date } = {},
+  opts: { limit?: number; windowStart?: Date; signal?: AbortSignal } = {},
 ): Promise<SettleInvoiceAccrualsResult> {
   if (process.env.ENABLE_CONSOLIDATED_INVOICE === "false") {
     console.log(
@@ -177,7 +177,7 @@ export async function settleInvoiceAccruals(
   const gaps: RollupGaps = { heldForPo: [], noGstState: [] };
   const failures: RollupFailure[] = [];
   for (const row of rows) {
-    if (visited >= limit) {
+    if (visited >= limit || opts.signal?.aborted) {
       break;
     }
     visited += 1;
@@ -228,6 +228,6 @@ export async function runSettleInvoiceAccruals(opts: {
   return withCronLock(
     "settle-invoice-accruals",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => settleInvoiceAccruals(opts),
+    ({ signal }) => settleInvoiceAccruals({ ...opts, signal }),
   );
 }

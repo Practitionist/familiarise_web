@@ -14,7 +14,9 @@ import vm from "node:vm";
 import ts from "typescript";
 
 import {
+  capToTick,
   dueTargets,
+  TARGETS,
   targetRequest,
   windowStartFor,
   isFirstDueTickOfHour,
@@ -372,6 +374,23 @@ describe("cron-tick dueTargets cadence", () => {
 // #1686 — Netlify re-invokes a scheduled function that answers 5xx, up to
 // three attempts within ~10 s, each re-firing every due target. The failed
 // list in the logged body is the operator's signal; the status must stay 200.
+describe("cron-tick admission", () => {
+  it("defers the ledger report first, then the catalog's tail, and dispatches at most the cap", () => {
+    const overflow = [
+      "reconcile-ledgers",
+      ...TARGETS.filter((name) => name !== "reconcile-ledgers").slice(0, 13),
+    ] as Target[];
+    const { admitted, deferred } = capToTick(overflow);
+    expect(admitted).toHaveLength(MAX_TARGETS_PER_TICK);
+    expect(admitted).not.toContain("reconcile-ledgers");
+    expect(deferred).toEqual([overflow[13], "reconcile-ledgers"]);
+    expect(capToTick(overflow.slice(0, 5))).toEqual({
+      admitted: overflow.slice(0, 5),
+      deferred: [],
+    });
+  });
+});
+
 describe("cron-tick statusFor", () => {
   const { statusFor } = loadTicker();
 

@@ -33,8 +33,7 @@ jest.mock("../../lib/db/serializable-retry", () => ({
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
   id: "journal-1",
