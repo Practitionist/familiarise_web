@@ -37,7 +37,6 @@ import {
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
@@ -112,18 +111,15 @@ const pastRowWhere = (now: Date): Prisma.AppointmentWhereInput => ({
 
 const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 
-/** Rows after the cursor row, newest-created first, at the column's microseconds. */
-async function olderThan(
+/** Rows after the cursor row in `(createdAt, id)` order, newest-created first. */
+const olderThan = (
   cursor: AppointmentsCursor,
-): Promise<Prisma.AppointmentWhereInput> {
-  const band = await exactKeysetBand("Appointment", "desc", {
-    id: cursor.id,
-    at: cursor.createdAt,
-  });
-  return {
-    OR: [{ createdAt: { lt: band.boundary } }, { id: { in: band.ids } }],
-  };
-}
+): Prisma.AppointmentWhereInput => ({
+  OR: [
+    { createdAt: { lt: cursor.createdAt } },
+    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+  ],
+});
 
 /**
  * Read the appointment list (sorted by first slot start time). Returns the
@@ -580,7 +576,7 @@ export async function readConsultantAppointmentsPage(
         AND: [
           whereClause,
           pastRowWhere(now),
-          ...(cursor ? [await olderThan(cursor)] : []),
+          ...(cursor ? [olderThan(cursor)] : []),
         ],
       },
       { take },

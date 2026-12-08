@@ -123,6 +123,27 @@ describe("the state machine", () => {
     expect((await read(row.id)).acceptedAt).toEqual(accepted.acceptedAt);
   });
 
+  it.each([
+    ["ACCEPTED", "acceptedAt"],
+    ["DECLINED", "endedAt"],
+  ] as const)(
+    "stamps the response of a move to %s with its %s instant on a non-UTC session",
+    async (status, period) => {
+      const { planId, invitees } = await seedPlanAndExperts(1);
+      const row = await invite(planId, invitees[0].consultantProfileId);
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Kolkata'`;
+        await tx.collaborator.update({
+          where: { id: row.id },
+          data: { status },
+        });
+      });
+      const moved = await read(row.id);
+      expect(moved.respondedAt).toBeInstanceOf(Date);
+      expect(moved.respondedAt).toEqual(moved[period]);
+    },
+  );
+
   it("stamps each change with the time it happens, later than the start of its transaction", async () => {
     const { planId, invitees } = await seedPlanAndExperts(1);
     const row = await invite(planId, invitees[0].consultantProfileId);

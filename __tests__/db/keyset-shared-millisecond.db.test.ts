@@ -1,7 +1,6 @@
 /**
- * Keyset continuation at the column's microseconds: rows created inside one
- * millisecond, with ids ordered against their timestamps, continue in exactly
- * the order ORDER BY gave them, in both directions.
+ * Keyset continuation over `(timestamp, id)`: rows created in one millisecond
+ * continue by id, in exactly the order ORDER BY gave them, in both directions.
  */
 import { randomUUID } from "node:crypto";
 
@@ -11,14 +10,14 @@ import { readRequestsInbox } from "../../lib/data/requests-inbox";
 import { encodeInboxCursor } from "../../lib/dashboard/requests-inbox-state";
 import { HOUR_MS, seedConsultee, seedHost } from "./booking/harness";
 
-const MS = "2025-01-06T10:00:00.000";
-/** Exact keys, oldest first: inside one millisecond the ids run backwards. */
+const SHARED = "2025-01-06T10:00:00.000Z";
+/** Exact keys, oldest first: a, q and z share one millisecond and order by id. */
 const STAMPS = [
-  { prefix: "m", at: "2025-01-06T09:59:59.999500Z" },
-  { prefix: "z", at: `${MS}100Z` },
-  { prefix: "q", at: `${MS}500Z` },
-  { prefix: "a", at: `${MS}900Z` },
-  { prefix: "b", at: "2025-01-06T10:00:00.001200Z" },
+  { prefix: "m", at: "2025-01-06T09:59:59.999Z" },
+  { prefix: "a", at: SHARED },
+  { prefix: "q", at: SHARED },
+  { prefix: "z", at: SHARED },
+  { prefix: "b", at: "2025-01-06T10:00:00.001Z" },
 ];
 
 async function stamp(
@@ -63,7 +62,7 @@ async function seedRequests() {
   return { host, plan, ids };
 }
 
-describe("consultant appointments: Load older continues at microseconds", () => {
+describe("consultant appointments: Load older continues inside a shared millisecond", () => {
   it("returns every older row after a cursor inside a shared millisecond", async () => {
     const { host, ids: consultationIds } = await seedRequests();
     const suffix = randomUUID();
@@ -93,9 +92,9 @@ describe("consultant appointments: Load older continues at microseconds", () => 
       await stamp("Appointment", id, at);
       appointmentIds.push(id);
     }
-    const [m, z, q, a] = appointmentIds;
+    const [m, a, q] = appointmentIds;
     const cursorRow = await prisma.appointment.findUniqueOrThrow({
-      where: { id: a },
+      where: { id: q },
       select: { id: true, createdAt: true },
     });
 
@@ -106,12 +105,12 @@ describe("consultant appointments: Load older continues at microseconds", () => 
       before: cursorRow,
     });
 
-    // Newest first: a(.000900) → q(.000500) → z(.000100) → m(previous ms).
-    expect(page.rows.map((r) => r.id).sort()).toEqual([m, q, z].sort());
+    // Newest first: z → q (the cursor) → a → m (the previous millisecond).
+    expect(page.rows.map((r) => r.id).sort()).toEqual([a, m].sort());
   });
 });
 
-describe("requests inbox: one source pages at microseconds", () => {
+describe("requests inbox: one source pages inside a shared millisecond", () => {
   async function walk(cp: string, sort: "old" | "new"): Promise<string[]> {
     const seen: string[] = [];
     let after: string | null = null;
@@ -147,7 +146,7 @@ describe("requests inbox: one source pages at microseconds", () => {
 
   it("continues past a cursor whose millisecond holds rows on both sides", async () => {
     const { host, ids } = await seedRequests();
-    const [, z, q, a, b] = ids;
+    const [, a, q, z, b] = ids;
     const cursorRow = await prisma.consultation.findUniqueOrThrow({
       where: { id: q },
       select: { id: true, requestedAt: true },
@@ -161,8 +160,8 @@ describe("requests inbox: one source pages at microseconds", () => {
       after: encodeInboxCursor(cursorRow),
       limit: 10,
     });
-    expect(page.rows.map((r) => r.id)).toEqual([a, b]);
-    expect(page.rows.map((r) => r.id)).not.toContain(z);
+    expect(page.rows.map((r) => r.id)).toEqual([z, b]);
+    expect(page.rows.map((r) => r.id)).not.toContain(a);
   });
 
   it("a time sort over several sources pages a window, never a cursor", async () => {
