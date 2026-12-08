@@ -72,29 +72,77 @@ export function splitStatements(sql: string): string[] {
   return out.map(normalise).filter((s) => s.length > 0);
 }
 
-/** Index just past the dollar body or string literal opened at `i`, or -1 when `i` opens neither. */
-function bodyEnd(sql: string, i: number): number {
-  if (sql[i] === "$") return skipDollar(sql, i);
-  if (sql[i] === "'") return skipQuoted(sql, i);
+/** Index just past the string literal opened at `i`; `''` is a quote, and so is `\'` in an E'' string. */
+function skipLiteral(sql: string, i: number): number {
+  const escapes = /[Ee]/.test(sql[i - 1] ?? "") && !/\w/.test(sql[i - 2] ?? "");
+  let j = i + 1;
+  while (j < sql.length) {
+    if ((escapes && sql[j] === "\\") || sql.startsWith("''", j)) j += 2;
+    else if (sql[j] === "'") return j + 1;
+    else j++;
+  }
+  return sql.length;
+}
+
+/** Index just past the comment opened at `i`, or -1 when `i` opens none. */
+function commentEnd(sql: string, i: number): number {
+  if (sql.startsWith("--", i)) {
+    const nl = sql.indexOf("\n", i);
+    return nl === -1 ? sql.length : nl;
+  }
+  if (sql.startsWith("/*", i)) {
+    const close = sql.indexOf("*/", i + 2);
+    return close === -1 ? sql.length : close + 2;
+  }
   return -1;
 }
 
-/** The statement with dollar-quoted bodies and string literals blanked, so text inside them is never matched. */
-export function outsideBodies(statement: string): string {
+/**
+ * The SQL with comments, string literals and dollar-quoted strings blanked, so only
+ * executable words are matched. Quoted identifiers are kept: they name real objects.
+ */
+export function codeOnly(sql: string): string {
   let out = "";
   let i = 0;
-  while (i < statement.length) {
-    const ch = statement[i];
-    const end = bodyEnd(statement, i);
-    if (end === -1) {
+  while (i < sql.length) {
+    const ch = sql[i];
+    let end = commentEnd(sql, i);
+    if (end === -1 && ch === "$") end = skipDollar(sql, i);
+    if (end === -1 && ch === "'") end = skipLiteral(sql, i);
+    if (end === -1 && ch === '"') {
+      end = skipQuoted(sql, i);
+      out += sql.slice(i, end);
+    } else if (end === -1) {
       out += ch;
-      i++;
+      end = i + 1;
     } else {
       out += " ".repeat(end - i);
-      i = end;
     }
+    i = end;
   }
   return out;
+}
+
+/** The code a DO block runs, with its own comments and literals blanked; null when it is no DO block. */
+export function doBlockCode(statement: string): string | null {
+  if (!/^DO\b/i.test(statement)) return null;
+  // The body is the first string after DO [LANGUAGE name].
+  for (let i = 2; i < statement.length; i++) {
+    const tag = /^\$[A-Za-z_]*\$/.exec(statement.slice(i, i + 64))?.[0];
+    if (tag) {
+      const close = statement.indexOf(tag, i + tag.length);
+      return codeOnly(
+        statement.slice(i + tag.length, close === -1 ? undefined : close),
+      );
+    }
+    if (statement[i] === "'")
+      return codeOnly(
+        statement
+          .slice(i + 1, skipLiteral(statement, i) - 1)
+          .replace(/''/g, "'"),
+      );
+  }
+  return "";
 }
 
 const LOCK_TIMEOUT = /^SET LOCAL lock_timeout\s*(?:=|TO)\s*'3s'$/i;
@@ -104,7 +152,7 @@ const TRANSACTION_CONTROL =
 /** Transaction-shape problems in one migration file; empty when it is well formed. */
 export function lintTransactionShape(statements: string[]): string[] {
   if (statements.length === 0) return ["is empty"];
-  if (statements.some((s) => /\bCONCURRENTLY\b/i.test(outsideBodies(s)))) {
+  if (statements.some((s) => /\bCONCURRENTLY\b/i.test(codeOnly(s)))) {
     return statements.length === 1
       ? []
       : [
@@ -210,9 +258,9 @@ export function destructiveActions(
   fileDdl: string,
 ): string[] {
   // A DO block runs its body now, so its body is read; a function body only runs when called.
-  const isDo = /^DO\b/i.test(statement);
-  if (isDo) return doBlockActions(statement, fileDdl);
-  const text = outsideBodies(statement);
+  const body = doBlockCode(statement);
+  if (body !== null) return doBlockActions(body, fileDdl);
+  const text = codeOnly(statement);
   const found: string[] = [];
   if (/^TRUNCATE\b/i.test(text)) found.push("TRUNCATE");
   if (/\bRENAME\b/i.test(text)) found.push("RENAME");
@@ -260,15 +308,15 @@ function alterTableActions(text: string): string[] {
   return found;
 }
 
-/** A DO block runs its body at once, so every ALTER TABLE and TRUNCATE inside it is classified. */
-function doBlockActions(statement: string, fileDdl: string): string[] {
-  if (/\bEXECUTE\b/i.test(statement))
+/** A DO block runs its body at once, so every ALTER TABLE and TRUNCATE in its code is classified. */
+function doBlockActions(code: string, fileDdl: string): string[] {
+  if (/\bEXECUTE\b/i.test(code))
     return ["dynamic SQL in a DO block (the gate cannot read it)"];
   const found = new Set<string>();
-  if (/\bTRUNCATE\b/i.test(statement)) found.add("TRUNCATE");
-  if (/\bRENAME\b/i.test(statement)) found.add("RENAME");
-  if (/\bSET\s+NOT\s+NULL\b/i.test(statement)) found.add("SET NOT NULL");
-  for (const m of statement.matchAll(/\b(?:ALTER\s+TABLE|DROP)\b[^;]*/gi))
+  if (/\bTRUNCATE\b/i.test(code)) found.add("TRUNCATE");
+  if (/\bRENAME\b/i.test(code)) found.add("RENAME");
+  if (/\bSET\s+NOT\s+NULL\b/i.test(code)) found.add("SET NOT NULL");
+  for (const m of code.matchAll(/\b(?:ALTER\s+TABLE|DROP)\b[^;]*/gi))
     for (const label of destructiveActions(m[0], fileDdl)) found.add(label);
   return [...found];
 }
@@ -281,7 +329,7 @@ const TRIGGER_FUNCTION = new RegExp(
 /** Trigger functions declared without a pinned search_path. */
 export function unpinnedTriggerFunctions(statements: string[]): string[] {
   return statements.flatMap((s) => {
-    const header = outsideBodies(s);
+    const header = codeOnly(s);
     const name = TRIGGER_FUNCTION.exec(header)?.[1];
     return name && !/\bSET\s+search_path\b/i.test(header) ? [name] : [];
   });
@@ -295,7 +343,7 @@ export function lintMigration(
   const statements = splitStatements(sql);
   // A DO body runs at once, so DDL inside it can re-create what the file drops.
   const fileDdl = statements
-    .map((s) => (/^DO\b/i.test(s) ? s : outsideBodies(s)))
+    .map((s) => doBlockCode(s) ?? codeOnly(s))
     .join(";\n");
   const at = `${folder}/migration.sql`;
   const problems = lintTransactionShape(statements).map((p) => `${at} ${p}`);
@@ -399,7 +447,7 @@ export function nullsNotDistinctIndexes(files: string[]): Set<string> {
   const live = new Set<string>();
   for (const sql of files) {
     for (const s of splitStatements(sql)) {
-      const created = NULLS_NOT_DISTINCT_INDEX.exec(outsideBodies(s))?.[1];
+      const created = NULLS_NOT_DISTINCT_INDEX.exec(codeOnly(s))?.[1];
       if (created) live.add(created);
       const dropped = DROPPED_INDEX.exec(s)?.[1];
       if (dropped) live.delete(dropped);

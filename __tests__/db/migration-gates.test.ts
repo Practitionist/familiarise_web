@@ -287,6 +287,60 @@ describe("DDL classification", () => {
   });
 });
 
+describe("DDL classification ignores words inside literals and comments", () => {
+  // Verbatim from prisma/sql/support-auto-close-progress.sql.
+  const INDEX_GATE = `DO $gate$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index
+    WHERE indexrelid = to_regclass('"SupportCase_status_autoCloseLastAttemptAt_resolvedAt_id_idx"')
+      AND indrelid = '"SupportCase"'::regclass
+      AND indisvalid AND indisready
+  ) THEN
+    RAISE EXCEPTION 'Auto-close progress index is invalid; drop the invalid index concurrently outside a transaction and rerun this file';
+  END IF;
+END;
+$gate$;`;
+
+  it.each([
+    ["the support auto-close index gate", INDEX_GATE],
+    [
+      "a RAISE naming rename, truncate and execute",
+      "DO $$ BEGIN RAISE NOTICE 'rename or truncate first, then execute the drop'; END $$;",
+    ],
+    [
+      "comments in a DO body",
+      "DO $$ BEGIN -- drop column later\n /* TRUNCATE t; ALTER TABLE t RENAME TO u */ PERFORM 1; END $$;",
+    ],
+    [
+      "an escaped literal and a nested dollar string",
+      "DO $outer$ BEGIN RAISE NOTICE E'it\\'s a drop table'; RAISE NOTICE $m$ALTER TABLE t DROP COLUMN c$m$; END $outer$;",
+    ],
+  ])("passes %s outside _contract", (_label, statement) => {
+    expect(lint("20261210000000_guard", wrap(statement))).toEqual([]);
+  });
+
+  it("still refuses real destructive DDL beside a literal that names it", () => {
+    expect(
+      lint(
+        "20261210000000_drop_email",
+        wrap(
+          'DO $$ BEGIN RAISE NOTICE \'dropping email\'; ALTER TABLE "User" DROP COLUMN "email"; END $$;',
+        ),
+      ),
+    ).toEqual([expect.stringMatching(/DROP COLUMN.*_contract/)]);
+    expect(
+      lint(
+        "20261210000000_drop_email",
+        wrap(
+          "COMMENT ON TABLE \"User\" IS 'keeps email';",
+          'ALTER TABLE "User" DROP COLUMN "email";',
+        ),
+      ),
+    ).toEqual([expect.stringMatching(/DROP COLUMN.*_contract/)]);
+  });
+});
+
 describe("trigger functions", () => {
   const body = "AS $$ BEGIN RETURN NEW; END $$";
   it("refuses a trigger function that does not pin search_path", () => {
