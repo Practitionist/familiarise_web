@@ -56,7 +56,7 @@ The gateway capture writes `OrganizationInvoiceReceipt.receivedOn` as `istCalend
 
 ## At the cutover baseline
 
-The baseline converts the columns and carries the rest of this work: [every instant is timestamptz(3) and every calendar day a date](2026-12-08-instants-timestamptz-3-calendar-days-date.md). The Collaborator sidecar assigns its stamp to the `timestamptz` columns directly, `lib/db/exact-keyset.ts` is gone and its readers page with a plain `(timestamp, id)` cursor, and the in-place conversion recipe and its rehearsal are recorded there. Existing calendar values keep their UTC day under `USING col::date`, the day every reader already shows. The three unused calendar columns (`tdsLowerRateCertValidFrom`, `tdsLowerRateCertValidTo`, `lutValidUntil`) are dropped with the schema audit's drops.
+The baseline converts the columns and carries the rest of this work: [every instant is timestamptz(3) and every calendar day a date](2026-12-08-instants-timestamptz-3-calendar-days-date.md). The Collaborator sidecar assigns its stamp to the `timestamptz` columns directly, the exact-keyset helper is gone and its readers page with a plain `(timestamp, id)` cursor, and the in-place conversion recipe and its rehearsal are recorded there. Existing calendar values keep their UTC day under `USING col::date`, the day every reader already shows. The three unused calendar columns (`tdsLowerRateCertValidFrom`, `tdsLowerRateCertValidTo`, `lutValidUntil`) are dropped with the schema audit's drops.
 
 ## Not changed
 
