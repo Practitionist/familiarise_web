@@ -7,6 +7,7 @@
  * still PENDING, and an approval makes it hold that time again. So approving
  * an unpaid request confirms the time is still free first, as a paid one does.
  */
+import "../fixtures/booking-patch-edges";
 import { NextRequest } from "next/server";
 
 const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
@@ -89,15 +90,6 @@ jest.mock("../../lib/auth-helpers", () =>
     learnerProfileId: null,
   })),
 );
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({ streamLogger: {} }));
-jest.mock("../../lib/stream-utils", () => ({ bookingOrgId: jest.fn() }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { PATCH } from "../../app/api/bookings/consultations/[consultationId]/route";
