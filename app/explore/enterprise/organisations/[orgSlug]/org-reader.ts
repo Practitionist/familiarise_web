@@ -63,7 +63,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
         orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
-      subscriptionPlans: {
+      mentorshipPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
         select: PUBLIC_PLAN_CARD_SELECT,
         orderBy: ORG_CATALOG_ORDER,
@@ -135,7 +135,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
       ...p,
       planType: "CONSULTATION" as const,
     })),
-    ...row.subscriptionPlans.map((p) => ({
+    ...row.mentorshipPlans.map((p) => ({
       ...p,
       planType: "SUBSCRIPTION" as const,
     })),

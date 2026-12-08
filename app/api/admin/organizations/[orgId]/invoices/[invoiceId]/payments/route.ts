@@ -10,6 +10,7 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { receivedOnSchema } from "@/schemas/backoffice/invoice-receipt";
 import {
   attemptSettledInvoiceNotices,
   recordBankTransferReceipt,
@@ -25,12 +26,7 @@ export const POST = withOpsAction(
       .regex(/^[A-Za-z0-9]{6,32}$/, "A UTR is 6 to 32 letters or digits."),
     // ₹10 crore per transfer.
     amountPaise: z.number().int().positive().max(1_000_000_000),
-    receivedOn: z.coerce
-      .date()
-      .refine(
-        (d) => d.getTime() <= Date.now(),
-        "A receipt cannot be dated in the future.",
-      ),
+    receivedOn: receivedOnSchema,
   },
   {
     mode: "tx",

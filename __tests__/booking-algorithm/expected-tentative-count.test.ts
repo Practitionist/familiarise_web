@@ -72,7 +72,7 @@ const mockPrisma = prisma as unknown as {
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
 const richSubscription = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     consultantProfileId: "cp-1",
     consultantProfile: {
       user: { id: "consultant-user-1" },

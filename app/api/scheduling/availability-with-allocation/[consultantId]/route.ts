@@ -315,7 +315,7 @@ export async function GET(
       includeAppointmentDetails = maySeeDetails;
     }
 
-    // The allocator treats the CONSULTEE's bookings with ANY consultant as
+    // The allocator treats the LEARNER's bookings with ANY consultant as
     // occupied, so a grid that only knows the consultant paints cells green
     // that then fail validateNoConflicts. Callers who know whose calendar is
     // being booked pass it here.
@@ -441,7 +441,7 @@ export async function GET(
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: consultantId },
+          mentorshipPlan: { consultantProfileId: consultantId },
         },
         select: {
           id: true,
@@ -453,7 +453,7 @@ export async function GET(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               sessionsPerWeek: true,
               durationInMonths: true,
@@ -797,7 +797,7 @@ export async function GET(
     // APPROVED_PENDING_PAYMENT and the grid blanks out genuinely free time.
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
-      subscription: { select: { status: true, bookingSource: true } },
+      mentorship: { select: { status: true, bookingSource: true } },
       payment: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
@@ -887,11 +887,11 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 status: true,
                 bookingSource: true,
-                subscriptionPlan: { select: { title: true } },
+                mentorshipPlan: { select: { title: true } },
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },

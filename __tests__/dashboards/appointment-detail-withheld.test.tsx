@@ -72,7 +72,7 @@ let viewerId = HOST;
 const user = (id: string, name: string) => ({ id, name, image: null });
 const seat = (id: string, name: string) => ({
   userId: id,
-  role: "CONSULTEE",
+  role: "LEARNER",
   user: user(id, name),
 });
 
@@ -86,7 +86,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
       organization: null,
       deletedAt: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       trial: null,
       webinarId: "web-1",

@@ -156,7 +156,7 @@ function withEveryFile() {
       uploadedAt: at,
       updatedAt: at,
       consultationPlan: null,
-      subscriptionPlan: null,
+      mentorshipPlan: null,
       webinarPlan: null,
       classPlan: { id: "plan_1", title: "System design class" },
       storagePath: "plans/class-plans/plan_1/h.pdf",

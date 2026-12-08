@@ -100,7 +100,7 @@ const txStub = {
         id: `part-${i}`,
         appointmentId: "appt",
         userId: "user",
-        role: "CONSULTEE",
+        role: "LEARNER",
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
@@ -288,7 +288,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "CANCELLED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -313,7 +313,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
           expect.objectContaining({
             appointmentId: "session-appt-1",
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
           }),
         ],
         skipDuplicates: true,
@@ -369,7 +369,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -433,7 +433,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     });
     appointmentFindUniqueResult = {
       id: "appt-sub-1",
-      subscription: { id: "sub-1" },
+      mentorship: { id: "sub-1" },
       consultation: null,
       webinar: null,
       class: null,
@@ -497,7 +497,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };

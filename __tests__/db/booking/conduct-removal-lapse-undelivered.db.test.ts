@@ -127,7 +127,7 @@ async function seatOn(
     data: {
       appointmentId: event.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: seat.sessions,

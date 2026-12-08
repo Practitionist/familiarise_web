@@ -127,7 +127,7 @@ function subscription(
     sessionsTotal: 24,
     sessionsRefunded: 0,
     planEndsAt: null,
-    subscriptionPlan,
+    mentorshipPlan: subscriptionPlan,
     requestedBy: learner(`ce-${id}`),
     appointment,
   };
@@ -172,7 +172,7 @@ function trial(
     requestedAt,
     paymentDueAt,
     learnerProfile: learner(`ce-${id}`),
-    subscriptionPlan: {
+    mentorshipPlan: {
       id: "plan-s",
       title: "Weekly coaching",
       trialDurationMinutes: 30,

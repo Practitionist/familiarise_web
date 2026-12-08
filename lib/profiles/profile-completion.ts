@@ -88,7 +88,7 @@ export async function recomputeProfileCompletion(
           availabilityWindowsWeekly: true,
           availabilityWindowsCustom: true,
           consultationPlans: true,
-          subscriptionPlans: true,
+          mentorshipPlans: true,
           webinarPlans: true,
           classPlans: true,
         },
@@ -105,10 +105,7 @@ export async function recomputeProfileCompletion(
     hasAvailability:
       c.availabilityWindowsWeekly + c.availabilityWindowsCustom > 0,
     hasPlan:
-      c.consultationPlans +
-        c.subscriptionPlans +
-        c.webinarPlans +
-        c.classPlans >
+      c.consultationPlans + c.mentorshipPlans + c.webinarPlans + c.classPlans >
       0,
     hasWorkExperience: profile.user._count.workExperiences > 0,
     hasImage: Boolean(profile.user.image || profile.user.profileDisplayImage),

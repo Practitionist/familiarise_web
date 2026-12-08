@@ -211,7 +211,7 @@ function makeLiveMeetingRow(opts?: {
                 },
               }
             : null,
-        subscription: null,
+        mentorship: null,
         webinar:
           appointmentType === "WEBINAR"
             ? {

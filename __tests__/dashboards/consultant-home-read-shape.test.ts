@@ -59,7 +59,7 @@ describe("consultant Home read shape", () => {
         availabilityWindowsWeekly: 0,
         availabilityWindowsCustom: 0,
         consultationPlans: 0,
-        subscriptionPlans: 0,
+        mentorshipPlans: 0,
         webinarPlans: 0,
         classPlans: 0,
         digitalProducts: 0,
@@ -141,7 +141,7 @@ describe("consultant Home read shape", () => {
       reason: null,
       // Live against the real clock: a lapsed move is no longer open.
       expiresAt: new Date(Date.now() + 2 * 86_400_000),
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "u-learner",
       proposedTimes: [
         {
@@ -166,7 +166,7 @@ describe("consultant Home read shape", () => {
           },
           requestedBy: { id: "ce-1", user: { name: "Lee", image: null } },
         },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         trial: null,

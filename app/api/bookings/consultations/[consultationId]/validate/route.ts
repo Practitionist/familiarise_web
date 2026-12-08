@@ -144,7 +144,7 @@ export async function POST(
       });
       const excludeIds = tentativeAppointments.map((a) => a.id);
 
-      // The allocator counts the CONSULTEE's bookings with any consultant as
+      // The allocator counts the LEARNER's bookings with any consultant as
       // conflicts, so a preflight that omitted them reported "no conflicts" for
       // times the very next call would reject. The dialog renders its verdict
       // from this response, so the omission made that verdict unsound.

@@ -67,7 +67,7 @@ async function learnerMoneyLine(appointmentId: string) {
       }),
       sponsorOrgName: null,
     }),
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC" },
   ).moneyState.line;
 }

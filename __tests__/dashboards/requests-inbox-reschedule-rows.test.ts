@@ -74,7 +74,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("Requests inbox rows for a booking being moved", () => {
   it("the client's proposal with times: Accept, or keep the original — never Decline", async () => {
-    const row = await rowFor("CONSULTEE", true);
+    const row = await rowFor("LEARNER", true);
     expect(actionsOf(row)).toEqual({
       primary: { kind: "accept-proposal" },
       secondary: [{ kind: "keep-original" }],
@@ -87,7 +87,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the client's 'any time works': pick a new time, or keep the original", async () => {
-    const row = await rowFor("CONSULTEE", false);
+    const row = await rowFor("LEARNER", false);
     expect(actionsOf(row)).toEqual({
       primary: { kind: "place-new-time" },
       secondary: [{ kind: "keep-original" }],
@@ -118,14 +118,14 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("headlines a move from its original time to the proposed one, in the viewer's zone", async () => {
-    expect(whenLine(await rowFor("CONSULTEE", true), viewer)).toBe(
+    expect(whenLine(await rowFor("LEARNER", true), viewer)).toBe(
       "Move: Wed 23 Sep, 5:30 PM to Thu 24 Sep, 5:30 PM IST",
     );
-    expect(whenLine(await rowFor("CONSULTEE", false), viewer)).toBe(
+    expect(whenLine(await rowFor("LEARNER", false), viewer)).toBe(
       "Move from Wed 23 Sep, 5:30 PM IST",
     );
     expect(
-      whenLine(await rowFor("CONSULTEE", true), { zone: "UTC", own: false }),
+      whenLine(await rowFor("LEARNER", true), { zone: "UTC", own: false }),
     ).toBe("Move: Wed 23 Sep, 12:00 PM to Thu 24 Sep, 12:00 PM UTC");
   });
 
@@ -145,7 +145,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     const sub = rows.find((r) => r.id === "s-paid");
     if (!sub?.entitlement) throw new Error("subscription row missing");
     expect(whenLine(sub, viewer)).toBe("0 of 24 booked · pick 2");
-    const moving = await rowFor("CONSULTEE", true);
+    const moving = await rowFor("LEARNER", true);
     expect(
       whenLine(
         { ...sub, slots: moving.slots, proposal: moving.proposal },
@@ -156,8 +156,8 @@ describe("Requests inbox rows for a booking being moved", () => {
 
   it("no moving row ever offers Decline", async () => {
     for (const [by, times] of [
-      ["CONSULTEE", true],
-      ["CONSULTEE", false],
+      ["LEARNER", true],
+      ["LEARNER", false],
       ["CONSULTANT", true],
       ["CONSULTANT", false],
     ] as const) {
@@ -172,7 +172,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
   it("offers nothing to answer and reads by the status the restore writes", async () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
-    const moving = movingConsultation("CONSULTEE", true);
+    const moving = movingConsultation("LEARNER", true);
     const lapsed = {
       ...moving,
       appointment: {

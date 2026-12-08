@@ -115,7 +115,7 @@ async function seedPlans(host: SeededHost, organizationId: string | null) {
       },
     }),
   ]);
-  return { consultation, subscription, webinar };
+  return { consultation, mentorship: subscription, webinar };
 }
 
 const viewAs = (host: SeededHost | null) => {
@@ -164,7 +164,7 @@ describe("an unverified expert's plans", () => {
     ).toEqual([plans.consultation.id]);
     expect(
       await listedIds(listSubscriptionPlans, "/api/plans/subscriptions", id),
-    ).toEqual([plans.subscription.id]);
+    ).toEqual([plans.mentorship.id]);
   }, 30_000);
 
   it("open on the plan pages for the expert only", async () => {
@@ -172,7 +172,7 @@ describe("an unverified expert's plans", () => {
     const plans = await seedPlans(rejected, null);
     const details = await Promise.all([
       fetchConsultationPlanDetail(plans.consultation.id),
-      fetchSubscriptionPlanDetail(plans.subscription.id),
+      fetchSubscriptionPlanDetail(plans.mentorship.id),
       fetchWebinarPlanDetail(plans.webinar.id),
     ]);
 
@@ -231,7 +231,7 @@ describe("an unverified expert's plans", () => {
     expect(catalog).toEqual(
       [
         verified.consultation.id,
-        verified.subscription.id,
+        verified.mentorship.id,
         verified.webinar.id,
       ].sort(),
     );
@@ -292,7 +292,7 @@ describe("an unverified expert's plans", () => {
       id: learner.userId,
       learnerProfileId: learner.learnerProfileId,
       consultantProfileId: null,
-      role: "CONSULTEE",
+      role: "LEARNER",
     };
     const check = async (withPlan: boolean, expert = rejected) => {
       const query = new URLSearchParams({
@@ -370,7 +370,7 @@ describe("an unverified expert's plans", () => {
         id: learner.userId,
         learnerProfileId: learner.learnerProfileId,
         consultantProfileId: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
       };
       const query = new URLSearchParams({
         learnerProfileId: learner.learnerProfileId,
@@ -395,7 +395,7 @@ describe("an unverified expert's plans", () => {
 
   it("are not assessed for feasibility for anyone but the expert", async () => {
     const hidden = await seedExpert("UNDER_REVIEW");
-    const { subscription } = await seedPlans(hidden, null);
+    const { mentorship: subscription } = await seedPlans(hidden, null);
     const learner = await seedConsultee();
     const feasibility = () =>
       checkPlanFeasibility(

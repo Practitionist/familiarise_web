@@ -173,7 +173,7 @@ describe("Referrals: a programme taking no new referrals", () => {
     });
     render(
       <QueryClientProvider client={client}>
-        <ReferralsPage role="CONSULTEE" />
+        <ReferralsPage role="LEARNER" />
       </QueryClientProvider>,
     );
     const text = document.body.textContent ?? "";

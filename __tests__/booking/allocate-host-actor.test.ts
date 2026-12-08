@@ -68,7 +68,7 @@ type HostSession = Parameters<typeof resolveEventHostActor>[0];
 const sessionOf = (user: Partial<HostSession["user"]> = {}): HostSession => ({
   user: {
     id: "u-x",
-    role: "CONSULTEE",
+    role: "LEARNER",
     consultantProfileId: undefined,
     ...user,
   } satisfies HostSession["user"],
@@ -145,7 +145,7 @@ describe("allocate rule-waiving flags", () => {
   };
 
   it("ignores them for a host-org operator", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
+    apiUser = { id: "u-op", role: "LEARNER" };
     hostOrgOperator();
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -156,7 +156,7 @@ describe("allocate rule-waiving flags", () => {
   });
 
   it("records the actor, and an org audit row for a host-org operator", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
+    apiUser = { id: "u-op", role: "LEARNER" };
     membershipFindUnique.mockResolvedValue({
       id: "mem-op",
       status: "ACTIVE",
@@ -203,7 +203,7 @@ describe("sponsor-org allocate", () => {
       consultationId: "c1",
       subscriptionId: null,
       consultation: { status },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {
@@ -337,7 +337,7 @@ describe("an allocation refusal carries what the client acts on", () => {
       consultationId: "c1",
       subscriptionId: null,
       consultation: { status: "APPROVED" },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {

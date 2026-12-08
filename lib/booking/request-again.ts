@@ -136,7 +136,7 @@ async function readOwnedArm(
     relationLoadStrategy: "join",
     select: {
       consultation: request,
-      subscription: request,
+      mentorship: request,
       trial: {
         select: {
           id: true,
@@ -147,7 +147,7 @@ async function readOwnedArm(
       webinarId: true,
       classId: true,
       participants: {
-        where: { userId, role: "CONSULTEE" },
+        where: { userId, role: "LEARNER" },
         select: { id: true },
         take: 1,
       },
@@ -162,8 +162,8 @@ async function readOwnedArm(
   const moving = appt.rescheduleRequests.length > 0;
   if (appt.consultation)
     return requestArm(appt.consultation, "consultation", userId, moving);
-  if (appt.subscription)
-    return requestArm(appt.subscription, "subscription", userId, moving);
+  if (appt.mentorship)
+    return requestArm(appt.mentorship, "subscription", userId, moving);
   if (appt.trial) {
     if (appt.trial.learnerProfile.userId !== userId) return null;
     return appt.trial.status === "AWAITING_PAYMENT"
@@ -278,7 +278,7 @@ async function endBooking(
       const released = await releaseParticipant(tx, {
         appointmentId,
         userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "HELD",
         NOT: { payment: { is: { paymentStatus: "SUCCEEDED" } } },
       });

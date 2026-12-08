@@ -53,10 +53,10 @@ export async function anySeatCarriesMoney(
 /** Which whole-booking cancel is waiting, for its sentence: a class's, a plan's or a consultation's. */
 export function pendingVoidCancelAction(booking: {
   class: unknown;
-  subscription: unknown;
+  mentorship: unknown;
 }): PendingVoidAction {
   if (booking.class) return "cancel";
-  return booking.subscription ? "cancelPlan" : "cancelBooking";
+  return booking.mentorship ? "cancelPlan" : "cancelBooking";
 }
 
 /**

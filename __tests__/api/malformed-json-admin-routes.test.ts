@@ -8,7 +8,7 @@ jest.mock("@/lib/auth-helpers", () => ({
     session: { user: { id: "u-op", role: "ADMIN" } },
   })),
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "u-1", role: "CONSULTEE" } },
+    session: { user: { id: "u-1", role: "LEARNER" } },
   })),
 }));
 jest.mock("@/lib/rate-limit", () => ({

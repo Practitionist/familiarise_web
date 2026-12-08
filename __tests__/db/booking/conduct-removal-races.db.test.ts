@@ -26,6 +26,9 @@ jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
   ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
   assertMoneyDoorsOpen: async () => undefined,
 }));
+jest.mock("../../../lib/maintenance-money-gate", () => ({
+  moneyEffectRefusal: async () => null,
+}));
 jest.mock("../../../lib/data/public-cache", () => ({
   ...jest.requireActual("../../../lib/data/public-cache"),
   purgeReviewSurfaces: jest.fn(),
@@ -103,7 +106,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
     },

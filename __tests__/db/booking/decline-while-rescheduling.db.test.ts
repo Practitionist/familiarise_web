@@ -67,7 +67,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",
@@ -233,7 +233,7 @@ describe("a stranded booking (released, no open proposal)", () => {
 });
 
 describe("a booking being moved is not a new request", () => {
-  async function released(by: "CONSULTEE" | "CONSULTANT") {
+  async function released(by: "LEARNER" | "CONSULTANT") {
     const host = await seedHost();
     // An expert's proposed times are checked against their published hours.
     await publishEveryHour(host);
@@ -252,10 +252,10 @@ describe("a booking being moved is not a new request", () => {
       },
     );
     sessionUser.current =
-      by === "CONSULTEE"
+      by === "LEARNER"
         ? {
             id: buyer.userId,
-            role: "CONSULTEE",
+            role: "LEARNER",
             learnerProfileId: buyer.learnerProfileId,
             consultantProfileId: null,
             name: "Buyer",
@@ -303,7 +303,7 @@ describe("a booking being moved is not a new request", () => {
   });
 
   it("the client's proposal is still the consultant's to answer", async () => {
-    const { host } = await released("CONSULTEE");
+    const { host } = await released("LEARNER");
     expect(
       await countRequestsToAnswer({
         consultantProfileId: host.consultantProfileId,
@@ -312,7 +312,7 @@ describe("a booking being moved is not a new request", () => {
   });
 
   it("neither request cap counts it", async () => {
-    const { host, buyer } = await released("CONSULTEE");
+    const { host, buyer } = await released("LEARNER");
     expect(await countOpenRequestsForCap(host.consultantProfileId)).toBe(0);
     expect(
       await countActiveConsultationRequests(prisma, buyer.learnerProfileId),

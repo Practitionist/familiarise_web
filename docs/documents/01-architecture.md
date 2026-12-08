@@ -9,7 +9,7 @@ Every deliverable uploaded to an `Appointment` is persisted in `AppointmentDocum
 - **Root Thread Row**: `rootDocumentId = null`, `responseToDocumentId = null`, `versionNo = 1`.
 - **Child Revision / Reply Row**: `rootDocumentId = <root.id>`, `responseToDocumentId = <target.id>`, and the next `versionNo`. A thread holds at most 10 live learner versions; expert replies do not count, so `versionNo` can exceed 10.
 - **Role Tag (`uploadedByRole`)**:
-  - `CONSULTEE`: Learner submission awaiting expert review (`reviewStatus` starts at `PENDING`).
+  - `LEARNER`: Learner submission awaiting expert review (`reviewStatus` starts at `PENDING`).
   - `CONSULTANT`: Expert reply or shared file. The row is stored `APPROVED`, and every reader ignores that value.
 - **Thread status**: derived by `lib/documents/thread-view.ts` from the highest-`versionNo` live learner row, and `SHARED` when the root is an expert file. The stored `REJECTED` value reads as the thread status `NOT_ACCEPTED`.
 

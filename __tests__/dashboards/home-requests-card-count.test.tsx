@@ -209,7 +209,7 @@ it("leaves out the expert's own move with times, as the count does", async () =>
   serveRows(
     [
       movingConsultation("CONSULTANT", true),
-      { ...movingConsultation("CONSULTEE", true), id: "c-learner-move" },
+      { ...movingConsultation("LEARNER", true), id: "c-learner-move" },
     ],
     [],
   );

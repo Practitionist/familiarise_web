@@ -205,7 +205,7 @@ describe("orphan cells", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
+        mentorship: null,
         payment: [],
         occurrences: [
           {
@@ -265,7 +265,7 @@ describe("quota overlay", () => {
       schedulingPeriodStartsAt: new Date("2026-09-07T00:00:00.000Z"),
       schedulingTimezone: "UTC",
       requestedBy: { userId: "user-consultee" },
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 1,
         durationInMonths: 1,
         totalSessions: 4,
@@ -317,7 +317,7 @@ describe("quota overlay", () => {
         where: expect.objectContaining({
           id: "sub-1",
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: CONSULTANT_ID },
+          mentorshipPlan: { consultantProfileId: CONSULTANT_ID },
         }),
       }),
     );
@@ -546,7 +546,7 @@ describe("a co-host's published hours", () => {
                   status: "SCHEDULED",
                   bookingSource: "DIRECT_CHECKOUT",
                 },
-                subscription: null,
+                mentorship: null,
                 payment: [],
                 occurrences: [
                   {
@@ -604,7 +604,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
       {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
-        subscription: null,
+        mentorship: null,
         payment: [],
         occurrences: [
           {
@@ -658,7 +658,7 @@ describe("an expert buyer's own calendar", () => {
               {
                 id: "appt-cohosted",
                 consultation: null,
-                subscription: null,
+                mentorship: null,
                 payment: [],
                 occurrences: [
                   {
@@ -711,7 +711,7 @@ describe("a trial on the host's detail grid", () => {
         id: "appt-trial",
         appointmentType: "TRIAL",
         consultation: null,
-        subscription: null,
+        mentorship: null,
         payment: [],
         trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [

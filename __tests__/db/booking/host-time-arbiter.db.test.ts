@@ -75,7 +75,7 @@ jest.mock("../../../lib/rate-limit", () =>
  */
 jest.mock("../../../utils/appointmentlock", () => {
   const actual = jest.requireActual("../../../utils/appointmentlock");
-  const CONSULTEE = "consultee-booking:";
+  const LEARNER = "consultee-booking:";
   const granted = (entries: unknown[]) =>
     actual.slotBatchKeys(entries).map((key: string) => ({
       key,
@@ -95,7 +95,7 @@ jest.mock("../../../utils/appointmentlock", () => {
     unlockSlotInterval: async () => undefined,
     unlockSlotBooking: async () => undefined,
     lockConsulteeBooking: async (userId: string) => ({
-      key: `${CONSULTEE}${userId}`,
+      key: `${LEARNER}${userId}`,
       value: "lapsed",
       ttl: 60_000,
       acquiredAt: Date.now(),
@@ -104,7 +104,7 @@ jest.mock("../../../utils/appointmentlock", () => {
     renewConsulteeBooking: async () => undefined,
     unlockConsulteeBooking: async () => undefined,
     extendLock: async (lock: { key: string }, ttl?: number) =>
-      lock.key.startsWith(CONSULTEE) ? true : actual.extendLock(lock, ttl),
+      lock.key.startsWith(LEARNER) ? true : actual.extendLock(lock, ttl),
   };
 });
 
@@ -358,7 +358,7 @@ describe("checkout × reschedule acceptance on one host", () => {
     const proposal = await prisma.rescheduleRequest.create({
       data: {
         appointmentId: booking.appointmentId,
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: learner.userId,
         releasedOccurrenceIds: [booking.occurrenceId],
         originStatus: "APPROVED",

@@ -23,6 +23,9 @@
 -- (Payment + legs in one tx) never see a half-written state. Row-level per
 -- Postgres constraint-trigger rules; each fired row re-checks its whole
 -- payment, which is idempotent when several rows commit together.
+--
+-- Every function pins `SET search_path = public, pg_temp`, so its bare names
+-- resolve in public and a session temp table can never stand in for them.
 
 CREATE OR REPLACE FUNCTION assert_payment_legs_ok(p_payment_id TEXT) RETURNS void AS $$
 DECLARE
@@ -91,7 +94,7 @@ BEGIN
     END IF;
   END LOOP;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 -- #1205-triage — a leg RE-PARENTING must validate BOTH payments: moving one
 -- leg from payment A to B can leave A under-funded while B validates clean.
@@ -113,7 +116,7 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_legs_sum_to_amount ON "PaymentLeg";
 -- SPLIT
@@ -132,7 +135,7 @@ BEGIN
   PERFORM assert_payment_legs_ok(NEW.id);
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_amount_vs_legs ON "Payment";
 -- SPLIT
@@ -181,7 +184,7 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE OR REPLACE FUNCTION assert_payment_refunds_on_write() RETURNS trigger AS $$
 BEGIN
@@ -191,7 +194,7 @@ BEGIN
   PERFORM assert_payment_refunds_within_amount(NEW."paymentId");
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 DROP TRIGGER IF EXISTS payment_refunds_within_amount ON "Refund";
 -- SPLIT

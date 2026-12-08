@@ -635,7 +635,7 @@ async function labelsEverywhere(
       names: { payer: "you", consultant: "the expert" },
       sponsorOrgName: null,
     }),
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC" },
   );
   const { vm: pageVm } = mapAppointmentDetail(detail, "consultee", now);
@@ -656,15 +656,13 @@ async function labelsEverywhere(
     kind: raw.appointmentType,
     status:
       raw.consultation?.status ??
-      raw.subscription?.status ??
+      raw.mentorship?.status ??
       raw.webinar?.status ??
       raw.class?.status ??
       raw.trial?.status ??
       null,
     source:
-      raw.consultation?.bookingSource ??
-      raw.subscription?.bookingSource ??
-      null,
+      raw.consultation?.bookingSource ?? raw.mentorship?.bookingSource ?? null,
     reschedule: null,
     ...orgActorStatusFacts(raw, now),
   });

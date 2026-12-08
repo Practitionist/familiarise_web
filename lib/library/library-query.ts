@@ -190,7 +190,7 @@ export interface LibraryThreadVersion {
   id: string;
   versionNo: number;
   originalName: string;
-  uploadedByRole: "CONSULTEE" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "CONSULTANT";
   /** "You" or the uploader's first name. */
   uploadedBy: string;
   isExpertReply: boolean;

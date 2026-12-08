@@ -144,7 +144,7 @@ const trialRow = () => ({
   subscriptionPlanId: "plan-1",
   consultantProfile: { id: "cp-1", user: { id: "u-expert", name: "Expert" } },
   learnerProfile: { user: { id: "u-learner", name: "Learner" } },
-  subscriptionPlan: { title: "Mentorship", trialPricePaise: 50_000 },
+  mentorshipPlan: { title: "Mentorship", trialPricePaise: 50_000 },
   appointment: null,
 });
 
@@ -369,7 +369,7 @@ describe("cancels that record no strike", () => {
   it("the learner's own cancel", async () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "cee-1",
     };
@@ -469,7 +469,7 @@ describe("the learner's click binds the paid state the dialog showed", () => {
   const asLearner = () => {
     state.session = {
       id: "u-learner",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "cee-1",
     };

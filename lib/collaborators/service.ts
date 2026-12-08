@@ -263,7 +263,7 @@ async function assertHoldsNoSeat(
   const seat = await db.appointmentParticipant.findFirst({
     where: {
       ...liveParticipant(userId),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { id: true },

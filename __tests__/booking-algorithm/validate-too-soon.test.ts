@@ -58,7 +58,7 @@ describe("validate() past the lead time", () => {
           },
         ],
         consultation: { status: "APPROVED" },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
         payment: [],

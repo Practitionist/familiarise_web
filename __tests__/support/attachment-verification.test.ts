@@ -13,7 +13,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "uploader", role: "CONSULTEE" } },
+    session: { user: { id: "uploader", role: "LEARNER" } },
   })),
 }));
 jest.mock("../../lib/rate-limit", () => ({

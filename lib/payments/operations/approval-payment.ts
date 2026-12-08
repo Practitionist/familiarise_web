@@ -635,7 +635,7 @@ async function createPreMintRow(
           consumerStateCode: fields.consumerStateCode,
           currency: fields.currency,
           description: fields.description,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: fields.preMintIntent,
           paymentGateway: params.paymentGateway,
           paymentStatus: PaymentStatus.PENDING,
@@ -909,7 +909,7 @@ async function calculateAmount(
       where: { id: params.trialId },
       select: {
         agreedPricePaise: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
             trialPricePaise: true,
@@ -926,7 +926,7 @@ async function calculateAmount(
     if (!trial) {
       throw new Error("Trial not found");
     }
-    const plan = trial.subscriptionPlan;
+    const plan = trial.mentorshipPlan;
     // Every mint and re-mint prices here, so an unverified or deleted expert's link is never issued.
     if (!isPublicExpertProfile(plan.consultantProfile)) {
       throw expertNotVerifiedError(MINT_LABEL.TRIAL);

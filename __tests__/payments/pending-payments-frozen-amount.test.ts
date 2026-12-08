@@ -145,7 +145,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
           id: "appt-s1",
           payment: frozenPayment(1_250_000),
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly Mentoring",
           pricePaise: 999_999, // repriced down after acceptance
           priceCurrency: "INR",
@@ -170,7 +170,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: "order_789",
         appointment: { id: "appt-t1" },
         payment: { amountPaise: 100_000, currency: "INR" },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Deep Dive",
           trialPricePaise: 200_000, // repriced after acceptance
           priceCurrency: "INR",
@@ -193,7 +193,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
         pendingPaymentUrl: null,
         appointment: { id: "appt-t2" },
         payment: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Taster",
           trialPricePaise: 0,
           priceCurrency: "INR",

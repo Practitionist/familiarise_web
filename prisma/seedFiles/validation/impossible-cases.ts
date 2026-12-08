@@ -46,7 +46,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email,
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       });
 
@@ -55,7 +55,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User Duplicate",
           email, // Same email - should fail
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       });
     },
@@ -128,7 +128,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-neg-${Date.now()}@example.com`,
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       });
 
@@ -138,7 +138,7 @@ export const impossibleCases: ValidationTestCase[] = [
           amountPaise: -1000, // Negative amount - should fail
           originalAmountPaise: -1000,
           currency: "INR",
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
           paymentStatus: "SUCCEEDED",
@@ -163,7 +163,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-refund-${Date.now()}@example.com`,
-          role: "CONSULTEE",
+          role: "LEARNER",
         },
       });
 
@@ -173,7 +173,7 @@ export const impossibleCases: ValidationTestCase[] = [
           amountPaise: 10000, // 100 INR
           originalAmountPaise: 10000,
           currency: "INR",
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: faker.string.uuid(),
           paymentGateway: "STRIPE",
           paymentStatus: "SUCCEEDED",

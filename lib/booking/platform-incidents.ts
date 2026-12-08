@@ -142,11 +142,11 @@ const RETRO_SELECT = {
       classId: true,
       webinarId: true,
       trial: { select: { id: true, paymentId: true } },
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
-          subscriptionPlan: { select: { totalSessions: true } },
+          mentorshipPlan: { select: { totalSessions: true } },
         },
       },
       class: {
@@ -156,7 +156,7 @@ const RETRO_SELECT = {
         },
       },
       participants: {
-        where: { role: "CONSULTEE", status: { in: LIVE_PARTICIPANT_STATUSES } },
+        where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
           userId: true,
           paymentId: true,
@@ -242,7 +242,7 @@ type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";
  * owes the session's unit in cash itself.
  */
 function settledParent(occ: RetroOccurrence): boolean {
-  const { subscription, class: cls } = occ.appointment;
+  const { mentorship: subscription, class: cls } = occ.appointment;
   if (subscription) {
     return subscription.status !== "APPROVED";
   }
@@ -254,7 +254,7 @@ function settledParentSessions(
   occ: RetroOccurrence,
   sessionsPurchased: number | null,
 ): number {
-  const { subscription, class: cls } = occ.appointment;
+  const { mentorship: subscription, class: cls } = occ.appointment;
   if (subscription) return sessionsTotalOf(subscription);
   return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
 }
@@ -335,7 +335,7 @@ async function stampSettledParentRefunds(
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       OR: [
         { paymentId: { in: payments.map((p) => p.id) } },
         { paymentId: null, userId: { in: payments.map((p) => p.userId) } },
@@ -818,7 +818,7 @@ export async function extendPlanForIncident(
         planEndsAt: true,
         schedulingPeriodStartsAt: true,
         schedulingTimezone: true,
-        subscriptionPlan: { select: { durationInMonths: true } },
+        mentorshipPlan: { select: { durationInMonths: true } },
       },
     });
     if (

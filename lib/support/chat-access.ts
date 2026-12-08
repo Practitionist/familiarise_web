@@ -111,9 +111,9 @@ const APPOINTMENT_CHAT_SELECT = {
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
           consultantProfile: { select: { userId: true } },
@@ -154,7 +154,7 @@ export async function resolveCaseChat(
     db.appointmentParticipant.findMany({
       where: {
         appointmentId: appointment.id,
-        role: "CONSULTEE",
+        role: "LEARNER",
         ...liveParticipant(),
       },
       select: { userId: true },
@@ -166,7 +166,7 @@ export async function resolveCaseChat(
       [
         appointment.organizationId,
         appointment.consultation?.consultationPlan.organizationId,
-        appointment.subscription?.subscriptionPlan.organizationId,
+        appointment.mentorship?.mentorshipPlan.organizationId,
         appointment.webinar?.webinarPlan.organizationId,
         appointment.class?.classPlan.organizationId,
         ...(booking?.hostOrganizationIds ?? []),

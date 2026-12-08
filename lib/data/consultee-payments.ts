@@ -282,14 +282,14 @@ export function paymentRowSelect(userId: string) {
             consultationPlan: planSelect,
           },
         },
-        subscription: {
+        mentorship: {
           select: {
             status: true,
             requestedAt: true,
             bookingSource: true,
             // #1766 — the frozen entitlement drives the plan-size copy.
             sessionsTotal: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: { ...planSelect.select, totalSessions: true },
             },
           },
@@ -298,7 +298,7 @@ export function paymentRowSelect(userId: string) {
         class: { select: { status: true, classPlan: planSelect } },
         // The payer's own event seat, which the booking page reads too.
         participants: {
-          where: { ...liveParticipant(userId), role: "CONSULTEE" as const },
+          where: { ...liveParticipant(userId), role: "LEARNER" as const },
           select: { status: true },
           take: 1,
         },
@@ -307,7 +307,7 @@ export function paymentRowSelect(userId: string) {
             status: true,
             requestedAt: true,
             paymentDueAt: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: { ...planSelect.select, trialPricePaise: true },
             },
           },
@@ -378,8 +378,8 @@ function toPaymentInput(
 function planRow(a: Lifecycle | null) {
   return (
     a?.consultation?.consultationPlan ??
-    a?.subscription?.subscriptionPlan ??
-    a?.trial?.subscriptionPlan ??
+    a?.mentorship?.mentorshipPlan ??
+    a?.trial?.mentorshipPlan ??
     a?.webinar?.webinarPlan ??
     a?.class?.classPlan ??
     null

@@ -138,7 +138,7 @@ it("Home's reschedule replies leave out a proposal past its deadline", async () 
   const [{ where }] = m.rescheduleRequest.findMany.mock.calls[0];
   expect(where).toMatchObject({
     status: "PENDING_REVIEW",
-    initiatorRole: "CONSULTEE",
+    initiatorRole: "LEARNER",
     expiresAt: { gt: now },
   });
   expect(m.rescheduleRequest.findMany).toHaveBeenCalledTimes(1);

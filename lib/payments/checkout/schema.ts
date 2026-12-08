@@ -24,7 +24,7 @@ export type SubscriptionCheckoutResult = {
     "pricePaise" | "trialPricePaise"
   > & { pricePaise: number; trialPricePaise: number };
   amount: number;
-  subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
+  mentorship: Prisma.MentorshipGetPayload<Record<string, never>>;
   appointment: Prisma.AppointmentGetPayload<Record<string, never>>;
   isSchedulingPeriodRequest: boolean;
 };

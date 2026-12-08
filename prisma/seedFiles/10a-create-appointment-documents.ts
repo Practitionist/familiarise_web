@@ -156,10 +156,10 @@ export async function createAppointmentDocuments(): Promise<void> {
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               consultantProfile: {
                 select: { userId: true },
@@ -200,7 +200,7 @@ export async function createAppointmentDocuments(): Promise<void> {
 
       const consulteeId =
         appointment.consultation?.requestedById ??
-        appointment.subscription?.requestedById ??
+        appointment.mentorship?.requestedById ??
         "seed";
       const storagePath = `appointments/${appointment.id}/consultee-${consulteeId}/${fileName}`;
       const docId = faker.string.uuid();
@@ -214,7 +214,7 @@ export async function createAppointmentDocuments(): Promise<void> {
         const consultantUserId =
           appointment.consultation?.consultationPlan?.consultantProfile
             ?.userId ||
-          appointment.subscription?.subscriptionPlan?.consultantProfile?.userId;
+          appointment.mentorship?.mentorshipPlan?.consultantProfile?.userId;
 
         if (consultantUserId && status !== "IN_REVIEW") {
           reviewedBy = consultantUserId;
@@ -242,7 +242,7 @@ export async function createAppointmentDocuments(): Promise<void> {
           reviewNotes,
           reviewedAt,
           reviewedById: reviewedBy,
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           versionNo: 1,
           appointmentId: appointment.id,
           uploadedAt: faker.date.recent({ days: 30 }),

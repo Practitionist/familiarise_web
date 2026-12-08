@@ -61,11 +61,11 @@ async function loadPreviewAppointment(appointmentId: string) {
           consultationPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
           requestedBy: { select: { user: { select: { id: true } } } },
-          subscriptionPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
+          mentorshipPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
       webinar: {
@@ -145,7 +145,7 @@ async function quoteIndividualBooking(
       readerUserId,
       action: pendingVoidCancelAction({
         class: null,
-        subscription: appointment.subscriptionId,
+        mentorship: appointment.subscriptionId,
       }),
     });
     if (pending) {

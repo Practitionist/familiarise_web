@@ -697,7 +697,7 @@ const PLAN_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   appointment: { select: { id: true } },
 } satisfies Prisma.MentorshipSelect;
 
@@ -713,7 +713,7 @@ const PLAN_SETTLE_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   requestedBy: { select: { user: { select: { id: true, name: true } } } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       totalSessions: true,
@@ -821,7 +821,7 @@ async function settleCompletedPlanVoids(
               select: {
                 status: true,
                 sessionsTotal: true,
-                subscriptionPlan: { select: { totalSessions: true } },
+                mentorshipPlan: { select: { totalSessions: true } },
               },
             });
             if (sub?.status !== AppointmentStatus.COMPLETED) {
@@ -901,7 +901,7 @@ function voidOfRefundedPlanWhere() {
     seatsSettledAt: null,
     deletedAt: null,
     appointment: {
-      subscription: { status: { in: PLAN_REFUNDED_STATUSES } },
+      mentorship: { status: { in: PLAN_REFUNDED_STATUSES } },
     },
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
 }
@@ -1371,7 +1371,7 @@ async function stagePlanEndedBell(
   subscriptionId: string,
   sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
-  const expert = sub.subscriptionPlan.consultantProfile.user;
+  const expert = sub.mentorshipPlan.consultantProfile.user;
   const learner = sub.requestedBy.user;
   const organizationId = sub.appointment?.organizationId ?? null;
   return stageBell(tx, {
@@ -1382,7 +1382,7 @@ async function stagePlanEndedBell(
       appointmentType: "subscription",
       consultantName: expert.name ?? "Consultant",
       consulteeName: learner.name ?? "Client",
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       dashboardUrl: notificationHref(organizationId, "appointments"),
     },
     dedupeKey: `plan-end:${subscriptionId}`,

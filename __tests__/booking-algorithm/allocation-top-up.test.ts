@@ -157,7 +157,7 @@ function makeSubscription(
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
     schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
     schedulingTimezone: "UTC",
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Weekly coaching",
       consultantProfileId: "consultant-profile-1",
       durationInMonths: 1,

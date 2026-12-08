@@ -71,7 +71,7 @@ async function run() {
   // Stormers: consultees not already enrolled.
   const stormers = await prisma.user.findMany({
     where: {
-      role: "CONSULTEE",
+      role: "LEARNER",
       id: { notIn: Array.from(enrolledUserIds) },
       learnerProfile: { isNot: null },
     },

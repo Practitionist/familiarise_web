@@ -235,7 +235,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("role", [
     learnerProfile: z.undefined().optional(),
   }),
   OnboardingSubmitBaseSchema.extend({
-    role: z.literal(PlatformRole.CONSULTEE),
+    role: z.literal(PlatformRole.LEARNER),
     consultantProfile: z.undefined().optional(),
     learnerProfile: ConsulteeProfileCreateObjectSchema,
   }),
@@ -339,7 +339,7 @@ const consultantFormFields = sharedFormFields.extend({
 });
 
 const consulteeFormFields = sharedFormFields.extend({
-  role: z.literal(PlatformRole.CONSULTEE),
+  role: z.literal(PlatformRole.LEARNER),
   ...ConsulteeProfileSchema.shape,
 });
 
@@ -380,7 +380,7 @@ export type ConsulteeProfileCreateData = z.infer<
 // OnboardingFormData — flat type with all possible fields (for page-level form state).
 // Individual steps use role-specific schemas for stricter validation.
 // Omit `role` from each branch before intersecting, then add it back as PlatformRole,
-// because the literal role types ("CONSULTANT" & "CONSULTEE" & ...) would collapse to `never`.
+// because the literal role types ("CONSULTANT" & "LEARNER" & ...) would collapse to `never`.
 export type OnboardingFormData = Omit<
   z.infer<typeof consultantFormFields>,
   "role"
@@ -483,10 +483,10 @@ export function transformOnboardingFormToServerData(
         learnerProfile: undefined,
       };
 
-    case PlatformRole.CONSULTEE:
+    case PlatformRole.LEARNER:
       return {
         ...base,
-        role: PlatformRole.CONSULTEE,
+        role: PlatformRole.LEARNER,
         consultantProfile: undefined,
         learnerProfile: {
           create: {

@@ -113,7 +113,7 @@ export async function unstampUndeliveredTranches(
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
-      subscription: {
+      mentorship: {
         select: {
           status: true,
           sessionsTotal: true,
@@ -122,7 +122,7 @@ export async function unstampUndeliveredTranches(
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           planEndsAt: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
@@ -143,13 +143,13 @@ export async function unstampUndeliveredTranches(
     },
   });
   if (
-    wrapper?.subscription?.status !== "APPROVED" ||
+    wrapper?.mentorship?.status !== "APPROVED" ||
     wrapper.payment.length === 0
   ) {
     return 0;
   }
   const { tranches, matured } = deliveredTranches(
-    wrapper.subscription,
+    wrapper.mentorship,
     wrapper.occurrences,
     args.now,
   );
@@ -236,7 +236,7 @@ export async function settleSubscriptionCycleWithNotice(
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -247,7 +247,7 @@ export async function settleSubscriptionCycleWithNotice(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               totalSessions: true,
@@ -271,10 +271,10 @@ export async function settleSubscriptionCycleWithNotice(
       },
     },
   });
-  if (wrapper?.subscription?.status !== "APPROVED") {
+  if (wrapper?.mentorship?.status !== "APPROVED") {
     return { bells: [], emailArgs: null };
   }
-  const sub = wrapper.subscription;
+  const sub = wrapper.mentorship;
 
   // The money half: every tranche up to the highest matured one that is
   // still unstamped starts its hold now, anchored on the last delivered end.
@@ -346,12 +346,12 @@ export async function settleSubscriptionCycleWithNotice(
     : 1;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
-    sub.subscriptionPlan.consultantProfile?.user?.name ?? "Your consultant";
+    sub.mentorshipPlan.consultantProfile?.user?.name ?? "Your consultant";
   const result = await notifySubscriptionRenewed(
     consulteeUserId,
     {
       subscriptionId: sub.id,
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       remainingSessions: entitlement.remaining,
       nextBatch: entitlement.cycle.nextBatch,
@@ -366,7 +366,7 @@ export async function settleSubscriptionCycleWithNotice(
       subscriptionId: sub.id,
       userIds: [consulteeUserId],
       kind: "SUBSCRIPTION_RENEWED",
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       nextBatch: entitlement.cycle.nextBatch,
       remainingSessions: entitlement.remaining,

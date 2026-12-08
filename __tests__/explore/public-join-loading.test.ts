@@ -255,7 +255,7 @@ it("orders each list a consumer reads first or truncates", async () => {
     { durationInHours: "asc" },
     tieBreak,
   ]);
-  expect(detail.select.subscriptionPlans.orderBy).toEqual([
+  expect(detail.select.mentorshipPlans.orderBy).toEqual([
     { durationInMonths: "asc" },
     tieBreak,
   ]);
@@ -277,7 +277,7 @@ it("orders each list a consumer reads first or truncates", async () => {
     select: Record<string, { orderBy?: unknown }>;
   };
   expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
-  expect(home.select.subscriptionPlans.orderBy).toEqual({ pricePaise: "asc" });
+  expect(home.select.mentorshipPlans.orderBy).toEqual({ pricePaise: "asc" });
 
   calls.length = 0;
   await fetchOrgBySlug("acme");
@@ -286,7 +286,7 @@ it("orders each list a consumer reads first or truncates", async () => {
   };
   for (const list of [
     "consultationPlans",
-    "subscriptionPlans",
+    "mentorshipPlans",
     "webinarPlans",
     "classPlans",
     "memberships",

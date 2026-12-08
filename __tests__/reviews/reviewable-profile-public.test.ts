@@ -42,7 +42,7 @@ const consultation = (
       },
     },
   },
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -69,7 +69,7 @@ it("marks only a VERIFIED, live profile as public, and ships no status", async (
   const select = findMany.mock.calls[0][0].select;
   for (const profile of [
     select.consultation.select.consultationPlan.select.consultantProfile,
-    select.subscription.select.subscriptionPlan.select.consultantProfile,
+    select.mentorship.select.mentorshipPlan.select.consultantProfile,
     select.trial.select.consultantProfile,
     select.webinar.select.webinarPlan.select.consultantProfile,
     select.class.select.classPlan.select.consultantProfile,

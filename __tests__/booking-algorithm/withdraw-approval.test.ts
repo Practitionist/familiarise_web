@@ -259,7 +259,7 @@ describe("POST …/withdraw-approval (B-2)", () => {
   it("the consultee cannot withdraw the consultant's approval → 403, no writes", async () => {
     session.user = {
       id: "u-buyer",
-      role: "CONSULTEE",
+      role: "LEARNER",
       consultantProfileId: null,
       learnerProfileId: "cee-1",
     };

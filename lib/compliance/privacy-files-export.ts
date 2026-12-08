@@ -69,7 +69,7 @@ export async function readFilesExport(userId: string) {
       where: {
         deletedAt: null,
         OR: [
-          { appointment: asLearner, uploadedByRole: "CONSULTEE" },
+          { appointment: asLearner, uploadedByRole: "LEARNER" },
           { appointment: asExpert, uploadedByRole: "CONSULTANT" },
         ],
       },
@@ -92,7 +92,7 @@ export async function readFilesExport(userId: string) {
       where: {
         OR: [
           { consultationPlan: ownPlan },
-          { subscriptionPlan: ownPlan },
+          { mentorshipPlan: ownPlan },
           { webinarPlan: ownPlan },
           { classPlan: ownPlan },
         ],
@@ -108,7 +108,7 @@ export async function readFilesExport(userId: string) {
         uploadedAt: true,
         updatedAt: true,
         consultationPlan: planTitle,
-        subscriptionPlan: planTitle,
+        mentorshipPlan: planTitle,
         webinarPlan: planTitle,
         classPlan: planTitle,
       },

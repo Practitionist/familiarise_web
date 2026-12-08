@@ -50,7 +50,7 @@ const VERIFY_INCLUDE = {
   appointment: {
     include: {
       consultation: { include: { consultationPlan: true, requestedBy: true } },
-      subscription: { include: { subscriptionPlan: true, requestedBy: true } },
+      mentorship: { include: { mentorshipPlan: true, requestedBy: true } },
       webinar: { include: { webinarPlan: true } },
       class: { include: { classPlan: true } },
       occurrences: true,
@@ -81,7 +81,7 @@ async function deriveBookingState(
     where: { paymentId: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } },
     select: { status: true, amountPaise: true },
   });
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const presentation = deriveBookingPresentation(
     {
       appointmentType: appointment.appointmentType,
@@ -115,7 +115,7 @@ async function deriveBookingState(
       holdExpiresAt: null,
       names: { payer: "you", consultant: "the consultant" },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   // #1763 — a terminal outcome (refund underway/done, or the booking itself
@@ -160,7 +160,7 @@ async function buyerCalendarLinks(
   if (!(await holdsCalendarSeat(prisma, appointment.id, userId))) return null;
   const title = planTitleOrSessionLabel(
     appointment.consultation?.consultationPlan?.title ??
-      appointment.subscription?.subscriptionPlan?.title ??
+      appointment.mentorship?.mentorshipPlan?.title ??
       appointment.webinar?.webinarPlan?.title ??
       appointment.class?.classPlan?.title,
     appointment.appointmentType,
@@ -416,7 +416,7 @@ export async function GET(req: NextRequest) {
             type: payment.appointment.appointmentType,
             slots: payment.appointment.occurrences,
             consultation: payment.appointment.consultation,
-            subscription: payment.appointment.subscription,
+            mentorship: payment.appointment.mentorship,
             webinar: payment.appointment.webinar,
             class: payment.appointment.class,
           }

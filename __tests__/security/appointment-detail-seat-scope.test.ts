@@ -34,8 +34,8 @@ jest.mock("../../lib/auth-helpers", () => ({
 type SeatWhere = { userId?: string; role?: { not?: string } } | undefined;
 
 const SEATS = [
-  { userId: "buyer-a", role: "CONSULTEE" },
-  { userId: "buyer-b", role: "CONSULTEE" },
+  { userId: "buyer-a", role: "LEARNER" },
+  { userId: "buyer-b", role: "LEARNER" },
   // Written while this expert was on the team; the collaboration has ended.
   { userId: "former-user", role: "COLLABORATOR" },
 ];
@@ -92,7 +92,7 @@ function seedWebinar(organizationId: string | null = null) {
             id: "seat",
           })),
           consultation: null,
-          subscription: null,
+          mentorship: null,
           webinar: { webinarPlanId: "plan-1" },
           class: null,
         };
@@ -103,7 +103,7 @@ function seedWebinar(organizationId: string | null = null) {
         webinarId: "web-1",
         ...(include.payment && {
           payment: seats(include.payment.where)
-            .filter((s) => s.role === "CONSULTEE")
+            .filter((s) => s.role === "LEARNER")
             .map((s) => ({ userId: s.userId })),
         }),
         ...(include.participants && {
@@ -137,7 +137,7 @@ beforeEach(() => jest.clearAllMocks());
 describe("appointment detail seat scope", () => {
   it("an attendee never receives another buyer's payment or seat", async () => {
     seedWebinar();
-    const { status, data } = await readAs("buyer-a", "CONSULTEE");
+    const { status, data } = await readAs("buyer-a", "LEARNER");
     expect(status).toBe(200);
     expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual(["buyer-a"]);
@@ -193,7 +193,7 @@ describe("appointment detail seat scope", () => {
 
   it("a stranger is refused", async () => {
     seedWebinar();
-    const { status } = await readAs("stranger", "CONSULTEE");
+    const { status } = await readAs("stranger", "LEARNER");
     expect(status).toBe(403);
   });
 });

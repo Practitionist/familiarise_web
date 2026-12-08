@@ -69,7 +69,7 @@ const group = (event: Record<string, unknown>) => ({
   participants: [{ userId: "u-seat" }],
   payment: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,

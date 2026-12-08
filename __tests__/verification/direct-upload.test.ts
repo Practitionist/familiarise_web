@@ -357,7 +357,7 @@ describe("GET /api/verification/documents/[documentId]/download", () => {
   });
 
   it.each([
-    ["the uploader", { id: "uploader", role: "CONSULTEE" }],
+    ["the uploader", { id: "uploader", role: "LEARNER" }],
     ["the owning consultant", { id: "consultant", role: "CONSULTANT" }],
     ["ADMIN", { id: "a", role: "ADMIN" }],
     ["STAFF", { id: "s", role: "STAFF" }],

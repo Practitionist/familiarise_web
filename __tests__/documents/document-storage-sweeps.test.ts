@@ -182,7 +182,7 @@ describe("purge-deleted-documents", () => {
         consultantProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [
       {

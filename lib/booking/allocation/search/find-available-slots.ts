@@ -109,7 +109,7 @@ export async function findAvailableSlots(
   config: EventConfig,
   excludeAppointmentIds: string[] = [],
   eventOwnAppointments: AppointmentWithSlots[] = [],
-  // #898 follow-up — when set, the CONSULTEE's existing bookings (across ANY
+  // #898 follow-up — when set, the LEARNER's existing bookings (across ANY
   // consultant) are also treated as occupied, so auto-allocate picks
   // mutually-free slots instead of consultant-free ones that then fail the
   // consultee-conflict validation.
@@ -231,7 +231,7 @@ export async function findAvailableSlots(
       ),
   );
 
-  // #898 follow-up — also fold the CONSULTEE's existing bookings into
+  // #898 follow-up — also fold the LEARNER's existing bookings into
   // bookedSlots so auto-allocate avoids slots where the consultee is already
   // busy with ANOTHER consultant. Without this, selection picks
   // consultant-free slots that then fail validateNoConflicts' consultee check

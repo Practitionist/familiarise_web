@@ -108,7 +108,7 @@ describe("booking consultant projection (behavioural)", () => {
 
   it("subscription detail GET uses HOST_PROFILE_SELECT", async () => {
     mockSubscriptionFind.mockResolvedValue({
-      subscriptionPlan: { consultantProfile: { id: "cp" } },
+      mentorshipPlan: { consultantProfile: { id: "cp" } },
     });
     const { GET } =
       await import("../../app/api/bookings/subscriptions/[subscriptionId]/route");

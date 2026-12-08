@@ -118,7 +118,7 @@ export async function checkActiveAppointments(
     }),
     db.mentorship.count({
       where: {
-        subscriptionPlan: { consultantProfileId: consultantId },
+        mentorshipPlan: { consultantProfileId: consultantId },
         status: { in: [...activeStatuses] },
         ...(needsHours ? oneToOneNeedsHours : {}),
       } satisfies Prisma.MentorshipWhereInput,

@@ -59,7 +59,7 @@ const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId } } },
-    { subscription: { requestedBy: { userId } } },
+    { mentorship: { requestedBy: { userId } } },
     { trial: { learnerProfile: { userId } } },
   ];
 }
@@ -67,7 +67,7 @@ function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
 function expertArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { consultationPlan: { consultantProfile: { userId } } } },
-    { subscription: { subscriptionPlan: { consultantProfile: { userId } } } },
+    { mentorship: { mentorshipPlan: { consultantProfile: { userId } } } },
     { trial: { consultantProfile: { userId } } },
   ];
 }
@@ -112,19 +112,19 @@ const STATUS_PREFILTER: Record<
   (role: DocumentPartyRole) => Prisma.AppointmentDocumentWhereInput
 > = {
   "your-turn": (role) => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: {
       in: role === "expert" ? ["PENDING", "IN_REVIEW"] : ["NEEDS_REVISION"],
     },
   }),
   waiting: (role) => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: {
       in: role === "expert" ? ["NEEDS_REVISION"] : ["PENDING", "IN_REVIEW"],
     },
   }),
   done: () => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus: { in: ["APPROVED", "REJECTED"] },
   }),
   shared: () => ({ uploadedByRole: "CONSULTANT", rootDocumentId: null }),
@@ -163,7 +163,7 @@ function sessionsWhere(
   if (plans) {
     hasFiles.push(
       { consultation: { consultationPlanId: { in: plans.consultation } } },
-      { subscription: { subscriptionPlanId: { in: plans.subscription } } },
+      { mentorship: { subscriptionPlanId: { in: plans.subscription } } },
     );
   }
 
@@ -238,7 +238,7 @@ function counterpartWhere(
         consultantProfile: {
           OR: [
             { consultationPlans: { some: { consultations: { some: on } } } },
-            { subscriptionPlans: { some: { subscriptions: { some: on } } } },
+            { mentorshipPlans: { some: { mentorships: { some: on } } } },
             { trials: { some: on } },
           ],
         },
@@ -247,7 +247,7 @@ function counterpartWhere(
         learnerProfile: {
           OR: [
             { consultationRequests: { some: on } },
-            { subscriptionRequests: { some: on } },
+            { mentorshipRequests: { some: on } },
             { trials: { some: on } },
           ],
         },
@@ -301,7 +301,7 @@ const libraryBookingSelect = {
       consultationPlan: { select: { title: true, consultantProfileId: true } },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       cancelledAt: true,
@@ -311,7 +311,7 @@ const libraryBookingSelect = {
       planEndsAt: true,
       requestedById: true,
       subscriptionPlanId: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           consultantProfileId: true,
@@ -326,7 +326,7 @@ const libraryBookingSelect = {
       updatedAt: true,
       learnerProfileId: true,
       consultantProfileId: true,
-      subscriptionPlan: { select: { title: true } },
+      mentorshipPlan: { select: { title: true } },
     },
   },
   occurrences: documentBookingSelect.occurrences,
@@ -352,14 +352,14 @@ async function partiesOf(
   const experts = rows
     .flatMap((r) => [
       r.consultation?.consultationPlan.consultantProfileId ?? [],
-      r.subscription?.subscriptionPlan.consultantProfileId ?? [],
+      r.mentorship?.mentorshipPlan.consultantProfileId ?? [],
       r.trial?.consultantProfileId ?? [],
     ])
     .flat();
   const learners = rows
     .flatMap((r) => [
       r.consultation?.requestedById ?? [],
-      r.subscription?.requestedById ?? [],
+      r.mentorship?.requestedById ?? [],
       r.trial?.learnerProfileId ?? [],
     ])
     .flat();
@@ -401,7 +401,7 @@ function toBookingRow(
 ): DocumentBookingRow | null {
   const party = (id: string | null | undefined) =>
     id ? (parties.get(id) ?? null) : null;
-  const { consultation: c, subscription: s, trial: t } = row;
+  const { consultation: c, mentorship: s, trial: t } = row;
   const base = {
     id: row.id,
     organizationId: row.organizationId,
@@ -415,7 +415,7 @@ function toBookingRow(
     if (!requestedBy || !expert) return null;
     return {
       ...base,
-      subscription: null,
+      mentorship: null,
       trial: null,
       consultation: {
         status: c.status,
@@ -431,13 +431,13 @@ function toBookingRow(
   }
   if (s) {
     const requestedBy = party(s.requestedById);
-    const expert = party(s.subscriptionPlan.consultantProfileId);
+    const expert = party(s.mentorshipPlan.consultantProfileId);
     if (!requestedBy || !expert) return null;
     return {
       ...base,
       consultation: null,
       trial: null,
-      subscription: {
+      mentorship: {
         status: s.status,
         cancelledAt: s.cancelledAt,
         updatedAt: s.updatedAt,
@@ -445,9 +445,9 @@ function toBookingRow(
         schedulingPeriodStartsAt: s.schedulingPeriodStartsAt,
         schedulingTimezone: s.schedulingTimezone,
         requestedBy,
-        subscriptionPlan: {
-          title: s.subscriptionPlan.title,
-          durationInMonths: s.subscriptionPlan.durationInMonths,
+        mentorshipPlan: {
+          title: s.mentorshipPlan.title,
+          durationInMonths: s.mentorshipPlan.durationInMonths,
           consultantProfile: expert,
         },
       },
@@ -460,13 +460,13 @@ function toBookingRow(
     return {
       ...base,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: {
         status: t.status,
         updatedAt: t.updatedAt,
         learnerProfile,
         consultantProfile,
-        subscriptionPlan: t.subscriptionPlan,
+        mentorshipPlan: t.mentorshipPlan,
       },
     };
   }
@@ -506,7 +506,7 @@ export async function readDocumentLibrary(args: {
 
   const pagePlans = {
     consultation: rows.flatMap((r) => r.consultation?.consultationPlanId ?? []),
-    subscription: rows.flatMap((r) => r.subscription?.subscriptionPlanId ?? []),
+    subscription: rows.flatMap((r) => r.mentorship?.subscriptionPlanId ?? []),
   };
   const materials = plans
     ? await prisma.planMaterial.findMany({
@@ -552,7 +552,7 @@ export async function readDocumentLibrary(args: {
       title: booking.title,
       startsAt: firstStart(
         row.occurrences,
-        row.subscription?.schedulingPeriodStartsAt ?? null,
+        row.mentorship?.schedulingPeriodStartsAt ?? null,
       ),
       sessionCount: row.occurrences.length,
       expertName: booking.expert.name,
@@ -597,8 +597,7 @@ export async function readDocumentLibrary(args: {
                   m.consultationPlanId ===
                     row.consultation?.consultationPlanId) ||
                 (m.subscriptionPlanId &&
-                  m.subscriptionPlanId ===
-                    row.subscription?.subscriptionPlanId),
+                  m.subscriptionPlanId === row.mentorship?.subscriptionPlanId),
             )
             .map((m) => ({
               id: m.id,

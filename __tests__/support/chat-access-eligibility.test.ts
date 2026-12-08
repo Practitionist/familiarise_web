@@ -74,7 +74,7 @@ function chatDb(appointment: Record<string, unknown> | null) {
                 id: "appt-1",
                 participants: [{ userId: "u-host" }],
                 consultation: null,
-                subscription: null,
+                mentorship: null,
                 webinar: {
                   webinarPlan: {
                     consultantProfileId: "cp-host",
@@ -110,7 +110,7 @@ const webinarAppointment = {
   appointmentType: "WEBINAR",
   organizationId: "org-sponsor",
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: { id: "web-1", webinarPlan: { organizationId: null } },
   class: null,
 };

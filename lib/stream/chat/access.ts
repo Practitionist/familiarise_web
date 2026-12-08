@@ -106,7 +106,7 @@ export async function verifyEventAccess(
           status: dmEligibleStatusFilter(),
           ...excludeNonDmDirectBooking(),
           OR: [
-            { subscriptionPlan: { consultantProfile: { userId } } },
+            { mentorshipPlan: { consultantProfile: { userId } } },
             { requestedBy: { userId } },
           ],
         },

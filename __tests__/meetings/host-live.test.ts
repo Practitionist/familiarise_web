@@ -53,7 +53,7 @@ it("rings all paid seats in attempt-sized pages on the first claim, and nothing 
   const select = findUnique.mock.calls[0][0].select.appointment.select;
   expect(select.participants.where).toEqual({
     ...paidParticipant(),
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   const pages = createManyAndReturn.mock.calls[0][0].data as Array<{
     workflowId: string;

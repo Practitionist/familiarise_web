@@ -233,7 +233,7 @@ async function collectConsulteeWork(
         appointment: {
           OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
           participants: {
-            some: { ...liveParticipant(targetUserId), role: "CONSULTEE" },
+            some: { ...liveParticipant(targetUserId), role: "LEARNER" },
           },
         },
       },
@@ -284,7 +284,7 @@ async function collectConsultantWork(
     }),
     prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: { consultantProfileId },
+        mentorshipPlan: { consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
       },
       select: { id: true },
@@ -423,15 +423,15 @@ async function loadExclusiveEngagement(
   const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
-      subscriptionPlan: planSelect,
+      mentorshipPlan: planSelect,
       requestedBy: requestedBySelect,
       appointment: appointmentSelect,
     },
   });
   if (!row) return null;
   return {
-    planTitle: row.subscriptionPlan?.title,
-    consultantUser: row.subscriptionPlan?.consultantProfile?.user,
+    planTitle: row.mentorshipPlan?.title,
+    consultantUser: row.mentorshipPlan?.consultantProfile?.user,
     consulteeUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };

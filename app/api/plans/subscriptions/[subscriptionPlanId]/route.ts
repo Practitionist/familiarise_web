@@ -82,7 +82,7 @@ export async function GET(
         },
         topics: true,
         faqs: { orderBy: { order: "asc" } },
-        subscriptionContents: {
+        mentorshipContents: {
           orderBy: { order: "asc" },
         },
       },
@@ -315,7 +315,7 @@ export async function PUT(
     }
 
     // Handle subscription contents (roadmap) if provided
-    const subscriptionContents = body.subscriptionContents as
+    const subscriptionContents = body.mentorshipContents as
       | Array<{
           id?: string;
           title: string;
@@ -394,7 +394,7 @@ export async function PUT(
           trialDurationMinutes: validatedData.trialDurationMinutes,
           trialPricePaise: validatedData.trialPricePaise,
           ...topicsUpdate,
-          subscriptionContents:
+          mentorshipContents:
             subscriptionContents !== undefined
               ? {
                   create: curriculumCreateNested(
@@ -408,7 +408,7 @@ export async function PUT(
         },
         include: {
           consultantProfile: PARTY_PROFILE_SELECT,
-          subscriptions: {
+          mentorships: {
             include: {
               requestedBy: {
                 include: {
@@ -426,7 +426,7 @@ export async function PUT(
           },
           topics: true,
           faqs: { orderBy: { order: "asc" } },
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" },
           },
         },

@@ -626,7 +626,7 @@ it("keeps channel, legal-hold and purge events off the customer timeline", async
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "CONSULTEE",
+    role: "LEARNER",
     isStaff: false,
   });
   expect(view?.events).toEqual([

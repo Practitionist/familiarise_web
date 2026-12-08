@@ -64,7 +64,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
  */
 const mockDb = {
   marked: true,
-  // The learner's only CONSULTEE row is a cancelled 1:1 consultation, found only by an unscoped read.
+  // The learner's only LEARNER row is a cancelled 1:1 consultation, found only by an unscoped read.
   oneToOne: false,
   conductCase: false,
   priceFree: true,
@@ -219,7 +219,7 @@ describe("the staff lift door", () => {
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(true);
     }
-    for (const role of ["CONSULTANT", "CONSULTEE"] as PlatformRole[]) {
+    for (const role of ["CONSULTANT", "LEARNER"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(false);

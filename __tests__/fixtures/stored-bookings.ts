@@ -63,7 +63,7 @@ export const wrapper = (over: Row) => ({
   rescheduleRequests: [],
   participants: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -127,7 +127,7 @@ export function storedPaidPlanAwaitingTimes() {
     ...request("PENDING"),
     deletedAt: null,
     subscriptionPlanId: "plan-1",
-    subscriptionPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
+    mentorshipPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
   };
   const appointment = wrapper({
     appointmentType: "SUBSCRIPTION",
@@ -135,7 +135,7 @@ export function storedPaidPlanAwaitingTimes() {
     occurrences: [],
     payment: [payment("paid")],
   });
-  return { subscription, appointment };
+  return { mentorship: subscription, appointment };
 }
 
 /** A webinar seat the learner holds, paid or not. */
@@ -153,7 +153,7 @@ export function storedSeat(pay: Pay) {
       participants: [
         {
           userId: "u-l",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: pay === "paid" ? "CONFIRMED" : "HELD",
           updatedAt: later(-60_000),
         },
@@ -174,7 +174,7 @@ export function storedTrial(open: boolean) {
     paymentDueAt: open ? later(15 * 60_000) : later(-60_000),
     consultantProfileId: "cp-1",
     learnerProfileId: "cee-1",
-    subscriptionPlan: {
+    mentorshipPlan: {
       id: "plan-1",
       title: "Mentorship",
       trialDurationMinutes: 30,
@@ -217,7 +217,7 @@ export function storedLapsedMove() {
         round: 1,
         expiresAt: later(-60_000),
         originStatus: "APPROVED",
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: "u-l",
         createdAt: later(-3_600_000),
         preferredTimeOfDay: null,

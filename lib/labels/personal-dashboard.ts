@@ -19,7 +19,7 @@ export const PERSONAL_SIDE_LABEL = {
 /** A `PlatformRole` for display: Expert / Learner for the two personal sides. */
 export function userRoleLabel(role: string | null | undefined): string {
   if (role === "CONSULTANT") return PERSONAL_SIDE_LABEL.consultant;
-  if (role === "CONSULTEE") return PERSONAL_SIDE_LABEL.consultee;
+  if (role === "LEARNER") return PERSONAL_SIDE_LABEL.consultee;
   return humanizeEnum(role ?? "none");
 }
 

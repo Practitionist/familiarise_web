@@ -129,7 +129,7 @@ function heldRow(completed: number) {
     sessionsRefunded: 0,
     schedulingPeriodStartsAt: new Date("2026-02-02T00:00:00.000Z"),
     schedulingTimezone: "Asia/Kolkata",
-    subscriptionPlan: {
+    mentorshipPlan: {
       totalSessions: 24,
       sessionsPerWeek: 2,
       durationInMonths: 3,
@@ -226,7 +226,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
     expect.objectContaining({
       appointmentId: "apt-1",
       userId: "buyer-user",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
     }),
   ]);
@@ -247,7 +247,7 @@ function trialTx() {
   Object.assign(tx.mentorship, {
     findUnique: jest.fn().mockResolvedValue({
       requestedById: "consultee-profile-1",
-      subscriptionPlan: { consultantProfileId: "cp-1" },
+      mentorshipPlan: { consultantProfileId: "cp-1" },
     }),
   });
   return { tx, trial };

@@ -219,7 +219,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       participants: {
         create: [
           { userId: consultantUserId, role: "CONSULTANT", status: "CONFIRMED" },
-          { userId: data.userId, role: "CONSULTEE", status: "CONFIRMED" },
+          { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },
     },
@@ -427,7 +427,7 @@ async function createWebinar(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     webinar.appointment.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 
@@ -497,7 +497,7 @@ async function createClass(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     wrapper.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 

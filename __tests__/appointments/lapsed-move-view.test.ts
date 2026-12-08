@@ -33,3 +33,17 @@ it("leaves an open move alone before its deadline", () => {
   };
   expect(withLapsedMoveRestored(row, NOW)).toBe(row);
 });
+
+it("restores a mentorship parent to its pre-move status", () => {
+  const view = withLapsedMoveRestored(
+    {
+      rescheduleRequests: [
+        { expiresAt: "2030-05-01T10:15:00.000Z", originStatus: "APPROVED" },
+      ],
+      occurrences: [released],
+      mentorship: { status: "RESCHEDULE_REQUESTED" },
+    },
+    NOW,
+  );
+  expect(view.mentorship).toEqual({ status: "APPROVED" });
+});

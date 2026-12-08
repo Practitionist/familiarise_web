@@ -89,7 +89,7 @@ describe("the one status on every surface", () => {
       names: { payer: "Charlotte", consultant: "Hannah" },
     };
     const line = (allocateBy: Date) =>
-      bookingStatus({ ...plan, allocateBy }, "CONSULTEE", {
+      bookingStatus({ ...plan, allocateBy }, "LEARNER", {
         now: NOW,
         zone: "UTC",
       }).line;
@@ -159,8 +159,8 @@ describe("the one status on every surface", () => {
   it("a plan is not Completed while it runs, even when its placed sessions are held", () => {
     const held = { live: 2, allTentative: false, done: true };
     const plan = { kind: "SUBSCRIPTION", status: "APPROVED", sessions: held };
-    expect(bookingStatus(plan, "CONSULTEE").label).toBe("Confirmed");
-    expect(bookingStatus({ ...plan, planEnded: true }, "CONSULTEE").label).toBe(
+    expect(bookingStatus(plan, "LEARNER").label).toBe("Confirmed");
+    expect(bookingStatus({ ...plan, planEnded: true }, "LEARNER").label).toBe(
       "Completed",
     );
   });
@@ -190,7 +190,7 @@ describe("a session parked for ops holds its booking's status", () => {
       parkedSessions: 1,
     };
     for (const viewer of [
-      "CONSULTEE",
+      "LEARNER",
       "CONSULTANT",
       "ORG_ADMIN",
       "STAFF",
@@ -237,7 +237,7 @@ describe("a session parked for ops holds its booking's status", () => {
           sessions: over,
           parkedSessions: 1,
         },
-        "CONSULTEE",
+        "LEARNER",
       ).label,
     ).toBe(WAITING);
     const plan = {
@@ -245,11 +245,11 @@ describe("a session parked for ops holds its booking's status", () => {
       status: "APPROVED",
       parkedSessions: 1,
     };
-    expect(bookingStatus({ ...plan, sessions: over }, "CONSULTEE").label).toBe(
+    expect(bookingStatus({ ...plan, sessions: over }, "LEARNER").label).toBe(
       "Confirmed",
     );
     expect(
-      bookingStatus({ ...plan, sessions: over, planEnded: true }, "CONSULTEE")
+      bookingStatus({ ...plan, sessions: over, planEnded: true }, "LEARNER")
         .label,
     ).toBe(WAITING);
     // A read without sessions (the back office) knows a one-session booking is over.
@@ -277,7 +277,7 @@ describe("a session parked for ops holds its booking's status", () => {
       sessions: live,
       parkedSessions: 2,
     };
-    for (const viewer of ["CONSULTEE", "CONSULTANT", "STAFF"] as const) {
+    for (const viewer of ["LEARNER", "CONSULTANT", "STAFF"] as const) {
       expect(bookingStatus(plan, viewer)).toMatchObject({
         label: "Confirmed",
         line: "2 sessions are waiting on a decision.",
@@ -305,7 +305,7 @@ describe("a session parked for ops holds its booking's status", () => {
         },
         names: { payer: "Charlotte", consultant: "Hannah" },
       },
-      "CONSULTEE",
+      "LEARNER",
     );
     expect(moving.stage).toBe("BEING_MOVED");
     expect(moving.line).toBe(
@@ -386,7 +386,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(bookingStatus(facts, "STAFF").line).toBe(
       "5 sessions are in Sessions that need a decision; settlement waits for them.",
     );
-    expect(bookingStatus(facts, "CONSULTEE").line).toBe(
+    expect(bookingStatus(facts, "LEARNER").line).toBe(
       "Our team is checking what happened in 5 sessions. This booking settles once they decide.",
     );
     expect(bookingStatus({ ...facts, parkedSessions: 1 }, "STAFF").line).toBe(

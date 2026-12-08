@@ -1861,9 +1861,11 @@ erDiagram
 
 Every enum in the schema and its values.
 
+The `LEARNER` value of `PlatformRole`, `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole` is stored as `CONSULTEE` (`@map("CONSULTEE")`) until the cutover.
+
 | Enum                                | Values                                                                                                                                                                     |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PlatformRole`                      | CONSULTANT, CONSULTEE, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                         |
+| `PlatformRole`                      | CONSULTANT, LEARNER, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                           |
 | `OrgRole`                           | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
 | `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                        |
 | `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                       |
@@ -1930,7 +1932,7 @@ Every enum in the schema and its values.
 | `ConsultantVerificationStatus`      | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                     |
 | `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                        |
 | `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                     |
-| `DocumentUploadRole`                | CONSULTEE, CONSULTANT                                                                                                                                                      |
+| `DocumentUploadRole`                | LEARNER, CONSULTANT                                                                                                                                                        |
 | `ReferralStatus`                    | SIGNED_UP, QUALIFIED, REWARDED, EXPIRED, FRAUDULENT                                                                                                                        |
 | `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                             |
 | `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                   |

@@ -52,8 +52,8 @@ function releasableTentativeWhere() {
         },
         {
           OR: [
-            { subscription: null },
-            { subscription: { status: { notIn: [...REVIEWING] } } },
+            { mentorship: null },
+            { mentorship: { status: { notIn: [...REVIEWING] } } },
           ],
         },
         {
@@ -179,7 +179,7 @@ async function cleanupTentativeSlotsUnlocked(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 id: true,
                 status: true,
@@ -218,7 +218,7 @@ async function cleanupTentativeSlotsUnlocked(
 
       // Get user info
       const consultation = slot.appointment.consultation;
-      const subscription = slot.appointment.subscription;
+      const subscription = slot.appointment.mentorship;
       const user =
         consultation?.requestedBy?.user || subscription?.requestedBy?.user;
       console.log(

@@ -63,7 +63,7 @@ function classBooking(id: string, planId = "plan-1"): BookingRow {
     id,
     appointmentType: "CLASS",
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
@@ -91,7 +91,7 @@ function oneToOneBooking(id = "b1"): BookingRow {
       requestedById: "cp-l",
       consultationPlan: { title: "1:1", consultantProfileId: "host" },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: null,
@@ -483,7 +483,7 @@ describe("co-host playback scope", () => {
       id: "b-web",
       appointmentType: "WEBINAR",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       class: null,
       webinar: {

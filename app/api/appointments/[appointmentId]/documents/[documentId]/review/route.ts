@@ -159,7 +159,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                   id: documentId,
                   appointmentId,
                   deletedAt: null,
-                  uploadedByRole: "CONSULTEE",
+                  uploadedByRole: "LEARNER",
                   reviewStatus: body.reviewStatus,
                 },
                 select: {
@@ -177,7 +177,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                 (await tx.appointmentDocument.count({
                   where: {
                     deletedAt: null,
-                    uploadedByRole: "CONSULTEE",
+                    uploadedByRole: "LEARNER",
                     versionNo: { gt: closed.versionNo },
                     OR: [
                       { id: closed.rootDocumentId ?? closed.id },
@@ -216,7 +216,7 @@ export async function POST(request: Request, { params }: RouteContext) {
                 id: documentId,
                 appointmentId,
                 deletedAt: null,
-                uploadedByRole: "CONSULTEE",
+                uploadedByRole: "LEARNER",
               },
               select: {
                 id: true,
@@ -233,7 +233,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             const rootId = doc.rootDocumentId ?? doc.id;
             const newerLearnerVersion = {
               deletedAt: null,
-              uploadedByRole: "CONSULTEE" as const,
+              uploadedByRole: "LEARNER" as const,
               versionNo: { gt: doc.versionNo },
             };
             const newer = await tx.appointmentDocument.count({
@@ -260,7 +260,7 @@ export async function POST(request: Request, { params }: RouteContext) {
               where: {
                 id: doc.id,
                 deletedAt: null,
-                uploadedByRole: "CONSULTEE",
+                uploadedByRole: "LEARNER",
                 reviewStatus: doc.reviewStatus,
                 ...(doc.rootDocumentId
                   ? {

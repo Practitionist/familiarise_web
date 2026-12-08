@@ -36,7 +36,7 @@ export type TTrialWithPlan = {
   pendingPaymentUrl: string | null;
   /** Deadline for that pay-link — 24h from acceptance, or the session start. */
   paymentDueAt: string | null;
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
     trialDurationMinutes: number;
@@ -124,7 +124,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
           ) {
             queryParam = `consultantProfileId=${userDetails.consultantProfile.id}`;
           } else if (
-            userDetails.role === "CONSULTEE" &&
+            userDetails.role === "LEARNER" &&
             userDetails.learnerProfile?.id
           ) {
             queryParam = `learnerProfileId=${userDetails.learnerProfile.id}`;

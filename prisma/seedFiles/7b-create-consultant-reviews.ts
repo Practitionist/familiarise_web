@@ -75,9 +75,9 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               consultantProfileId: true,
               consultantProfile: { select: { userId: true } },
@@ -131,16 +131,16 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
   for (const a of appointments) {
     const consultantProfileId =
       a.consultation?.consultationPlan?.consultantProfileId ??
-      a.subscription?.subscriptionPlan?.consultantProfileId ??
+      a.mentorship?.mentorshipPlan?.consultantProfileId ??
       a.webinar?.webinarPlan?.consultantProfileId ??
       a.class?.classPlan?.consultantProfileId ??
       null;
     if (!consultantProfileId) continue;
     // The roster holds the consultant too; `appointmentRaterRole` ranks them
-    // PROVIDER, never CONSULTEE.
+    // PROVIDER, never LEARNER.
     const consultantUserId =
       a.consultation?.consultationPlan?.consultantProfile?.userId ??
-      a.subscription?.subscriptionPlan?.consultantProfile?.userId ??
+      a.mentorship?.mentorshipPlan?.consultantProfile?.userId ??
       a.webinar?.webinarPlan?.consultantProfile?.userId ??
       a.class?.classPlan?.consultantProfile?.userId ??
       null;
@@ -253,7 +253,7 @@ async function createAppointmentFeedback(held: HeldSlot[]): Promise<number> {
       comment: faker.datatype.boolean({ probability: 0.6 })
         ? faker.lorem.sentence()
         : null,
-      raterRole: "CONSULTEE" as const,
+      raterRole: "LEARNER" as const,
       ratingCause:
         rating <= 2 ? faker.helpers.arrayElement(LOW_SCORE_CAUSES) : null,
       createdAt: faker.date.between({ from: h.endsAt, to: new Date() }),

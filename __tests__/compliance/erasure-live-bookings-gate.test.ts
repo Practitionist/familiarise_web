@@ -101,7 +101,7 @@ jest.mock("../../lib/prisma", () => {
       },
       mentorship: {
         count: jest.fn(async ({ where }: CountArgs) =>
-          "subscriptionPlan" in where ? 0 : live.plans,
+          "mentorshipPlan" in where ? 0 : live.plans,
         ),
       },
       trial: {
@@ -310,7 +310,7 @@ it("refuses a learner who still holds a seat on a class or webinar until its las
       participants: {
         some: expect.objectContaining({
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
         }),
       },
       occurrences: {
@@ -344,7 +344,7 @@ it("refuses a learner whose class or webinar seat checkout is still awaiting pay
       participants: {
         some: {
           userId: "learner-1",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
           payment: {
             is: {

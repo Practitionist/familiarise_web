@@ -63,7 +63,7 @@ const openOrder = (amount: number, discountCodeId: string | null = null) => ({
   appointment: {
     occurrences: [],
     // A "start now" order: its start is the instant it was created.
-    subscription: {
+    mentorship: {
       schedulingPeriodStartsAt: openedAt,
       schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
       createdAt: openedAt,

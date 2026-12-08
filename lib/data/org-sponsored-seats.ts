@@ -39,7 +39,7 @@ export function sponsoredSeatsWhere(
 ): Prisma.AppointmentParticipantWhereInput {
   return {
     organizationId: orgId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: { in: LIVE_PARTICIPANT_STATUSES },
     payment: orgFundedPaymentWhere(orgId),
     // Its own members only, including one it has since suspended.

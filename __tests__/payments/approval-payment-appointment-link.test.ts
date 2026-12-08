@@ -147,7 +147,7 @@ jest.mock("../../lib/prisma", () => ({
         paymentDueAt: state.trialDueAt ?? null,
         // A row from before the column: the price falls back to the parent plan's.
         agreedPricePaise: null,
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Trial Plan",
           pricePaise: 500_000,
           priceCurrency: Currency.INR,
@@ -439,6 +439,14 @@ describe("the approval mint is durable before the gateway call", () => {
     const notes = mockCreatePaymentIntent.mock.calls[0][0].metadata;
     expect(Object.keys(notes)[0]).toBe("familiarisePaymentId");
     expect(notes.familiarisePaymentId).toBe("pay-new");
+  });
+
+  it("records the gateway charge as CARD, the value every other writer stores", async () => {
+    await createApprovalPaymentIntent(mintParams());
+
+    expect(mockedPaymentCreate.mock.calls[0][0].data.paymentMethod).toBe(
+      "CARD",
+    );
   });
 
   it("a gateway failure after the row write expires the pre-mint row", async () => {

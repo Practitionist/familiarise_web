@@ -4,7 +4,7 @@ export function sessionDocumentParties(userId: string) {
     asLearner: {
       OR: [
         { consultation: { requestedBy: { userId } } },
-        { subscription: { requestedBy: { userId } } },
+        { mentorship: { requestedBy: { userId } } },
         { trial: { learnerProfile: { userId } } },
       ],
     },
@@ -14,7 +14,7 @@ export function sessionDocumentParties(userId: string) {
           consultation: { consultationPlan: { consultantProfile: { userId } } },
         },
         {
-          subscription: { subscriptionPlan: { consultantProfile: { userId } } },
+          mentorship: { mentorshipPlan: { consultantProfile: { userId } } },
         },
         { trial: { consultantProfile: { userId } } },
       ],

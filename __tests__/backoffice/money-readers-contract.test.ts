@@ -29,7 +29,7 @@ const mockAppointment = {
   id: "appt-1",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,

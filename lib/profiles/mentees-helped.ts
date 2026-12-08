@@ -133,7 +133,7 @@ function attendeeSeat(
   return {
     AND: [
       liveParticipant(),
-      { role: "CONSULTEE" },
+      { role: "LEARNER" },
       { userId: { notIn: hostSideUserIds } },
     ],
   };
@@ -211,7 +211,7 @@ export async function recomputeMenteesHelped(
       }),
       db.mentorship.findMany({
         where: {
-          subscriptionPlan: { consultantProfileId },
+          mentorshipPlan: { consultantProfileId },
           appointment: { occurrences: { some: delivered } },
         },
         select: { requestedBy: { select: { userId: true } } },

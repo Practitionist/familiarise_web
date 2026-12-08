@@ -452,7 +452,7 @@ export async function countRemovalObligations(
             some: {
               userId: m.userId,
               organizationId: orgId,
-              role: "CONSULTEE",
+              role: "LEARNER",
               status: { in: LIVE_PARTICIPANT_STATUSES },
             },
           },

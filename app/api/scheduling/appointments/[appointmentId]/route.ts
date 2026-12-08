@@ -51,10 +51,10 @@ async function appointmentAccess(
           consultationPlan: { select: { consultantProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { consultantProfileId: true } },
         },
       },
       webinar: { select: { webinarPlanId: true } },
@@ -84,10 +84,10 @@ async function appointmentAccess(
   }
 
   if (appointment.participants.length > 0) return EVERY_ROW;
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const requestPlanConsultantId =
     appointment.consultation?.consultationPlan.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan.consultantProfileId;
+    appointment.mentorship?.mentorshipPlan.consultantProfileId;
   if (
     request &&
     ((!!consultantProfileId &&
@@ -161,9 +161,9 @@ export async function GET(
             },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
                 consultantProfile: PARTY_PROFILE_SELECT,
               },
@@ -226,10 +226,10 @@ export async function GET(
       );
     }
 
-    const request = appointment.consultation ?? appointment.subscription;
+    const request = appointment.consultation ?? appointment.mentorship;
     const hostProfileId =
       appointment.consultation?.consultationPlan.consultantProfileId ??
-      appointment.subscription?.subscriptionPlan.consultantProfileId;
+      appointment.mentorship?.mentorshipPlan.consultantProfileId;
     const isParty =
       (!!request && request.requestedById === session.user.learnerProfileId) ||
       (!!hostProfileId && hostProfileId === session.user.consultantProfileId);
@@ -240,9 +240,9 @@ export async function GET(
             ...appointment.consultation,
             requestedBy: publicRequester(appointment.consultation.requestedBy),
           },
-          subscription: appointment.subscription && {
-            ...appointment.subscription,
-            requestedBy: publicRequester(appointment.subscription.requestedBy),
+          mentorship: appointment.mentorship && {
+            ...appointment.mentorship,
+            requestedBy: publicRequester(appointment.mentorship.requestedBy),
           },
         }
       : appointment;

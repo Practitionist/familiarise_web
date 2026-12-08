@@ -116,6 +116,18 @@ describe("Data Cache keys after the plan price rename", () => {
     },
   );
 
+  it.each(cases.filter((c) => c.reader() === db.expertProfile.findMany))(
+    "$name never serves an entry written before the plan relation became mentorshipPlans",
+    async ({ oldKey, args, read, reader }) => {
+      mockStore.set(cacheKey([oldKey, "v2"], args), OLD_SHAPE);
+
+      const result = await read();
+
+      expect(result).not.toBe(OLD_SHAPE);
+      expect(reader()).toHaveBeenCalled();
+    },
+  );
+
   it("trending programs never serve an entry written under the old key", async () => {
     mockStore.set(
       cacheKey(["curated-programs"], ["class", "trending", 8]),

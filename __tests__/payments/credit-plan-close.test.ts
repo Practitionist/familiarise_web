@@ -26,7 +26,7 @@ const txFor = (over: { status?: string; paymentIntent?: string } = {}) => ({
       paymentIntent: over.paymentIntent ?? "free_1730000000_sub",
       paymentStatus: "SUCCEEDED",
       appointment: {
-        subscription: { id: "sub-1", status: over.status ?? "CANCELLED" },
+        mentorship: { id: "sub-1", status: over.status ?? "CANCELLED" },
       },
     }),
   },

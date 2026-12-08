@@ -161,7 +161,7 @@ describe("re-buying a webinar seat after an EXPIRED payment on the same appointm
         {
           appointmentId: APPT,
           userId: BUYER,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
         },
       ],

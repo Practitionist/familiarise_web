@@ -16,7 +16,7 @@ const paymentInclude = {
   appointment: {
     include: {
       consultation: { include: { consultationPlan: true } },
-      subscription: { include: { subscriptionPlan: true } },
+      mentorship: { include: { mentorshipPlan: true } },
       webinar: { include: { webinarPlan: true } },
       class: { include: { classPlan: true } },
     },
@@ -44,8 +44,8 @@ function getConsultantProfileIdFromPayment(
   if (appointment.consultation?.consultationPlan) {
     return appointment.consultation.consultationPlan.consultantProfileId;
   }
-  if (appointment.subscription?.subscriptionPlan) {
-    return appointment.subscription.subscriptionPlan.consultantProfileId;
+  if (appointment.mentorship?.mentorshipPlan) {
+    return appointment.mentorship.mentorshipPlan.consultantProfileId;
   }
   if (appointment.webinar?.webinarPlan) {
     return appointment.webinar.webinarPlan.consultantProfileId;

@@ -115,11 +115,11 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
         where: oneOnOnePlanDiscoverableWhere(),
         orderBy: [{ durationInHours: "asc" }, { id: "asc" }],
       },
-      subscriptionPlans: {
+      mentorshipPlans: {
         where: oneOnOnePlanDiscoverableWhere(),
         orderBy: [{ durationInMonths: "asc" }, { id: "asc" }],
         include: {
-          subscriptionContents: {
+          mentorshipContents: {
             orderBy: { order: "asc" as const },
           },
         },

@@ -49,7 +49,7 @@ export async function deliveringPartiesByAppointment(
         select: { userId: true },
       },
       consultation: { select: { consultationPlan: { select: plan } } },
-      subscription: { select: { subscriptionPlan: { select: plan } } },
+      mentorship: { select: { mentorshipPlan: { select: plan } } },
       webinar: { select: { webinarPlan: { select: groupPlan } } },
       class: { select: { classPlan: { select: groupPlan } } },
       payment: {
@@ -61,7 +61,7 @@ export async function deliveringPartiesByAppointment(
   const profileIdsOf = (booking: (typeof bookings)[number]) =>
     [
       booking.consultation?.consultationPlan.consultantProfileId,
-      booking.subscription?.subscriptionPlan.consultantProfileId,
+      booking.mentorship?.mentorshipPlan.consultantProfileId,
       booking.webinar?.webinarPlan.consultantProfileId,
       booking.class?.classPlan.consultantProfileId,
       ...(booking.webinar?.webinarPlan.collaborators ?? []).map(

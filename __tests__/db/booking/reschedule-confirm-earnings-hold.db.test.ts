@@ -154,7 +154,7 @@ async function paidBooking() {
   const asBuyer = () => {
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       learnerProfileId: buyer.learnerProfileId,
       consultantProfileId: null,
       name: "Buyer",
@@ -360,7 +360,7 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
     ).holdUntil;
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     learnerProfileId: buyer.learnerProfileId,
     consultantProfileId: null,
     name: "Buyer",

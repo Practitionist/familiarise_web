@@ -26,8 +26,8 @@ model User {
   address             String?
   onlineStatus        Boolean      @default(false)
   timezone            String?
-  onboardingCompleted Boolean?     @default(false)
-  role                PlatformRole @default(CONSULTEE)
+  onboardingCompleted Boolean? @default(false)
+  role                PlatformRole @default(LEARNER)
 
   // New fields for enhanced user profile
   dateOfBirth         DateTime?
@@ -74,7 +74,7 @@ model User {
   removedSeats                AppointmentParticipant[] @relation("AppointmentParticipantRemovedBy")
   bookingStatusActions        BookingStatusHistory[]   @relation("BookingStatusHistoryActor")
   consultationsCancelled      Consultation[]           @relation("ConsultationCancelledBy")
-  subscriptionsCancelled      Mentorship[]             @relation("SubscriptionCancelledBy")
+  mentorshipsCancelled        Mentorship[]             @relation("SubscriptionCancelledBy")
   rescheduleRequestsResolved  RescheduleRequest[]      @relation("RescheduleResolver")
   rescheduleTimesProposed     RescheduleProposedTime[] @relation("ProposedTimeAuthor")
 
@@ -793,8 +793,8 @@ model AppointmentFeedback {
   // this a consultant's rating of their OWN session is indistinguishable from
   // an attendee's and lands in the org quality average. Nullable and never
   // backfilled: rows written before this column cannot be attributed, and
-  // asserting CONSULTEE over them would re-admit the very self-ratings being
-  // excluded. Aggregates filter on CONSULTEE, so unknown provenance fails
+  // asserting LEARNER over them would re-admit the very self-ratings being
+  // excluded. Aggregates filter on LEARNER, so unknown provenance fails
   // closed.
   raterRole AppointmentFeedbackRole?
 
@@ -826,7 +826,7 @@ model AppointmentFeedback {
 }
 
 enum AppointmentFeedbackRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   PROVIDER
 }
 
@@ -1292,7 +1292,7 @@ model Organization {
 
   // Plan catalog back-relations
   consultationPlans ConsultationPlan[]
-  subscriptionPlans MentorshipPlan[]
+  mentorshipPlans   MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
 
@@ -3347,7 +3347,7 @@ model ExpertProfile {
   availabilityWindowsCustom AvailabilityWindowCustom[]
 
   consultationPlans ConsultationPlan[]
-  subscriptionPlans MentorshipPlan[]
+  mentorshipPlans   MentorshipPlan[]
   webinarPlans      WebinarPlan[]
   classPlans        ClassPlan[]
   digitalProducts   DigitalProduct[]
@@ -3664,7 +3664,7 @@ model LearnerProfile {
   // Education and work experience are at User level (WorkExperience, Education models)
 
   consultationRequests Consultation[]
-  subscriptionRequests Mentorship[]
+  mentorshipRequests   Mentorship[]
   consultantReviews    ExpertReview[]
   trials               Trial[]
 
@@ -4205,11 +4205,11 @@ model MentorshipPlan {
   // #1527 Q4 — see ConsultationPlan.status.
   status OfferingPlanStatus @default(PUBLISHED)
 
-  subscriptions        Mentorship[]
-  subscriptionContents MentorshipContent[]
-  trials               Trial[]
-  materials            PlanMaterial[]
-  faqs                 PlanFaq[]
+  mentorships        Mentorship[]
+  mentorshipContents MentorshipContent[]
+  trials             Trial[]
+  materials          PlanMaterial[]
+  faqs               PlanFaq[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4263,7 +4263,7 @@ model Mentorship {
   /// for why it is read as a MAX across the pair rather than per row.
   chatFrozenAt DateTime? @db.Timestamptz
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionPlanId String
 
   /// Entitlement frozen at purchase, like Payment.amountPaise; plan edits
@@ -4327,7 +4327,7 @@ model Mentorship {
 model RegularTime {
   id                String     @id @default(cuid())
   subscriptionId    String
-  subscription      Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorship        Mentorship @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   /// ISO weekday 1..7 in `timezone`.
   weekday           Int
   /// Minutes after local midnight, 0..1439.
@@ -4357,7 +4357,7 @@ enum PlanEndChoiceStatus {
 model PlanEndChoice {
   id                 String              @id @default(cuid())
   subscriptionId     String              @unique
-  subscription       Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  mentorship         Mentorship          @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   status             PlanEndChoiceStatus @default(OFFERED)
   unusedAtOffer      Int
   /// Null = refund only.
@@ -4397,7 +4397,7 @@ model Trial {
   consultantProfile   ExpertProfile @relation(fields: [consultantProfileId], references: [id])
   consultantProfileId String
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id])
   subscriptionPlanId String
 
   /// Trial price (paise) the buyer agreed to at request; plan edits never move
@@ -4417,7 +4417,7 @@ model Trial {
   paymentId String?  @unique
 
   // Outcome tracking
-  convertedToSubscription   Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
+  convertedToMentorship     Mentorship? @relation(fields: [convertedToSubscriptionId], references: [id])
   convertedToSubscriptionId String?     @unique
 
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
@@ -4774,7 +4774,7 @@ model MentorshipContent {
   sectionLabel  String?
   outcomes      String[] @default([])
 
-  subscriptionPlan   MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
+  mentorshipPlan     MentorshipPlan @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
   subscriptionPlanId String
 
   createdAt DateTime @default(now())
@@ -4800,7 +4800,7 @@ model Topic {
   webinarPlans      WebinarPlan[]      @relation("TopicToWebinarPlan")
   classPlans        ClassPlan[]        @relation("TopicToClassPlan")
   consultationPlans ConsultationPlan[] @relation("TopicToConsultationPlan")
-  subscriptionPlans MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
+  mentorshipPlans   MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4954,7 +4954,7 @@ model Appointment {
 
   // #1554 — one Appointment per purchase: a subscription or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
-  subscription   Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorship     Mentorship? @relation(fields: [subscriptionId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   subscriptionId String?     @unique
 
   webinar   Webinar? @relation(fields: [webinarId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -5106,7 +5106,7 @@ model AppointmentParticipant {
 
 enum ParticipantRole {
   CONSULTANT
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   COLLABORATOR
 }
 
@@ -5258,7 +5258,7 @@ model RescheduleRequest {
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   appointmentId String
 
-  /// Load-bearing, not descriptive: only a CONSULTEE proposal may auto-confirm.
+  /// Load-bearing, not descriptive: only a LEARNER proposal may auto-confirm.
   /// Publishing availability is standing consent to be booked inside it, so
   /// confirming there asks nothing new of the consultant. The reverse does not
   /// hold — a consultee being free at a time is not consent to be moved to it.
@@ -5365,7 +5365,7 @@ model RescheduleProposedTime {
 }
 
 enum RescheduleInitiatorRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   CONSULTANT
   OPERATOR
 }
@@ -5444,7 +5444,7 @@ model AppointmentDocument {
   reviewedBy   User?                @relation("DocumentReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   // Upload role - who uploaded this document
-  uploadedByRole DocumentUploadRole @default(CONSULTEE)
+  uploadedByRole DocumentUploadRole @default(LEARNER)
 
   // Response document linking - for consultant responses to consultee submissions
   responseToDocumentId String?
@@ -5510,7 +5510,7 @@ enum DocumentReviewStatus {
 }
 
 enum DocumentUploadRole {
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   CONSULTANT
 }
 
@@ -5542,7 +5542,7 @@ model PlanMaterial {
 
   // Relations
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -5595,7 +5595,7 @@ model PlanFaq {
   classPlanId        String?
 
   consultationPlan ConsultationPlan? @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
-  subscriptionPlan MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
+  mentorshipPlan   MentorshipPlan?   @relation(fields: [subscriptionPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   webinarPlan      WebinarPlan?      @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   classPlan        ClassPlan?        @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Cascade)
 
@@ -7865,7 +7865,7 @@ enum PlanEmailSupport {
 
 enum PlatformRole {
   CONSULTANT
-  CONSULTEE
+  LEARNER @map("CONSULTEE")
   ADMIN
   STAFF
   ORG_WORKSPACE // Enterprise org operator — manages orgs, no booking/consulting

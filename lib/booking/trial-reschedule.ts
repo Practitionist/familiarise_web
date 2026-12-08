@@ -150,7 +150,7 @@ export async function confirmTrialProposal(args: {
               consultantProfileId: true,
               consultantProfile: { select: { userId: true } },
               learnerProfile: { select: { userId: true } },
-              subscriptionPlan: { select: { trialDurationMinutes: true } },
+              mentorshipPlan: { select: { trialDurationMinutes: true } },
             },
           },
         },
@@ -174,7 +174,7 @@ export async function confirmTrialProposal(args: {
   const window = proposedTrialWindow(request.proposedTimes);
   const trialMinutes = trial
     ? (bookedSessionMinutes(request.appointment?.occurrences ?? []) ??
-      trial.subscriptionPlan.trialDurationMinutes)
+      trial.mentorshipPlan.trialDurationMinutes)
     : 0;
   if (
     !trial ||

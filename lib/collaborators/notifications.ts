@@ -151,7 +151,7 @@ async function seatHolderUserIds(tx: Tx, ref: PlanRef): Promise<string[]> {
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       ...paidParticipant(),
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointment: livePlanAppointmentsWhere(ref),
     },
     select: { userId: true },

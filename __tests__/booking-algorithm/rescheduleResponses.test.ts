@@ -120,7 +120,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -132,10 +132,10 @@ function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
     appointmentType: "SUBSCRIPTION",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
         consultantProfileId: "cp-001",
         consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
@@ -154,7 +154,7 @@ function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
     appointmentType: "WEBINAR",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
@@ -240,7 +240,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
         id: "stranger",
         consultantProfileId: null,
         learnerProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        role: "LEARNER",
       },
     });
 
@@ -268,7 +268,7 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
         id: "stranger",
         consultantProfileId: null,
         learnerProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        role: "LEARNER",
       },
     });
 

@@ -57,7 +57,7 @@ export async function GET(
         appointment: {
           include: {
             consultation: true,
-            subscription: true,
+            mentorship: true,
             webinar: true,
             class: true,
           },
@@ -289,7 +289,7 @@ export const POST = withOpsAction(
           appointment: {
             include: {
               consultation: true,
-              subscription: true,
+              mentorship: true,
               webinar: true,
               class: true,
             },

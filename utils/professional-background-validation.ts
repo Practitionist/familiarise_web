@@ -37,7 +37,7 @@ const ROLE_REQUIREMENTS: Record<
   { workExp: number; education: number; certifications: number }
 > = {
   CONSULTANT: { workExp: 1, education: 1, certifications: 1 },
-  CONSULTEE: { workExp: 0, education: 1, certifications: 0 },
+  LEARNER: { workExp: 0, education: 1, certifications: 0 },
   STAFF: { workExp: 0, education: 0, certifications: 0 },
   ADMIN: { workExp: 0, education: 0, certifications: 0 },
 };
@@ -56,7 +56,7 @@ export function validateProfessionalBackground(
   role: PlatformRole | string,
   data: ProfessionalBackgroundData,
 ): ProfessionalBackgroundValidation {
-  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
+  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.LEARNER;
 
   const validationResults: ValidationRequirement[] = [];
   const missingFields: string[] = [];
@@ -129,7 +129,7 @@ export function calculateCompletionPercentage(
   role: PlatformRole | string,
   data: ProfessionalBackgroundData,
 ): number {
-  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
+  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.LEARNER;
 
   let totalWeight = 0;
   let earnedWeight = 0;
@@ -173,7 +173,7 @@ export function calculateCompletionPercentage(
 export function getRoleRequirementsDescription(
   role: PlatformRole | string,
 ): string[] {
-  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
+  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.LEARNER;
   const descriptions: string[] = [];
 
   if (requirements.workExp > 0) {
@@ -202,7 +202,7 @@ export function isFieldRequired(
   role: PlatformRole | string,
   field: "workExp" | "education" | "certifications",
 ): boolean {
-  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
+  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.LEARNER;
   return requirements[field] > 0;
 }
 
@@ -213,6 +213,6 @@ export function getMinimumCount(
   role: PlatformRole | string,
   field: "workExp" | "education" | "certifications",
 ): number {
-  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.CONSULTEE;
+  const requirements = ROLE_REQUIREMENTS[role] || ROLE_REQUIREMENTS.LEARNER;
   return requirements[field];
 }

@@ -245,7 +245,7 @@ export async function createAppointments(
       consulteeUserId
         ? [
             { userId: consultantUserId, role: "CONSULTANT" },
-            { userId: consulteeUserId, role: "CONSULTEE" },
+            { userId: consulteeUserId, role: "LEARNER" },
           ]
         : [{ userId: consultantUserId, role: "CONSULTANT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },

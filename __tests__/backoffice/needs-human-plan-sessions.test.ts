@@ -42,13 +42,13 @@ const unsent = (
   },
   payment: {
     appointment: {
-      subscription: {
+      mentorship: {
         id: plan.id,
         status: plan.status,
         planEndsAt: new Date(`${plan.planEndsAt}T00:00:00Z`),
         schedulingPeriodStartsAt: new Date(`${plan.startsAt}T00:00:00Z`),
         schedulingTimezone: "UTC",
-        subscriptionPlan: { durationInMonths: 6 },
+        mentorshipPlan: { durationInMonths: 6 },
       },
     },
   },

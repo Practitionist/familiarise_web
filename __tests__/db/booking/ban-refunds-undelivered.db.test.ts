@@ -100,7 +100,7 @@ async function seedPlan(shape: {
       {
         appointmentId: appointment.id,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
       },
     ],
@@ -385,7 +385,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         appointmentId: over.appointmentId,
         userId: liveSeat.buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: overPayment.id,
       },
@@ -420,7 +420,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
       },

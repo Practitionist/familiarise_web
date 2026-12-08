@@ -37,7 +37,7 @@ const mockSelected = [
 ];
 const untitled = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,

@@ -156,7 +156,7 @@ export async function GET(request: NextRequest) {
       conditions.push({
         OR: [
           { consultationPlans: planInRange },
-          { subscriptionPlans: planInRange },
+          { mentorshipPlans: planInRange },
         ],
       });
     }

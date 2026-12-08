@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     return supportError({ status: 400, code: "VALIDATION_FAILED" });
   const access = await visibleCaseAccess({
     userId: auth.session.user.id,
-    role: "CONSULTEE",
+    role: "LEARNER",
   });
   const visible = access.where;
   const scopeFilters: Prisma.SupportCaseWhereInput[] = [];

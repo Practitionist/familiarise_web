@@ -246,7 +246,7 @@ describe("a trial", () => {
       const buyer = await seedBuyer();
       sessionUser.current = {
         id: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: null,
         name: "Buyer",

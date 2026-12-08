@@ -148,7 +148,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
     jest.clearAllMocks();
     process.env.SENTRY_IDENTITY_SALT = "test-dpdp-salt-32-chars-minimum!";
     const session = {
-      user: { id: "user_dpdp_1", email: "user@example.com", role: "CONSULTEE" },
+      user: { id: "user_dpdp_1", email: "user@example.com", role: "LEARNER" },
     };
     mockGetSession.mockResolvedValue(session);
     mockRequireApiAuth.mockResolvedValue({ session, error: null });
@@ -328,7 +328,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         gender: "MALE",
         bio: "Software Engineer",
         linkedinUrl: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
         onboardingCompleted: true,
         termsAcceptedAt: now,
         privacyAcceptedAt: now,

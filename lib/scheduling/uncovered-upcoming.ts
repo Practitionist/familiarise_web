@@ -128,8 +128,8 @@ const LEARNER = { select: { user: { select: { name: true } } } } as const;
 const PREVIEW_BOOKING_SELECT = {
   ...BOOKING_TITLE_SELECT,
   consultation: { select: { consultationPlan: TITLE, requestedBy: LEARNER } },
-  subscription: { select: { subscriptionPlan: TITLE, requestedBy: LEARNER } },
-  trial: { select: { subscriptionPlan: TITLE, learnerProfile: LEARNER } },
+  mentorship: { select: { mentorshipPlan: TITLE, requestedBy: LEARNER } },
+  trial: { select: { mentorshipPlan: TITLE, learnerProfile: LEARNER } },
 } satisfies Prisma.AppointmentSelect;
 
 /**
@@ -196,7 +196,7 @@ export async function previewNewlyUncovered(
         planTitle: booking ? bookingTitleOf(booking) : "Booking",
         learnerName: booking
           ? (booking.consultation?.requestedBy.user.name ??
-            booking.subscription?.requestedBy.user.name ??
+            booking.mentorship?.requestedBy.user.name ??
             booking.trial?.learnerProfile.user.name ??
             null)
           : null,

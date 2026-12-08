@@ -243,7 +243,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
     consultationId: null,
     webinarId: null,
     classId: "cls-1",
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ endsAt }],
     webinar: null,

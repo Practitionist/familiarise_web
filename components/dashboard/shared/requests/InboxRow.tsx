@@ -95,7 +95,7 @@ export function answerableProposal(row: InboxRowInput) {
   const p = row.proposal;
   if (
     p?.status !== "PENDING_REVIEW" ||
-    p.initiatorRole !== "CONSULTEE" ||
+    p.initiatorRole !== "LEARNER" ||
     !row.appointmentId ||
     p.proposedTimes.length === 0
   ) {

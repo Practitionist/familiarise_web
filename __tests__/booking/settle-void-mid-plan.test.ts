@@ -80,7 +80,7 @@ type Plan = {
   schedulingTimezone: string;
   // Read only by the pre-plan-end sweep's arm; the first-cycle end.
   schedulingPeriodEndsAt: Date;
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: string;
     totalSessions: number;
     durationInMonths: number;
@@ -96,7 +96,7 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
   schedulingPeriodStartsAt: PURCHASED,
   schedulingTimezone: "Asia/Kolkata",
   schedulingPeriodEndsAt: new Date("2026-04-07T18:30:00Z"),
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Mentoring",
     totalSessions: 12,
     durationInMonths: 3,
@@ -109,8 +109,8 @@ const plan = (over: Partial<Plan> = {}): Plan => ({
 const settleRead = (p: Plan) => ({
   ...p,
   requestedBy: { user: { id: "u-learner", name: "Asha" } },
-  subscriptionPlan: {
-    ...p.subscriptionPlan,
+  mentorshipPlan: {
+    ...p.mentorshipPlan,
     consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
   },
   appointment: { organizationId: null },
@@ -170,7 +170,7 @@ const VOID_SESSION = () => ({
   ordinal: 3,
   startsAt: new Date("2026-04-10T06:00:00Z"),
   completionStatus: "VOIDED",
-  appointment: { subscription: state.plan },
+  appointment: { mentorship: state.plan },
 });
 
 jest.mock("../../lib/prisma", () => {
@@ -366,7 +366,7 @@ it("derives the end of a plan with no stored end from its start", async () => {
   // Bought 1 Apr for 1 month: over on 1 May.
   state.plan = plan({
     planEndsAt: null,
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentoring",
       totalSessions: 12,
       durationInMonths: 1,
@@ -432,7 +432,7 @@ it("settles, without money, the voids of plans their own refund path paid", asyn
       seatsSettledAt: null,
       deletedAt: null,
       appointment: {
-        subscription: {
+        mentorship: {
           status: { in: ["CANCELLED", "EXPIRED", "REJECTED"] },
         },
       },

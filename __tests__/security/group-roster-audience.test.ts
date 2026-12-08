@@ -123,7 +123,7 @@ function seedWebinar(
               participants: [
                 {
                   status: "CONFIRMED",
-                  role: "CONSULTEE",
+                  role: "LEARNER",
                   user: {
                     id: "buyer-a",
                     name: "Asha",

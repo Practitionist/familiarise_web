@@ -214,12 +214,12 @@ async function resolveSubscriptionTranches(
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
     select: {
-      subscription: {
+      mentorship: {
         select: {
           sessionsTotal: true,
           sessionsPerWeek: true,
           sessionsRefunded: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
@@ -230,7 +230,7 @@ async function resolveSubscriptionTranches(
       },
     },
   });
-  const sub = appointment?.subscription;
+  const sub = appointment?.mentorship;
   if (!sub) return null;
   // The sessions sold at the frozen weekly cap; refunds never re-cut tranches.
   const terms = soldTermsOf(sub);
@@ -642,9 +642,9 @@ export const EARNINGS_PAYMENT_INCLUDE = {
           },
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: { consultantProfile: true },
           },
         },
@@ -670,7 +670,7 @@ export const EARNINGS_PAYMENT_INCLUDE = {
       trial: {
         select: {
           id: true,
-          subscriptionPlan: { include: { consultantProfile: true } },
+          mentorshipPlan: { include: { consultantProfile: true } },
         },
       },
     },
@@ -694,13 +694,12 @@ export async function resolvePaymentForEarnings(
   const consultantProfile =
     paymentWithAppointment.appointment.consultation?.consultationPlan
       ?.consultantProfile ||
-    paymentWithAppointment.appointment.subscription?.subscriptionPlan
+    paymentWithAppointment.appointment.mentorship?.mentorshipPlan
       ?.consultantProfile ||
     paymentWithAppointment.appointment.webinar?.webinarPlan
       ?.consultantProfile ||
     paymentWithAppointment.appointment.class?.classPlan?.consultantProfile ||
-    paymentWithAppointment.appointment.trial?.subscriptionPlan
-      ?.consultantProfile;
+    paymentWithAppointment.appointment.trial?.mentorshipPlan?.consultantProfile;
 
   const ownerOrganizationId =
     paymentWithAppointment.appointment.webinar?.webinarPlan?.organizationId ??
@@ -2463,11 +2462,11 @@ export async function getConsultantEarnings(
                 consultation: {
                   select: { consultationPlan: { select: { title: true } } },
                 },
-                subscription: {
-                  select: { subscriptionPlan: { select: { title: true } } },
+                mentorship: {
+                  select: { mentorshipPlan: { select: { title: true } } },
                 },
                 trial: {
-                  select: { subscriptionPlan: { select: { title: true } } },
+                  select: { mentorshipPlan: { select: { title: true } } },
                 },
                 webinar: {
                   select: { webinarPlan: { select: { title: true } } },

@@ -474,8 +474,6 @@ describe("writes whose handlers need a whole checkout to run", () => {
   it.each([
     "app/api/bookings/webinars/crud-with-plan/route.ts",
     "app/api/bookings/classes/[classId]/route.ts",
-    "app/api/plans/classes/route.ts",
-    "app/api/plans/webinars/route.ts",
     "app/api/organizations/[orgId]/catalog/route.ts",
     "lib/storage/image-upload.ts",
     "lib/collaborators/service.ts",

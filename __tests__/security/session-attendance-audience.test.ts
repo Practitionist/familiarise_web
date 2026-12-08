@@ -76,7 +76,7 @@ function seedWebinar(organizationId: string | null = null) {
     presences: [],
     appointment: {
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: {
         webinarPlan: {

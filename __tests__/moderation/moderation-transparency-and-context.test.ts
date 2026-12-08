@@ -151,7 +151,7 @@ jest.mock("../../lib/api/appointment-access", () => ({
 }));
 
 jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("CONSULTEE"),
+  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
   heldOccurrence: jest.fn().mockReturnValue({}),
 }));
 

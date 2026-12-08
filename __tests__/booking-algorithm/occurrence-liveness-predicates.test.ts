@@ -132,7 +132,7 @@ function occurrence(
 
 const subscriptionRow = {
   sessionsTotal: null,
-  subscriptionPlan: {
+  mentorshipPlan: {
     consultantProfileId: "cp-1",
     durationInMonths: 1,
     sessionsPerWeek: 1,

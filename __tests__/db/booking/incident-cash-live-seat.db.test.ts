@@ -161,7 +161,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
       await prisma.appointmentParticipant.count({
         where: {
           appointmentId: cls.appointmentId,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: { in: LIVE_PARTICIPANT_STATUSES },
         },
       }),

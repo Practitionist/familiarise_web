@@ -137,7 +137,7 @@ function verdict(id: string, overrides: Row = {}, meeting: Row = {}): Row {
           consultantProfile: { userId: "hannah" },
         },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       webinar: null,
       class: null,
@@ -213,7 +213,7 @@ describe("who may report on each side", () => {
     const parties = reportParties(
       {
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: {
@@ -244,7 +244,7 @@ describe("which learner seats count for a session", () => {
     ...participants: (ReturnType<typeof seatTimes> & { userId: string })[]
   ) => ({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
@@ -312,7 +312,7 @@ describe("the window-close pass", () => {
             subscriptionId: null,
             participants: [{ userId: "priya", createdAt: at(-600) }],
             consultation: null,
-            subscription: null,
+            mentorship: null,
             trial: null,
             webinar: null,
             class: {
@@ -430,7 +430,7 @@ describe("the window-close pass", () => {
         appointmentParticipations: [
           {
             appointmentId: "apt-removed",
-            role: "CONSULTEE",
+            role: "LEARNER",
             status: "CANCELLED",
             createdAt: at(-600),
           },
@@ -630,7 +630,7 @@ function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
 const seatOn = (appointmentId: string, createdAt = at(-600)): Row => ({
   appointmentParticipations: [
-    { appointmentId, role: "CONSULTEE", status: "CONFIRMED", createdAt },
+    { appointmentId, role: "LEARNER", status: "CONFIRMED", createdAt },
   ],
 });
 
@@ -889,7 +889,7 @@ describe("set-outcome", () => {
     verdict("a", {
       ordinal: 1,
       seatsSettledAt: null,
-      appointment: { classId: null, subscription: null },
+      appointment: { classId: null, mentorship: null },
       ...overrides,
     });
 

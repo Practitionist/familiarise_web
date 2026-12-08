@@ -217,7 +217,7 @@ function paymentRow(args: PaymentSelect = {}) {
       organizationId: null,
       classId: "cls-1",
       webinarId: null,
-      subscription: null,
+      mentorship: null,
     },
   };
 }
