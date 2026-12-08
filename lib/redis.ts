@@ -11,7 +11,10 @@ const USE_MOCK_REDIS = process.env.NODE_ENV === "test";
 
 type RedisClient = Redis | MockRedis;
 
-/** The shared client, and one with no SDK retry for a write whose reply is the value it replaced (`SET ... GET`), which a resend would overwrite. */
+/**
+ * The shared client, and one that sends each command once, for a write whose reply is the
+ * value it replaced (`SET ... GET`). It needs `retries: 0`: the SDK's `retry: false` still resends once.
+ */
 function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
   if (USE_MOCK_REDIS) {
     console.log(
@@ -34,7 +37,7 @@ function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
   }
   return {
     shared: new Redis({ url, token }),
-    singleAttempt: new Redis({ url, token, retry: false }),
+    singleAttempt: new Redis({ url, token, retry: { retries: 0 } }),
   };
 }
 

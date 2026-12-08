@@ -7,32 +7,29 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const mockConstructed: Array<Record<string, unknown>> = [];
-jest.mock("@upstash/redis", () => ({
-  Redis: class {
-    constructor(opts: Record<string, unknown>) {
-      mockConstructed.push(opts);
-    }
-  },
-}));
-
-it("the single-attempt client turns the SDK retry off, and the shared client keeps it", () => {
+it("the single-attempt client sends SET ... GET once and surfaces a lost reply", async () => {
   jest.replaceProperty(process, "env", {
     ...process.env,
     NODE_ENV: "production",
     UPSTASH_REDIS_REST_URL: "https://redis.test",
     UPSTASH_REDIS_REST_TOKEN: "token",
   });
+  // The real SDK over a transport whose reply never arrives.
+  const lostReply = new TypeError("fetch failed");
+  const fetchSpy = jest.spyOn(globalThis, "fetch").mockRejectedValue(lostReply);
+  let client: (typeof import("../../lib/redis"))["redisSingleAttempt"] | null =
+    null;
   jest.isolateModules(() => {
-    const mod: typeof import("../../lib/redis") =
-      jest.requireActual("../../lib/redis");
-    expect(mod.redisSingleAttempt).not.toBe(mod.default);
+    client =
+      jest.requireActual<typeof import("../../lib/redis")>(
+        "../../lib/redis",
+      ).redisSingleAttempt;
   });
 
-  expect(mockConstructed).toEqual([
-    { url: "https://redis.test", token: "token" },
-    { url: "https://redis.test", token: "token", retry: false },
-  ]);
+  await expect(
+    client!.set("ops:active_cron_platform", "paused-prelaunch", { get: true }),
+  ).rejects.toBe(lostReply);
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
 it("the fleet-switch write goes through the single-attempt client", () => {
