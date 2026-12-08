@@ -69,6 +69,7 @@ import { markExpected, isExpectedError } from "@/lib/observability/expected";
 import { reportSentryError } from "@/lib/observability/report";
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
 import { SYNTHETIC_DSN } from "../fixtures/sentry-fake-transport";
+import { invalidUuidFindError } from "../fixtures/invalid-uuid-errors";
 
 /** Let the SDK's async capture pipeline drain before asserting. */
 const flush = () => Sentry.flush(2000);
@@ -183,6 +184,16 @@ describe("the marker reaches beforeSend (row 19)", () => {
     );
     await flush();
     const event = eventFor("pool exhausted");
+    expect(event.level).toBe("warning");
+    expect(event.tags?.expected).toBe("true");
+  });
+});
+
+describe("a malformed id that reaches a uuid column", () => {
+  it("is re-levelled to an expected warning, never captured as an error", async () => {
+    Sentry.captureException(invalidUuidFindError());
+    await flush();
+    const event = eventFor("not-a-uuid");
     expect(event.level).toBe("warning");
     expect(event.tags?.expected).toBe("true");
   });

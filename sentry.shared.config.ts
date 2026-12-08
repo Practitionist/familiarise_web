@@ -5,6 +5,7 @@
 // centralizes the one config so a sampling/PII/env tweak lands in one place. (#913)
 
 import * as Sentry from "@sentry/nextjs";
+import { isInvalidUuidInput } from "@/lib/db/pg-errors";
 import { isExpectedError } from "@/lib/observability/expected";
 import {
   BATCH_KINDS_EXTRA,
@@ -467,7 +468,11 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
     beforeSend(event, hint) {
       stripUngatedPII(event);
       if (isTranslateDomMutationNoise(event)) return null;
-      if (isExpectedError(hint?.originalException)) {
+      // A malformed id refused by a uuid column is the caller's input, never an error event.
+      if (
+        isExpectedError(hint?.originalException) ||
+        isInvalidUuidInput(hint?.originalException)
+      ) {
         event.level = "warning";
         event.tags = { ...event.tags, expected: "true" };
       }

@@ -45,6 +45,16 @@ export function isUniqueViolation(error: unknown): boolean {
   return sqlState(error) === "23505";
 }
 
+/**
+ * Postgres 22P02 for a `uuid` value — a malformed id, which a `text` column used to match to no row.
+ * Any other 22P02 (an enum, a number) is not a caller's id.
+ */
+export function isInvalidUuidInput(error: unknown): boolean {
+  return (
+    sqlState(error) === "22P02" && message(error).includes("for type uuid")
+  );
+}
+
 /** Postgres 23503 / Prisma P2003 — a foreign key refused the write or the delete. */
 export function isForeignKeyViolation(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;

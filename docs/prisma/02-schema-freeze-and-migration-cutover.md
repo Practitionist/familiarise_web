@@ -64,9 +64,11 @@ The uuid change in the first row is a rebuild, not a conversion: the baseline sc
 - **Every id is a native `uuid`.** Every primary key is `@default(uuid(7)) @db.Uuid` except five text keys (the deterministic `LedgerAccount.id`, the three singleton config rows and `EmailSuppression.email`); every foreign key that references a uuid, and every soft reference that holds a row id, is `@db.Uuid`. `__tests__/schema/uuid-row-ids.test.ts` lists each id-named column that stays `text` with its reason.
 - **One id rule.** `isId` and `idSchema` in `schemas/common/id.ts` accept a uuid only. The webhook metadata (`schemas/webhooks/metadata.ts`) and the event-id gate (`isEventIdFormat`) both use it.
 - **Whole-id search.** A back-office search term that is an id matches id columns exactly; any other term searches only the readable fields, because a `uuid` column has no `ILIKE`.
-- **400 before the read.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (`P2007` through the `pg` adapter) where a `text` column returns no row.
+- **400 before the read, and 400 after it.** Public routes check a caller's id with `malformedIdResponse` (`lib/api/parse.ts`), because a `uuid` column refuses a malformed value (SQLSTATE `22P02`) where a `text` column returns no row. A malformed id that still reaches the database answers 400 `INVALID_ID` through `apiError` and `refusalJson` (`isInvalidUuidInput` in `lib/db/pg-errors.ts`) and is never a Sentry error.
 - **Uncast raw SQL.** Id parameters are not cast to `text`; Postgres types them from the column. New ids minted in SQL come from `uuidv7()`, uncast; every other minted id comes from `newId()` (`lib/ids/new-id.ts`) or the schema default.
 - **Better Auth** omits its ids (`advanced.database.generateId: "uuid"`), so Prisma's v7 default fills them, and the invitation link carries `Invitation.token`, a random v4 of its own, never the id.
+
+Two cutover-day rules follow. The baseline's sidecar functions take `uuid` ids, so they are never applied to the shared database before the cutover, whose id columns are still `text`. After the new database is seeded, empty `LEDGER_FINDINGS_BASELINE` in `scripts/reconcile/ledger-findings-baseline.ts`: its entries name payments of the database being replaced.
 
 ## 4. The cutover sequence (planned)
 

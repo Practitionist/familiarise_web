@@ -35,7 +35,7 @@ The baseline retypes every id column to `uuid` ([every application row id is a U
 - **The four sidecar spots take `uuid`:** `assert_payment_legs_ok` and `assert_payment_refunds_within_amount` (`prisma/sql/payment-legs-triggers.sql`), `txn_id` (`prisma/sql/ledger-triggers.sql`) and `capture_id` (`prisma/sql/check-constraints.sql`). The `demand` view needs no edit, because the database is built from the schema and both sides of its join are `uuid`.
 - **`ParkedCapture.paymentId` is `uuid`,** and `materialiseParkedCaptures` casts the finding's JSON value with `::uuid`.
 - **The `system-` and `recording-egress-` filter is gone** from `actions/stream/chat/user.action.ts`: those users exist only in Stream, and a `uuid` column has no `startsWith`.
-- **Still open: routes outside this pass.** Authenticated routes and server pages that pass a path or query id to Prisma answer 500 to a malformed id: the `pg` adapter raises `P2007` ("invalid input syntax for type uuid"). Either gate each with `malformedIdResponse`, or map that error to 400 once in the shared API error handler.
+- **Routes outside this pass answer 400, once, in the shared error path.** A malformed id that reaches a `uuid` column raises SQLSTATE `22P02`; `apiError` and `refusalJson` answer it 400 `INVALID_ID` without a Sentry capture, and `beforeSend` re-levels any that escape to an expected warning. Routes that parse their id with `schemas/common/id.ts` keep their own message. Record: [every application row id is a UUIDv7](./2026-12-08-uuidv7-row-ids.md), section "The cutover baseline".
 
 ## Consequences
 

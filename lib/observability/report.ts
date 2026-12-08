@@ -10,6 +10,7 @@ import { isExpectedError } from "@/lib/observability/expected";
 import {
   isDeadlock,
   isExclusionViolation,
+  isInvalidUuidInput,
   isPoolExhaustion,
   isUniqueViolation,
 } from "@/lib/db/pg-errors";
@@ -264,7 +265,12 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
     Object.keys(pgTags).length > 0
       ? { ...pgTags, ...context.tags }
       : context.tags;
-  if (!opts.expected && !isExpectedError(error) && opts.level !== "info") {
+  if (
+    !opts.expected &&
+    !isExpectedError(error) &&
+    !isInvalidUuidInput(error) &&
+    opts.level !== "info"
+  ) {
     console.error(
       safeJsonStringify({
         event: "observability.fault",

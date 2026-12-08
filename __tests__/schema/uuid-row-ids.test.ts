@@ -151,7 +151,8 @@ describe("row ids are native uuids", () => {
   it("no column defaults to a cuid, and the only random v4 default is the invitation token", () => {
     expect(schema).not.toMatch(/cuid\(\)/);
     expect(schema).not.toMatch(/gen_random_uuid/);
-    const v4 = FIELDS.filter((f) => f.attrs.includes("@default(uuid())"));
+    expect(schema).not.toMatch(/@default\(uuid\(\)\)/);
+    const v4 = FIELDS.filter((f) => f.attrs.includes("@default(uuid(4))"));
     expect(v4.map(key)).toEqual(["Invitation.token"]);
   });
 

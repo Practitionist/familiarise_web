@@ -437,7 +437,7 @@ Every id is a uuid in a `uuid` column, so code must never treat one as free text
 
 - Check an id with `isId` or `idSchema` from `schemas/common/id.ts` (uuid only). Never add `.cuid()`, `.uuid()` or another id regex.
 - A search box never runs `contains`, `startsWith` or `endsWith` on an id column: a `uuid` column has no `LIKE`. Take `const qId = searchId(q)`, add `...(qId ? [{ id: qId }] : [])`, and keep partial matches on readable fields.
-- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises `P2007` on a malformed value instead of matching no row.
+- A route that reads by a caller's path or query id calls `malformedIdResponse(id)` from `lib/api/parse.ts` first: a `uuid` column raises SQLSTATE `22P02` on a malformed value instead of matching no row. One that still reaches the database answers 400 `INVALID_ID` through `apiError` or `refusalJson` (`isInvalidUuidInput` in `lib/db/pg-errors.ts`), and `beforeSend` keeps it out of Sentry's errors; never catch `P2007` per route.
 - Raw SQL never casts an id parameter to `text` (`= ANY(${ids}::text[])`, `${id}::text`); write `= ANY(${ids})` and let Postgres type it from the column. A value read from JSON (`->>`) is `text` and needs `::uuid` before it is compared with or assigned to an id column. Mint ids in SQL with `uuidv7()` uncast.
 - An `unnest` that carries per-row values needs a typed array; `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index.
 - A sidecar function that takes or holds an id declares it `uuid`.
