@@ -294,9 +294,11 @@ Every valid combination of `UserRole × org capability kind × MemberRole`.
 | Admin dashboard                              | `/dashboard/admin/…`                                     |
 | Staff dashboard                              | `/dashboard/staff/[staffProfileId]/…`                    |
 | Consultant dashboard                         | `/dashboard/consultant/[consultantProfileId]/…`          |
-| Consultee dashboard                          | `/dashboard/consultee/[learnerProfileId]/…`              |
+| Consultee dashboard                          | `/dashboard/consultee/[consulteeId]/…`                   |
 | Org-admin dashboard                          | `/dashboard/org-workspace/[orgWorkspaceProfileId]/…`     |
 | Org dashboard (any member)                   | `/dashboard/organization/[orgId]` → routes by MemberRole |
 | Org OWNER/MAINTAINER/MANAGER/SUPPORT landing | `/dashboard/organization/[orgId]/home`                   |
 | Org LEARNER landing                          | `/dashboard/organization/[orgId]/my-program`             |
 | Org EXPERT landing                           | `/dashboard/organization/[orgId]/compensation`           |
+
+In the consultee dashboard URL, `[consulteeId]` carries the learner profile id (`User.learnerProfileId`).
