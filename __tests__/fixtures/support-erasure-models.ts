@@ -1,7 +1,8 @@
-/** The support, digital product, waitlist and referral models `scrubUser` touches, answering as for a user with no history. */
+/** The support, moderation report, digital product, waitlist and referral models `scrubUser` touches, answering as for a user with no history. */
 export function supportScrubModels() {
   const none = () => jest.fn(async () => ({ count: 0 }));
   return {
+    moderationReport: { updateMany: none() },
     supportCase: { updateMany: none() },
     supportCaseMessage: { updateMany: none() },
     supportCaseEvidenceRequest: { updateMany: none() },

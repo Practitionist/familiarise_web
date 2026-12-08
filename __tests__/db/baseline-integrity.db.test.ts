@@ -6,7 +6,10 @@
 import { randomUUID } from "node:crypto";
 import { isForeignKeyViolation } from "../../lib/db/pg-errors";
 import prisma from "../../lib/prisma";
-import { supportRetainedHistoryCount } from "../../lib/support/erasure";
+import {
+  scrubSupportPiiTx,
+  supportRetainedHistoryCount,
+} from "../../lib/support/erasure";
 import { seedHost } from "./booking/harness";
 import { seedCase, seedUser } from "./seed";
 
@@ -75,6 +78,8 @@ describe("a report with a moderation action", () => {
       data: {
         type: "PROFILE",
         reason: "Database tier report",
+        description: "Free text with a phone number",
+        contentText: "The reported message",
         reportedById: reporter.userId,
         targetUserId: target.userId,
       },
@@ -97,6 +102,23 @@ describe("a report with a moderation action", () => {
     expect(
       await supportRetainedHistoryCount(prisma, target.userId),
     ).toBeGreaterThan(0);
+
+    await prisma.$transaction((tx) =>
+      scrubSupportPiiTx(tx, reporter.userId, new Date()),
+    );
+    expect(
+      await prisma.moderationReport.findUniqueOrThrow({
+        where: { id: report.id },
+        select: { description: true, contentText: true, reason: true },
+      }),
+    ).toEqual({
+      description: null,
+      contentText: null,
+      reason: "Database tier report",
+    });
+    expect(
+      await prisma.moderationAction.count({ where: { reportId: report.id } }),
+    ).toBe(1);
   });
 });
 
