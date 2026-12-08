@@ -28,7 +28,6 @@ import {
   openOneOnOnePlanCreate,
   readOneOnOnePlanList,
 } from "@/lib/api/plans/one-on-one-plan-request";
-import { oneOnOnePlanListWhere } from "@/lib/api/plans/visibility";
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -50,21 +49,38 @@ describe("readOneOnOnePlanList", () => {
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
+  const DISCOVERABLE = {
+    visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
+    archivedAt: null,
+    status: "PUBLISHED",
+    consultantProfile: { verificationStatus: "VERIFIED", deletedAt: null },
+  };
+
   it("filters as the public marketplace without a consultantId, and never reads the session", async () => {
     const out = await read("");
-    expect(out.where).toEqual(oneOnOnePlanListWhere(null, undefined));
+    expect(out.where).toEqual(DISCOVERABLE);
+    expect(mockGetSession).not.toHaveBeenCalled();
   });
 
-  it("filters for the owner's planner when the viewer owns the consultantId", async () => {
+  it("filters for the owner's planner when the viewer owns the consultantId: drafts and archived rows stay in", async () => {
     mockGetSession.mockResolvedValue({ user: { consultantProfileId: "cp-1" } });
     const out = await read("consultantId=cp-1");
-    expect(out.where).toEqual(oneOnOnePlanListWhere("cp-1", "cp-1"));
+    expect(out.where).toEqual({
+      consultantProfileId: "cp-1",
+      visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
+    });
+  });
+
+  it("gives a viewer who does not own the consultantId the discovery filter of that consultant", async () => {
+    mockGetSession.mockResolvedValue({ user: { consultantProfileId: "cp-2" } });
+    const out = await read("consultantId=cp-1");
+    expect(out.where).toEqual({ consultantProfileId: "cp-1", ...DISCOVERABLE });
   });
 
   it("degrades to the public list when the session read fails", async () => {
     mockGetSession.mockRejectedValue(new Error("session store down"));
     const out = await read("consultantId=cp-1");
-    expect(out.where).toEqual(oneOnOnePlanListWhere("cp-1", undefined));
+    expect(out.where).toEqual({ consultantProfileId: "cp-1", ...DISCOVERABLE });
   });
 });
 
