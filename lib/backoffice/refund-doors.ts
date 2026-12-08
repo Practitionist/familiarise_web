@@ -43,7 +43,7 @@ export async function ladderOverrideAmount(
         select: {
           id: true,
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
           classId: true,
           webinarId: true,
         },
@@ -69,7 +69,7 @@ export async function ladderOverrideAmount(
   const ctx = await resolveBookingRefundContext({
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (ctx.paidPayment?.id !== paymentId) {
     throw new OpsRefusal(
@@ -88,7 +88,7 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,

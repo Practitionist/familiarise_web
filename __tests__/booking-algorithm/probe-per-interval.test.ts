@@ -104,7 +104,7 @@ describe("probeConfirmedOverlap — one arm per picked interval", () => {
     answerFrom([]);
     await probeConfirmedOverlap("cp-1", "subscription", "sub-1", [MON_10]);
     expect(mockFindFirst.mock.calls[0][0].where.appointment).toEqual({
-      OR: [{ subscriptionId: null }, { subscriptionId: { not: "sub-1" } }],
+      OR: [{ mentorshipId: null }, { mentorshipId: { not: "sub-1" } }],
     });
   });
 });

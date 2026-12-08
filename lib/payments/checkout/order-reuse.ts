@@ -114,10 +114,10 @@ const START_NOW_SKEW_MS = 60_000;
 function startedNow(sub: {
   schedulingPeriodStartsAt: Date;
   createdAt: Date;
-  renewedFromSubscriptionId: string | null;
+  renewedFromMentorshipId: string | null;
 }): boolean {
   return (
-    sub.renewedFromSubscriptionId === null &&
+    sub.renewedFromMentorshipId === null &&
     sub.schedulingPeriodStartsAt.getTime() <=
       sub.createdAt.getTime() + START_NOW_SKEW_MS
   );
@@ -265,7 +265,7 @@ async function classifyOpenOrders(
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
     case "SUBSCRIPTION":
-      planScope = { mentorship: { subscriptionPlanId: params.planId } };
+      planScope = { mentorship: { mentorshipPlanId: params.planId } };
       break;
     case "WEBINAR":
       planScope = params.eventId ? { webinarId: params.eventId } : null;
@@ -315,7 +315,7 @@ async function classifyOpenOrders(
               schedulingPeriodStartsAt: true,
               schedulingPeriodEndsAt: true,
               createdAt: true,
-              renewedFromSubscriptionId: true,
+              renewedFromMentorshipId: true,
             },
           },
           participants: {

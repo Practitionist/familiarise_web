@@ -103,14 +103,14 @@ export async function POST(
         OR: [
           { id: appointmentId },
           { consultationId: appointmentId },
-          { subscriptionId: appointmentId },
+          { mentorshipId: appointmentId },
         ],
       },
       select: {
         id: true,
         organizationId: true,
         consultationId: true,
-        subscriptionId: true,
+        mentorshipId: true,
         consultation: { select: { status: true } },
         mentorship: { select: { status: true } },
       },
@@ -157,7 +157,7 @@ export async function POST(
     const eventType = appointment.consultationId
       ? ("consultation" as const)
       : ("subscription" as const);
-    const eventId = (appointment.consultationId ?? appointment.subscriptionId)!;
+    const eventId = (appointment.consultationId ?? appointment.mentorshipId)!;
     const mode = body.isAuto ? ("auto" as const) : ("manual" as const);
 
     const result = await Sentry.startSpan(

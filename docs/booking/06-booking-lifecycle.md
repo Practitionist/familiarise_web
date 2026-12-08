@@ -139,7 +139,7 @@ erDiagram
 
 **Subscription placeholder**: When a consultee checks out a subscription, the system creates a placeholder Appointment with NO slots. The reason is that the consultant has not allocated session times yet. The consultant does this later via the Requests tab. This placeholder exists so the webhook handler can use the "new flow" (confirm existing appointment) rather than falling back to the legacy flow.
 
-**Trial-to-Subscription conversion**: A Trial has an optional `convertedToSubscriptionId` field. When a consultee who previously completed a trial purchases a subscription from the same consultant, the system automatically links them by setting the trial's status to CONVERTED.
+**Trial-to-Subscription conversion**: A Trial has an optional `convertedToMentorshipId` field. When a consultee who previously completed a trial purchases a subscription from the same consultant, the system automatically links them by setting the trial's status to CONVERTED.
 
 ---
 
@@ -338,7 +338,7 @@ sequenceDiagram
         API->>DB: CREATE Subscription (status=PENDING, bookingSource=DIRECT_CHECKOUT)
         API->>DB: Check for completed trial from same consultee for same consultant
         opt Completed trial found
-            API->>DB: UPDATE Trial status=CONVERTED, link convertedToSubscriptionId
+            API->>DB: UPDATE Trial status=CONVERTED, link convertedToMentorshipId
         end
         API->>DB: CREATE placeholder Appointment (type=SUBSCRIPTION, NO slots)
     end
@@ -386,7 +386,7 @@ sequenceDiagram
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `Subscription`               | `status=PENDING`, `bookingSource=DIRECT_CHECKOUT`, `schedulingPeriodStartsAt`, `schedulingPeriodEndsAt` | Always PENDING regardless of skipPayment flag. Stays PENDING until consultant allocates.       |
 | `Appointment` (placeholder)  | `appointmentType=SUBSCRIPTION`, `subscriptionId`, NO `appointmentOccurrences`                           | A placeholder so the webhook can use the NEW flow. Consultant creates real appointments later. |
-| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToSubscriptionId=subscription.id`                                         | Only if a completed trial exists for the same consultee+consultant pair.                       |
+| `Trial` (updated, if exists) | `status=CONVERTED`, `convertedToMentorshipId=subscription.id`                                           | Only if a completed trial exists for the same consultee+consultant pair.                       |
 
 #### Subscription-Specific Status Behavior
 
@@ -694,7 +694,7 @@ sequenceDiagram
         CE->>SYS: Purchase subscription from same consultant
         Note over SYS,DB: Inside handleSubscriptionCheckout
         SYS->>DB: Find completed trial (same consultee + consultant, not yet converted)
-        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToSubscriptionId = new subscription ID
+        SYS->>DB: UPDATE Trial status = CONVERTED, convertedToMentorshipId = new subscription ID
     end
 ```
 

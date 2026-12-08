@@ -682,7 +682,7 @@ describe("Manual allocation", () => {
 
     const createCall = mockTx.appointment.create.mock.calls[0][0];
     expect(createCall.data.appointmentType).toBe(AppointmentsType.SUBSCRIPTION);
-    expect(createCall.data.subscriptionId).toBe("sub-1");
+    expect(createCall.data.mentorshipId).toBe("sub-1");
   });
 
   it("creates ONE wrapper with one occurrence per call for a multi-call subscription", async () => {
@@ -3775,7 +3775,7 @@ describe("manual idempotent replay", () => {
   function stampBatch() {
     mockTx.appointment.findUnique.mockResolvedValue({
       consultationId: "consult-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
     });

@@ -264,7 +264,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         data: {
           learnerProfileId: learner.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },
@@ -290,7 +290,7 @@ describe("consultant delivery splits on the plan's host org", () => {
         data: {
           learnerProfileId: other.learnerProfileId,
           consultantProfileId: expert.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          mentorshipPlanId: plan.id,
           status: "SCHEDULED",
           appointmentId: appointment.id,
         },

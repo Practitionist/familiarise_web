@@ -74,7 +74,7 @@ const createdData = (tx: ReturnType<typeof fakeTx>["tx"]) =>
 const args = (paid: boolean) => ({
   learnerProfileId: "cee-1",
   consultantProfileId: "cp-1",
-  subscriptionPlanId: "plan-1",
+  mentorshipPlanId: "plan-1",
   notes: null,
   organizationId: null,
   consulteeUserId: "u-buyer",

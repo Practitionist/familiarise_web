@@ -78,7 +78,7 @@ async function seedEndedPlan() {
   });
   const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
+      mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
@@ -90,7 +90,7 @@ async function seedEndedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "SUBSCRIPTION", mentorshipId: subscription.id },
   });
   const shapes = ["COMPLETED", "COMPLETED", "VOIDED", "COMPLETED"] as const;
   for (const [i, shape] of shapes.entries()) {
@@ -149,7 +149,7 @@ async function seedEndedPlan() {
     },
   });
   return {
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     paymentId: payment.id,
     consultantEarningId: consultantEarning.id,
     orgEarningId: orgEarning.id,
@@ -182,7 +182,7 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
     select: { refundOwedKey: true, refundOwedAttempts: true },
   });
   expect(payment).toEqual({
-    refundOwedKey: planEndRefundKey(s.subscriptionId, s.paymentId),
+    refundOwedKey: planEndRefundKey(s.mentorshipId, s.paymentId),
     refundOwedAttempts: 1,
   });
   const stamped = await statuses(s);
@@ -306,7 +306,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
     expect(await redrive(s.paymentId)).toMatchObject({ kind: "failed" });
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
 
     // The last attempt's gateway call times out: its reservation stays PENDING.
     const reservation = nextDriveTimesOut(key);
@@ -358,7 +358,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("a hand refund after the owed refund went out is refused, and the stale marker clears so the earnings release", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     // A spent marker whose own refund in fact succeeded and has been applied.
     await prisma.refund.create({
       data: {
@@ -400,7 +400,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("three ambiguous answers that reconcile fails spend the marker and list it for a human", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     // The settlement's failed drive spent one attempt; start the loop from zero.
     await prisma.payment.update({
       where: { id: s.paymentId },
@@ -450,7 +450,7 @@ describe("earnings wait for a plan-end refund that is still owed", () => {
   it("a refund under another key leaves the marker, and the earnings stay held", async () => {
     const s = await seedEndedPlan();
     await settleWithFailingGatewayAndLetHoldsLapse(s);
-    const key = planEndRefundKey(s.subscriptionId, s.paymentId);
+    const key = planEndRefundKey(s.mentorshipId, s.paymentId);
     const other = await prisma.refund.create({
       data: {
         paymentId: s.paymentId,

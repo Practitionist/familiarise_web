@@ -18,7 +18,7 @@ type CancelActorRequest = {
 export type CancelActorAppointment = {
   organizationId: string | null;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
   consultation:
     (CancelActorRequest & { consultationPlan: CancelActorPlan }) | null;
   mentorship: (CancelActorRequest & { mentorshipPlan: CancelActorPlan }) | null;

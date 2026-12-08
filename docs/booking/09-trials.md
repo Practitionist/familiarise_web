@@ -31,21 +31,21 @@ Key characteristics:
 
 ### Trial
 
-| Field                       | Type               | Default  | Description                                                                 |
-| --------------------------- | ------------------ | -------- | --------------------------------------------------------------------------- |
-| `id`                        | `String` (cuid)    | auto     | Primary key                                                                 |
-| `status`                    | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
-| `notes`                     | `String?` (Text)   | null     | Consultee's questions or goals for the trial                                |
-| `learnerProfileId`          | `String`           | required | FK to LearnerProfile                                                        |
-| `consultantProfileId`       | `String`           | required | FK to ConsultantProfile                                                     |
-| `subscriptionPlanId`        | `String`           | required | FK to SubscriptionPlan (must have trial enabled)                            |
-| `agreedPricePaise`          | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |
-| `appointmentId`             | `String?` (unique) | null     | FK to Appointment, created with the trial and its picked session at request |
-| `convertedToSubscriptionId` | `String?` (unique) | null     | FK to Subscription (set when CONVERTED)                                     |
-| `requestedAt`               | `DateTime`         | `now()`  | When the trial was requested                                                |
-| `completedAt`               | `DateTime?`        | null     | When the session was completed                                              |
-| `createdAt`                 | `DateTime`         | `now()`  | Record creation timestamp                                                   |
-| `updatedAt`                 | `DateTime`         | auto     | Last update timestamp                                                       |
+| Field                     | Type               | Default  | Description                                                                 |
+| ------------------------- | ------------------ | -------- | --------------------------------------------------------------------------- |
+| `id`                      | `String` (cuid)    | auto     | Primary key                                                                 |
+| `status`                  | `TrialStatus`      | none     | Written at request: `SCHEDULED` (free) or `AWAITING_PAYMENT` (paid)         |
+| `notes`                   | `String?` (Text)   | null     | Consultee's questions or goals for the trial                                |
+| `learnerProfileId`        | `String`           | required | FK to LearnerProfile                                                        |
+| `consultantProfileId`     | `String`           | required | FK to ConsultantProfile                                                     |
+| `mentorshipPlanId`        | `String`           | required | FK to SubscriptionPlan (must have trial enabled)                            |
+| `agreedPricePaise`        | `BigInt?`          | null     | Trial price agreed at request; null reads the plan (rows before the column) |
+| `appointmentId`           | `String?` (unique) | null     | FK to Appointment, created with the trial and its picked session at request |
+| `convertedToMentorshipId` | `String?` (unique) | null     | FK to Subscription (set when CONVERTED)                                     |
+| `requestedAt`             | `DateTime`         | `now()`  | When the trial was requested                                                |
+| `completedAt`             | `DateTime?`        | null     | When the session was completed                                              |
+| `createdAt`               | `DateTime`         | `now()`  | Record creation timestamp                                                   |
+| `updatedAt`               | `DateTime`         | auto     | Last update timestamp                                                       |
 
 ### Constraints
 
@@ -53,7 +53,7 @@ Key characteristics:
 | ------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
 | `trial_one_blocking_per_pair_key` (sidecar, `prisma/sql/check-constraints.sql`) | Partial unique | At most one `AWAITING_PAYMENT`, `SCHEDULED`, `COMPLETED` or `CONVERTED` trial per pair |
 | `appointmentId @unique`                                                         | Unique         | One-to-one relationship with Appointment                                               |
-| `convertedToSubscriptionId @unique`                                             | Unique         | One-to-one relationship with Subscription                                              |
+| `convertedToMentorshipId @unique`                                               | Unique         | One-to-one relationship with Subscription                                              |
 
 The index's status list is `TRIAL_REQUEST_BLOCKING_STATUSES` in `lib/trials/eligibility.ts`, and the two must stay equal. Only `CANCELLED` frees the pair, and it is terminal, so a row enters the blocking set only at insert; no transition can make the index refuse a status change. `__tests__/db/booking/trial-history.db.test.ts` runs every status against the index.
 
@@ -67,7 +67,7 @@ Learner X requests a paid trial with expert Y and never pays; the expire-unpaid-
 | ----------------------------------------- | ------------------------------------------- |
 | `[learnerProfileId, consultantProfileId]` | Read a pair's trials (eligibility, history) |
 | `consultantProfileId`                     | Filter trials by consultant                 |
-| `subscriptionPlanId`                      | Filter trials by plan                       |
+| `mentorshipPlanId`                        | Filter trials by plan                       |
 
 ### TrialStatus Enum
 
@@ -145,17 +145,17 @@ A ₹500 trial (`trialPricePaise` 50,000) is `SCHEDULED` for Thursday 10:00. On 
 
 ### Conversion Handler (PATCH CONVERTED)
 
-The `CONVERTED` transition requires a `subscriptionId` in the request body. The handler validates:
+The `CONVERTED` transition requires a `mentorshipId` in the request body. The handler validates:
 
-1. The subscription exists and belongs to the same plan as the trial (`subscriptionPlanId` match).
+1. The subscription exists and belongs to the same plan as the trial (`mentorshipPlanId` match).
 2. The subscription belongs to the same consultee as the trial.
-3. The trial is linked to the subscription via `convertedToSubscriptionId`.
+3. The trial is linked to the subscription via `convertedToMentorshipId`.
 4. An activity log entry is created via `logTrialConverted()`.
 
 ```json
 {
   "status": "CONVERTED",
-  "subscriptionId": "subscription-uuid-here"
+  "mentorshipId": "subscription-uuid-here"
 }
 ```
 
@@ -238,7 +238,7 @@ A free trial is booked for Friday 10:00. On Monday the learner moves it to Satur
 | **Duration**         | Fixed per plan (`trialDurationMinutes`, 30 or 60 min, default 30)                                  | Variable (`durationInHours`, 0.5-4h)      |
 | **Locks**            | Consultee lock + shared `slot-booking:` atoms (`lockTrialPick`)                                    | Consultee lock + shared atoms             |
 | **Uniqueness**       | At most one live or delivered trial per pair; ended trials stay as history                         | Multiple allowed                          |
-| **Conversion**       | Leads to Subscription (`convertedToSubscriptionId`)                                                | Standalone                                |
+| **Conversion**       | Leads to Subscription (`convertedToMentorshipId`)                                                  | Standalone                                |
 | **Status field**     | `status` (TrialStatus enum)                                                                        | `status` (AppointmentStatus enum)         |
 | **Appointment type** | `TRIAL`                                                                                            | `CONSULTATION`                            |
 | **Booking flow**     | The learner picks; free confirms at once, paid at capture                                          | Direct checkout or request-based          |
@@ -279,15 +279,15 @@ Additionally, the `GET /api/trials` endpoint performs an inline auto-complete ch
 When a consultee decides to subscribe after a trial, the trial status transitions from `COMPLETED` to `CONVERTED`:
 
 ```
-Trial.convertedToSubscriptionId --> Subscription.id
+Trial.convertedToMentorshipId --> Subscription.id
 Subscription.convertedFromTrial --> Trial
 ```
 
-This is a one-to-one relationship (both FKs carry `@unique`). The conversion is triggered by a `PATCH` to `/api/trials/[trialId]` with `status: "CONVERTED"` and a `subscriptionId` in the body. The handler:
+This is a one-to-one relationship (both FKs carry `@unique`). The conversion is triggered by a `PATCH` to `/api/trials/[trialId]` with `status: "CONVERTED"` and a `mentorshipId` in the body. The handler:
 
-1. Validates the `subscriptionId` is provided (returns 400 if missing).
+1. Validates the `mentorshipId` is provided (returns 400 if missing).
 2. Confirms the subscription belongs to the same plan and consultee as the trial.
-3. Sets `convertedToSubscriptionId` on the trial record.
+3. Sets `convertedToMentorshipId` on the trial record.
 
 The link enables:
 

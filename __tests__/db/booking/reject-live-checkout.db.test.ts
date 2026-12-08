@@ -84,11 +84,11 @@ describe.each(["consultation", "subscription"] as const)(
             )
           : await patchSubscription(
               patch(
-                `http://localhost/api/bookings/subscriptions/${booking.subscriptionId}`,
+                `http://localhost/api/bookings/subscriptions/${booking.mentorshipId}`,
               ),
               {
                 params: Promise.resolve({
-                  subscriptionId: booking.subscriptionId ?? "",
+                  subscriptionId: booking.mentorshipId ?? "",
                 }),
               },
             );
@@ -105,7 +105,7 @@ describe.each(["consultation", "subscription"] as const)(
             ).status
           : (
               await prisma.mentorship.findUniqueOrThrow({
-                where: { id: booking.subscriptionId ?? "" },
+                where: { id: booking.mentorshipId ?? "" },
                 select: { status: true },
               })
             ).status;

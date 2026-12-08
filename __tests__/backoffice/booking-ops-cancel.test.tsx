@@ -66,7 +66,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     appointmentId: APPT,
     type: "CONSULTATION",
     classId: null,
-    subscriptionId: null,
+    mentorshipId: null,
     sessions: [session("next-1", 3 * DAY)],
     payments: [],
     removedSeats: [],

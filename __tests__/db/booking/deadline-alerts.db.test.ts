@@ -157,7 +157,7 @@ describe("paid plan still unplaced at hour 36", () => {
           NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
           [host.userId],
           {},
-          subscriptionNudgeDedupeKey(sub.subscriptionId, 36),
+          subscriptionNudgeDedupeKey(sub.mentorshipId, 36),
         ),
       },
       select: { payload: true },

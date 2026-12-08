@@ -247,7 +247,7 @@ export type ClassContentInput = CurriculumItemInputBase & {
 
 // Define input type for SubscriptionContent (session roadmap)
 type SubscriptionContentInput = CurriculumItemInputBase & {
-  subscriptionPlanId?: string;
+  mentorshipPlanId?: string;
 };
 
 // Form-to-Event input types - used when building event data from form submissions

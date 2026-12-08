@@ -461,7 +461,7 @@ export function useConsultantAppointmentsAdapter(
         consultantId,
         status: vm.status,
         consultationId: vm.raw.appointment?.consultationId,
-        subscriptionId: vm.raw.appointment?.subscriptionId,
+        mentorshipId: vm.raw.appointment?.mentorshipId,
       });
       items.push({
         key: "new-time",

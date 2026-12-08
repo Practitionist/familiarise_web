@@ -85,7 +85,7 @@ describe("an expert's hosted bookings and erasure", () => {
       data: {
         learnerProfileId: buyer.learnerProfileId,
         consultantProfileId: host.consultantProfileId,
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         status: "SCHEDULED",
       },
     });
