@@ -11,40 +11,34 @@ const USE_MOCK_REDIS = process.env.NODE_ENV === "test";
 
 type RedisClient = Redis | MockRedis;
 
-let redis: RedisClient;
-/** No SDK retry: for a write whose reply is the value it replaced (`SET ... GET`), which a resend would overwrite. */
-let redisSingleAttempt: RedisClient;
+/** The shared client, and one with no SDK retry for a write whose reply is the value it replaced (`SET ... GET`), which a resend would overwrite. */
+function createClients(): { shared: RedisClient; singleAttempt: RedisClient } {
+  if (USE_MOCK_REDIS) {
+    console.log(
+      JSON.stringify({
+        event: "redis_mock_enabled",
+        reason: "NODE_ENV=test",
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    const mock = getMockRedis();
+    return { shared: mock, singleAttempt: mock };
+  }
 
-if (USE_MOCK_REDIS) {
-  console.log(
-    JSON.stringify({
-      event: "redis_mock_enabled",
-      reason: "NODE_ENV=test",
-      timestamp: new Date().toISOString(),
-    }),
-  );
-  redis = getMockRedis();
-  redisSingleAttempt = redis;
-} else {
-  if (
-    !process.env.UPSTASH_REDIS_REST_URL ||
-    !process.env.UPSTASH_REDIS_REST_TOKEN
-  ) {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) {
     throw new Error(
       "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set ",
     );
   }
-
-  redis = new Redis({
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
-  });
-  redisSingleAttempt = new Redis({
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    retry: false,
-  });
+  return {
+    shared: new Redis({ url, token }),
+    singleAttempt: new Redis({ url, token, retry: false }),
+  };
 }
+
+const { shared: redis, singleAttempt: redisSingleAttempt } = createClients();
 
 // ============================================================================
 // Circuit Breaker Pattern
