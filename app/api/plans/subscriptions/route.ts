@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle subscription contents (roadmap)
-    const subscriptionContents = body.mentorshipContents as
+    const subscriptionContents = planData.mentorshipContents as
       | Array<{
           title: string;
           description: string;
