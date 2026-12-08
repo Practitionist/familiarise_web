@@ -11,7 +11,10 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { AddCertificationModal } from "./AddCertificationModal";
-import { format } from "date-fns";
+import {
+  formatCalendarMonthYear,
+  isPastCalendarDay,
+} from "@/utils/calendar-day";
 import { CertificateFileRow } from "@/components/profile/CertificateFileRow";
 import type { CertificateFileView } from "@/lib/profiles/certificate-file-contract";
 
@@ -83,14 +86,8 @@ export function CertificationsSection({
     setIsModalOpen(false);
   };
 
-  const formatDate = (date: Date) => {
-    return format(new Date(date), "MMM yyyy");
-  };
-
-  const isExpired = (expiryDate?: Date | null) => {
-    if (!expiryDate) return false;
-    return new Date(expiryDate) < new Date();
-  };
+  const isExpired = (expiryDate?: Date | null) =>
+    expiryDate ? isPastCalendarDay(expiryDate) : false;
 
   return (
     <div className="space-y-4">
@@ -127,9 +124,9 @@ export function CertificationsSection({
                 <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
-                    Issued {formatDate(cert.issueDate)}
+                    Issued {formatCalendarMonthYear(cert.issueDate)}
                     {cert.expiryDate &&
-                      ` · Expires ${formatDate(cert.expiryDate)}`}
+                      ` · Expires ${formatCalendarMonthYear(cert.expiryDate)}`}
                   </span>
                 </div>
                 {cert.credentialId && (

@@ -409,7 +409,7 @@ export const POST = withOpsAction(
 
       let effectiveFilingDate: Date | null = null;
       if (filingDate) {
-        // The day the return was filed in India: 00:00 IST, today or earlier.
+        // The calendar day the return was filed, today or earlier in India.
         const parsedDate = istFilingDate(filingDate, new Date());
         if (!parsedDate) {
           throw new OpsRefusal(

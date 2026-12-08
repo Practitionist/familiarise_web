@@ -134,3 +134,25 @@ it.each([null, 0])(
     });
   },
 );
+
+it("starts month-to-date at 00:00 IST on the 1st, in that day's first 5.5 hours", async () => {
+  // 01:30 IST on 1 December is still 30 November in UTC.
+  jest.useFakeTimers({ now: new Date("2026-11-30T20:00:00.000Z") });
+  try {
+    (prisma.payment.aggregate as jest.Mock).mockClear().mockResolvedValue({
+      _sum: { amountPaise: 0 },
+      _count: { _all: 0 },
+    });
+    (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { amountPaise: 0 },
+    });
+    await GET(new NextRequest("https://x.test/api/organizations/org-1/billing"), {
+      params: Promise.resolve({ orgId: "org-1" }),
+    });
+    expect(
+      (prisma.payment.aggregate as jest.Mock).mock.calls[0][0].where.createdAt,
+    ).toEqual({ gte: new Date("2026-11-30T18:30:00.000Z") });
+  } finally {
+    jest.useRealTimers();
+  }
+});

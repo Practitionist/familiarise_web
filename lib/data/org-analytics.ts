@@ -25,6 +25,11 @@ import {
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  istMonthKey,
+  istMonthKeys,
+  istMonthStart,
+} from "@/lib/compliance/ist-period";
 import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -149,18 +154,8 @@ export async function getOrgAnalytics(
 
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - THIRTY_DAYS_MS);
-  const sixMonthsStart = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1),
-  );
-  const monthKeys: string[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1),
-    );
-    monthKeys.push(
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
-    );
-  }
+  const monthKeys = istMonthKeys(now, 6);
+  const sixMonthsStart = istMonthStart(monthKeys[0]);
 
   // Same row as the include above: BillingAccount.ownerOrgId is a @unique
   // 1:1 back-reference to Organization.billingAccountId, so this is the
@@ -401,8 +396,7 @@ export async function getOrgAnalytics(
   for (const u of sixMonthUtilizations) {
     const dt =
       u.createdAt instanceof Date ? u.createdAt : new Date(u.createdAt);
-    const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
-    const bucket = buckets.get(ym);
+    const bucket = buckets.get(istMonthKey(dt));
     if (!bucket) continue;
 
     const pricePaise = Number(u.priceAtBookingPaise ?? 0);

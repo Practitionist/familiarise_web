@@ -22,6 +22,7 @@ import { validateContractLicenseInput } from "@/lib/enterprise/contract-license-
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
+import { unexpiredPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
 import {
@@ -232,7 +233,7 @@ export async function POST(
                 id: old.purchaseOrderId,
                 organizationId: orgId,
                 status: "ACTIVE",
-                OR: [{ validUntil: null }, { validUntil: { gte: now } }],
+                ...unexpiredPurchaseOrder(now),
               },
             })
           : 0;

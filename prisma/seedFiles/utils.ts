@@ -58,6 +58,11 @@ export function randomFromArray<T>(arr: T[]): T {
   return faker.helpers.arrayElement(arr);
 }
 
+/** A calendar-day value as its column holds it: UTC midnight of the date's UTC day. */
+export function calendarDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
 /**
  * Generate a random date of birth for adults (18-65 years old)
  */
@@ -75,7 +80,7 @@ export function generateDateOfBirth(): Date {
     now.getMonth(),
     now.getDate(),
   );
-  return faker.date.between({ from: minDate, to: maxDate });
+  return calendarDay(faker.date.between({ from: minDate, to: maxDate }));
 }
 
 /**

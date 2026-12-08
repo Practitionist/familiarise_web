@@ -58,6 +58,7 @@ import { PURPOSE_CODES } from "../../lib/compliance/purpose-codes";
 import { gatewayCashAccount } from "../../lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 import type { UserWithProfiles } from "./1a-create-users";
+import { calendarDay } from "./utils";
 import { DEFAULT_SEED_PASSWORD, assertSeedPasswordSafeForEnv } from "./config";
 
 // The tour owner is ORG_WORKSPACE (not an operator): it shares the seed default.
@@ -272,8 +273,8 @@ async function seedWipro(
     data: {
       organizationId: org.id,
       poNumber: "WIP-PO-2026-0042",
-      poDate: faker.date.recent({ days: 30 }),
-      validUntil: faker.date.future({ years: 1 }),
+      poDate: calendarDay(faker.date.recent({ days: 30 })),
+      validUntil: calendarDay(faker.date.future({ years: 1 })),
       totalAmountPaise: 50_00_000 * 100, // ₹50L
       remainingAmountPaise: 50_00_000 * 100,
       currency: Currency.INR,

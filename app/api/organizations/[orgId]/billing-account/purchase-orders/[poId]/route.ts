@@ -13,6 +13,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { CalendarDaySchema } from "@/schemas/calendar-day";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
@@ -33,8 +34,8 @@ const PoStatusSchema = z.enum(["ACTIVE", "CLOSED", "CANCELLED"]);
 const PatchBodySchema = z
   .object({
     status: PoStatusSchema.optional(),
-    poDate: z.coerce.date().optional(),
-    validUntil: z.coerce.date().nullable().optional(),
+    poDate: CalendarDaySchema.optional(),
+    validUntil: CalendarDaySchema.nullable().optional(),
     totalAmountPaise: z.coerce.number().int().min(0).optional(),
     remainingAmountPaise: z.coerce.number().int().min(0).optional(),
     uploadedDocUrl: HttpsUrlSchema.nullable().optional(),
