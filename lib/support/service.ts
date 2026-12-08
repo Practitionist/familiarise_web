@@ -974,6 +974,8 @@ async function escalate(
           take: 6,
         })
       ).reverse();
+      const supportSubject =
+        ctx.planTitle ?? `${planTypeWord(ctx.appointmentType)} appointment`;
       const description = escalationDescription(
         priorTurns,
         turn,
@@ -994,7 +996,7 @@ async function escalate(
           status: "ESCALATED",
           activeChannel: "HUMAN",
           currentNodeId: null,
-          title: `Support for ${ctx.planTitle ?? `${planTypeWord(ctx.appointmentType)} appointment`}`,
+          title: `Support for ${supportSubject}`,
           description,
           issueType: issueTypeForReason(effectiveReason),
           priority: handoffPriority(prior, priority, urgent),
