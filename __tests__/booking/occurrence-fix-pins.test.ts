@@ -172,7 +172,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
       slotFindMany,
       conflictFindFirst,
       tx: {
-        consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+        expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
         appointmentParticipant: {
           createMany: jest.fn().mockResolvedValue({ count: 1 }),
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -428,7 +428,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
 describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
   function mockTx(consultationStatus: string, casCount: number) {
     return {
-      consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+      expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
       // #1846 SM-B13 — the capture's consultation CAS now appends history.
       bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
       appointmentParticipant: {

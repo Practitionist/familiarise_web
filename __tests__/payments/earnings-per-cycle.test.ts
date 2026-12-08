@@ -39,7 +39,7 @@ let subscriptionRow: unknown = null;
 
 jest.mock("../../lib/prisma", () => {
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: EarningsCreate }) => {
         created.push(data);
@@ -74,7 +74,7 @@ jest.mock("../../lib/prisma", () => {
     },
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },

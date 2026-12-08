@@ -43,7 +43,7 @@ export const reviewVerificationDoor = withOpsAction(
         feedbackDetails: body.feedbackDetails,
         documentFeedback: body.documentFeedback,
       });
-      const verification = await tx.consultantProfileVerification.findUnique({
+      const verification = await tx.expertProfileVerification.findUnique({
         where: { id: verificationId },
         include: { documents: { select: REVIEW_DOCUMENT_SELECT } },
       });

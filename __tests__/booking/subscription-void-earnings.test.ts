@@ -95,7 +95,7 @@ describe("ops overturn to VOIDED on a plan", () => {
           occurrences: [session("COMPLETED", 1), session("VOIDED", 8)],
         }),
       },
-      consultantEarnings: { updateMany: unstamp },
+      expertEarnings: { updateMany: unstamp },
       organizationEarnings: { updateMany: unstampOrg },
       appointmentOccurrence: {
         findUnique: async () => ({

@@ -20,9 +20,9 @@ const mockDb = {
   emailSuppression: { findUnique: jest.fn(async () => null) },
   organizationInvoice: { findMany: jest.fn(), updateMany: jest.fn() },
   orgAuditLog: { create: jest.fn(async () => ({})) },
-  consultantReview: { findUnique: jest.fn(), updateMany: jest.fn() },
-  consultantPayout: { updateMany: jest.fn(), findUnique: jest.fn() },
-  consultantEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  expertReview: { findUnique: jest.fn(), updateMany: jest.fn() },
+  expertPayout: { updateMany: jest.fn(), findUnique: jest.fn() },
+  expertEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
   notificationOutbox: { upsert: jest.fn() },
   organizationPayout: { updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
   organizationEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
@@ -232,8 +232,8 @@ it("payment-success receipt: a render that failed before the capture stages its 
 
 it("payout batch: a broken payout template commits every payout with one trace row each and no Sentry event", async () => {
   mockRender.mockResolvedValue({ html: "<p>ok</p>", text: "ok" });
-  mockDb.consultantPayout.updateMany.mockResolvedValue({ count: 1 });
-  mockDb.consultantPayout.findUnique.mockImplementation(async () => ({
+  mockDb.expertPayout.updateMany.mockResolvedValue({ count: 1 });
+  mockDb.expertPayout.findUnique.mockImplementation(async () => ({
     amount: 10_000,
     currency: "INR",
     method: "BANK_TRANSFER",
@@ -260,7 +260,7 @@ it("payout batch: a broken payout template commits every payout with one trace r
     });
   }
 
-  expect(mockDb.consultantPayout.updateMany).toHaveBeenCalledTimes(3);
+  expect(mockDb.expertPayout.updateMany).toHaveBeenCalledTimes(3);
   expect(mockDb.organizationPayout.updateMany).toHaveBeenCalledTimes(2);
   expect(traceRows().map((row) => row.entityRef)).toEqual([
     "payout:po-1",
@@ -274,12 +274,12 @@ it("payout batch: a broken payout template commits every payout with one trace r
 });
 
 it("moderation: the takedown commits with a broken template, rendered before the decision's transaction", async () => {
-  mockDb.consultantReview.findUnique.mockResolvedValue({
+  mockDb.expertReview.findUnique.mockResolvedValue({
     consultantProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
   });
-  mockDb.consultantReview.updateMany.mockResolvedValue({ count: 1 });
+  mockDb.expertReview.updateMany.mockResolvedValue({ count: 1 });
   const input = {
     actionType: "CONTENT_REMOVED" as const,
     report: {
@@ -298,7 +298,7 @@ it("moderation: the takedown commits with a broken template, rendered before the
   );
 
   expect(result).toMatchObject({ reviewRemoved: true });
-  expect(mockDb.consultantReview.updateMany).toHaveBeenCalledTimes(1);
+  expect(mockDb.expertReview.updateMany).toHaveBeenCalledTimes(1);
   expect(mockEvents).toEqual(["render", "render", "begin", "commit"]);
   expect(mockDb.emailOutbox.create).not.toHaveBeenCalled();
 });

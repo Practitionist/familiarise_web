@@ -282,7 +282,7 @@ describe("allocator × webinar publish", () => {
 describe("request-for-approval × webinar publish", () => {
   async function seedRequestable(host: SeededHost) {
     await publishEveryHour(host);
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: host.consultantProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });
@@ -377,7 +377,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
   async function seedInvite(cohost: SeededHost, startsAt: Date) {
     const owner = await seedHost();
     const webinar = await seedHostWebinar(owner, startsAt, "SCHEDULED");
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: cohost.consultantProfileId },
       data: { verificationStatus: "VERIFIED" },
     });

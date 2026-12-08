@@ -1147,7 +1147,7 @@ async function settleMenteesHelped(
   failures: RunFailureReporter,
 ): Promise<void> {
   if (hostUserIds.size === 0) return;
-  const profiles = await prisma.consultantProfile.findMany({
+  const profiles = await prisma.expertProfile.findMany({
     where: { userId: { in: [...hostUserIds] } },
     select: { id: true },
   });

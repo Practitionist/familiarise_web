@@ -95,7 +95,7 @@ function project(
 }
 
 const findUnique = jest.fn(async (args: { select: Select }) =>
-  project("ConsultantProfile", args.select, false),
+  project("ExpertProfile", args.select, false),
 );
 const certificationFindMany = jest.fn(async (_args: unknown) => [
   { id: "id-value" },
@@ -103,7 +103,7 @@ const certificationFindMany = jest.fn(async (_args: unknown) => [
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: { select: Select }) => findUnique(args),
     },
     certification: {
@@ -133,13 +133,11 @@ function keysOf(value: unknown): string[] {
 }
 
 it("the fixture would expose a relation read whole", () => {
-  expect(keysOf(project("ConsultantProfile", { user: true }, false))).toContain(
+  expect(keysOf(project("ExpertProfile", { user: true }, false))).toContain(
     "reliabilityStrikes",
   );
   expect(
-    keysOf(
-      project("ConsultantProfile", { user: { select: { id: true } } }, false),
-    ),
+    keysOf(project("ExpertProfile", { user: { select: { id: true } } }, false)),
   ).not.toContain("reliabilityStrikes");
 });
 
@@ -178,7 +176,7 @@ describe("certificate files on the public profile", () => {
     expect(
       keysOf(
         project(
-          "ConsultantProfile",
+          "ExpertProfile",
           { user: { select: { certifications: { orderBy: {} } } } },
           false,
         ),

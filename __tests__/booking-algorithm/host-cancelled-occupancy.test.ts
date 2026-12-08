@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
+    expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
     membership: { findFirst: jest.fn() },
   },
@@ -95,7 +95,7 @@ beforeEach(() => {
   (prisma.$queryRaw as jest.Mock).mockResolvedValue([
     { profileUpdatedAt: new Date(), slotRowCount: 1, scheduleType: "WEEKLY" },
   ]);
-  (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.expertProfile.findUnique as jest.Mock).mockResolvedValue({
     id: CONSULTANT_ID,
     userId: "user-consultant",
     scheduleType: "WEEKLY",

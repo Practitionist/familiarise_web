@@ -71,7 +71,7 @@ jest.mock("../../lib/prisma", () => {
       create: jest.fn(),
     },
     subscriptionPlan: { findUnique: jest.fn() },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     learnerProfile: { findUnique: jest.fn() },
     membership: { findFirst: jest.fn() },
   };

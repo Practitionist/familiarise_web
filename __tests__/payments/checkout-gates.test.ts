@@ -138,7 +138,7 @@ describe("published availability is a union of rows, not the named row", () => {
       "availabilityWindowCustom.findUnique": () => ({
         consultantProfile: profile,
       }),
-      "consultantProfile.findUnique": () => ({
+      "expertProfile.findUnique": () => ({
         scheduleType: "CUSTOM",
         deletedAt: null,
       }),

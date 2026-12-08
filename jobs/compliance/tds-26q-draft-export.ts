@@ -330,7 +330,7 @@ async function loadDeducteeIdentities(
   const identityByKey = new Map<string, Identity>();
 
   if (consultantIds.length > 0) {
-    const profiles = await prisma.consultantProfile.findMany({
+    const profiles = await prisma.expertProfile.findMany({
       where: { id: { in: consultantIds } },
       select: {
         id: true,

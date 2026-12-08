@@ -23,7 +23,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn() },
     appointmentDocument: { count: jest.fn() },
     collaborator: { count: jest.fn() },
-    consultantReview: { count: jest.fn() },
+    expertReview: { count: jest.fn() },
   },
 }));
 
@@ -51,7 +51,7 @@ beforeEach(() => {
   m.appointmentOccurrence.findMany.mockResolvedValue([]);
   m.appointmentDocument.count.mockResolvedValue(0);
   m.collaborator.count.mockResolvedValue(0);
-  m.consultantReview.count.mockResolvedValue(0);
+  m.expertReview.count.mockResolvedValue(0);
   (requireApiAuth as jest.Mock).mockResolvedValue({
     session: {
       user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-1" },

@@ -31,7 +31,7 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },

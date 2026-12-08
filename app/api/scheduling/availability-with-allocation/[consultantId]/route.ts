@@ -265,7 +265,7 @@ export async function GET(
     const isOwningConsultant =
       !!session?.user?.id &&
       (session.user.consultantProfileId === consultantId ||
-        (await prisma.consultantProfile.count({
+        (await prisma.expertProfile.count({
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
 
@@ -666,7 +666,7 @@ export async function GET(
     // #1691 Item 2 — When the ETag marker probe already returned the primary
     // consultant's `scheduleType`, only fetch the active availability window
     // relation (`WEEKLY` or `CUSTOM`) instead of loading both tables.
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       include: {
         availabilityWindowsWeekly: marker?.scheduleType
@@ -685,7 +685,7 @@ export async function GET(
       marker?.scheduleType &&
       consultant.scheduleType !== marker.scheduleType
     ) {
-      const refetched = await prisma.consultantProfile.findUnique({
+      const refetched = await prisma.expertProfile.findUnique({
         where: { id: consultantId },
         include: {
           availabilityWindowsWeekly: consultant.scheduleType === "WEEKLY",
@@ -823,7 +823,7 @@ export async function GET(
     // A consultee who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
     const consulteeProfile = consulteeUserId
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })

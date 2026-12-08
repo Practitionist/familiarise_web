@@ -85,7 +85,7 @@ function makeTx(
         .fn()
         .mockResolvedValue(wrapperWith(statuses, sessionsRefunded)),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany,
       findMany: jest.fn().mockResolvedValue([{ consultantProfileId: "cp-1" }]),
       findFirst: jest.fn().mockResolvedValue({ createdAt: firstPaidAt }),

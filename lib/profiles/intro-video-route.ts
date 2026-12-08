@@ -51,7 +51,7 @@ export async function introVideoCaller(
     const limited = await applyRateLimit(limiter, `intro-video:${userId}`);
     if (limited) return { ok: false, response: limited };
   }
-  const profile = await prisma.consultantProfile.findFirst({
+  const profile = await prisma.expertProfile.findFirst({
     where: { userId, deletedAt: null },
     select: { id: true },
   });

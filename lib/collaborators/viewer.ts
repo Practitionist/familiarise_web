@@ -68,7 +68,7 @@ export async function resolveCollaborationViewer(
 ): Promise<CollaborationAccess> {
   const [row, profile] = await Promise.all([
     findPlan(db, ref),
-    db.consultantProfile.findFirst({
+    db.expertProfile.findFirst({
       where: { userId, deletedAt: null },
       select: { id: true },
     }),

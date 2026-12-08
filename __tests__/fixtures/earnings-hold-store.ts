@@ -194,7 +194,7 @@ export function createEarningsHoldStore<
     org,
     holds,
     db: {
-      consultantEarnings: earningsTable(consultant, "consultantEarningsId"),
+      expertEarnings: earningsTable(consultant, "consultantEarningsId"),
       organizationEarnings: earningsTable(org, "organizationEarningsId"),
       earningsHold,
     },

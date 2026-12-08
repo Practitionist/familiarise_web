@@ -267,7 +267,7 @@ function invoiceWorld(init: {
     payment: { updateMany: jest.fn(async () => ({ count: 2 })) },
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    consultantEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
     membership: { findMany: jest.fn(async () => []) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
@@ -537,7 +537,7 @@ describe("bank transfer receipts", () => {
       "invoicereceipt:rcpt-2",
     ]);
     // The gateway path's downstream: PENDING_TRUST released.
-    expect(raw.consultantEarnings.updateMany).toHaveBeenCalledTimes(1);
+    expect(raw.expertEarnings.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 

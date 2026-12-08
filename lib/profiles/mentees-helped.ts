@@ -146,11 +146,7 @@ const ACCEPTED_COLLABORATORS = {
 
 type MenteesDb = Pick<
   Tx,
-  | "consultantProfile"
-  | "consultation"
-  | "subscription"
-  | "trial"
-  | "appointment"
+  "expertProfile" | "consultation" | "subscription" | "trial" | "appointment"
 >;
 
 /**
@@ -168,7 +164,7 @@ export async function recomputeMenteesHelped(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       userId: true,
@@ -263,7 +259,7 @@ export async function recomputeMenteesHelped(
   });
 
   if (total !== profile.totalMenteesHelped) {
-    await db.consultantProfile.update({
+    await db.expertProfile.update({
       where: { id: consultantProfileId },
       data: { totalMenteesHelped: total },
     });

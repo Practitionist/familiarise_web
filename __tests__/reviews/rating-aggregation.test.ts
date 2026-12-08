@@ -86,8 +86,8 @@ type Written = {
 async function score(rows: Row[]): Promise<Written> {
   const update = jest.fn().mockResolvedValue({});
   const client = {
-    consultantReview: { findMany: jest.fn().mockResolvedValue(rows) },
-    consultantProfile: { update },
+    expertReview: { findMany: jest.fn().mockResolvedValue(rows) },
+    expertProfile: { update },
   };
   await recomputeConsultantRating(client as never, "cp1", NOW);
   return update.mock.calls[0][0].data as Written;

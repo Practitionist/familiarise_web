@@ -85,7 +85,7 @@ async function seedPlanWithLearnerAbsence() {
   const pastHold = new Date(now - DAY_MS);
   const trancheIds: string[] = [];
   for (const cycleOrdinal of [0, 1]) {
-    const tranche = await prisma.consultantEarnings.create({
+    const tranche = await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -115,7 +115,7 @@ async function seedPlanWithLearnerAbsence() {
 }
 
 async function statuses(s: { trancheIds: string[]; orgEarningId: string }) {
-  const tranches = await prisma.consultantEarnings.findMany({
+  const tranches = await prisma.expertEarnings.findMany({
     where: { id: { in: s.trancheIds } },
     orderBy: { cycleOrdinal: "asc" },
     select: { status: true },

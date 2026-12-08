@@ -74,7 +74,7 @@ export async function recordReferralCapture(
     },
   });
   if (payment?.paymentStatus !== "SUCCEEDED") return;
-  const consultant = await tx.consultantProfile.findUnique({
+  const consultant = await tx.expertProfile.findUnique({
     where: { id: input.consultantProfileId },
     select: { userId: true },
   });

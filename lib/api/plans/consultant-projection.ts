@@ -23,7 +23,7 @@ export const planConsultantUserSelect = {
       take: 3,
     },
   },
-} satisfies Prisma.ConsultantProfileSelect["user"];
+} satisfies Prisma.ExpertProfileSelect["user"];
 
 /** The plan owner: public scalars, the user fields, and the taxonomy as names. */
 export const planConsultantSelect = {
@@ -32,7 +32,7 @@ export const planConsultantSelect = {
   domain: { select: { id: true, name: true } },
   subDomains: { select: { id: true, name: true } },
   tags: { select: { id: true, name: true } },
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
 /** An accepted collaborator on a list card: no user ids, and no taxonomy relations. */
 export const planCollaboratorConsultantSelect = {
@@ -45,7 +45,7 @@ export const planCollaboratorConsultantSelect = {
       workExperiences: planConsultantUserSelect.select.workExperiences,
     },
   },
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
 /**
  * The collaborator row a plan payload may carry: its key and its role. The

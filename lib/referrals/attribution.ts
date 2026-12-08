@@ -134,7 +134,7 @@ async function takeCannotFundPromo(
   now: Date,
 ): Promise<boolean> {
   if (!consultantProfileId) return false;
-  const waiver = await db.consultantFeeWaiver.findFirst({
+  const waiver = await db.expertFeeWaiver.findFirst({
     where: liveFeeWaiverWhere(consultantProfileId, now),
     select: { id: true },
   });

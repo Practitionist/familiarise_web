@@ -165,7 +165,7 @@ async function paidSeat(price = SEAT) {
   const webinar = await seedWebinar({ capacity: 10, price });
   const seat = await seatBuyer(webinar, { amount: price, listPaise: price });
   const payment = seat.payment!;
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: webinar.host.consultantProfileId,
       paymentId: payment.id,
@@ -321,7 +321,7 @@ describe("removal", () => {
         expect.objectContaining({ kind: "HOLD_APPLIED", toValue: payment.id }),
       ]),
     );
-    const earning = await prisma.consultantEarnings.findUniqueOrThrow({
+    const earning = await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: earningId },
       select: { status: true },
     });

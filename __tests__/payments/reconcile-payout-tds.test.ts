@@ -60,8 +60,8 @@ let payoutRow: Row;
 // `const` below is initialised) and read back through jest.requireMock after
 // the imports, so no `var` hoisting trick is needed.
 type PrismaStub = {
-  consultantPayout: { findMany: jest.Mock; update: jest.Mock };
-  consultantEarnings: { updateMany: jest.Mock };
+  expertPayout: { findMany: jest.Mock; update: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock };
   organizationPayout: { findMany: jest.Mock };
   $disconnect: jest.Mock;
   $executeRaw: jest.Mock;
@@ -69,7 +69,7 @@ type PrismaStub = {
 
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
-    consultantPayout: {
+    expertPayout: {
       // The row is stale and not completed: only the stale cohort's read finds it.
       findMany: jest.fn(async (args?: { where?: { status?: unknown } }) =>
         args?.where?.status === "COMPLETED" ? [] : [payoutRow],
@@ -79,7 +79,7 @@ jest.mock("../../lib/prisma", () => {
         return payoutRow;
       }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),
     },
     organizationPayout: { findMany: jest.fn(async () => []) },
@@ -136,13 +136,12 @@ describe("PM-15 — payout reconcile delegates to handlePayoutWebhook", () => {
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
     // and no direct earnings→PAID write on the reconciler.
-    const directCompletedFlip =
-      prismaStub.consultantPayout.update.mock.calls.some(
-        ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
-      );
+    const directCompletedFlip = prismaStub.expertPayout.update.mock.calls.some(
+      ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
+    );
     expect(directCompletedFlip).toBe(false);
     const directEarningsPaid =
-      prismaStub.consultantEarnings.updateMany.mock.calls.some(
+      prismaStub.expertEarnings.updateMany.mock.calls.some(
         ([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID",
       );
     expect(directEarningsPaid).toBe(false);
@@ -239,7 +238,7 @@ describe("a status read never fails a payout", () => {
     const first = await reconcilePayoutStatus();
 
     expect(handlePayoutWebhook).not.toHaveBeenCalled();
-    expect(prismaStub.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(prismaStub.expertEarnings.updateMany).not.toHaveBeenCalled();
     expect(payoutRow.status).toBe("PROCESSING");
     expect(first.held).toEqual(["po_stale_1"]);
     expect(reportSentryError).toHaveBeenCalledTimes(1);

@@ -47,7 +47,7 @@ export function requestDoorDb(
     learnerProfile: {
       findUnique: jest.fn(async () => ({ id: "cs_1", user: {} })),
     },
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => ({
         bookingMode: profileOf().bookingMode,
       })),

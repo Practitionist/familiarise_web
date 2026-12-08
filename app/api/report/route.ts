@@ -167,7 +167,7 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
-      const reported = await prisma.consultantReview.findFirst({
+      const reported = await prisma.expertReview.findFirst({
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,

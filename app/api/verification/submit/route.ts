@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     // A profile row can outlive a role change, so existence alone must not
     // authorize a review-queue write (review comment on #1698).
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
     // vendor attempts run after the response.
     await attemptBellsAfterResponse(outcome.staged);
 
-    const verification = await prisma.consultantProfileVerification.findUnique({
+    const verification = await prisma.expertProfileVerification.findUnique({
       where: { id: outcome.verificationId },
       include: { documents: true },
     });

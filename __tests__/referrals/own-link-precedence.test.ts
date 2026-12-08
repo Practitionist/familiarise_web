@@ -12,7 +12,7 @@ const db = {
   expertCustomerRelationship: { findUnique: jest.fn() },
   referral: { findFirst: jest.fn() },
   payment: { count: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -68,7 +68,7 @@ beforeEach(() => {
     referralCode: { userId: "referrer" },
   });
   db.payment.count.mockResolvedValue(0);
-  db.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  db.expertFeeWaiver.findFirst.mockResolvedValue(null);
 });
 
 it("resolves OWN_LINK over a live consumer referral, with no welcome discount", async () => {

@@ -35,7 +35,7 @@ jest.mock("@/lib/prisma", () => ({
       count: (args: unknown) => mockCount(args),
       groupBy: async () => [],
     },
-    consultantProfileVerification: { count: async () => 0 },
+    expertProfileVerification: { count: async () => 0 },
     moderationAction: { groupBy: async () => [] },
   },
 }));
@@ -100,7 +100,7 @@ describe("moderation stats reach the cards", () => {
   it('"Reviews to Check" counts a queue, not every review ever written', () => {
     // ConsultantReview carries no status/flag column, so the only queue a
     // review can be in is a PENDING report against it.
-    expect(ROUTE).not.toContain("consultantReview.count()");
+    expect(ROUTE).not.toContain("expertReview.count()");
     expect(ROUTE).toContain('status: "PENDING", type: "REVIEW"');
   });
 });

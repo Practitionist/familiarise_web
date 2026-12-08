@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get user() {

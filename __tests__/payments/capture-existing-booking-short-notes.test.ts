@@ -36,7 +36,7 @@ const tx = {
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
-  consultantProfile: { findUnique: jest.fn(async () => null) },
+  expertProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
   subscription: { findUnique: jest.fn() },
   trial: { findUnique: jest.fn() },

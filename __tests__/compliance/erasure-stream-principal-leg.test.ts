@@ -71,7 +71,7 @@ const tx = {
     findUnique: jest.fn(async () => ({ consultantProfileId: null })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
@@ -298,7 +298,7 @@ describe("erasure purges the public caches after commit", () => {
   it("purges the review surfaces when the erased user has reviews", async () => {
     const reviewCount = jest.fn(async () => 1);
     await scrubUser(
-      { ...dbWithCaches, consultantReview: { count: reviewCount } } as never,
+      { ...dbWithCaches, expertReview: { count: reviewCount } } as never,
       "u-erased-1",
     );
 
@@ -317,7 +317,7 @@ describe("erasure purges the public caches after commit", () => {
     await scrubUser(
       {
         ...dbWithCaches,
-        consultantReview: { count: jest.fn(async () => 0) },
+        expertReview: { count: jest.fn(async () => 0) },
       } as never,
       "u-erased-1",
     );

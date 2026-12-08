@@ -20,7 +20,7 @@ export async function GET() {
     }
 
     // Get the consultant profile with verification info
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const consultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,

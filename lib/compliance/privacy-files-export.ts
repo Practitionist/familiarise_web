@@ -30,7 +30,7 @@ export async function readFilesExport(userId: string) {
       where: { id: userId },
       select: { profileDisplayImage: true },
     }),
-    prisma.consultantProfile.findUnique({
+    prisma.expertProfile.findUnique({
       where: { userId },
       select: {
         coverImagePath: true,

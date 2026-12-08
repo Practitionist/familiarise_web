@@ -126,7 +126,7 @@ async function ensureConsultantProfile(
 
   // Guard against seeded users whose ConsultantProfile row exists but
   // User.consultantProfileId was never backfilled (e.g. faker seed data).
-  const existing = await tx.consultantProfile.findUnique({
+  const existing = await tx.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
@@ -144,7 +144,7 @@ async function ensureConsultantProfile(
     update: {},
     select: { id: true },
   });
-  const created = await tx.consultantProfile.create({
+  const created = await tx.expertProfile.create({
     data: {
       userId,
       domainId: placeholderDomain.id,
@@ -190,7 +190,7 @@ export async function recomputeConsultantIsIndependent(
       organization: { canHost: true },
     },
   });
-  await tx.consultantProfile.update({
+  await tx.expertProfile.update({
     where: { id: consultantProfileId },
     data: { isIndependent: activeExpertCount === 0 },
   });

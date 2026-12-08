@@ -233,7 +233,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: async () => ({ refunds: state.refunds, disputes: [] }),
     },
     refund: { findUnique: async () => null },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: async () => [],
       updateMany: async () => ({ count: 0 }),
     },

@@ -1728,7 +1728,7 @@ export async function resolveParkedOrgPayout(
       prisma.$transaction(
         async (tx) => {
           // One gateway payout settles one payout, on either rail; the unique index covers this rail.
-          const onOtherRail = await tx.consultantPayout.findFirst({
+          const onOtherRail = await tx.expertPayout.findFirst({
             where: { providerPayoutId: gatewayPayoutId },
             select: { id: true },
           });

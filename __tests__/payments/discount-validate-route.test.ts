@@ -24,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     discountCode: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: async () => ({ id: "cp_1", userId: "expert_1" }),
     },
   },

@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => $transaction(...a),
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     payment: {
       findMany: jest.fn(async () => [{ id: "pay-seat" }]),
     },

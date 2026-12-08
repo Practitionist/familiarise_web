@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const consultantProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,

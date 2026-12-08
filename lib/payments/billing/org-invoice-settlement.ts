@@ -220,7 +220,7 @@ export async function settleOrgInvoicePaid(
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });

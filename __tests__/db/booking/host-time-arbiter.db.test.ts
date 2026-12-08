@@ -281,7 +281,7 @@ describe("checkout × request-for-approval on an expert who hosts one and reques
     const expertPlan = await seedConsultationPlan(expert, "Arbiter checkout");
     const other = await seedHost();
     await publishEveryHour(other);
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: other.consultantProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });
@@ -581,7 +581,7 @@ describe("one learner × two experts at one time", () => {
     const planA = await seedConsultationPlan(hostA, "Arbiter learner checkout");
     const hostB = await seedHost();
     await publishEveryHour(hostB);
-    await prisma.consultantProfile.update({
+    await prisma.expertProfile.update({
       where: { id: hostB.consultantProfileId },
       data: { acceptingRequests: true, bookingMode: "REQUEST" },
     });

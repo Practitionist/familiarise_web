@@ -313,7 +313,7 @@ export async function POST(req: NextRequest) {
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
       if (normalizedRole === "EXPERT") {
-        const existingConsultant = await tx.consultantProfile.findUnique({
+        const existingConsultant = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         });

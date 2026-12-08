@@ -56,7 +56,7 @@ const tx = {
   ...supportScrubModels(),
   user: { update: jest.fn(async () => ({})) },
   // The scrub re-reads the user's bookings on its own transaction: none, and no expert profile.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 0 })),
     findFirst: jest.fn(async () => null),
   },
@@ -100,8 +100,8 @@ jest.mock("../../lib/prisma", () => ({
     },
     // #1771 row 5 — the scrub reads payout accounts to off-board RazorpayX.
     payoutAccount: { findMany: jest.fn(async () => []) },
-    consultantPayout: { count: jest.fn(async () => counts.consultantPayout) },
-    consultantEarnings: {
+    expertPayout: { count: jest.fn(async () => counts.consultantPayout) },
+    expertEarnings: {
       count: jest.fn(async () => counts.consultantEarnings),
     },
     dispute: { count: jest.fn(async () => counts.dispute) },
@@ -109,7 +109,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn(async () => counts.organizationInvoice),
     },
     // The user hosts and holds no live booking; that gate has its own suite.
-    consultantProfile: { findFirst: jest.fn(async () => null) },
+    expertProfile: { findFirst: jest.fn(async () => null) },
     consultation: { count: jest.fn(async () => 0) },
     subscription: { count: jest.fn(async () => 0) },
     trial: { count: jest.fn(async () => 0) },

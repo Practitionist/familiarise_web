@@ -22,7 +22,7 @@ export function cronLockModule() {
 
 export function earningsPrismaModule() {
   const client = {
-    consultantEarnings: memTable([], "ce"),
+    expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     platformIncident: memTable([], "inc"),
   };
@@ -38,14 +38,14 @@ export function earningsPrismaModule() {
 
 export function seedEarnings(
   tables: {
-    consultantEarnings: EarningsTable;
+    expertEarnings: EarningsTable;
     organizationEarnings: EarningsTable;
   },
   status: "PENDING" | "PENDING_TRUST",
   payment: Row,
 ) {
-  const { consultantEarnings, organizationEarnings } = tables;
-  consultantEarnings.rows.splice(0, consultantEarnings.rows.length, {
+  const { expertEarnings, organizationEarnings } = tables;
+  expertEarnings.rows.splice(0, expertEarnings.rows.length, {
     id: "ce_1",
     status,
     holdUntil: PAST,

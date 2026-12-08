@@ -133,7 +133,7 @@ export async function GET(
   const names = namedIds.length
     ? new Map(
         (
-          await prisma.consultantProfile.findMany({
+          await prisma.expertProfile.findMany({
             where: { id: { in: namedIds } },
             select: { id: true, user: { select: { name: true } } },
           })

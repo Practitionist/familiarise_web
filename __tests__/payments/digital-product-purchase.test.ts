@@ -25,7 +25,7 @@ const mockTx = {
   paymentLeg: { updateMany: jest.fn(), create: jest.fn() },
   expertCustomerRelationship: { createMany: jest.fn() },
   user: { findUnique: jest.fn() },
-  consultantEarnings: { findFirst: jest.fn() },
+  expertEarnings: { findFirst: jest.fn() },
   organizationEarnings: { findFirst: jest.fn() },
   ledgerTransaction: { findUnique: jest.fn() },
 };
@@ -190,7 +190,7 @@ beforeEach(() => {
     Promise.resolve({ id: `pay-${data.paymentIntent}`, ...data }),
   );
   mockRefund.mockResolvedValue({ refundId: "rf-1" });
-  mockTx.consultantEarnings.findFirst.mockResolvedValue({ id: "earn-1" });
+  mockTx.expertEarnings.findFirst.mockResolvedValue({ id: "earn-1" });
   mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
   mockTx.ledgerTransaction.findUnique.mockResolvedValue({ id: "ltxn-1" });
 });
@@ -349,7 +349,7 @@ function orgPurchase() {
 
 it("settles an organisation's product to the organisation, with no consultant on the shim", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
-  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
   await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
 
@@ -401,7 +401,7 @@ it("refunds a capture when a deactivation committed first: the organisation swap
 
 it("settles an organisation's sale holding its row between the product lock and the purchase CAS", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
-  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue({ id: "org-earn-1" });
   await handleDigitalProductPurchaseSuccess("order_1", "pay_A", NOTES, 59000);
 
@@ -428,7 +428,7 @@ it("reads the sale's earnings and journal one statement at a time on the transac
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
   let issued = false;
   let answer: (row: null) => void = () => {};
-  mockTx.consultantEarnings.findFirst.mockImplementationOnce(() => {
+  mockTx.expertEarnings.findFirst.mockImplementationOnce(() => {
     issued = true;
     return new Promise<null>((resolve) => (answer = resolve));
   });
@@ -458,7 +458,7 @@ it("reads the sale's earnings and journal one statement at a time on the transac
 it("rolls the settle back when earnings creation wrote nothing", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
   mockCreateEarnings.mockResolvedValueOnce(null);
-  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
   mockTx.ledgerTransaction.findUnique.mockResolvedValue(null);
 
@@ -473,7 +473,7 @@ it("rolls the settle back when earnings creation wrote nothing", async () => {
 
 it("commits a sale whose whole price is the platform fee on its booking journal alone", async () => {
   mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(orgPurchase());
-  mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockTx.organizationEarnings.findFirst.mockResolvedValue(null);
   mockTx.ledgerTransaction.findUnique.mockResolvedValue({ id: "ltxn-1" });
   await expect(
@@ -642,7 +642,7 @@ describe("the fee source on a settled sale", () => {
     mockTx.digitalProductPurchase.findUnique.mockResolvedValueOnce(
       orgPurchase(),
     );
-    mockTx.consultantEarnings.findFirst.mockResolvedValue(null);
+    mockTx.expertEarnings.findFirst.mockResolvedValue(null);
     mockTx.organizationEarnings.findFirst.mockResolvedValue({
       id: "org-earn-1",
     });

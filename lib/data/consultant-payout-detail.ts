@@ -64,7 +64,7 @@ export async function readConsultantPayoutDetail(args: {
   consultantProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
   const { payoutId, consultantProfileId } = args;
-  const payout = await prisma.consultantPayout.findFirst({
+  const payout = await prisma.expertPayout.findFirst({
     where: { id: payoutId, consultantProfileId },
     select: {
       id: true,

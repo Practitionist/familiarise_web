@@ -55,7 +55,7 @@ export const FIRST_RUN_PROFILE_SELECT = {
       digitalProducts: { where: { status: "PUBLISHED" } },
     },
   },
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
 export const FIRST_RUN_USER_SELECT = {
   image: true,

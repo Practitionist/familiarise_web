@@ -566,7 +566,7 @@ export async function POST(request: NextRequest) {
     const consulteeUserId = consulteeProfile.user.id;
     const consultantUserId = subscriptionPlan.consultantProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
-    const buyerConsultantProfile = await prisma.consultantProfile.findUnique({
+    const buyerConsultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
       select: { id: true },
     });

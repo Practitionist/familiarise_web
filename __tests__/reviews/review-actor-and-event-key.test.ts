@@ -38,16 +38,16 @@ jest.mock("../../lib/rate-limit", () => ({
 }));
 
 jest.mock("../../lib/prisma", () => {
-  const consultantReview = { findUnique: jest.fn(), updateMany: jest.fn() };
+  const expertReview = { findUnique: jest.fn(), updateMany: jest.fn() };
   const moderationAction = { create: jest.fn() };
   return {
     __esModule: true,
     default: {
-      consultantReview,
+      expertReview,
       moderationAction,
       // The route runs the CAS and the audit insert in one transaction.
       $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
-        fn({ consultantReview, moderationAction }),
+        fn({ expertReview, moderationAction }),
       ),
     },
   };
@@ -60,9 +60,10 @@ import { pickExistingReview } from "../../lib/reviews";
 import { DELETE } from "../../app/api/user/reviews/[id]/reply/route";
 
 const mockedAuth = requireApiAuth as jest.MockedFunction<typeof requireApiAuth>;
-const mockedFindUnique = prisma.consultantReview
-  .findUnique as jest.MockedFunction<typeof prisma.consultantReview.findUnique>;
-const updateMany = prisma.consultantReview.updateMany as jest.Mock;
+const mockedFindUnique = prisma.expertReview.findUnique as jest.MockedFunction<
+  typeof prisma.expertReview.findUnique
+>;
+const updateMany = prisma.expertReview.updateMany as jest.Mock;
 const actionCreate = prisma.moderationAction.create as jest.Mock;
 
 describe("pickExistingReview (#1549)", () => {

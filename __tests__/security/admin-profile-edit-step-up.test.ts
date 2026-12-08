@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { update: (...a: unknown[]) => mockUserUpdate(...(a as [])) },
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
       run(tx),
     ),

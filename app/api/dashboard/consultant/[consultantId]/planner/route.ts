@@ -284,7 +284,7 @@ export async function GET(
     // owned + collaborated plans regardless of whether anyone has
     // booked them).
     const url = new URL(request.url);
-    const consultantUser = await prisma.consultantProfile.findUnique({
+    const consultantUser = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { userId: true },
     });

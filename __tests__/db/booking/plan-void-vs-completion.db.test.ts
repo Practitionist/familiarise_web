@@ -85,7 +85,7 @@ async function seedPlan(shape: {
   );
   const tranches = shape.totalSessions / 2;
   for (let k = 0; k < tranches; k++) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
         consultantProfileId: host.consultantProfileId,
         paymentId: payment.id,
@@ -150,7 +150,7 @@ async function race(
 
 const datedTranches = async (paymentId: string) =>
   (
-    await prisma.consultantEarnings.findMany({
+    await prisma.expertEarnings.findMany({
       where: { paymentId },
       orderBy: { cycleOrdinal: "asc" },
       select: { holdUntil: true },

@@ -14,7 +14,7 @@ import { Prisma } from "@prisma/client";
  * @property {Object[]} classPlans - Class plans offered by the consultant.
  * @property {Object[]} reviews - Reviews received by the consultant.
  */
-export type TConsultantProfile = Prisma.ConsultantProfileGetPayload<{
+export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
   include: {
     user: true;
     domain: true;

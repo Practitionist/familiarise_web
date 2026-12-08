@@ -21,7 +21,7 @@ const tx = {
   platformFeeSchedule: { findFirst: jest.fn() },
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   membership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -104,7 +104,7 @@ beforeEach(() => {
   });
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
   tx.membership.findFirst.mockResolvedValue(null);
 });
 

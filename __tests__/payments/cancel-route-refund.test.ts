@@ -65,7 +65,7 @@ const txStub = {
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches in
   // the same transaction.
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },

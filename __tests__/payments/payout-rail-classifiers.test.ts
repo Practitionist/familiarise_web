@@ -50,7 +50,7 @@ jest.mock("../../lib/observability/report", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(async () => [
         {
           id: "po_1",

@@ -40,7 +40,7 @@ const tx = {
   appointmentOccurrence: { count: occurrenceCount },
   programAssignment: zero,
   overageEvent: zero,
-  consultantEarnings: zero,
+  expertEarnings: zero,
   refund: zero,
   dispute: zero,
   membership: zero,

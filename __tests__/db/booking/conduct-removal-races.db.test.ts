@@ -340,7 +340,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   const domain = await prisma.domain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
-  const profile = await prisma.consultantProfile.create({
+  const profile = await prisma.expertProfile.create({
     data: {
       userId: cohost.userId,
       domainId: domain.id,

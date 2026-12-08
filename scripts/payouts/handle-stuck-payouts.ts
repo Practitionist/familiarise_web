@@ -142,7 +142,7 @@ async function parkPayoutsOfDoubtfulDebitAccount(
         }
       : {};
   const [consultant, org] = [
-    await prisma.consultantPayout.findMany({
+    await prisma.expertPayout.findMany({
       where: {
         status: PayoutStatus.PROCESSING,
         providerPayoutId: null,
@@ -233,7 +233,7 @@ function stuckPayoutWhere(stuckThreshold: Date) {
     status: PayoutStatus.PROCESSING,
     updatedAt: { lt: stuckThreshold },
     ...NOT_PARKED,
-  } satisfies Prisma.ConsultantPayoutWhereInput &
+  } satisfies Prisma.ExpertPayoutWhereInput &
     Prisma.OrganizationPayoutWhereInput;
 }
 
@@ -247,7 +247,7 @@ export async function hasStuckPayoutWork(
     now.getTime() - STUCK_THRESHOLD_HOURS * 60 * 60 * 1000,
   );
   if (outOfTime()) return true;
-  const consultant = await db.consultantPayout.findFirst({
+  const consultant = await db.expertPayout.findFirst({
     where: stuckPayoutWhere(stuckThreshold),
     select: { id: true },
   });
@@ -374,7 +374,7 @@ async function handleStuckPayoutsUnlocked(
   );
 
   // Find payouts stuck in PROCESSING for too long
-  const stuckPayouts = await prisma.consultantPayout.findMany({
+  const stuckPayouts = await prisma.expertPayout.findMany({
     where: stuckPayoutWhere(stuckThreshold),
     include: {
       consultantProfile: {
@@ -488,7 +488,7 @@ async function handleStuckPayoutsUnlocked(
           return;
         }
         if (ref.kind === "found") {
-          await prisma.consultantPayout.updateMany({
+          await prisma.expertPayout.updateMany({
             where: { id: payout.id, providerPayoutId: null },
             data: { providerPayoutId: ref.providerPayoutId },
           });
@@ -533,7 +533,7 @@ async function handleStuckPayoutsUnlocked(
           // Claimed but never staged, so nothing was ever sent: back to APPROVED for
           // the disbursement run. A CAS, because a concurrent run or a webhook can
           // move the row while this job is out on the gateway.
-          const reset = await prisma.consultantPayout.updateMany({
+          const reset = await prisma.expertPayout.updateMany({
             where: {
               id: payout.id,
               status: PayoutStatus.PROCESSING,

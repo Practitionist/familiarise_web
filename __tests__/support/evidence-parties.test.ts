@@ -106,7 +106,7 @@ function fakeDb(
   });
   return {
     appointment: { findMany: appointmentFindMany },
-    consultantProfile: {
+    expertProfile: {
       findMany: jest.fn(async () => options.profiles ?? []),
     },
   };

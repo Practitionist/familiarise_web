@@ -204,15 +204,15 @@ async function readNudgeablePlans(
   budget: number,
 ): Promise<NudgePlan[]> {
   const plans = nudgeablePlans(now);
-  const where: Prisma.ConsultantProfileWhereInput = {
+  const where: Prisma.ExpertProfileWhereInput = {
     subscriptionPlans: { some: { subscriptions: { some: plans } } },
   };
-  const total = await prisma.consultantProfile.count({ where });
+  const total = await prisma.expertProfile.count({ where });
   const offset = rotationOffset(total, budget, now);
   const pivot =
     offset > 0
       ? (
-          await prisma.consultantProfile.findFirst({
+          await prisma.expertProfile.findFirst({
             where,
             orderBy: { id: "asc" },
             skip: offset,
@@ -220,7 +220,7 @@ async function readNudgeablePlans(
           })
         )?.id
       : undefined;
-  const segments: Prisma.ConsultantProfileWhereInput[] = pivot
+  const segments: Prisma.ExpertProfileWhereInput[] = pivot
     ? [{ id: { gte: pivot } }, { id: { lt: pivot } }]
     : [{}];
   const consultantIds: string[] = [];
@@ -228,7 +228,7 @@ async function readNudgeablePlans(
     let cursor: string | undefined;
     while (consultantIds.length < budget) {
       const take = Math.min(NUDGE_PAGE, budget - consultantIds.length);
-      const page = await prisma.consultantProfile.findMany({
+      const page = await prisma.expertProfile.findMany({
         where: {
           AND: [where, segment, ...(cursor ? [{ id: { gt: cursor } }] : [])],
         },

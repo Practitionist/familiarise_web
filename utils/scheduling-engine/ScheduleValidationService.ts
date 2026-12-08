@@ -806,7 +806,7 @@ export class ScheduleValidationService {
     // A buyer who is an expert too is busy with what they host and co-host,
     // as checkout and the grid read them; their seats are in the arm above.
     const consulteeProfile = consulteeUserId
-      ? await this.prismaClient.consultantProfile.findUnique({
+      ? await this.prismaClient.expertProfile.findUnique({
           where: { userId: consulteeUserId },
           select: { id: true },
         })

@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
       updateManyAndReturn: jest.fn(),
     },
     bookingStatusHistory: { create: jest.fn() },
-    consultantEarnings: { updateMany: jest.fn() },
+    expertEarnings: { updateMany: jest.fn() },
     organizationEarnings: { updateMany: jest.fn() },
     incidentRemedy: {
       createMany: jest.fn(),
@@ -128,7 +128,7 @@ const db = prisma as unknown as {
     "findMany" | "updateMany" | "updateManyAndReturn",
     Fn
   >;
-  consultantEarnings: Record<"updateMany", Fn>;
+  expertEarnings: Record<"updateMany", Fn>;
   organizationEarnings: Record<"updateMany", Fn>;
   incidentRemedy: Record<
     "createMany" | "updateMany" | "findMany" | "groupBy" | "count",
@@ -398,7 +398,7 @@ describe("the retroactive void", () => {
       { id: "occ-1", appointmentId: "appt-1" },
     ]);
     db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
-    db.consultantEarnings.updateMany.mockResolvedValue({ count: 1 });
+    db.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
     db.organizationEarnings.updateMany.mockResolvedValue({ count: 1 });
     // 12 sessions at 4 a week: the void leaves 3 of the first cycle's 4 delivered.
     const session = (completionStatus: string, i: number) => ({
@@ -451,7 +451,7 @@ describe("the retroactive void", () => {
         },
       ],
     };
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { ...unreleased, cycleOrdinal: { gt: -1 } },
       data: { holdUntil: null },
     });

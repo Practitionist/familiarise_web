@@ -33,7 +33,7 @@ function fakeDb(holdUntil: Date | null) {
     appointmentOccurrence: {
       findFirst: jest.fn(async () => ({ endsAt: sessionEnd })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: jest.fn(async () => [
         {
           id: "ce-1",
@@ -108,7 +108,7 @@ describe("restoreEarningsHold", () => {
   it("leaves a settled subscription cycle's tranche to its own hold", async () => {
     const { db } = fakeDb(pushed);
     await restoreEarningsHold(db, "appt-1");
-    const where = (db.consultantEarnings.findMany as unknown as jest.Mock).mock
+    const where = (db.expertEarnings.findMany as unknown as jest.Mock).mock
       .calls[0][0].where;
     expect(where.cycleOrdinal).toBeNull();
   });

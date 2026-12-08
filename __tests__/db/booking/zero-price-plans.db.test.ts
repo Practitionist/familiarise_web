@@ -105,7 +105,7 @@ async function expectFreeSettledPayment(userId: string) {
   expect(
     await prisma.consumerInvoice.count({ where: { paymentId: payment.id } }),
   ).toBe(0);
-  const earnings = await prisma.consultantEarnings.findMany({
+  const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: payment.id },
   });
   for (const row of earnings) {
@@ -189,7 +189,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
 
 it("a ₹0 class seat is bought on the no-gateway rail", async () => {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: host.consultantProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
@@ -273,7 +273,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
       legs: { create: [{ source: "CARD", amountPaise: BigInt(9_000) }] },
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: payment.id,

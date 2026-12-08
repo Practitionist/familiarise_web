@@ -61,7 +61,7 @@ const webhookTx = {
     update: jest.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 2 }),
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),

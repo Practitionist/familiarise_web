@@ -79,7 +79,7 @@ const tx = {
     findUnique: jest.fn(async () => ({ consultantProfileId: "cp-1" })),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-  consultantProfile: {
+  expertProfile: {
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUnique: jest.fn(async () => ({ userId: "u1" })),
     findFirst: jest.fn(async () => null),

@@ -185,7 +185,7 @@ function txStub() {
       }),
       update: jest.fn(async () => ({})),
     },
-    consultantEarnings: {
+    expertEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },

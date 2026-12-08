@@ -165,7 +165,7 @@ const mockTx = {
     // matched row = the request really was APPROVED_PENDING_PAYMENT.
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: { findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }) },
+  expertProfile: { findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }) },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 1 }),

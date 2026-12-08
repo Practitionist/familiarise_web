@@ -187,7 +187,7 @@ async function run() {
     // legs-sum trigger sees the payment gone at commit. Fenced so a failure
     // never aborts the enrollment cleanup below.
     try {
-      await prisma.consultantEarnings.deleteMany({
+      await prisma.expertEarnings.deleteMany({
         where: { paymentId: { in: paymentIds } },
       });
       await prisma.organizationEarnings.deleteMany({

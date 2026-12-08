@@ -214,7 +214,7 @@ function txStub() {
         return created;
       }),
     },
-    consultantEarnings: {
+    expertEarnings: {
       update: jest.fn(async ({ where, data }: any) => {
         const e = state.consultantEarnings.get(where.id);
         if (!e) throw new Error(`ConsultantEarnings ${where.id} not found`);
@@ -1713,7 +1713,7 @@ describe("applyRefundCascade — #1766 one clawback over the tranches, newest fi
       withOrgEarnings: false,
       organizationId: null,
     });
-    state.consultantEarnings.delete("ce-1");
+    state.expertEarnings.delete("ce-1");
     const holds: (Date | null)[] = [
       new Date("2026-03-20T00:00:00Z"),
       null,

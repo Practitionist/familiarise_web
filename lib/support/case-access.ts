@@ -165,7 +165,7 @@ export async function caseCorrespondentIds(
 /** Accepted PRESENTER collaborators on the case's appointment; crew never. */
 export async function casePresenterIds(
   supportCase: PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "consultantProfile"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
 ): Promise<string[]> {
   if (!supportCase.appointmentId || !presenterSeesCaseThread(supportCase))
     return [];
@@ -178,7 +178,7 @@ export async function casePresenterIds(
 export async function isPresenterOnCase(
   supportCase: PresenterCaseFields,
   userId: string,
-  db: Pick<Tx, "appointment" | "consultantProfile"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
 ): Promise<boolean> {
   return (await casePresenterIds(supportCase, db)).includes(userId);
 }
@@ -193,7 +193,7 @@ export async function caseThreadPartyIds(
     organizationId: string | null;
     submitterUserId: string;
   } & PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "consultantProfile" | "membership"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile" | "membership"> = prisma,
 ): Promise<string[]> {
   if (supportCase.externalRequesterEmail) return [];
   const correspondents = await caseCorrespondentIds(supportCase, db);

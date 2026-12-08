@@ -587,7 +587,7 @@ async function vestExpertReferral(
 
   const expiresAt = new Date(now.getTime() + cfg.expertWaiverDays * DAY_MS);
   const referrerProfileId = r.referralCode.user.consultantProfile?.id;
-  await tx.consultantFeeWaiver.createMany({
+  await tx.expertFeeWaiver.createMany({
     data: [
       {
         consultantProfileId: referee.id,

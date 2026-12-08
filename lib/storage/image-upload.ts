@@ -126,7 +126,7 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
       );
     }
     case "CONSULTANT_COVER": {
-      const profile = await prisma.consultantProfile.findUnique({
+      const profile = await prisma.expertProfile.findUnique({
         where: { id: owner.consultantProfileId },
         select: { coverImagePath: true },
       });
@@ -222,7 +222,7 @@ async function swapColumn(
     case "CONSULTANT_COVER": {
       // The owner predicate rides in the same statement as the swap.
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
-        tx.consultantProfile.updateMany({
+        tx.expertProfile.updateMany({
           where: {
             id: owner.consultantProfileId,
             userId: owner.userId,

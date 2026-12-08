@@ -21,7 +21,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
     consultation: { findUnique: jest.fn() },
@@ -175,7 +175,7 @@ const mockTx = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     update: jest.fn(),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },

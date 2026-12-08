@@ -14,7 +14,7 @@ jest.mock("@/lib/supabase", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { count: jest.fn(), findMany: jest.fn() },
+    expertProfile: { count: jest.fn(), findMany: jest.fn() },
     appointmentOccurrence: { count: jest.fn() },
     domain: { findMany: jest.fn() },
     workExperience: { findMany: jest.fn() },
@@ -84,12 +84,12 @@ beforeEach(() => {
   inFlight = 0;
   peak = 0;
   process.env.PG_POOL_MAX = "1";
-  db.consultantProfile.count.mockImplementation(
+  db.expertProfile.count.mockImplementation(
     slow(({ where }: Args) =>
       where?.isIndependent === undefined ? 5 : where.isIndependent ? 3 : 2,
     ),
   );
-  db.consultantProfile.findMany.mockImplementation(
+  db.expertProfile.findMany.mockImplementation(
     slow(({ select }: Args) =>
       select && "languages" in select
         ? [{ languages: ["Hindi", "English"] }, { languages: ["English"] }]
@@ -111,9 +111,9 @@ afterAll(() => {
 it("landing stats: one read in flight, two counts and two list reads", async () => {
   const stats = await getHomeStats();
   expect(peak).toBe(1);
-  expect(db.consultantProfile.count).toHaveBeenCalledTimes(1);
+  expect(db.expertProfile.count).toHaveBeenCalledTimes(1);
   expect(db.appointmentOccurrence.count).toHaveBeenCalledTimes(1);
-  expect(db.consultantProfile.findMany).toHaveBeenCalledTimes(1);
+  expect(db.expertProfile.findMany).toHaveBeenCalledTimes(1);
   expect(db.domain.findMany).toHaveBeenCalledTimes(1);
   expect(stats).toEqual({
     totalConsultants: 5,
@@ -127,9 +127,9 @@ it("landing stats: one read in flight, two counts and two list reads", async () 
 it("explore metadata: one read in flight, four counts and four list reads", async () => {
   const metadata = await fetchExpertsMetadata();
   expect(peak).toBe(1);
-  expect(db.consultantProfile.count).toHaveBeenCalledTimes(3);
+  expect(db.expertProfile.count).toHaveBeenCalledTimes(3);
   expect(db.appointmentOccurrence.count).toHaveBeenCalledTimes(1);
-  expect(db.consultantProfile.findMany).toHaveBeenCalledTimes(2);
+  expect(db.expertProfile.findMany).toHaveBeenCalledTimes(2);
   expect(db.domain.findMany).toHaveBeenCalledTimes(1);
   expect(db.workExperience.findMany).toHaveBeenCalledTimes(1);
   expect(metadata).toEqual({

@@ -40,7 +40,7 @@ const mockDb = {
           : [],
     ),
   },
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn(async () => ({
       userId: "u-host",
       totalMenteesHelped: 0,

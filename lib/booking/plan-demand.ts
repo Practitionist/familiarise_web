@@ -151,11 +151,11 @@ export async function activePlanClientIds(
 
 /** The storefront's "Fully booked" flag; the limit itself never leaves the server. */
 export async function planClientsFull(
-  db: Pick<Tx, "consultantProfile" | "subscription">,
+  db: Pick<Tx, "expertProfile" | "subscription">,
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: { maxActivePlanClients: true },
   });
@@ -183,7 +183,7 @@ export async function holdsPlanWith(
 
 /** Whether the limit turns this viewer away: reached, and they hold none of the expert's plans. */
 export async function planBuyBlockedFor(
-  db: Pick<Tx, "consultantProfile" | "subscription">,
+  db: Pick<Tx, "expertProfile" | "subscription">,
   consultantProfileId: string,
   viewerUserId: string | null,
   now: Date = new Date(),
@@ -201,14 +201,14 @@ export async function planBuyBlockedFor(
  * new client, and lowering the limit never touches plans already sold.
  */
 export async function assertPlanClientRoom(
-  tx: Pick<Tx, "consultantProfile" | "subscription">,
+  tx: Pick<Tx, "expertProfile" | "subscription">,
   params: {
     consultantProfileId: string;
     consulteeProfileId: string;
     now?: Date;
   },
 ): Promise<void> {
-  const profile = await tx.consultantProfile.findUnique({
+  const profile = await tx.expertProfile.findUnique({
     where: { id: params.consultantProfileId },
     select: { maxActivePlanClients: true },
   });

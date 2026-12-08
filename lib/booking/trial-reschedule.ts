@@ -198,7 +198,7 @@ export async function confirmTrialProposal(args: {
 
   const consulteeUserId = trial.consulteeProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
-    const buyerProfile = await prisma.consultantProfile.findUnique({
+    const buyerProfile = await prisma.expertProfile.findUnique({
       where: { userId: consulteeUserId },
       select: { id: true },
     });

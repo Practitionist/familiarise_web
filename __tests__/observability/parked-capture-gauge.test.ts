@@ -44,7 +44,7 @@ const mockPayment = {
 };
 const mockDb = {
   payment: mockPayment,
-  consultantPayout: mockEmpty(),
+  expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
   organizationInvoice: mockEmpty(),
   dispute: mockEmpty(),

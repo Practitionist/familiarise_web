@@ -763,7 +763,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
   for (let i = 0; i < paymentIds.length; i += CHUNK) {
     const slice = paymentIds.slice(i, i + CHUNK);
     const [ceRows, oeRows, overageRows] = await Promise.all([
-      ctx.db.consultantEarnings.groupBy({
+      ctx.db.expertEarnings.groupBy({
         by: ["paymentId"],
         where: { paymentId: { in: slice } },
         _sum: { platformFeePaise: true, consultantSharePaise: true },
@@ -837,7 +837,7 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
   // Earnings first: a row and its booking journal commit in one transaction, so
   // any earnings row read here has its journal visible to the read below.
   // A ₹0 booking moves no money and has no journal; any gross or charge needs one.
-  const earningsPaymentRows = await ctx.db.consultantEarnings.groupBy({
+  const earningsPaymentRows = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
       OR: [{ grossAmount: { gt: 0 } }, { payment: { amountPaise: { gt: 0 } } }],
@@ -884,7 +884,7 @@ async function stepUnjournaledEarnings(ctx: StepCtx): Promise<void> {
 
 // --- #812 — a reversed earning with no REFUND ledger transaction ---
 async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
-  const reversedEarnings = await ctx.db.consultantEarnings.findMany({
+  const reversedEarnings = await ctx.db.expertEarnings.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
@@ -1028,7 +1028,7 @@ async function stepClawbackGap(ctx: StepCtx): Promise<void> {
 
 // --- #813 — COMPLETED ConsultantPayout without PAYOUT ledger transaction ---
 async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
-  const completedConsultantPayouts = await ctx.db.consultantPayout.findMany({
+  const completedConsultantPayouts = await ctx.db.expertPayout.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
@@ -1068,7 +1068,7 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
 
 // --- (P) #778 §C/§G — split-sums-to-the-paise ---
 async function stepSplitSums(ctx: StepCtx): Promise<void> {
-  const ceAgg = await ctx.db.consultantEarnings.groupBy({
+  const ceAgg = await ctx.db.expertEarnings.groupBy({
     by: ["paymentId"],
     where: {
       ...(ctx.cursor ? { paymentId: { gt: ctx.cursor } } : {}),
@@ -1536,7 +1536,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   ctx.counts.orgsChecked += organizations.length;
   const cutoff = new Date(ctx.now.getTime() - PENDING_TRUST_PARK_STALE_MS);
   const [consultantParks, orgParks] = await Promise.all([
-    ctx.db.consultantEarnings.findMany({
+    ctx.db.expertEarnings.findMany({
       where: {
         status: "PENDING_TRUST",
         createdAt: { lte: cutoff },

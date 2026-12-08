@@ -55,7 +55,7 @@ async function seedDeliveredBooking(amount = PRICE) {
     where: { id: booking.payment!.id },
     data: { gatewayPaymentId: `pay_dbtier_${randomUUID()}` },
   });
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId: payment.id,
@@ -128,7 +128,7 @@ const refundOf = (id: string) =>
 
 const earningStatus = async (id: string) =>
   (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id },
       select: { status: true },
     })

@@ -87,7 +87,7 @@ jest.mock("@/lib/prisma", () => ({
       findMany: async (args: unknown) =>
         db.findMany ? db.findMany(args) : db.rows,
     },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
     subscription: { findUnique: async () => null },
     multipartUpload: {
       create: (a: never) => db.create(a),

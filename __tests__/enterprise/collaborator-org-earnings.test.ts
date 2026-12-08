@@ -95,7 +95,7 @@ jest.mock("../../lib/prisma", () => {
   const mockTx = {
     // B2C take rate: no fee schedule row (marketplace fallback), no waiver, no stored owner.
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -113,7 +113,7 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue(null),
     },
     overageEvent: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -127,7 +127,7 @@ jest.mock("../../lib/prisma", () => {
           },
         ),
     },
-    consultantProfile: {
+    expertProfile: {
       update: jest.fn().mockResolvedValue({}),
     },
     organization: {
@@ -193,7 +193,7 @@ const mockedTx = (
   prisma as unknown as {
     __mockTx: {
       membership: { findFirst: jest.Mock };
-      consultantEarnings: { findFirst: jest.Mock; create: jest.Mock };
+      expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       organization: { findUnique: jest.Mock };
       organizationEarnings: { create: jest.Mock };
     };
@@ -261,7 +261,7 @@ beforeEach(() => {
   capturedOrgEarnings = [];
   capturedConsultantEarnings = [];
   p2002Targets = new Set();
-  mockedTx.consultantEarnings.findFirst.mockResolvedValue(null);
+  mockedTx.expertEarnings.findFirst.mockResolvedValue(null);
   mockedTx.organization.findUnique.mockResolvedValue({ status: "ACTIVE" });
   mockedTx.organizationEarnings.create.mockImplementation(
     async ({ data }: { data: CapturedCreate }) => {

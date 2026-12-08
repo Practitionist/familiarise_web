@@ -21,7 +21,7 @@ const tx = {
   platformFeeSchedule: { findFirst: jest.fn() },
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   membership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -87,14 +87,14 @@ beforeEach(() => {
   });
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
   tx.membership.findFirst.mockResolvedValue(null);
 });
 
 it.each([
   [
     "a live fee waiver",
-    () => tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
+    () => tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" }),
   ],
   [
     "a host-organisation seller",
@@ -125,7 +125,7 @@ it("prices the same code on a marketplace order whose take funds promo", async (
 });
 
 it("does not refuse a waived order that carries no code", async () => {
-  tx.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+  tx.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const priced = await calculateAmountAndValidate(
     { ...input, discountCode: undefined },
     "buyer",

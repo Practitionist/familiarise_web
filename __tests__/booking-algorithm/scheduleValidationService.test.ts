@@ -58,7 +58,7 @@ const mockPrisma = {
     findUnique: jest.fn().mockResolvedValue(null),
   },
   // Whether the consultee is an expert too.
-  consultantProfile: {
+  expertProfile: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
 };
@@ -73,7 +73,7 @@ beforeEach(() => {
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
   mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
-  mockPrisma.consultantProfile.findUnique.mockReset().mockResolvedValue(null);
+  mockPrisma.expertProfile.findUnique.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -1208,12 +1208,12 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
   };
 
   it("a buyer who is an expert is busy on their own calendar too: hosted sessions and co-host seats", async () => {
-    mockPrisma.consultantProfile.findUnique.mockResolvedValue({
+    mockPrisma.expertProfile.findUnique.mockResolvedValue({
       id: "cp-buyer",
     });
     await validateFor("consultee-ae1");
 
-    expect(mockPrisma.consultantProfile.findUnique).toHaveBeenCalledWith({
+    expect(mockPrisma.expertProfile.findUnique).toHaveBeenCalledWith({
       where: { userId: "consultee-ae1" },
       select: { id: true },
     });

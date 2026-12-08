@@ -34,7 +34,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
-    consultantProfile: {
+    expertProfile: {
       findUnique: (...args: unknown[]) =>
         mockConsultantProfileFindUnique(...args),
     },

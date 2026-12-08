@@ -317,7 +317,7 @@ export function payoutSetupNeeded(input: {
 export async function readPayoutSetupNeeded(
   consultantProfileId: string,
 ): Promise<boolean> {
-  const earningsCount = await prisma.consultantEarnings.count({
+  const earningsCount = await prisma.expertEarnings.count({
     where: { consultantProfileId },
   });
   if (earningsCount === 0) return false;

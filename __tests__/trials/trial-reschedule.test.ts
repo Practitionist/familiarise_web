@@ -46,7 +46,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findUnique: jest.fn(async () => db.request) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: jest.fn(async () => null) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
       fn({
         rescheduleRequest: { findUnique: jest.fn(async () => null) },

@@ -204,7 +204,7 @@ it("reads a case's decisions, remedies, holds, evidence requests and recipients 
       toValue: paymentId,
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: host.consultantProfileId,
       paymentId,

@@ -155,7 +155,7 @@ export const RELEASABLE_PAYMENT = {
 const RELEASABLE_CONSULTANT_EARNING = {
   payment: RELEASE_GATES_BESIDE_DELIVERY,
   OR: [{ cycleOrdinal: { not: null } }, { payment: EVERY_SESSION_DELIVERED }],
-} satisfies Prisma.ConsultantEarningsWhereInput;
+} satisfies Prisma.ExpertEarningsWhereInput;
 
 /** The payment gate on the host-organisation arm: a plan's one earning waits for the whole plan. */
 const RELEASABLE_ORG_EARNING: Prisma.OrganizationEarningsWhereInput = {
@@ -206,7 +206,7 @@ export function clearOfIncidents(incidents: IncidentWindow[]): {
 function releasableEarningsWhere(
   now: Date,
   incidents: IncidentWindow[],
-): Prisma.ConsultantEarningsWhereInput {
+): Prisma.ExpertEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
     holdUntil: { lte: now },
@@ -236,7 +236,7 @@ export async function hasReleasableEarningsWork(
 ): Promise<boolean> {
   if (outOfTime()) return true;
   // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
-  const consultant = await db.consultantEarnings.findFirst({
+  const consultant = await db.expertEarnings.findFirst({
     where: releasableEarningsWhere(now, []),
     select: { id: true },
   });
@@ -290,7 +290,7 @@ async function releaseEarningsFromHoldUnlocked(
     const { earningsToRelease, releasedCount } = await prisma.$transaction(
       async (tx) => {
         const incidents = await undecidedIncidents(tx);
-        const rows = await tx.consultantEarnings.findMany({
+        const rows = await tx.expertEarnings.findMany({
           where: releasableEarningsWhere(now, incidents),
           include: {
             consultantProfile: {
@@ -304,7 +304,7 @@ async function releaseEarningsFromHoldUnlocked(
         });
 
         // The whole gate again, date included: a void that cleared a tranche's date since the read keeps the row.
-        const updated = await tx.consultantEarnings.updateMany({
+        const updated = await tx.expertEarnings.updateMany({
           where: {
             id: { in: rows.map((r) => r.id) },
             ...releasableEarningsWhere(now, incidents),

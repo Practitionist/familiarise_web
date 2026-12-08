@@ -134,7 +134,7 @@ async function seatOn(
       createdAt: seat.boughtAt,
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
       consultantProfileId: event.host.consultantProfileId,
       paymentId: payment.id,

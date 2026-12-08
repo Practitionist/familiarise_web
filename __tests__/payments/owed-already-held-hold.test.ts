@@ -200,7 +200,7 @@ function txWith(opts: {
     systemEvent: {
       findFirst: jest.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
-    consultantEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
+    expertEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
     organizationEarnings: { findMany: jest.fn(async () => [{ id: "oe-1" }]) },
   } as unknown as Tx;
 }
@@ -602,7 +602,7 @@ describe("settling held top-ups inside a released seat's share", () => {
       ...prismaMock.payment,
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>

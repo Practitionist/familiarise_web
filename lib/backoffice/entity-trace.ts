@@ -707,7 +707,7 @@ export async function readEntityTrace(args: {
         "earnings",
         TRACE_ROW_CAP,
         () =>
-          prisma.consultantEarnings.findMany({
+          prisma.expertEarnings.findMany({
             where: { paymentId: { in: P } },
             orderBy: { createdAt: "desc" },
             take,
@@ -825,7 +825,7 @@ export async function readEntityTrace(args: {
       "payout",
       TRACE_ROW_CAP,
       () =>
-        prisma.consultantPayout.findMany({
+        prisma.expertPayout.findMany({
           where: { id: { in: payoutIds } },
           orderBy: { createdAt: "desc" },
           take,

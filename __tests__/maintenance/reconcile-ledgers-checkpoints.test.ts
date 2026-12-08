@@ -31,9 +31,9 @@ const models = [
   "program",
   "bookingUtilization",
   "ledgerTransaction",
-  "consultantEarnings",
+  "expertEarnings",
   "organizationEarnings",
-  "consultantPayout",
+  "expertPayout",
   "payment",
   "creditNote",
   "refund",
@@ -125,7 +125,7 @@ test("resumes all missing-journal payment pages and only completes after every c
     { length: 105 },
     (_, index) => `payment-${String(index).padStart(3, "0")}`,
   );
-  reads.consultantEarnings.groupBy.mockImplementation(async (args: unknown) => {
+  reads.expertEarnings.groupBy.mockImplementation(async (args: unknown) => {
     const { _sum, where } = querySchema.parse(args);
     if (_sum) return [];
     jest.advanceTimersByTime(7_000);

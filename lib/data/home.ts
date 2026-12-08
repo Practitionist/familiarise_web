@@ -36,7 +36,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
 // The "v2" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
-    const consultants = await prisma.consultantProfile.findMany({
+    const consultants = await prisma.expertProfile.findMany({
       relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       where: { verificationStatus: "VERIFIED", deletedAt: null },
@@ -109,7 +109,7 @@ export const getHomeExperts = unstable_cache(
 
 export const getHomeReviews = unstable_cache(
   async () => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
       relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
@@ -134,7 +134,7 @@ export const getHomeReviews = unstable_cache(
 /** The top-rated public reviews that have text, for the auth side panel. */
 export const getFeaturedReviews = unstable_cache(
   async () => {
-    const reviews = await prisma.consultantReview.findMany({
+    const reviews = await prisma.expertReview.findMany({
       relationLoadStrategy: "join",
       where: {
         rating: { gte: 4 },
@@ -180,14 +180,14 @@ export const getHomeStats = unstable_cache(
       await runBounded([
         // #781 §B — soft-deleted profiles leave public surfaces.
         () =>
-          prisma.consultantProfile.count({
+          prisma.expertProfile.count({
             where: { verificationStatus: "VERIFIED", deletedAt: null },
           }),
         // The PUBLISHED 1:1 score, never the raw `rating` mean (0 on every
         // unreviewed profile). Weighted by rated clients in the shared
         // `deriveDirectoryRating`, which /explore/experts calls too (#1485).
         () =>
-          prisma.consultantProfile.findMany({
+          prisma.expertProfile.findMany({
             where: {
               verificationStatus: "VERIFIED",
               deletedAt: null,

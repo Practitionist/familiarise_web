@@ -36,7 +36,7 @@ export async function personalLibraryRequest(
           where: { id: profileId },
           select: { userId: true },
         })
-      : await prisma.consultantProfile.findUnique({
+      : await prisma.expertProfile.findUnique({
           where: { id: profileId },
           select: { userId: true },
         });

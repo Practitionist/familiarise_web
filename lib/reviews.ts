@@ -292,8 +292,8 @@ export function exclusionUnpublishesScore(
  *  type, so a new dependency here fails the build there, not an operator's
  *  pre-flight against production data. */
 export type ScoringTx = {
-  consultantReview: Pick<Tx["consultantReview"], "findMany">;
-  consultantProfile: Pick<Tx["consultantProfile"], "update">;
+  expertReview: Pick<Tx["expertReview"], "findMany">;
+  expertProfile: Pick<Tx["expertProfile"], "update">;
 };
 
 /**
@@ -314,7 +314,7 @@ async function recomputeSingleConsultantRating(
   consultantProfileId: string,
   now: Date,
 ): Promise<void> {
-  const liveRows = await tx.consultantReview.findMany({
+  const liveRows = await tx.expertReview.findMany({
     where: { consultantProfileId, deletedAt: null },
     select: {
       rating: true,
@@ -330,7 +330,7 @@ async function recomputeSingleConsultantRating(
   const one = scoreTrack(oneToOnePoints(rows), MIN_RATED_CLIENTS_ONE_TO_ONE);
   const group = scoreTrack(groupPoints(rows), MIN_RATED_EVENTS_GROUP);
 
-  await tx.consultantProfile.update({
+  await tx.expertProfile.update({
     where: { id: consultantProfileId },
     data: {
       publishedRatingOneToOne: one.published,
@@ -345,8 +345,8 @@ async function recomputeSingleConsultantRating(
 function isFullTx(tx: ScoringTx | Tx): tx is Tx {
   return (
     "appointment" in tx &&
-    "create" in tx.consultantReview &&
-    "update" in tx.consultantReview
+    "create" in tx.expertReview &&
+    "update" in tx.expertReview
   );
 }
 
@@ -427,7 +427,7 @@ async function syncPresenterReviewCopy(
 ): Promise<boolean> {
   if (!existing) {
     if (source.deletedAt !== null) return false;
-    await tx.consultantReview.create({
+    await tx.expertReview.create({
       data: {
         rating: source.rating,
         reviewDescription: source.reviewDescription,
@@ -460,7 +460,7 @@ async function syncPresenterReviewCopy(
 
   if (!contentChanged && !moderationChanged) return false;
 
-  await tx.consultantReview.update({
+  await tx.expertReview.update({
     where: { id: existing.id },
     data: {
       rating: source.rating,
@@ -485,7 +485,7 @@ async function fanOutGroupSessionReviews(
   primaryConsultantProfileId: string,
   now: Date,
 ): Promise<void> {
-  const groupReviews = await tx.consultantReview.findMany({
+  const groupReviews = await tx.expertReview.findMany({
     where: {
       consultantProfileId: primaryConsultantProfileId,
       track: "GROUP",
@@ -564,7 +564,7 @@ async function fanOutGroupSessionReviews(
 
   // Query without `deletedAt: null` because `consultant_review_pair_track_event_key`
   // enforces uniqueness across all non-null track rows regardless of soft deletion.
-  const existingRows = await tx.consultantReview.findMany({
+  const existingRows = await tx.expertReview.findMany({
     where: {
       consultantProfileId: { in: targetPresenterIds },
       consulteeProfileId: { in: consulteeIds },
@@ -952,7 +952,7 @@ async function reviewsByConsultant(
   consultantProfileIds: string[],
 ): Promise<Map<string, (ExistingReview & ReviewKey)[]>> {
   if (consultantProfileIds.length === 0) return new Map();
-  const rows = await prisma.consultantReview.findMany({
+  const rows = await prisma.expertReview.findMany({
     where: {
       consulteeProfileId,
       deletedAt: null,

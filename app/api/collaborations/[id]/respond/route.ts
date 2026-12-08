@@ -26,7 +26,7 @@ export async function PATCH(
     if (!session?.user?.id) return unauthorized();
     const { id } = parseParams(collaborationParamsSchema, await params);
     const body = await parseBody(req, respondToInvitationSchema);
-    const profile = await prisma.consultantProfile.findFirst({
+    const profile = await prisma.expertProfile.findFirst({
       where: { userId: session.user.id, deletedAt: null },
       select: { id: true },
     });

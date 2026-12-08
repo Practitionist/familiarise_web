@@ -324,7 +324,7 @@ function retentionOf(
 }
 
 async function callerProfileId(userId: string): Promise<string | null> {
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });

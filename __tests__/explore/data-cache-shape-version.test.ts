@@ -32,7 +32,7 @@ jest.mock("@/lib/supabase", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },
@@ -66,28 +66,28 @@ const cases: {
     oldKey: "curated-experts",
     args: ["rating", 8, null],
     read: () => getCuratedExperts("rating", 8, null),
-    reader: () => db.consultantProfile.findMany,
+    reader: () => db.expertProfile.findMany,
   },
   {
     name: "top experts in a domain",
     oldKey: "top-experts-in-domain",
     args: ["d1", 12],
     read: () => getTopExpertsInDomain("d1", 12),
-    reader: () => db.consultantProfile.findMany,
+    reader: () => db.expertProfile.findMany,
   },
   {
     name: "default consultants page",
     oldKey: "default-consultants-page",
     args: ["rating", 12, null],
     read: () => getDefaultConsultantsPage("rating", 12, null),
-    reader: () => db.consultantProfile.findMany,
+    reader: () => db.expertProfile.findMany,
   },
   {
     name: "home experts",
     oldKey: "home-experts",
     args: [],
     read: () => getHomeExperts(),
-    reader: () => db.consultantProfile.findMany,
+    reader: () => db.expertProfile.findMany,
   },
   {
     name: "newest programs",

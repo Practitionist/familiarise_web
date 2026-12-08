@@ -479,7 +479,7 @@ export function transformOnboardingFormToServerData(
       return {
         ...base,
         role: UserRole.CONSULTANT,
-        consultantProfile: { create: buildConsultantServerProfile(formData) },
+        expertProfile: { create: buildConsultantServerProfile(formData) },
         consulteeProfile: undefined,
       };
 

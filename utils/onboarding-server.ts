@@ -154,7 +154,7 @@ async function upsertConsultantProfile(
     }
   }
 
-  const consultantProfile = await tx.consultantProfile.upsert({
+  const consultantProfile = await tx.expertProfile.upsert({
     where: { userId },
     create: {
       userId,
@@ -429,7 +429,7 @@ async function upsertProfileByRole(
     case UserRole.CONSULTANT:
       return upsertConsultantProfile(
         userId,
-        validatedBody.consultantProfile.create,
+        validatedBody.expertProfile.create,
         tx,
         validatedBody.timezone,
       );
