@@ -105,9 +105,10 @@ const CHECKS: CheckCase[] = [
   {
     table: "CancellationPolicy",
     constraint: "cancellation_policy_expert_bps_range",
-    // ARCHIVED: the platform default already holds the one ACTIVE platform-wide slot.
-    bad: { consultantInitiatedBps: -1, status: "ARCHIVED" },
-    good: { consultantInitiatedBps: 0, status: "ARCHIVED" },
+    // ARCHIVED and a far version: the platform default holds the one ACTIVE
+    // platform-wide slot and version 1.
+    bad: { consultantInitiatedBps: -1, status: "ARCHIVED", version: 900 },
+    good: { consultantInitiatedBps: 0, status: "ARCHIVED", version: 901 },
   },
   {
     table: "TDSRecord",
