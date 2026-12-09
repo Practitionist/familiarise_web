@@ -1,0 +1,36 @@
+diff --git a/__tests__/booking/request-parents.test.ts b/__tests__/booking/request-parents.test.ts
+--- a/__tests__/booking/request-parents.test.ts
++++ b/__tests__/booking/request-parents.test.ts
+@@ -37,9 +37,9 @@
+   await lockRequestParentsInTx(tx, { ...PARENTS, organizationId: "org_1" });
+ 
+   expect(statements.map(({ sql }) => tableOf(sql))).toEqual([
+-    "users",
+-    "ConsulteeProfile",
+-    "organizations",
++    "User",
++    "LearnerProfile",
++    "Organization",
+     "ConsultationPlan",
+   ]);
+   const organisation = statements[2];
+@@ -60,7 +60,7 @@
+   });
+ 
+   expect(statements).toHaveLength(4);
+-  expect(tableOf(statements[3].sql)).toBe("SubscriptionPlan");
++  expect(tableOf(statements[3].sql)).toBe("MentorshipPlan");
+   for (const { sql } of statements) expect(sql).toMatch(/ FOR KEY SHARE$/);
+ });
+ 
+@@ -70,8 +70,8 @@
+   await lockRequestParentsInTx(tx, { ...PARENTS, organizationId: null });
+ 
+   expect(statements.map(({ sql }) => tableOf(sql))).toEqual([
+-    "users",
+-    "ConsulteeProfile",
++    "User",
++    "LearnerProfile",
+     "ConsultationPlan",
+   ]);
+ });

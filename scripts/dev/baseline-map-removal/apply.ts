@@ -66,6 +66,10 @@ type Overrides = {
   relationListFiles: string[];
   /** Directories whose whole-string table names are SQL data (DB-tier fixtures). */
   tableDataDirs: string[];
+  /** Files never rewritten: verbatim fixtures of past tool output. */
+  skipFiles: string[];
+  /** Relation names that name an implicit join table (`_Old`), renamed with the maps. */
+  relationRenames: Record<string, string>;
 };
 
 type Flag = { file: string; line: number; rule: string; text: string };
@@ -139,6 +143,13 @@ function stripMaps(schema: string, maps: MapEntry[]): string {
     .join("\n");
 }
 
+function renameRelations(schema: string, renames: Record<string, string>): string {
+  return Object.entries(renames).reduce(
+    (out, [from, to]) => out.split(`@relation("${from}"`).join(`@relation("${to}"`),
+    schema,
+  );
+}
+
 function ddl(schemaPath: string): string {
   return execFileSync(
     join(ROOT, "node_modules/.bin/prisma"),
@@ -162,12 +173,13 @@ function buildInventory(
   schema: string,
   maps: MapEntry[],
   kept: MapEntry[],
+  renames: Record<string, string>,
 ): Inventory {
   const dir = mkdtempSync(join(tmpdir(), "bl-maps-"));
   const oldPath = join(dir, "old.prisma");
   const newPath = join(dir, "new.prisma");
   writeFileSync(oldPath, schema);
-  writeFileSync(newPath, stripMaps(schema, maps));
+  writeFileSync(newPath, renameRelations(stripMaps(schema, maps), renames));
   const before = ddl(oldPath);
   const after = ddl(newPath);
   const skeleton = (s: string) => s.replace(TOKEN, "#");
@@ -255,8 +267,10 @@ class Rewriter {
 
   /** One new spelling when the statement names exactly the owners that agree on it. */
   private resolve(tok: string, named: Set<string>): string | null {
+    // An owner counts under its old or its new name, so a second run resolves the same way.
     const owners = Object.entries(this.inv.ambiguous).filter(
-      ([owner, m]) => tok in m && named.has(owner),
+      ([owner, m]) =>
+        tok in m && (named.has(owner) || named.has(this.inv.ident[owner] ?? owner)),
     );
     const spellings = new Set(owners.map(([, m]) => m[tok]));
     return spellings.size === 1 ? [...spellings][0] : null;
@@ -279,7 +293,7 @@ class Rewriter {
     base: number,
   ): string {
     const named = new Set([...stmt.matchAll(/\\?"([^"\\\n]+)\\?"/g)].map((m) => `"${m[1]}"`));
-    return stmt
+    const rewritten = stmt
       .replace(
         /(\\?)"([^"\\\n]+)(\\?)"|'([^'\n]*)'/g,
         (tok, open: string | undefined, dq: string | undefined, close: string | undefined, sq: string | undefined, offset: number) => {
@@ -341,10 +355,59 @@ class Rewriter {
           ? this.count(`"${next}"`)
           : word;
       });
+    return this.qualified(rewritten, stmt, file, lineAt, base);
   }
 
-  /** Old names still present in SQL text, for --check. */
-  leftovers(text: string, file: string, lineAt: (offset: number) => number) {
+  /**
+   * An unquoted column behind an alias (`p.amount`) takes the new column of the
+   * alias's table; an alias the statement does not declare is flagged.
+   */
+  private qualified(
+    stmt: string,
+    original: string,
+    file: string,
+    lineAt: (offset: number) => number,
+    base: number,
+  ): string {
+    const columns = new Set(
+      Object.keys(this.inv.ident)
+        .concat(Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)))
+        .map((t) => t.slice(1, -1))
+        .filter((c) => /^[a-z_]+$/.test(c) && !(c in this.inv.tables)),
+    );
+    const aliases = new Map<string, string>();
+    for (const m of original.matchAll(/"(\w+)"\s+(?:AS\s+)?([a-z_]\w*)\b/gi)) {
+      if (!/^(ON|WHERE|SET|USING|AND|OR|JOIN|LEFT|INNER|GROUP|ORDER|FOR|AS|IS|IN|WITH|NOT|LIMIT|RETURNING|DO|THEN)$/i.test(m[2])) {
+        aliases.set(m[2], `"${m[1]}"`);
+      }
+    }
+    return stmt.replace(
+      /(?<![\w."])([a-z_]\w*)\.([a-z_]+)(?![\w"(])/g,
+      (whole: string, alias: string, column: string, offset: number) => {
+        if (!columns.has(column)) return whole;
+        const table = aliases.get(alias);
+        const quoted = `"${column}"`;
+        const owners = table ? [table, this.inv.ident[table] ?? table] : [];
+        const ambiguous = Object.entries(this.inv.ambiguous).find(
+          ([owner, m]) => owners.includes(owner) && quoted in m,
+        );
+        const unambiguous = this.inv.ident[quoted];
+        const next = ambiguous ? ambiguous[1][quoted] : unambiguous;
+        if (table && next) return next === quoted ? whole : this.count(`${alias}.${next}`);
+        this.flags.push({
+          file,
+          line: lineAt(base + offset),
+          rule: "unquoted column behind an undeclared alias",
+          text: whole,
+        });
+        return whole;
+      },
+    );
+  }
+
+  /** Old names still present in SQL text outside `--` comments, for --check. */
+  leftovers(sql: string, file: string, lineAt: (offset: number) => number) {
+    const text = sql.replace(/--[^\n]*/g, (c) => " ".repeat(c.length));
     const ambiguous = new Set(Object.values(this.inv.ambiguous).flatMap((m) => Object.keys(m)));
     const names = [
       ...Object.keys(this.inv.ident).filter((t) => !ambiguous.has(t)),
@@ -449,7 +512,7 @@ function sqlRanges(
       ) {
         sql.push(...literalRanges(n));
       } else if (
-        overrides.relationListFiles.includes(file) ||
+        (overrides.relationListFiles.includes(file) && /\brelation:/.test(value)) ||
         (tableData && (inv.tables[value] || inv.ident[`"${value}"`]))
       ) {
         data.push({ start: n.getStart(sf), end: n.getEnd() });
@@ -503,6 +566,7 @@ function rewriteFile(
   if (!/\.(ts|tsx|js|mjs|cjs)$/.test(file)) return null;
   const names = Object.keys(inv.ident)
     .concat(Object.keys(inv.values))
+    .concat(Object.values(inv.ambiguous).flatMap((m) => Object.keys(m)))
     .map((t) => t.slice(1, -1))
     .concat(Object.keys(inv.tables));
   if (!names.some((n) => text.includes(n))) return null;
@@ -516,10 +580,15 @@ function rewriteFile(
   }
   for (const r of tableData) {
     const seg = text.slice(r.start, r.end);
-    const out = seg.replace(
-      /\b([A-Za-z_][A-Za-z0-9_]*)\b/g,
-      (w) => inv.tables[w] ?? inv.ident[`"${w}"`]?.slice(1, -1) ?? w,
-    );
+    const rename = (part: string) =>
+      part.replace(
+        /\b([A-Za-z_][A-Za-z0-9_]*)\b/g,
+        (w) => inv.tables[w] ?? inv.ident[`"${w}"`]?.slice(1, -1) ?? w,
+      );
+    // A relation list renames only the words after `relation:`, up to the next label.
+    const out = /\brelation:/.test(seg)
+      ? seg.replace(/(\brelation:)([\s\S]*?)(?=\b\w+:|$)/g, (_m, label: string, list: string) => label + rename(list))
+      : rename(seg);
     if (out !== seg) {
       rw.changes += 1;
       edits.push({ ...r, text: out });
@@ -563,6 +632,7 @@ function main() {
       schema,
       maps,
       found.filter((m) => keepClasses.has(m.cls)),
+      overrides.relationRenames,
     );
     if (mode !== "check") {
       writeFileSync(INVENTORY, JSON.stringify(inv, null, 2) + "\n");
@@ -594,7 +664,7 @@ function main() {
   const rw = new Rewriter(inv, overrides.keep);
   const touched: string[] = [];
   for (const file of trackedFiles()) {
-    if (!existsSync(join(ROOT, file))) continue;
+    if (!existsSync(join(ROOT, file)) || overrides.skipFiles.includes(file)) continue;
     const out = rewriteFile(file, inv, overrides, rw);
     if (out === null) continue;
     touched.push(file);
@@ -602,7 +672,9 @@ function main() {
   }
   if (maps.length > 0) {
     touched.push("prisma/schema.prisma");
-    if (mode === "apply") writeFileSync(SCHEMA, stripMaps(schema, maps));
+    if (mode === "apply") {
+      writeFileSync(SCHEMA, renameRelations(stripMaps(schema, maps), overrides.relationRenames));
+    }
   }
   const problems: string[] = [];
   for (const e of overrides.edits) {

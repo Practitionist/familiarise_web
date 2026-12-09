@@ -1,9 +1,52 @@
 {
-  "keepMapClasses": ["stored-text"],
-  "patches": [],
-  "edits": [],
-  "keep": [],
-  "sqlFiles": ["scripts/db/rehearsal-9-checks.ts"],
-  "relationListFiles": ["scripts/db/cutover-migration-plan.ts"],
-  "tableDataDirs": ["__tests__/db/"]
+  "keepMapClasses": [
+    "stored-text"
+  ],
+  "patches": [
+    "patches/01-schema-tests-without-maps.patch",
+    "patches/02-sql-recording-tests.patch"
+  ],
+  "edits": [
+    {
+      "file": "scripts/appointments/expire-stale-requests.ts",
+      "from": "Prisma.sql`p.amount`",
+      "to": "Prisma.sql`p.\"amountPaise\"`",
+      "why": "the Payment amount fragment has no table to resolve its alias against"
+    },
+    {
+      "file": "__tests__/payments/dispute-deduction-balance.test.ts",
+      "from": "Prisma.sql`p.amount`",
+      "to": "Prisma.sql`p.\"amountPaise\"`",
+      "why": "the fixture passes the Payment amount fragment the production caller passes"
+    }
+  ],
+  "keep": [
+    {
+      "file": "prisma/sql/check-constraints.sql",
+      "token": "ConsultantReviewRevision",
+      "why": "RAISE EXCEPTION text; no reader matches it"
+    },
+    {
+      "file": "prisma/sql/check-constraints.sql",
+      "token": "ops_action_logs",
+      "why": "RAISE EXCEPTION text; no reader matches it"
+    }
+  ],
+  "sqlFiles": [
+    "scripts/db/rehearsal-9-checks.ts"
+  ],
+  "relationListFiles": [
+    "scripts/db/cutover-migration-plan.ts"
+  ],
+  "tableDataDirs": [
+    "__tests__/db/"
+  ],
+  "skipFiles": [
+    "__tests__/db/check-db-schema-required.test.ts"
+  ],
+  "relationRenames": {
+    "ConsultantProfileToSubDomain": "ExpertProfileToSubDomain",
+    "ConsultantProfileToTag": "ExpertProfileToTag",
+    "TopicToSubscriptionPlan": "TopicToMentorshipPlan"
+  }
 }

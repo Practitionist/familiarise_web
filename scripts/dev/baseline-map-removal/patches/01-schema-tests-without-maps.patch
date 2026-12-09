@@ -1,0 +1,205 @@
+diff --git a/__tests__/lib/prisma-money-extension.test.ts b/__tests__/lib/prisma-money-extension.test.ts
+index 59583f2ca..9225c1e09 100644
+--- a/__tests__/lib/prisma-money-extension.test.ts
++++ b/__tests__/lib/prisma-money-extension.test.ts
+@@ -49,7 +49,7 @@ describe("#780 money-boundary extension drift", () => {
+     expect(missing).toEqual([]);
+   });
+ 
+-  it("names the four plan prices, the trial prices and the discount cap ...Paise on the unchanged columns", () => {
++  it("names the four plan prices, the trial prices and the discount cap ...Paise", () => {
+     const body = (model: string) =>
+       new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+         schema,
+@@ -60,29 +60,27 @@ describe("#780 money-boundary extension drift", () => {
+       "WebinarPlan",
+       "ClassPlan",
+     ]) {
+-      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt\s+@map\("price"\)/m);
++      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt/m);
+       expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
+     }
+     expect(body("MentorshipPlan")).toMatch(
+-      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("trialPriceInPaise"\)/m,
++      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)/m,
+     );
+     expect(body("PlatformPricingConfig")).toMatch(
+-      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)\s+@map\("minTrialPriceInPaise"\)/m,
+-    );
+-    expect(body("DiscountCode")).toMatch(
+-      /^\s*maxDiscountPaise\s+BigInt\?\s+@map\("maxDiscount"\)/m,
++      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)/m,
+     );
++    expect(body("DiscountCode")).toMatch(/^\s*maxDiscountPaise\s+BigInt\?/m);
+     expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
+   });
+ 
+-  it("names Payment's charged amount amountPaise on the unchanged amount column", () => {
++  it("names Payment's charged amount amountPaise", () => {
+     const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+-    expect(payment).toMatch(/^\s*amountPaise\s+BigInt\s+@map\("amount"\)/m);
++    expect(payment).toMatch(/^\s*amountPaise\s+BigInt/m);
+     expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
+     expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
+   });
+ 
+-  it("names the referral money fields ...Paise on the unchanged columns", () => {
++  it("names the referral money fields ...Paise", () => {
+     const body = (model: string) =>
+       new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+         schema,
+@@ -96,10 +94,7 @@ describe("#780 money-boundary extension drift", () => {
+     for (const [model, columns] of Object.entries(mapped)) {
+       for (const column of columns) {
+         expect(body(model)).toMatch(
+-          new RegExp(
+-            `^\\s*${column}Paise\\s+BigInt\\??.*@map\\("${column}"\\)`,
+-            "m",
+-          ),
++          new RegExp(`^\\s*${column}Paise\\s+BigInt\\??\\s`, "m"),
+         );
+         expect(body(model)).not.toMatch(
+           new RegExp(`^\\s*${column}\\s+BigInt`, "m"),
+@@ -111,29 +106,21 @@ describe("#780 money-boundary extension drift", () => {
+     );
+   });
+ 
+-  it("names Payment's list price and GST ...Paise on the unchanged columns", () => {
++  it("names Payment's list price and GST ...Paise", () => {
+     const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+-    expect(payment).toMatch(
+-      /^\s*originalAmountPaise\s+BigInt\s+@map\("originalAmount"\)/m,
+-    );
+-    expect(payment).toMatch(
+-      /^\s*taxAmountPaise\s+BigInt\s+@default\(0\)\s+@map\("taxAmount"\)/m,
+-    );
++    expect(payment).toMatch(/^\s*originalAmountPaise\s+BigInt/m);
++    expect(payment).toMatch(/^\s*taxAmountPaise\s+BigInt\s+@default\(0\)/m);
+     expect(payment).not.toMatch(/^\s*(originalAmount|taxAmount)\s+BigInt/m);
+     expect(client).toMatch(
+       /originalAmountPaise:\s*f\("originalAmountPaise"\),\s*taxAmountPaise:\s*f\("taxAmountPaise"\)/,
+     );
+   });
+ 
+-  it("names BillingAccount's wallet balance and credit limit ...Paise on the unchanged columns", () => {
++  it("names BillingAccount's wallet balance and credit limit ...Paise", () => {
+     const account =
+       /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+-    expect(account).toMatch(
+-      /^\s*walletBalancePaise\s+BigInt\?\s+@map\("walletBalance"\)/m,
+-    );
+-    expect(account).toMatch(
+-      /^\s*creditLimitPaise\s+BigInt\?\s+@map\("creditLimit"\)/m,
+-    );
++    expect(account).toMatch(/^\s*walletBalancePaise\s+BigInt\?/m);
++    expect(account).toMatch(/^\s*creditLimitPaise\s+BigInt\?/m);
+     expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+     expect(client).toMatch(
+       /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
+diff --git a/__tests__/schema/baseline-no-maps.test.ts b/__tests__/schema/baseline-no-maps.test.ts
+new file mode 100644
+index 000000000..a3c2ee99a
+--- /dev/null
++++ b/__tests__/schema/baseline-no-maps.test.ts
+@@ -0,0 +1,24 @@
++/**
++ * The database names every table, enum, column and enum value by its Prisma
++ * name. A map survives only for stored text that cannot be a Prisma name.
++ */
++import { readFileSync } from "fs";
++import { join } from "path";
++
++const schema = readFileSync(
++  join(process.cwd(), "prisma/schema.prisma"),
++  "utf8",
++);
++
++describe("the schema without maps", () => {
++  it("renames no table or enum", () => {
++    expect(schema.match(/@@map\("[^"]*"\)/g) ?? []).toEqual([]);
++  });
++
++  it("maps a column or value only to stored text that is not an identifier", () => {
++    const mapped = [...schema.matchAll(/(?<!@)@map\("([^"]*)"\)/g)].map(
++      (m) => m[1],
++    );
++    expect(mapped.filter((text) => /^[A-Za-z_]\w*$/.test(text))).toEqual([]);
++  });
++});
+diff --git a/__tests__/schema/learner-role-value.test.ts b/__tests__/schema/learner-role-value.test.ts
+index d436eaf82..4d36e02db 100644
+--- a/__tests__/schema/learner-role-value.test.ts
++++ b/__tests__/schema/learner-role-value.test.ts
+@@ -22,13 +22,10 @@ function enumBody(name: string): string {
+ }
+ 
+ describe("the learner role value", () => {
+-  it.each(ROLE_ENUMS)(
+-    "%s names the value LEARNER and stores CONSULTEE",
+-    (name) => {
+-      expect(enumBody(name)).toMatch(/^\s*LEARNER @map\("CONSULTEE"\)\s*$/m);
+-      expect(enumBody(name)).not.toMatch(/^\s*CONSULTEE\b/m);
+-      expect(Object.keys(client[name])).toContain("LEARNER");
+-      expect(Object.keys(client[name])).not.toContain("CONSULTEE");
+-    },
+-  );
++  it.each(ROLE_ENUMS)("%s names and stores the value LEARNER", (name) => {
++    expect(enumBody(name)).toMatch(/^\s*LEARNER\s*$/m);
++    expect(enumBody(name)).not.toMatch(/^\s*CONSULTEE\b/m);
++    expect(Object.keys(client[name])).toContain("LEARNER");
++    expect(Object.keys(client[name])).not.toContain("CONSULTEE");
++  });
+ });
+diff --git a/__tests__/schema/mentorship-enum-value.test.ts b/__tests__/schema/mentorship-enum-value.test.ts
+index ccd25cea7..d6cf6bd68 100644
+--- a/__tests__/schema/mentorship-enum-value.test.ts
++++ b/__tests__/schema/mentorship-enum-value.test.ts
+@@ -3,15 +3,10 @@ import { join } from "path";
+ import * as client from "@prisma/client";
+ 
+ const VALUE_ENUMS = [
+-  ["CoveredPlanType", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
+-  ["BookingHistoryEntity", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
+-  ["AppointmentsType", "MENTORSHIP", "SUBSCRIPTION", "SUBSCRIPTION"],
+-  [
+-    "IncidentRemedyKind",
+-    "MENTORSHIP_EXTEND",
+-    "SUBSCRIPTION_EXTEND",
+-    "SUBSCRIPTION_EXTEND",
+-  ],
++  ["CoveredPlanType", "MENTORSHIP", "SUBSCRIPTION"],
++  ["BookingHistoryEntity", "MENTORSHIP", "SUBSCRIPTION"],
++  ["AppointmentsType", "MENTORSHIP", "SUBSCRIPTION"],
++  ["IncidentRemedyKind", "MENTORSHIP_EXTEND", "SUBSCRIPTION_EXTEND"],
+ ] as const;
+ 
+ const schema = readFileSync(
+@@ -27,11 +22,9 @@ function enumBody(name: string): string {
+ 
+ describe("the mentorship enum values", () => {
+   it.each(VALUE_ENUMS)(
+-    "%s names the value %s and stores the old value",
+-    (name, member, stored, oldMember) => {
+-      expect(enumBody(name)).toMatch(
+-        new RegExp(`^\\s*${member} @map\\("${stored}"\\)\\s*$`, "m"),
+-      );
++    "%s names and stores the value %s",
++    (name, member, oldMember) => {
++      expect(enumBody(name)).toMatch(new RegExp(`^\\s*${member}\\s*$`, "m"));
+       expect(enumBody(name)).not.toMatch(
+         new RegExp(`^\\s*${oldMember}\\b`, "m"),
+       );
+@@ -40,11 +33,11 @@ describe("the mentorship enum values", () => {
+     },
+   );
+ 
+-  it("the appointment parent check constraint still compares the stored value", () => {
++  it("the appointment parent check constraint compares the value", () => {
+     const sidecar = readFileSync(
+       join(process.cwd(), "prisma/sql/check-constraints.sql"),
+       "utf8",
+     );
+-    expect(sidecar).toContain("WHEN 'SUBSCRIPTION' THEN");
++    expect(sidecar).toContain("WHEN 'MENTORSHIP' THEN");
+   });
+ });
