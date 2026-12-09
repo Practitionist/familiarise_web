@@ -17,8 +17,8 @@ const SEAT = "4b2b90f1-d5c7-4ddd-b83a-bfc192f11668";
 const INVOICE_PAID = "02c5e4ca-5f1c-429a-b90e-30f30949de4a";
 const INVOICE_VOID = "42515ad7-7a00-4406-abaf-efc3944dfec6";
 const MEMBER_GONE = "23cf0e23-76ed-4576-8150-2aacc4788e7c";
-const USER_KAREN = "cmu15kint0048c7yoh84ez6nn";
-const USER_ERASED = "cmu15kint0048c7yoh84ezzzz";
+const USER_KAREN = "0193b2c4-cd57-743f-8b56-355ff02750a4";
+const USER_ERASED = "0193b2c4-0f42-7d4c-803d-df9f6de4c7dc";
 
 const at = new Date("2026-11-01T10:00:00Z");
 const row = (

@@ -161,7 +161,7 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
   const idle = await run(18, { result: { idle: ["some-target"] } });
   const admin = await run(17, {
     trigger: "ADMIN",
-    triggeredByUserId: "operator",
+    triggeredByUserId: "0193b2c4-0000-7000-8000-0000000000aa",
   });
   const newest = await run(16);
 
