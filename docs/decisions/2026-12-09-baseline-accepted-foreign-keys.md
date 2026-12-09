@@ -25,9 +25,12 @@ The database is rebuilt at the cutover, so no entry carries a backfill. A foreig
 
 - **A user's hard delete** (`evaluateUserDeletionEligibility`) counts the user's consultation and mentorship requests, the referral that brought them, and every booking on the plans of their expert profile (the delete cascades user, profile, plans), beside the history it already counted. Any of them sends the account down the scrub path, so the delete never reaches the key.
 - **A learner profile delete** refuses a profile that ever made a request, paid or not, with a 409 `BOOKING_HISTORY_BLOCKS_DELETE`, as it already refused a profile with payments.
-- **An expert profile delete** treats a booking on any of the expert's plans like money history: the profile is soft-deleted and its plans stay, instead of the plans being deleted out from under the booking.
+- **An expert profile delete** treats a booking on any of the expert's plans like money history: the profile is soft-deleted and its plans stay, instead of the plans being deleted out from under the booking. A booking made after the count makes the key refuse the plan delete; the route answers 409 `BOOKING_HISTORY_BLOCKS_DELETE` with nothing deleted, and the retry takes the soft-delete path.
+- **The unverified-user purge** (`unverifiedUserPurgeWhere`) skips a user a referral names, as the user deletion gate does, so the referral's key never fails the purge.
 - **An organisation delete** counts payments tagged with the organisation (either key) as settled history, so a shell organisation that was ever tagged is soft-deleted.
 - **A plan delete** was already refused by the `UNTOUCHED_*` predicate on its `deleteMany`; the key is the backstop.
+
+`OrganizationEarnings.releasedFromPayoutId` and `OrgWorkspaceProfile.defaultLandingOrganizationId` carry an index, so the payout lookup and the organisation delete's `SetNull` do not scan the child table.
 
 ### Left open: the user-hub half of AC-F3
 

@@ -10,6 +10,7 @@ import {
   isUniqueViolation,
 } from "../../lib/db/pg-errors";
 import { mintInvoiceRefundCreditNote } from "../../lib/payments/operations/refund";
+import { unverifiedUserPurgeWhere } from "../../lib/auth/purge-unverified-users";
 import { fkInsert } from "./fk-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 
@@ -186,5 +187,31 @@ describe("baseline accepted foreign keys", () => {
         totalPaise: 5_000,
       },
     ]);
+  });
+
+  it("the unverified-user purge never selects a user a referral names", async () => {
+    const selected = await inRolledBackTransaction(async (tx) => {
+      const now = new Date();
+      const user = (email: string) =>
+        fkInsert(tx, "users", {
+          email,
+          emailVerified: false,
+          createdAt: new Date(now.getTime() - 30 * 86_400_000),
+        });
+      const referredId = await user(`referred-${randomUUID()}@example.com`);
+      const plainId = await user(`plain-${randomUUID()}@example.com`);
+      await fkInsert(tx, "Referral", { referredUserId: referredId });
+      const rows = await tx.user.findMany({
+        where: {
+          AND: [
+            unverifiedUserPurgeWhere(now),
+            { id: { in: [referredId, plainId] } },
+          ],
+        },
+        select: { id: true },
+      });
+      return { ids: rows.map((row) => row.id), plainId };
+    });
+    expect(selected.ids).toEqual([selected.plainId]);
   });
 });

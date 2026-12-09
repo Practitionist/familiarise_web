@@ -2195,6 +2195,7 @@ model OrganizationEarnings {
   // #781 §D — createdAt-ordered finance reads (payout batching, statements)
   @@index([organizationId, status, createdAt])
   @@index([orgPayoutId])
+  @@index([releasedFromPayoutId])
 }
 
 model OrganizationPayout {
@@ -3617,6 +3618,7 @@ model OrgWorkspaceProfile {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  @@index([defaultLandingOrganizationId])
   @@map("org_workspace_profiles")
 }
 

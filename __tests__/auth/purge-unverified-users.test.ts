@@ -60,6 +60,7 @@ describe("unverifiedUserPurgeWhere", () => {
       consumerInvoices: { none: {} },
       appointmentParticipations: { none: {} },
       referralCredits: { none: {} },
+      referral: { is: null },
       memberships: { none: {} },
       erasureRequests: { none: {} },
       dpdpGrievances: { none: {} },
