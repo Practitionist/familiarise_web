@@ -130,7 +130,7 @@ export async function PATCH(
             id: consultation.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },
@@ -229,7 +229,7 @@ export async function PATCH(
             id: subscription.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },

@@ -92,7 +92,7 @@ export default async function TrialCheckoutPage({
             // stays editable underneath. Quoting the plan meant a consultant who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
-            payment: {
+            payments: {
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
@@ -113,7 +113,7 @@ export default async function TrialCheckoutPage({
   // #1589 T-P1-02 — the accept path's mint can fail or its persist can be
   // lost; while the pay window is open this read re-mints (reusing a live
   // PENDING intent first) instead of showing "unavailable" until the sweep.
-  let chargedPayment = trial.appointment?.payment[0] ?? null;
+  let chargedPayment = trial.appointment?.payments[0] ?? null;
   if (needsTrialPayLinkRemint(trial)) {
     trial.pendingPaymentUrl = await remintTrialPayLink(trial);
     // The quote must be the row the new link charges against: a re-mint can

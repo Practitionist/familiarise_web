@@ -351,7 +351,7 @@ const domains = [
 
 async function createDomainsSubdomainsTags() {
   for (const domain of domains) {
-    const createdDomain = await prisma.domain.create({
+    const createdDomain = await prisma.expertiseDomain.create({
       data: {
         name: domain.name,
         subDomains: {
@@ -368,7 +368,7 @@ async function createDomainsSubdomainsTags() {
 
 async function createConsultantProfileData() {
   // Get all domains with their subdomains and tags
-  const allDomains = await prisma.domain.findMany({
+  const allDomains = await prisma.expertiseDomain.findMany({
     include: {
       subDomains: true,
       tags: true,

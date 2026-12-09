@@ -173,7 +173,7 @@ export async function GET(
       irn: {
         value: invoice.irn,
         ackNumber: invoice.ackNumber,
-        ackDate: invoice.ackDate,
+        ackDate: invoice.irpAcknowledgedAt,
         irpStatus: invoice.irpStatus,
       },
     };

@@ -340,7 +340,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   const webinar = await seedWebinar({ capacity: 10, price: 0 });
   const { userId } = await seat(webinar, false);
   const cohost = await seedUser("CONSULTANT");
-  const domain = await prisma.domain.create({
+  const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
   const profile = await prisma.expertProfile.create({

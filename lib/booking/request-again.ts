@@ -260,7 +260,7 @@ async function endBooking(
           paymentId: null,
           NOT: {
             appointment: {
-              is: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
             },
           },
         },

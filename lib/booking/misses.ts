@@ -66,7 +66,7 @@ export const AWAITING_HUMAN = {
     {
       outcome: { in: ["NOBODY_JOINED", "OFFLINE"] },
       appointment: {
-        payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+        payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
       },
     },
   ],

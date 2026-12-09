@@ -43,7 +43,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
                 bio: true,
                 workExperiences: true,
                 certifications: true,
-                education: true,
+                educations: true,
               },
             },
             domain: { select: { id: true, name: true } },

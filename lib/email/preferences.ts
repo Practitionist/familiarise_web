@@ -30,15 +30,15 @@ export const EMAIL_CATEGORY_COLUMN: Record<
   PreferenceCategory,
   EmailCategoryColumn
 > = {
-  appointments: "appointmentReminders",
-  payments: "paymentNotifications",
-  subscriptions: "subscriptionAlerts",
-  trials: "trialNotifications",
-  support: "supportUpdates",
-  feedback: "feedbackAlerts",
-  orgBilling: "orgBillingAlerts",
-  orgMembership: "orgMembershipAlerts",
-  orgProgram: "orgProgramAlerts",
+  APPOINTMENTS: "appointmentReminders",
+  PAYMENTS: "paymentNotifications",
+  SUBSCRIPTIONS: "subscriptionAlerts",
+  TRIALS: "trialNotifications",
+  SUPPORT: "supportUpdates",
+  FEEDBACK: "feedbackAlerts",
+  ORG_BILLING: "orgBillingAlerts",
+  ORG_MEMBERSHIP: "orgMembershipAlerts",
+  ORG_PROGRAM: "orgProgramAlerts",
 };
 
 export type EmailRecipient = {

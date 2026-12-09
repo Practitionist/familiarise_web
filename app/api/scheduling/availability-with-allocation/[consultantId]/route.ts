@@ -907,7 +907,7 @@ export async function GET(
                 },
               },
             },
-            payment: { select: { expiresAt: true, paymentStatus: true } },
+            payments: { select: { expiresAt: true, paymentStatus: true } },
           },
         }),
         consulteeOccupancy,

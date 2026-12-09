@@ -164,7 +164,7 @@ const RETRO_SELECT = {
           holdStartedAt: true,
         },
       },
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true, userId: true },
       },
@@ -213,7 +213,7 @@ export function remedyRowsFor(
       const paymentId =
         appt.trial?.paymentId ??
         seat.paymentId ??
-        appt.payment.find((p) => p.userId === seat.userId)?.id ??
+        appt.payments.find((p) => p.userId === seat.userId)?.id ??
         null;
       const kind = remedyKindFor(occ, paymentId);
       if (!kind) return [];
@@ -648,7 +648,7 @@ async function unreportedClaims(
       appointmentId: true,
       appointment: {
         select: {
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             select: { id: true },
             take: 1,
@@ -735,7 +735,7 @@ export async function reportClaimedNoShows(
         incidentId: incident.id,
         occurrenceId: occ.id,
         appointmentId: occ.appointmentId,
-        paymentId: occ.appointment.payment[0]?.id ?? null,
+        paymentId: occ.appointment.payments[0]?.id ?? null,
       },
       correlationId,
     });

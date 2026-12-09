@@ -129,7 +129,7 @@ async function upsertConsultantProfile(
     profileData.subDomains?.connect?.map((sd) => sd.id) ?? [];
 
   if (tagIds.length > 0) {
-    const validTags = await tx.tag.count({
+    const validTags = await tx.expertiseTag.count({
       where: { id: { in: tagIds }, domainId },
     });
     if (validTags !== tagIds.length) {
@@ -142,7 +142,7 @@ async function upsertConsultantProfile(
   }
 
   if (subDomainIds.length > 0) {
-    const validSubDomains = await tx.subDomain.count({
+    const validSubDomains = await tx.expertiseSubDomain.count({
       where: { id: { in: subDomainIds }, domainId },
     });
     if (validSubDomains !== subDomainIds.length) {
@@ -652,7 +652,7 @@ const onboardingUserInclude = {
   expertProfile: { select: { id: true } },
   learnerProfile: true,
   workExperiences: true,
-  education: true,
+  educations: true,
   certifications: true,
 } satisfies Prisma.UserInclude;
 

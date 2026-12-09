@@ -201,7 +201,7 @@ const NO_UNPLACED_SLOT = {
 function paidCapturedBefore(cutoff: Date): Prisma.MentorshipWhereInput {
   return {
     appointment: {
-      payment: {
+      payments: {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           deletedAt: null,
@@ -217,7 +217,7 @@ function paidCapturedBefore(cutoff: Date): Prisma.MentorshipWhereInput {
 
 const HAS_SUCCEEDED_PAYMENT = {
   appointment: {
-    payment: {
+    payments: {
       some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
     },
   },
@@ -330,7 +330,7 @@ function unpaidLapsedConsultationWhere(expirationDate: Date) {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
     updatedAt: { lt: expirationDate },
     appointment: {
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
   } satisfies Prisma.ConsultationWhereInput;
 }
@@ -344,7 +344,7 @@ function unpaidLapsedSubscriptionWhere(expirationDate: Date) {
       { appointment: null },
       {
         appointment: {
-          payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
       },
     ],
@@ -512,7 +512,7 @@ async function refundPaymentsForExpired(
     where: { [rel]: { in: expiredIds } },
     select: {
       id: true,
-      payment: { select: { id: true, paymentStatus: true } },
+      payments: { select: { id: true, paymentStatus: true } },
     },
   });
 
@@ -520,7 +520,7 @@ async function refundPaymentsForExpired(
   let failures = 0;
   const failureMsgs: string[] = [];
   for (const appt of appointments) {
-    for (const pay of appt.payment ?? []) {
+    for (const pay of appt.payments ?? []) {
       if (pay.paymentStatus !== "SUCCEEDED") continue;
       try {
         await refundBookingPayment({
@@ -1225,7 +1225,7 @@ async function expireApprovedUnallocatedSubscriptions(
           {
             NOT: {
               appointment: {
-                payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+                payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
               },
             },
           },
@@ -1244,7 +1244,7 @@ async function expireApprovedUnallocatedSubscriptions(
       where: {
         ...cohortWhere,
         appointment: {
-          payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+          payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
         },
       },
       select: { id: true },
@@ -1910,7 +1910,7 @@ async function nudgeUnscheduledSubscriptions(
           select: {
             id: true,
             organizationId: true,
-            payment: {
+            payments: {
               where: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 deletedAt: null,
@@ -1927,7 +1927,7 @@ async function nudgeUnscheduledSubscriptions(
     });
 
     const candidates = waiting.flatMap((sub) => {
-      const paid = sub.appointment?.payment[0];
+      const paid = sub.appointment?.payments[0];
       if (!paid) return [];
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());

@@ -347,7 +347,7 @@ async function readRootPayments(
     where: { id },
     select: {
       id: true,
-      payment: {
+      payments: {
         select: PAYMENT_SELECT,
         orderBy: { createdAt: "desc" },
         take: TRACE_PAYMENT_CAP + 1,
@@ -358,7 +358,7 @@ async function readRootPayments(
   if (!appointment) return null;
   return {
     appointmentId: appointment.id,
-    payments: appointment.payment,
+    payments: appointment.payments,
     cap: TRACE_PAYMENT_CAP,
     parkedGatewayPaymentId: null,
   };

@@ -103,7 +103,7 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", amountPaise: { gt: 0 } },
         select: { id: true, amountPaise: true },
         take: 1,
@@ -304,9 +304,9 @@ export async function buildSupportContext(
     reportOccurrenceId:
       reportSessions.length === 1 ? reportSessions[0].id : null,
     refundPctIfCancelledNow,
-    paymentId: appt.payment[0]?.id ?? null,
+    paymentId: appt.payments[0]?.id ?? null,
     // moneyResultExtensions has already converted the BigInt column → number paise.
-    paymentAmountPaise: appt.payment[0]?.amountPaise ?? null,
+    paymentAmountPaise: appt.payments[0]?.amountPaise ?? null,
     hasRecording: !!recording,
     planTitle:
       appt.consultation?.consultationPlan?.title ??

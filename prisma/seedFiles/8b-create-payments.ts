@@ -67,7 +67,7 @@ export async function createPayments(users: UserWithProfiles[]) {
   const discountCodes = await prisma.discountCode.findMany();
   const appointments = await prisma.appointment.findMany({
     where: {
-      payment: {
+      payments: {
         none: {},
       },
       OR: [
@@ -225,7 +225,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       outcome: null,
       deletedAt: null,
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },

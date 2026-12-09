@@ -314,7 +314,7 @@ type ConsultationRow = Awaited<ReturnType<typeof findConsultations>>[number];
 type SubscriptionRow = Awaited<ReturnType<typeof findSubscriptions>>[number];
 type TrialRow = Awaited<ReturnType<typeof findTrials>>[number];
 type AppointmentRow = NonNullable<ConsultationRow["appointment"]>;
-type PaymentRow = AppointmentRow["payment"][number];
+type PaymentRow = AppointmentRow["payments"][number];
 
 function toPaymentInput(p: PaymentRow): PaymentInput {
   return {

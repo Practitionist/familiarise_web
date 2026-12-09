@@ -44,7 +44,7 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: { orderBy: { endYear: "desc" } },
+                educations: { orderBy: { endYear: "desc" } },
               },
             },
           },

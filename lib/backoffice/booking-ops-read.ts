@@ -50,7 +50,7 @@ export async function readBookingOps(
           outcome: true,
         },
       },
-      payment: {
+      payments: {
         where: { deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: PAYMENTS_SHOWN,
@@ -120,7 +120,7 @@ export async function readBookingOps(
       outcome: o.outcome,
       parked: parkedIds.has(o.id),
     })),
-    payments: appt.payment.map((p) => ({
+    payments: appt.payments.map((p) => ({
       id: p.id,
       status: p.paymentStatus,
       amountPaise: Number(p.amountPaise),

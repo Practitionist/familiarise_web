@@ -138,7 +138,7 @@ async function ensureConsultantProfile(
     return existing.id;
   }
 
-  const placeholderDomain = await tx.domain.upsert({
+  const placeholderDomain = await tx.expertiseDomain.upsert({
     where: { name: "General" },
     create: { name: "General" },
     update: {},

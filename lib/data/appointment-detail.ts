@@ -244,7 +244,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       // Display-fields allowlist (#946 pattern) — the counterpart to the
       // booking must not receive gateway ids / tax internals.
-      payment: {
+      payments: {
         select: {
           ...paymentDisplaySelect,
           // #1428 — the tentative-hold deadline shown on the detail page;
@@ -343,7 +343,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           {
             ...consultation,
             appointment: {
-              payment: appointment.payment.filter((p) => !p.deletedAt),
+              payment: appointment.payments.filter((p) => !p.deletedAt),
             },
           },
           new Date(),
@@ -372,7 +372,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       ...row,
       parkedSessions: parked.occurrences,
       occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-      payment: appointment.payment.map(({ paymentIntent, ...p }) => ({
+      payment: appointment.payments.map(({ paymentIntent, ...p }) => ({
         ...p,
         gatewayOrderMinted: !isPreMintIntent(paymentIntent),
       })),
@@ -606,7 +606,7 @@ export function scopeAppointmentDetail<T extends TAppointmentDetail>(
   };
 }
 
-type PaymentDisplayRow = TAppointmentDetail["appointment"]["payment"][number];
+type PaymentDisplayRow = TAppointmentDetail["appointment"]["payments"][number];
 
 function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
   return {

@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
         consultationPlan: {
           select: {
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
         mentorshipPlan: {
           select: {

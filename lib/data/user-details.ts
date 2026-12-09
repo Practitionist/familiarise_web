@@ -21,7 +21,7 @@ const profileIncludes = {
       offeringFormats: true,
       profileCompletionPercentage: true,
       isVerified: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
     },
   },
   learnerProfile: {
@@ -76,7 +76,7 @@ export function getUserDetails(id: string) {
       workExperiences: {
         orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
       },
-      education: {
+      educations: {
         orderBy: { endYear: "desc" },
       },
       certifications: {

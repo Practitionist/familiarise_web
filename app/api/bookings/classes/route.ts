@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
             include: {
               occurrences: true,
               // A group appointment carries every attendee's Payment; return only this consultee's.
-              payment: {
+              payments: {
                 where: {
                   user: { learnerProfile: { id: learnerProfileId } },
                 },

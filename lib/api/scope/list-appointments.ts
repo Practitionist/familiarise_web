@@ -147,9 +147,9 @@ export function orgOwnedAppointmentWhere(
         organizationId: orgId,
         organization: { is: { status: { in: ORG_SCOPE_READABLE_STATUSES } } },
         OR: [
-          { payment: { none: {} } },
+          { payments: { none: {} } },
           {
-            payment: {
+            payments: {
               some: { organizationId: orgId, ...orgFundedLegsWhere() },
             },
           },
@@ -279,7 +279,7 @@ export async function listAppointmentsScoped(
         _count: {
           select: {
             occurrences: { where: { deletedAt: null } },
-            payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
           },
         },
         // The open move, so a booking being rescheduled reads "Being moved".

@@ -51,7 +51,7 @@ export function prepareChatUnreadDigestEmail(args: {
   return prepareSpecEmails(
     {
       emailType: CHAT_UNREAD_DIGEST_EMAIL_TYPE,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: args.entityRef,
       subject: () => unreadMessagesDigestSubject(args.threads.length),
       render: (r) =>

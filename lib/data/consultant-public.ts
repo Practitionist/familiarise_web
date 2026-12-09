@@ -47,7 +47,7 @@ export const consultantPublicScalars = {
   profileCompletionPercentage: true,
   isVerified: true,
   verificationStatus: true,
-  totalMenteesHelped: true,
+  learnersHelpedCount: true,
   scheduleType: true,
   // #1703 D1/D4 — how the consultant takes bookings; not PII.
   bookingMode: true,
@@ -94,7 +94,7 @@ export const publicProfileUserSelect = {
   workExperiences: {
     orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
   },
-  education: { orderBy: { endYear: "desc" } },
+  educations: { orderBy: { endYear: "desc" } },
   certifications: {
     orderBy: { issueDate: "desc" },
     select: publicCertificationSelect,

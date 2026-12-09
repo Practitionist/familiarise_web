@@ -9,7 +9,7 @@ import {
 
 const policy: EmailDeliveryPolicy = {
   userId: "user",
-  category: "appointments",
+  category: "APPOINTMENTS",
 };
 function recipient() {
   return {

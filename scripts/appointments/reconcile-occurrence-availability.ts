@@ -107,7 +107,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
               { mentorship: { status: "PENDING" } },
               // A capture parked for auto-refund (a double-booking loser) never confirms its slots.
               {
-                payment: {
+                payments: {
                   some: {
                     description: { startsWith: AUTO_REFUND_PENDING_PREFIX },
                   },
@@ -120,7 +120,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
       include: {
         appointment: {
           include: {
-            payment: { select: { id: true, paymentStatus: true } },
+            payments: { select: { id: true, paymentStatus: true } },
             consultation: { select: { id: true } },
           },
         },

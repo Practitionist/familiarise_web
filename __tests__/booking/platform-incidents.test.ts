@@ -262,7 +262,7 @@ function occ(
           holdStartedAt: null,
         },
       ],
-      payment: [{ id: "pay-1", userId: "u1" }],
+      payments: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
   };

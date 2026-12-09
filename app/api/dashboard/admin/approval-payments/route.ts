@@ -54,7 +54,7 @@ export async function GET() {
             },
             appointment: {
               include: {
-                payment: {
+                payments: {
                   where: {
                     paymentStatus: {
                       in: ["PENDING"],
@@ -97,7 +97,7 @@ export async function GET() {
             },
             appointment: {
               include: {
-                payment: {
+                payments: {
                   where: {
                     paymentStatus: {
                       in: ["PENDING"],
@@ -143,7 +143,7 @@ export async function GET() {
         // #1703 D2 — the minted Payment carries the deadline (a re-mint moves
         // only that row); the approval stamp is the pre-mint fallback.
         const expiresAt =
-          consultation.appointment?.payment[0]?.expiresAt ??
+          consultation.appointment?.payments[0]?.expiresAt ??
           new Date(
             consultation.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
@@ -179,7 +179,7 @@ export async function GET() {
       ...pendingSubscriptions.map((subscription) => {
         // #1703 D2 — same source as the consultation branch above.
         const expiresAt =
-          subscription.appointment?.payment[0]?.expiresAt ??
+          subscription.appointment?.payments[0]?.expiresAt ??
           new Date(
             subscription.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );

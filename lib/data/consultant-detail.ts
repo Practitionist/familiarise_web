@@ -65,7 +65,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       profileCompletionPercentage: true,
       isVerified: true,
       verificationStatus: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
       domainId: true,
       scheduleType: true,
       // #1703 D1/D4 — the CTA and the badge read these; not PII.
@@ -92,7 +92,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
               { startDate: "desc" as const },
             ],
           },
-          education: {
+          educations: {
             orderBy: { endYear: "desc" as const },
           },
           certifications: {

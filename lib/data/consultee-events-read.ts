@@ -86,7 +86,7 @@ function callerPaymentsInclude(userId: string) {
         select: { amountPaise: true, updatedAt: true },
       },
     },
-  } satisfies Prisma.Appointment$paymentArgs;
+  } satisfies Prisma.Appointment$paymentsArgs;
 }
 
 /** Thrown when the consulteeId has no profile — route maps to 404. */
@@ -217,7 +217,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },
@@ -264,7 +264,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },
@@ -329,7 +329,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -399,7 +399,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
@@ -451,7 +451,7 @@ export async function readConsulteeEvents(
                   },
                 },
               },
-              payment: callerPayments,
+              payments: callerPayments,
             },
           },
         },

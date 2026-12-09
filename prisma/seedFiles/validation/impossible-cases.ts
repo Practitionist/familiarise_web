@@ -212,7 +212,7 @@ export const impossibleCases: ValidationTestCase[] = [
     category: "business_logic",
     expectedError: "Rating must be between 0 and 5",
     execute: async () => {
-      const domain = await prisma.domain.findFirst();
+      const domain = await prisma.expertiseDomain.findFirst();
       if (!domain) throw new Error("No domain found for test");
 
       const user = await prisma.user.create({

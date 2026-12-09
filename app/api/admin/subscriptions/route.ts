@@ -388,7 +388,7 @@ export const POST = withOpsAction(
           to: "CANCELLED",
           data: {
             cancelledAt: new Date(),
-            cancelledBy: actor.userId,
+            cancelledById: actor.userId,
             cancellationReason: "OTHER",
             cancellationNotes: body.reason,
           },

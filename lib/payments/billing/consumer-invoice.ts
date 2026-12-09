@@ -416,7 +416,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      supplyDate: payment.createdAt,
+      suppliedAt: payment.createdAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
@@ -588,7 +588,7 @@ export async function mintConsumerCreditNote(
     where: { paymentId: params.paymentId },
     select: {
       id: true,
-      supplyDate: true,
+      suppliedAt: true,
       taxableValuePaise: true,
       cgstPaise: true,
       sgstPaise: true,
@@ -714,7 +714,7 @@ export async function mintConsumerCreditNote(
   if (derived.outcome === "NOTHING_TO_CREDIT") {
     return { consumerCreditNoteId: null };
   }
-  const commercial = isPastGstCreditNoteCutoff(invoice.supplyDate, params.now);
+  const commercial = isPastGstCreditNoteCutoff(invoice.suppliedAt, params.now);
   const amounts = commercial
     ? {
         ...derived.amounts,

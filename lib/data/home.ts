@@ -205,7 +205,7 @@ export const getHomeStats = unstable_cache(
             where: { completionStatus: "COMPLETED", deletedAt: null },
           }),
         () =>
-          prisma.domain.findMany({
+          prisma.expertiseDomain.findMany({
             relationLoadStrategy: "join",
             select: {
               name: true,

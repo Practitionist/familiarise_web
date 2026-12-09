@@ -291,7 +291,7 @@ export async function fetchExpertsMetadata() {
   ] = await runBounded([
     // Domains with subdomains, tags and verified-consultant counts in one join read.
     () =>
-      prisma.domain.findMany({
+      prisma.expertiseDomain.findMany({
         relationLoadStrategy: "join",
         select: {
           id: true,

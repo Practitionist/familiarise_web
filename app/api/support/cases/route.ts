@@ -319,7 +319,7 @@ async function validateCaseScopeAccess(params: {
       id: true,
       organizationId: true,
       participants: { select: { userId: true, organizationId: true } },
-      payment: { select: { userId: true } },
+      payments: { select: { userId: true } },
       ...(params.appointmentOccurrenceId
         ? {
             occurrences: {
@@ -335,7 +335,7 @@ async function validateCaseScopeAccess(params: {
     const requesterOnAppointment =
       appt !== null &&
       (appt.participants.some((p) => p.userId === params.requesterUserId) ||
-        appt.payment.some((p) => p.userId === params.requesterUserId));
+        appt.payments.some((p) => p.userId === params.requesterUserId));
     const orgMatchesAppointment =
       appt !== null &&
       callerIsOrgOperator &&

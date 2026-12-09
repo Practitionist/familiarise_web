@@ -168,7 +168,7 @@ export async function recomputeMenteesHelped(
     where: { id: consultantProfileId },
     select: {
       userId: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
       webinarPlans: {
         select: { collaborators: ACCEPTED_COLLABORATORS },
       },
@@ -258,10 +258,10 @@ export async function recomputeMenteesHelped(
     class: classSeats.flatMap((a) => a.participants.map((p) => p.userId)),
   });
 
-  if (total !== profile.totalMenteesHelped) {
+  if (total !== profile.learnersHelpedCount) {
     await db.expertProfile.update({
       where: { id: consultantProfileId },
-      data: { totalMenteesHelped: total },
+      data: { learnersHelpedCount: total },
     });
   }
   return total;

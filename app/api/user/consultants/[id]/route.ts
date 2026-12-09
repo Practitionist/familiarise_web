@@ -218,7 +218,7 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: {
+                educations: {
                   orderBy: { endYear: "desc" },
                 },
                 certifications: {

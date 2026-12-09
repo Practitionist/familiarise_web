@@ -141,7 +141,7 @@ export function buildStatusWhere(
         { appointmentType: "TRIAL", trial: { is: null } },
         {
           AND: [
-            { payment: { none: {} } },
+            { payments: { none: {} } },
             {
               OR: [
                 { consultation: { status: { not: "PENDING" } } },
@@ -353,7 +353,7 @@ export async function getStaffAppointments(
                 deletedAt: true,
               },
             },
-            payment: {
+            payments: {
               select: {
                 id: true,
                 amountPaise: true,
@@ -419,7 +419,7 @@ export async function getStaffAppointments(
     const aptStatus = headline.lifecycleStatus;
 
     const slot = apt.occurrences[0];
-    const payment = apt.payment[0];
+    const payment = apt.payments[0];
 
     // A wrapper whose lifecycle row is gone (a trial re-requested by the pair)
     // has nothing live, so it reads cancelled rather than claiming a state.

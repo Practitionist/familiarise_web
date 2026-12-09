@@ -122,7 +122,7 @@ export async function readCaseBooking(
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
-      payment: {
+      payments: {
         where: {
           deletedAt: null,
           OR: [

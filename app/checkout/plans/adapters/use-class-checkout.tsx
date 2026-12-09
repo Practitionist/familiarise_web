@@ -19,9 +19,9 @@ import type {
   ClassContent,
   ClassPlan,
   ExpertProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
 } from "@prisma/client";
@@ -53,8 +53,8 @@ export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;

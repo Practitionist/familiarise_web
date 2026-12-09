@@ -846,7 +846,7 @@ async function checkConsultationPayment(
       },
       appointment: {
         include: {
-          payment: {
+          payments: {
             where: {
               paymentStatus: PaymentStatus.SUCCEEDED,
             },
@@ -864,7 +864,7 @@ async function checkConsultationPayment(
     return true;
   }
 
-  return (consultation?.appointment?.payment?.length ?? 0) > 0;
+  return (consultation?.appointment?.payments?.length ?? 0) > 0;
 }
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.

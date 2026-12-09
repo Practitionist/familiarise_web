@@ -465,7 +465,7 @@ export async function readConsultantAppointmentsPage(
       },
     },
     // The newest payment rows, so a pay-first hold reads its own pay window.
-    payment: {
+    payments: {
       where: {
         deletedAt: null,
         OR: [
