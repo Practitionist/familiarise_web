@@ -58,7 +58,7 @@ export async function readIdleCompletions(
         AND s."startedAt" >= ${since}
         AND s."endedAt" IS NOT NULL
         AND jsonb_typeof(s."result"->'dispatch') = 'object'
-        AND s."result"->>'environment' = ${environment}
+        AND s."environment" = ${environment}
       GROUP BY 1`),
   );
   return rows.flatMap((row) =>
