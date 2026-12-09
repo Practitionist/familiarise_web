@@ -8,6 +8,7 @@ import type { Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { REGISTERED_OFFICE } from "@/lib/company";
+import { deriveGstBreakdown, type GstBreakdown } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { getPlatformSupplier, type PlatformSupplier } from "@/lib/pdf/supplier";
 import type { Tx } from "@/lib/prisma";
@@ -110,6 +111,32 @@ export function assertIssuableParties(parties: InvoiceParties): void {
       403,
     );
   }
+}
+
+/**
+ * The GST heads of an organisation invoice, from the parties it copies and the
+ * buyer's country (`orgBuyerCountry`). Every minter and the draft issue use
+ * this one classification: domestic intra- or inter-State, or an export that
+ * is zero-rated only under a valid LUT.
+ */
+export function orgInvoiceGst(params: {
+  subtotalPaise: number;
+  /** Tax already charged on the supply; split into heads instead of levied again. */
+  taxPaise?: number;
+  parties: InvoiceParties;
+  supplierStateCode: string | null;
+  buyerCountry: "IN" | "US";
+  hsnCode?: string;
+}): GstBreakdown {
+  return deriveGstBreakdown({
+    subtotalPaise: params.subtotalPaise,
+    taxPaise: params.taxPaise,
+    supplierStateCode: params.supplierStateCode,
+    buyerStateCode: params.parties.buyerStateCode,
+    buyerGstin: params.parties.buyerGstin,
+    buyerCountry: params.buyerCountry,
+    hsnCode: params.hsnCode,
+  });
 }
 
 /** One read of the organisation on `tx`, turned into the parties an invoice copies. */

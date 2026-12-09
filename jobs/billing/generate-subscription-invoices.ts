@@ -28,15 +28,17 @@
  */
 
 import prisma from "@/lib/prisma";
-import { deriveGstBreakdown } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { drawCoveringPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
 import {
   buyerAddressComplete,
+  orgInvoiceGst,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
+import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { supplierStateCode } from "@/lib/payments/billing/consumer-invoice";
 import {
   GST_UNREGISTERED_SKIP,
@@ -130,6 +132,7 @@ async function generateSubscriptionInvoices(
               slug: true,
               invoiceNumberPrefix: true,
               requiresPO: true,
+              dataResidencyRegion: true,
             },
           },
         },
@@ -238,12 +241,11 @@ async function generateSubscriptionInvoices(
             tx,
             sub.contract.organization.id,
           );
-          const gst = deriveGstBreakdown({
+          const gst = orgInvoiceGst({
             subtotalPaise: subtotal,
+            parties,
             supplierStateCode: supplierState,
-            buyerStateCode: parties.buyerStateCode,
-            buyerGstin: parties.buyerGstin,
-            buyerCountry: "IN",
+            buyerCountry: orgBuyerCountry(sub.contract.organization),
           });
 
           // An org that requires a PO gets a DRAFT for an admin to issue with one.
@@ -280,6 +282,7 @@ async function generateSubscriptionInvoices(
               // issue splits the heads once the state exists.
               placeOfSupply: parties.buyerStateCode ? gst.placeOfSupply : null,
               reverseCharge: gst.reverseCharge,
+              lutNumber: lutNumberForSupply(gst.reason),
               ...parties,
               lineItems: {
                 create: [

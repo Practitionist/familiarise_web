@@ -242,3 +242,49 @@ describe("a licence draft raised before the buyer had any GST state", () => {
     });
   });
 });
+
+describe("an export buyer's licence renewal", () => {
+  const OLD_ENV = process.env;
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it("issues zero-rated under a valid LUT, as the manual issue and the rollup do", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604270012345",
+      PLATFORM_LUT_VALID_TILL: "2099-03-31",
+    };
+    taxRow = {
+      legalName: "Acme Inc",
+      gstin: null,
+      gstStateCode: "06",
+      ...ADDRESS,
+    };
+    findMany.mockReset();
+    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        ...dueSub,
+        contract: {
+          ...dueSub.contract,
+          organization: {
+            ...dueSub.contract.organization,
+            dataResidencyRegion: "US",
+          },
+        },
+      },
+    ]);
+
+    await runGenerateSubscriptionInvoices({});
+
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      subtotalPaise: 10_000_000,
+      igstPaise: 0,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      totalPaise: 10_000_000,
+      lutNumber: "AD0604270012345",
+    });
+  });
+});

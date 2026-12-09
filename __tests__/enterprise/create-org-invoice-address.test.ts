@@ -216,6 +216,35 @@ describe("issueDraftOrgInvoice", () => {
     expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
   });
 
+  it("refuses a zero-rated export draft once the LUT has lapsed", async () => {
+    const previous = { ...process.env };
+    process.env.PLATFORM_LUT_NUMBER = "AD0604270012345";
+    process.env.PLATFORM_LUT_VALID_TILL = "2020-03-31";
+    try {
+      const tx = txFor(wipro(ADDRESS));
+      tx.organizationInvoice.findFirst.mockResolvedValue({
+        ...draft,
+        totalPaise: 10_000_000,
+        igstPaise: 0,
+        organization: { ...draft.organization, dataResidencyRegion: "US" },
+      });
+      await expect(
+        issueDraftOrgInvoice(tx as unknown as Tx, {
+          orgId: "org-wipro",
+          invoiceId: "inv-1",
+          purchaseOrderId: null,
+          actorMembershipId: "m-1",
+        }),
+      ).rejects.toMatchObject({
+        code: "INVOICE_LUT_NOT_VALID",
+        httpStatus: 409,
+      });
+      expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
+    } finally {
+      process.env = previous;
+    }
+  });
+
   it("takes the snapshot in the update that issues the draft", async () => {
     const tx = txFor(wipro(ADDRESS));
     tx.organizationInvoice.findFirst.mockResolvedValue(draft);

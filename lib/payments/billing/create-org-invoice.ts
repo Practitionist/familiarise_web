@@ -2,7 +2,7 @@ import type { Currency, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -27,6 +27,7 @@ import {
   assertIssuableParties,
   INVOICE_PARTIES_ORG_SELECT,
   invoiceParties,
+  orgInvoiceGst,
   type InvoiceParties,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
@@ -204,11 +205,10 @@ export async function createOrgInvoice(
   // A draft carries what the organisation has now; issuing needs every particular.
   const parties = invoiceParties(org, getPlatformSupplier());
   if (input.issueImmediately) assertIssuableParties(parties);
-  const gst = deriveGstBreakdown({
+  const gst = orgInvoiceGst({
     subtotalPaise: subtotal,
+    parties,
     supplierStateCode: supplierState,
-    buyerStateCode: parties.buyerStateCode,
-    buyerGstin: parties.buyerGstin,
     buyerCountry: orgBuyerCountry(org),
     hsnCode: org.taxInfo?.hsnDefault,
   });
@@ -432,16 +432,28 @@ function issueDayTaxHeads(
   Prisma.OrganizationInvoiceUncheckedUpdateManyInput,
   "placeOfSupply" | "igstPaise" | "cgstPaise" | "sgstPaise"
 > {
-  const expected = deriveGstBreakdown({
+  const draftTaxPaise = draft.igstPaise + draft.cgstPaise + draft.sgstPaise;
+  const expected = orgInvoiceGst({
     subtotalPaise: draft.subtotalPaise,
-    taxPaise: draft.igstPaise + draft.cgstPaise + draft.sgstPaise,
+    taxPaise: draftTaxPaise,
+    parties,
     supplierStateCode: parties.supplierStateCode,
-    buyerStateCode: parties.buyerStateCode,
-    buyerGstin: parties.buyerGstin,
     buyerCountry,
     hsnCode: draft.hsnCode,
   });
   const domestic = buyerCountry === "IN";
+  // Zero-rating holds only under a LUT valid on the day of issue (Rule 96A).
+  if (
+    !domestic &&
+    draftTaxPaise === 0 &&
+    draft.subtotalPaise > 0 &&
+    expected.reason !== "ZERO_RATED_EXPORT"
+  ) {
+    throw new OpsRefusal(
+      "INVOICE_LUT_NOT_VALID",
+      "This draft was zero-rated under a LUT that is not valid today. Cancel the draft and raise a new invoice once a LUT is in force, or raise it with IGST.",
+    );
+  }
   const sameHeads =
     expected.totalPaise === draft.totalPaise &&
     expected.igstPaise === draft.igstPaise &&

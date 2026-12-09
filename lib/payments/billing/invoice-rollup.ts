@@ -16,7 +16,7 @@
  */
 import prisma from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { recordSystemError } from "@/lib/enterprise/system-events";
@@ -39,6 +39,7 @@ import { transitionOverage } from "./overage-transitions";
 import { drawCoveringPurchaseOrder } from "./purchase-order-draw";
 import {
   buyerAddressComplete,
+  orgInvoiceGst,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
 import { prorate } from "@/lib/payments/utils/money";
@@ -242,12 +243,11 @@ export async function rollupOrgInvoiceAccruals(params: {
 
         // #1744 row 3 — the buyer GSTIN's first two digits are the place of
         // supply; an org that never filled its state still gets the right head.
-        const gst = deriveGstBreakdown({
+        const gst = orgInvoiceGst({
           subtotalPaise: subtotal,
           taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0),
+          parties,
           supplierStateCode: supplierState,
-          buyerStateCode: parties.buyerStateCode,
-          buyerGstin: parties.buyerGstin,
           buyerCountry,
           hsnCode: org.taxInfo?.hsnDefault,
         });
