@@ -433,7 +433,7 @@ function noOpRunBatch(cutoff: Date): Prisma.Sql {
         AND COALESCE(s."itemsProcessed", 0) = 0
         AND COALESCE(s."errorCount", 0) = 0
         AND s."errorLog" IS NULL
-        AND COALESCE(s."triggeredBy", '') NOT LIKE 'admin:%'
+        AND s."trigger" <> 'ADMIN'
         AND NOT COALESCE(jsonb_exists(s."result", 'checkpoint'), false)
         AND COALESCE(jsonb_array_length(CASE
           WHEN jsonb_typeof(s."result"->(${IDLE_RESULT_KEY}::text)) = 'array'

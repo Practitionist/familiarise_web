@@ -24,7 +24,7 @@ import {
 
 export const METRICS_DAYS = 7;
 
-/** The environments a run row records in `result.environment`, one per deploy kind. */
+/** The environments a run row records in its `environment` column, one per deploy kind. */
 export const metricsEnvironmentSchema = z.enum([
   "production",
   "preview",
@@ -295,7 +295,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2, 3`),
   );
   const percentiles = z.array(PercentileRow).parse(
@@ -306,7 +306,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
         AND "durationMs" IS NOT NULL
         AND "status" IN ('COMPLETED', 'FAILED')
       GROUP BY "jobName"`),
@@ -320,7 +320,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2`),
   );
   // A partial run ran to the end, the same rule the freshness budgets use.
@@ -330,7 +330,7 @@ export async function readJobRunMetrics(
       jobName: { not: TICK_CLAIM_JOB },
       OR: [{ status: "COMPLETED" }, { status: "FAILED", outcome: "PARTIAL" }],
       startedAt: { gte: lookback },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     _max: { endedAt: true },
   });

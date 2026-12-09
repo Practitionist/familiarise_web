@@ -24,6 +24,7 @@ import {
   consultantDefaultSwitchStamp,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
+  lockExpertPayoutDefault,
 } from "./payout-account-change";
 import {
   getRazorpayPayoutsService,
@@ -294,6 +295,7 @@ async function createVerifiedAccount(
   }
   // Two writes on the tx client only (PG_POOL_MAX=1): one default at a time.
   const { account, stamp } = await prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, consultantProfileId);
     const next = await consultantDefaultSwitchStamp(
       tx,
       consultantProfileId,

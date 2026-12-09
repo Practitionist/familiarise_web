@@ -92,7 +92,7 @@ const USER_BATCH_SELECT = {
       emailEnabled: true,
       appointmentReminders: true,
       paymentNotifications: true,
-      subscriptionAlerts: true,
+      mentorshipAlerts: true,
       trialNotifications: true,
       supportUpdates: true,
       feedbackAlerts: true,

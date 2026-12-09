@@ -25,6 +25,7 @@ jest.mock("../../lib/prisma", () => ({
     expertPayout: { count: jest.fn().mockResolvedValue(0) },
     expertEarnings: { count: jest.fn().mockResolvedValue(0) },
     expertProfile: { findUniqueOrThrow: jest.fn() },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   },
 }));

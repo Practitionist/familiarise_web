@@ -415,7 +415,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.SUBSCRIPTION_STARTED,
     name: "Subscription started",
     description: "The consultee, once the subscription is approved and paid.",
-    category: "subscriptions",
+    category: "mentorships",
     inApp: {
       subject: "Subscription active",
       body: "Your subscription to {{payload.planTitle}} with {{payload.consultantName}} is now active.",
@@ -426,7 +426,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.SUBSCRIPTION_CANCELLED,
     name: "Subscription cancelled",
     description: "Both parties.",
-    category: "subscriptions",
+    category: "mentorships",
     inApp: {
       subject: "Subscription cancelled",
       body: "The subscription to {{payload.planTitle}} has been cancelled.",
@@ -440,7 +440,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     name: "Subscription cycle done",
     description:
       "The consultee, when the last live session of a cycle completes with entitlement left.",
-    category: "subscriptions",
+    category: "mentorships",
     inApp: {
       subject: "Next sessions coming",
       body: "Your latest {{payload.planTitle}} sessions are done — {{payload.consultantName}} will schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
@@ -453,7 +453,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     name: "Plan refunded — not scheduled",
     description:
       "Both parties, when a paid plan's first cycle was not scheduled within 48 h of payment.",
-    category: "subscriptions",
+    category: "mentorships",
     inApp: {
       subject: "Plan refunded in full",
       body: "{{payload.planTitle}} was not scheduled within 48 h of payment, so {{payload.consulteeName}} is refunded in full.",

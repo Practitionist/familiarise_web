@@ -1408,35 +1408,12 @@ BEGIN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_timestamp_consistent"
       CHECK (("processed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
   END IF;
-
-  WITH ranked_recordings AS (
-    SELECT
-      "id",
-      ROW_NUMBER() OVER (
-        PARTITION BY "streamRecordingId"
-        ORDER BY
-          ("status" = 'READY') DESC,
-          "updatedAt" DESC NULLS LAST,
-          "createdAt" DESC NULLS LAST,
-          "id" DESC
-      ) AS rn
-    FROM "Recording"
-    WHERE "streamRecordingId" IS NOT NULL
-  )
-  UPDATE "Recording"
-  SET "streamRecordingId" = NULL
-  WHERE "id" IN (SELECT "id" FROM ranked_recordings WHERE rn > 1);
 END $$;
 
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "WebhookEvent_unprocessed_provider_receivedAt_idx"
   ON "WebhookEvent" ("provider", "receivedAt")
   WHERE NOT "processed";
-
--- SPLIT
-CREATE UNIQUE INDEX IF NOT EXISTS "Recording_streamRecordingId_unique_idx"
-  ON "Recording" ("streamRecordingId")
-  WHERE "streamRecordingId" IS NOT NULL;
 
 -- SPLIT
 -- Open cases deduplicate within their ownership, organization, subject and submitting party.
@@ -2130,3 +2107,179 @@ CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION assert_parked_capture_refunded_sum();
+
+-- SPLIT
+-- Range, sign and order guards on columns that Zod alone bounded. Every one
+-- is satisfied by every row the writers can produce today; the Zod refinements
+-- stay as the friendly 400.
+ALTER TABLE "AppointmentFeedback" DROP CONSTRAINT IF EXISTS "appointment_feedback_rating_range";
+-- SPLIT
+ALTER TABLE "AppointmentFeedback" ADD CONSTRAINT "appointment_feedback_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "ConsultantReview" DROP CONSTRAINT IF EXISTS "expert_review_rating_range";
+-- SPLIT
+ALTER TABLE "ConsultantReview" ADD CONSTRAINT "expert_review_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "PlatformFeedback" DROP CONSTRAINT IF EXISTS "platform_feedback_rating_range";
+-- SPLIT
+ALTER TABLE "PlatformFeedback" ADD CONSTRAINT "platform_feedback_rating_range"
+  CHECK ("rating" IS NULL OR "rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "SupportCase" DROP CONSTRAINT IF EXISTS "support_case_csat_range";
+-- SPLIT
+ALTER TABLE "SupportCase" ADD CONSTRAINT "support_case_csat_range"
+  CHECK ("csatRating" IS NULL OR "csatRating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "CancellationPolicyTier" DROP CONSTRAINT IF EXISTS "cancellation_policy_tier_refund_bps_range";
+-- SPLIT
+ALTER TABLE "CancellationPolicyTier" ADD CONSTRAINT "cancellation_policy_tier_refund_bps_range"
+  CHECK ("refundBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "CancellationPolicy" DROP CONSTRAINT IF EXISTS "cancellation_policy_expert_bps_range";
+-- SPLIT
+ALTER TABLE "CancellationPolicy" ADD CONSTRAINT "cancellation_policy_expert_bps_range"
+  CHECK ("consultantInitiatedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "TDSRecord" DROP CONSTRAINT IF EXISTS "tds_record_rate_bps_range";
+-- SPLIT
+ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_rate_bps_range"
+  CHECK ("tdsRateBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "expert_payout_tds_rate_bps_range";
+-- SPLIT
+ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "expert_payout_tds_rate_bps_range"
+  CHECK ("tdsRateAppliedBps" IS NULL OR "tdsRateAppliedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "org_payout_tds_rate_bps_range";
+-- SPLIT
+ALTER TABLE "OrganizationPayout" ADD CONSTRAINT "org_payout_tds_rate_bps_range"
+  CHECK ("tdsRateAppliedBps" IS NULL OR "tdsRateAppliedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "ConsumerInvoice" DROP CONSTRAINT IF EXISTS "consumer_invoice_tax_rate_bps_range";
+-- SPLIT
+ALTER TABLE "ConsumerInvoice" ADD CONSTRAINT "consumer_invoice_tax_rate_bps_range"
+  CHECK ("taxRateBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "BookingUtilization" DROP CONSTRAINT IF EXISTS "booking_utilization_price_nonnegative";
+-- SPLIT
+ALTER TABLE "BookingUtilization" ADD CONSTRAINT "booking_utilization_price_nonnegative"
+  CHECK ("priceAtBookingPaise" >= 0);
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_fees_nonnegative";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_fees_nonnegative"
+  CHECK (("ratePerSeatPaise" IS NULL OR "ratePerSeatPaise" >= 0)
+    AND ("flatFeePaise" IS NULL OR "flatFeePaise" >= 0));
+-- SPLIT
+ALTER TABLE "BillingAccount" DROP CONSTRAINT IF EXISTS "billing_account_credit_nonnegative";
+-- SPLIT
+ALTER TABLE "BillingAccount" ADD CONSTRAINT "billing_account_credit_nonnegative"
+  CHECK (("creditLimit" IS NULL OR "creditLimit" >= 0)
+    AND ("minBalancePaise" IS NULL OR "minBalancePaise" >= 0));
+-- SPLIT
+ALTER TABLE "RateCard" DROP CONSTRAINT IF EXISTS "rate_card_gross_range";
+-- SPLIT
+ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_gross_range"
+  CHECK (("minGrossPaise" IS NULL OR "minGrossPaise" >= 0)
+    AND ("maxGrossPaise" IS NULL OR "maxGrossPaise" >= 0)
+    AND ("minGrossPaise" IS NULL OR "maxGrossPaise" IS NULL OR "minGrossPaise" <= "maxGrossPaise"));
+-- SPLIT
+ALTER TABLE "ReferralCode" DROP CONSTRAINT IF EXISTS "referral_code_earnings_nonnegative";
+-- SPLIT
+ALTER TABLE "ReferralCode" ADD CONSTRAINT "referral_code_earnings_nonnegative"
+  CHECK ("totalEarned" >= 0 AND "yearRewardPaise" >= 0);
+-- SPLIT
+ALTER TABLE "Referral" DROP CONSTRAINT IF EXISTS "referral_reward_amounts_nonnegative";
+-- SPLIT
+ALTER TABLE "Referral" ADD CONSTRAINT "referral_reward_amounts_nonnegative"
+  CHECK (("referrerRewardAmount" IS NULL OR "referrerRewardAmount" >= 0)
+    AND ("refereeRewardAmount" IS NULL OR "refereeRewardAmount" >= 0));
+-- SPLIT
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_max_discount_nonnegative";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_max_discount_nonnegative"
+  CHECK ("maxDiscount" IS NULL OR "maxDiscount" >= 0);
+-- SPLIT
+ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_deducted_nonnegative";
+-- SPLIT
+ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_deducted_nonnegative"
+  CHECK ("deductedAmountPaise" IS NULL OR "deductedAmountPaise" >= 0);
+-- SPLIT
+ALTER TABLE "OrganizationInvoiceReceipt" DROP CONSTRAINT IF EXISTS "organization_invoice_receipt_amount_positive";
+-- SPLIT
+ALTER TABLE "OrganizationInvoiceReceipt" ADD CONSTRAINT "organization_invoice_receipt_amount_positive"
+  CHECK ("amountPaise" > 0);
+-- SPLIT
+ALTER TABLE "Contract" DROP CONSTRAINT IF EXISTS "contract_effective_order";
+-- SPLIT
+ALTER TABLE "Contract" ADD CONSTRAINT "contract_effective_order"
+  CHECK ("effectiveTo" IS NULL OR "effectiveTo" > "effectiveFrom");
+-- SPLIT
+ALTER TABLE "RateCard" DROP CONSTRAINT IF EXISTS "rate_card_effective_order";
+-- SPLIT
+ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_effective_order"
+  CHECK ("effectiveTo" IS NULL OR "effectiveTo" > "effectiveFrom");
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_cycle_order";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_cycle_order"
+  CHECK ("currentCycleEnd" > "currentCycleStart");
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_term_order";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_term_order"
+  CHECK ("endsAt" IS NULL OR "endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_cycle_order";
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_cycle_order"
+  CHECK ("billingCycleStart" IS NULL OR "billingCycleEnd" IS NULL OR "billingCycleEnd" > "billingCycleStart");
+-- SPLIT
+ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "organization_payout_period_order";
+-- SPLIT
+ALTER TABLE "OrganizationPayout" ADD CONSTRAINT "organization_payout_period_order"
+  CHECK ("periodEnd" > "periodStart");
+-- SPLIT
+ALTER TABLE "AvailabilityWindowCustom" DROP CONSTRAINT IF EXISTS "availability_window_custom_time_order";
+-- SPLIT
+ALTER TABLE "AvailabilityWindowCustom" ADD CONSTRAINT "availability_window_custom_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "RescheduleProposedTime" DROP CONSTRAINT IF EXISTS "reschedule_proposed_time_order";
+-- SPLIT
+ALTER TABLE "RescheduleProposedTime" ADD CONSTRAINT "reschedule_proposed_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "MaintenanceRemediation" DROP CONSTRAINT IF EXISTS "maintenance_remediation_time_order";
+-- SPLIT
+ALTER TABLE "MaintenanceRemediation" ADD CONSTRAINT "maintenance_remediation_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "WindowBackupInterest" DROP CONSTRAINT IF EXISTS "window_backup_interest_window_order";
+-- SPLIT
+ALTER TABLE "WindowBackupInterest" ADD CONSTRAINT "window_backup_interest_window_order"
+  CHECK ("windowEnd" > "windowStart");
+-- SPLIT
+ALTER TABLE "announcements" DROP CONSTRAINT IF EXISTS "announcement_date_order";
+-- SPLIT
+ALTER TABLE "announcements" ADD CONSTRAINT "announcement_date_order"
+  CHECK ("startDate" IS NULL OR "endDate" IS NULL OR "endDate" > "startDate");
+-- SPLIT
+ALTER TABLE "AvailabilityWindowWeekly" DROP CONSTRAINT IF EXISTS "availability_window_weekly_ranges";
+-- SPLIT
+ALTER TABLE "AvailabilityWindowWeekly" ADD CONSTRAINT "availability_window_weekly_ranges"
+  CHECK ("startTimeUtc" BETWEEN 0 AND 1439
+    AND "endTimeUtc" BETWEEN 0 AND 1439
+    AND "localStartMinutes" BETWEEN 0 AND 1439
+    AND "localEndMinutes" BETWEEN 0 AND 1439
+    AND "utcOffsetMinutes" BETWEEN -720 AND 840);
+-- SPLIT
+-- One default payout account per expert; two concurrent adds can no longer both become default.
+-- (The column is still named "consultantProfileId" until the @map removal.)
+DROP INDEX IF EXISTS "payout_account_one_default";
+-- SPLIT
+CREATE UNIQUE INDEX IF NOT EXISTS "payout_account_one_default"
+  ON "PayoutAccount" ("consultantProfileId")
+  WHERE "isDefault";

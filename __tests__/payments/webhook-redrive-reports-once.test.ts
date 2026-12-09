@@ -97,7 +97,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: jest.fn().mockResolvedValue(null),
     },
     digitalProductPurchase: { findUnique: jest.fn().mockResolvedValue(null) },
-    organizationInvoice: { findFirst: jest.fn().mockResolvedValue(null) },
+    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     walletTopUp: { findUnique: jest.fn().mockResolvedValue(null) },
   },
 }));

@@ -223,7 +223,7 @@ function txStub() {
     },
     walletTopUp: { findFirst: jest.fn(async () => null) },
     organizationInvoice: {
-      findFirst: jest.fn(async () => null),
+      findUnique: jest.fn(async () => null),
       update: jest.fn(async () => ({})),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
@@ -796,7 +796,7 @@ describe("a refund event that says its payment was never captured books nothing 
   ) {
     const tx = txStub();
     tx.walletTopUp.findFirst.mockResolvedValue((rows.topUp ?? null) as never);
-    tx.organizationInvoice.findFirst.mockResolvedValue(
+    tx.organizationInvoice.findUnique.mockResolvedValue(
       (rows.invoice ?? null) as never,
     );
     (prisma as unknown as { $transaction: TransactionFn }).$transaction = (
@@ -854,7 +854,7 @@ describe("a refund event that says its payment was never captured books nothing 
 describe("an invoice refund whose wallet credit fails aborts the transaction", () => {
   test("a throwing walletCredit propagates so the tx rolls back — no committed CN", async () => {
     const tx = txStub();
-    tx.organizationInvoice.findFirst.mockResolvedValue({
+    tx.organizationInvoice.findUnique.mockResolvedValue({
       id: "inv_1",
       organizationId: "org_1",
       invoiceNumber: "INV-1",

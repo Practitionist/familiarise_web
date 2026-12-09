@@ -792,7 +792,7 @@ export async function handleRefundCreated(
           }
 
           // --- Enterprise invoice refund ---
-          const invoice = await tx.organizationInvoice.findFirst({
+          const invoice = await tx.organizationInvoice.findUnique({
             where: { providerPaymentId },
             select: {
               id: true,

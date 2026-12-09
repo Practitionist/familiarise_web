@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner decided the calls on 8 December 2026 (`docs/prisma/03-baseline-changes-overview.md`, section 9) and the build's own calls on 9 December 2026 (section "The owner's calls on the build" below). This record covers what the baseline branch now carries for the adds page and the three accepted items built beside it.
 - **Date**: 2026-12-09
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/05-baseline-adds.md` (the per-change spec, AD-01 to AD-04); `docs/prisma/06-baseline-accepted-items.md` (AC-A2, AC-G3, AC-H3b); `docs/api/wire-change-ledger.md` section 6.6 (the wire rows); tracker #3265
+- **Related**: `docs/prisma/05-baseline-adds.md` (the per-change spec, AD-01 to AD-04); `docs/prisma/06-baseline-accepted-items.md` (AC-A2, AC-G3, AC-H3b); `docs/api/wire-change-ledger.md` section 6.7 (the wire rows); tracker #3265
 
 ## Context
 

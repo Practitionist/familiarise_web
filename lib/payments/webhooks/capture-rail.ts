@@ -59,7 +59,7 @@ export async function resolveCaptureRail(
     return { rail: payment.parentPaymentId ? "overage" : "booking" };
   }
 
-  const invoice = await db.organizationInvoice.findFirst({
+  const invoice = await db.organizationInvoice.findUnique({
     where: { providerPaymentOrderId: orderId },
     select: { id: true, organizationId: true },
   });
