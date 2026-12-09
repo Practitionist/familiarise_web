@@ -374,7 +374,7 @@ beforeEach(() => {
   // #1854 — the org actor's funding proof, read off the booking's own Payment.
   // WALLET by default, so the `orgFundedRow` fixture below is honest about
   // being org-FUNDED; the tagged-but-personal case overrides it.
-  mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+  mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
   mockMembershipFindUnique.mockResolvedValue(null);
   mockWithAppointmentLock.mockImplementation(passThroughLock);
 });
@@ -1264,7 +1264,7 @@ describe("who counts as the counterparty", () => {
   // the tag is never read as authority over a learner's own negotiation.
   it("a learner who opened a tagged-only proposal is still answered by the consultant", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
     mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(

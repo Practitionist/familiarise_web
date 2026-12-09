@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import type { PaymentStatus, Prisma } from "@prisma/client";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import * as Sentry from "@sentry/nextjs";
 import prisma, { type Tx } from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
@@ -74,20 +75,6 @@ export function resolveStandaloneCharge(
     buyerCountry: null,
     gstRegime: null,
   };
-}
-
-const razorpayMethodSchema = z.string().regex(/^[a-z_]{1,32}$/);
-
-/**
- * Payment.paymentMethod for a gateway capture, from Razorpay's `method`.
- * "WALLET" means the organisation wallet, so a prepaid wallet is GATEWAY_WALLET.
- */
-export function gatewayPaymentMethod(method: string | undefined): string {
-  const parsed = razorpayMethodSchema.safeParse(method);
-  if (!parsed.success) return "CARD";
-  return parsed.data === "wallet"
-    ? "GATEWAY_WALLET"
-    : parsed.data.toUpperCase();
 }
 
 export const AUTO_REFUND_MARKERS = [

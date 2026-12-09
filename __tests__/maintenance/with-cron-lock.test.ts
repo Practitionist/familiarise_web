@@ -104,7 +104,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
       where: { id: "exec-1", status: "RUNNING" },
       data: expect.objectContaining({
         status: "COMPLETED",
-        result: expect.objectContaining({ outcome: "completed" }),
+        outcome: "COMPLETED",
         endedAt: expect.any(Date),
         durationMs: expect.any(Number),
       }),
@@ -192,8 +192,8 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         endedAt: expect.any(Date),
         durationMs: expect.any(Number),
         errorLog: "Lease expired (stale RUNNING row swept)",
+        outcome: "FAILED",
         result: {
-          outcome: "failed",
           reason: "lease-expired",
           environment: "preview",
           takenOverBy,
@@ -357,7 +357,6 @@ describe("lease loss", () => {
       delegate.findUnique.mockResolvedValue({
         status: "FAILED",
         result: {
-          outcome: "failed",
           reason: "lease-expired",
           environment: "production",
           takenOverBy: "exec-2",
@@ -397,7 +396,6 @@ describe("lease loss", () => {
         where: { id: "exec-1", status: "FAILED" },
         data: {
           result: {
-            outcome: "failed",
             reason: "lease-expired",
             environment: "production",
             takenOverBy: "exec-2",
@@ -426,11 +424,11 @@ describe("execution outcomes", () => {
   it.each([
     {
       result: { failed: 2, remaining: 0 },
-      outcome: "partial",
+      outcome: "PARTIAL",
       status: "FAILED",
     },
-    { result: { success: false }, outcome: "failed", status: "FAILED" },
-    { result: { skipped: true }, outcome: "skipped", status: "CANCELLED" },
+    { result: { success: false }, outcome: "FAILED", status: "FAILED" },
+    { result: { skipped: true }, outcome: "SKIPPED", status: "CANCELLED" },
   ])(
     "records $outcome without advancing success freshness",
     async ({ result, outcome, status }) => {
@@ -439,7 +437,7 @@ describe("execution outcomes", () => {
         where: { id: "exec-1", status: "RUNNING" },
         data: expect.objectContaining({
           status,
-          result: expect.objectContaining({ outcome }),
+          outcome,
         }),
       });
       expect(mockRedisSet).not.toHaveBeenCalled();

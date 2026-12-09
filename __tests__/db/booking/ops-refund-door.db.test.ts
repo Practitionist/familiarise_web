@@ -97,7 +97,7 @@ async function zeroPaidSeatPayment(webinar: SeededWebinar) {
     data: {
       amountPaise: BigInt(0),
       originalAmountPaise: BigInt(50_000),
-      paymentMethod: "credits",
+      paymentMethod: "NONE",
       paymentIntent: `free_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

@@ -86,6 +86,7 @@ export const razorpayFetchedPaymentSchema = z
     amount: z.number().int().positive(),
     currency: z.string(),
     notes: razorpayNotesSchema,
+    method: z.string().optional().catch(undefined),
     /** When the gateway created the payment, in Unix seconds; the only time the entity carries. */
     created_at: z.number().int().positive().optional().catch(undefined),
   })

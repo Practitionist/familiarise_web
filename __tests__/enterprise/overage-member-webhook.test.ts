@@ -100,6 +100,22 @@ beforeEach(() => {
 });
 
 describe("handleOverageMemberSuccess", () => {
+  it("records the instrument the gateway named with the capture", async () => {
+    tx.payment.findUnique.mockResolvedValue(side);
+    mockTransition.mockResolvedValue(1);
+
+    await handleOverageMemberSuccess("order_abc", 129_500, "pay_1", "upi");
+
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: "side1", paymentStatus: "PENDING" },
+      data: {
+        paymentStatus: "SUCCEEDED",
+        gatewayPaymentId: "pay_1",
+        paymentMethod: "UPI",
+      },
+    });
+  });
+
   it("capture: SUCCEEDED + CHARGED, then Dr GATEWAY_CLEARING / Cr DISCOUNT + PLATFORM_FEE + GST_PAYABLE", async () => {
     tx.payment.findUnique.mockResolvedValue(side);
     mockTransition.mockResolvedValue(1);
