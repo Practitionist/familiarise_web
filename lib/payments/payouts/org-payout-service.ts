@@ -539,10 +539,6 @@ export async function createOrgPayoutBatch(
                 tdsAmountPaise: tds.tdsAmountPaise,
                 tdsRateAppliedBps: tdsRateBps,
                 tdsFinancialYear: getIndianFinancialYear(),
-                dtaaRateApplied:
-                  tds.dtaaRateApplied !== null
-                    ? new Prisma.Decimal(tds.dtaaRateApplied)
-                    : null,
                 mustPayByDate,
               },
             });

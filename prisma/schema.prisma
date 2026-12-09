@@ -2345,10 +2345,7 @@ model OrganizationPayout {
   paReferenceId         String?
   form15caPartCRef      String?
   form15cbRef           String?
-  // Pinned to match Payment.exchangeRateAtCheckout / Refund.exchangeRateAtRefund.
-  // Left unbounded these are Postgres `numeric` with arbitrary precision, so the
-  // same FX rate could round differently on the payment and the payout sides of
-  // one booking and the reconciler would report drift that isn't real.
+  // Pinned to (18, 6): unbounded `numeric` could round one FX rate differently on two rows.
   dtaaRateApplied       Decimal?            @db.Decimal(18, 6)
   rbiPurposeCode        String? // P0802 | P0807
   fxRateUsed            Decimal?            @db.Decimal(18, 6)
@@ -2470,9 +2467,7 @@ model OrganizationInvoice {
   status        OrgInvoiceStatus @default(DRAFT)
 
   // Money
-  // #781 §A — invoices display the constrained Currency enum (a formal document
-  // shows only settleable currencies), unlike Payment.displayCurrencyAtCheckout /
-  // Refund.displayCurrency, which snapshot the raw buyer-facing code as free text.
+  // Invoices display the constrained Currency enum: a formal document shows only settleable currencies.
   displayCurrency    Currency
   fxRateUsed         Decimal? @db.Decimal(18, 6)
   inrEquivalentPaise BigInt // always captured for GST filings
@@ -3407,35 +3402,10 @@ model ExpertProfile {
   maxActivePlanClients Int?
 
   // India statutory (compliance stubs read these; PAN lives encrypted on ConsultantTaxInfo)
-  /// @deprecated Legacy plaintext PAN retained for pre-reset read compatibility (#2006); dropped in PR-6 reset batch.
-  panNumber                       String?         @db.VarChar(10)
   residencyStatus                 ResidencyStatus @default(RESIDENT)
-  // #778 §D — TDS thresholds/sections differ by payee entity type; without it
-  // non-individuals are mis-withheld. This is the schema half of the deferred
-  // ₹50K/194J threshold path (#778 §E/§F). Threshold logic deferred.
-  // BLOCKER-0 dedup (#1230): the entity-type field lives canonically on
-  // ConsultantTaxInfo (nullable, fail-closed intake); this profile-level
-  // duplicate was deleted — its NOT-NULL INDIVIDUAL default wrongly granted
-  // every company the ₹5L exemption.
-  tdsSection                      String? // "194J" | "194O" | "194C"
-  // #781 §C — integer basis points (1000 = 10%): exact, RSC-boundary-safe,
-  // and the same convention as every revenue-split *Bps field.
-  tdsRateBps                      Int?
-  tdsLowerRateCert                String? // Section 197 cert reference
-  // #778 §D — a 197 certificate is rate-and-period-scoped; the engine must
-  // stop honouring it outside [validFrom, validTo] and use the cert's own
-  // rate rather than re-purposing the consultant default.
-  tdsLowerRateCertValidFrom       DateTime? @db.Timestamptz(3)
-  tdsLowerRateCertValidTo         DateTime? @db.Timestamptz(3)
-  tdsLowerRateCertRateBps         Int?
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
-  providerCountry                 String          @default("IN")
-  rbiPurposeCode                  String? // P0802 | P0807
-  bankCurrency                    Currency        @default(INR)
-  swiftBic                        String?
-  ibanOrAccount                   String?
 
   // #1778 — learners waiting on one of this consultant's held windows.
   windowBackupInterests WindowBackupInterest[]
@@ -3742,7 +3712,6 @@ model OrgWorkspaceProfile {
   /// Unread: personal NotificationPreference switches gate every channel; slated for drop with the next schema batch.
   notificationRoutingMode      NotificationRoutingMode @default(BELL_AND_EMAIL)
   locale                       String? // BCP-47 (e.g. "en-IN")
-  currencyDisplayCode          String? // ISO 4217 (e.g. "INR")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -6423,8 +6392,6 @@ model Payment {
   // International payment tracking
   buyerCountry              String? // ISO 3166-1 alpha-2 code detected at checkout
   isInternational           Boolean  @default(false) // Denormalized for query efficiency
-  displayCurrencyAtCheckout String?  @db.VarChar(3) // Currency code shown to the buyer at checkout
-  exchangeRateAtCheckout    Decimal? @db.Decimal(18, 6) // #781 §C — exact FX snapshot of INR→displayCurrencyAtCheckout for audit
 
   // #778 §D — GST place-of-supply (Sec 12/13) for B2C: buyer's state code, else
   // every interstate sale wrongly defaults. Derivation/IGST-vs-CGST split deferred.
@@ -6663,8 +6630,6 @@ model Refund {
   dedupeKey            String?        @unique // #1780 — one refund per (payment, occurrence|seat|series): a DB guarantee
   paymentGateway       PaymentGateway
   metadata             Json? // Additional gateway-specific metadata
-  exchangeRateAtRefund Decimal?       @db.Decimal(18, 6) // #781 §C — exact INR→displayCurrency snapshot at refund time
-  displayCurrency      String?        @db.VarChar(3) // Currency the buyer originally saw
 
   payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   paymentId String
@@ -7121,8 +7086,6 @@ model ExpertTaxInfo {
   gstinVerified    Boolean        @default(false)
   country          String         @default("IN") // ISO 3166-1 alpha-2
   isIndianResident Boolean        @default(true)
-  lutNumber        String? // Letter of Undertaking for export zero-rating
-  lutValidUntil    DateTime? @db.Timestamptz(3)
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
   /// threshold, everyone else is withheld from the first rupee. Nullable and
   /// read as ineligible when absent — under-withholding is our s.201 liability,

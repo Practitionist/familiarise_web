@@ -2,7 +2,7 @@
 
 /**
  * The Default landing organization section (read by lib/dashboard/landing.ts).
- * Locale and currency stay hidden until something reads them.
+ * Locale stays hidden until something reads it.
  *
  * The IDOR check (`orgWorkspaceProfileId === orgWorkspaceId`) runs
  * server-side on every API call. Hydrates from WorkspaceSettingsPage's
