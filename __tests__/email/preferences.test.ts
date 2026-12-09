@@ -43,7 +43,7 @@ function user(pref: Pref | null, timezone: string | null = "Europe/Berlin") {
             emailEnabled: true,
             appointmentReminders: true,
             paymentNotifications: true,
-            subscriptionAlerts: true,
+            mentorshipAlerts: true,
             trialNotifications: true,
             supportUpdates: true,
             feedbackAlerts: true,

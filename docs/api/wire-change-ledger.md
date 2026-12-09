@@ -486,6 +486,17 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
 | `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
 
+### 6.6 Leftover mentorship names (on `feat/cutover-baseline`, not on `dev`)
+
+Nothing is aliased; the old key is refused or absent after the baseline lands. The database names are the ones the baseline migration creates, with no `@map`.
+
+| Group                    | Route or reader                                                                                      | Old                                                                                    | New                                                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Notification preferences | `GET`, `PUT /api/novu/preferences` body and response; `GET /api/user/privacy/export` `notifications` | `subscriptionAlerts` (a `PUT` carrying it is a 400, the body is strict)                | `mentorshipAlerts`                                                           |
+| Notification category    | Novu workflow tag of every mentorship workflow; `FailedEmail.deliveryCategory`                       | `subscriptions`                                                                        | `mentorships` (the owner re-syncs Novu)                                      |
+| Database                 | `NotificationPreference` column, enum `NotificationCategory`                                         | `subscriptionAlerts`, `subscriptions`                                                  | `mentorshipAlerts`, `mentorships`                                            |
+| Database                 | Implicit join tables                                                                                 | `_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToSubscriptionPlan` | `_ExpertProfileToSubDomain`, `_ExpertProfileToTag`, `_TopicToMentorshipPlan` |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
@@ -576,7 +587,7 @@ The database column is the old name in the right-hand column.
 | `BookingUtilization.expertBpsAtBooking`                                                                                                                    | `consultantBpsAtBooking`    | #3334 |
 | `CancellationPolicy.expertInitiatedBps`                                                                                                                    | `consultantInitiatedBps`    | #3334 |
 
-Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. The implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed.
+Relation fields (`learnerProfile`, `mentorship`, `mentorshipPlan`, `mentorshipPlans`, and the rest of section 5) have no column and so no map. On `dev` the implicit join tables keep their names (`_ConsultantProfileToSubDomain`, `_ConsultantProfileToTag`, `_TopicToConsultationPlan`, `_TopicToSubscriptionPlan`, `_TopicToWebinarPlan`, `_TopicToClassPlan`), because the relation name strings were not renamed. The cutover baseline renames three of them (section 6.6).
 
 ### 8.3 Enum values renamed by the train
 

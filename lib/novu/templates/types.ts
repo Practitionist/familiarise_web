@@ -30,7 +30,7 @@ export type PreferenceCategory = NotificationCategory;
 export const NOVU_CATEGORY: Readonly<Record<PreferenceCategory, string>> = {
   APPOINTMENTS: "appointments",
   PAYMENTS: "payments",
-  SUBSCRIPTIONS: "subscriptions",
+  MENTORSHIPS: "mentorships",
   TRIALS: "trials",
   SUPPORT: "support",
   FEEDBACK: "feedback",

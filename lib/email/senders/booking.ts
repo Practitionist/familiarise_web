@@ -1145,7 +1145,7 @@ function buildSubscriptionLifecycleEmail(
     userIds: args.userIds,
     spec: {
       emailType: args.kind,
-      category: "SUBSCRIPTIONS",
+      category: "MENTORSHIPS",
       entityRef: `subscription:${args.subscriptionId}`,
       subject: () =>
         trialAndSubscriptionSubject({
