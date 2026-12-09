@@ -184,10 +184,10 @@ const VerificationDocumentsSchema = z
 
 export const OnboardingBaseSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   phone: z.string().optional(),
   address: z.string().optional(),
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onlineStatus: z.boolean().optional().default(false),
   onboardingCompleted: z.boolean().optional().default(false),
   dateOfBirth: DateOfBirthSchema,
@@ -247,7 +247,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("role", [
 
 export const PersonalInfoAndRoleFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   phone: z.string().optional(),
   address: z.string().optional(),
   role: z.nativeEnum(PlatformRole),
@@ -290,7 +290,7 @@ export const PreferredScheduleFormSchema = z.object({
 // ============================================================================
 
 const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onlineStatus: z.boolean().default(false),
   onboardingCompleted: z.boolean().default(false),
   emailVerified: z.date().optional(),
