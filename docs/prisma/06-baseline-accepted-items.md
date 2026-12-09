@@ -78,7 +78,7 @@ enum PaymentMethod {
 
 ### AC-A5. `WebhookEvent.provider`
 
-**Today.** `String` in the dedup key. Writers pass `razorpay`, `razorpayx`, `stream` and `resend` (26 call sites in all) through `logWebhookEvent` in `lib/webhooks/event-log.ts`. **Live:** 304 rows: `stream` 236, `razorpay` 68. **Baseline edit.** `enum WebhookProvider { RAZORPAY RAZORPAYX STREAM RESEND }`. **Why.** A typo today forks the dedup space silently. **Code change.** `logWebhookEvent(provider: WebhookProvider, …)`. **Proof.** `__tests__/webhooks/` dedup test with two calls of the same provider and event id collapses to one row; a typo no longer compiles.
+**Today.** `String` in the dedup key. Writers pass `razorpay`, `razorpayx`, `stream` and `resend` (26 call sites in all) through `logWebhookEvent` in `lib/webhooks/event-log.ts`. **Live:** 304 rows: `stream` 236, `razorpay` 68. **Baseline edit.** `enum WebhookProvider { RAZORPAY STREAM }`: the owner trimmed the two values with no writer (RazorpayX payouts arrive on the Razorpay route and are logged as `RAZORPAY`; Resend events go to `EmailEvent`). **Why.** A typo today forks the dedup space silently. **Code change.** `logWebhookEvent(provider: WebhookProvider, …)`. **Proof.** `__tests__/webhooks/` dedup test with two calls of the same provider and event id collapses to one row; a typo no longer compiles.
 
 ### AC-A6. `Lead.sourceCategory`
 

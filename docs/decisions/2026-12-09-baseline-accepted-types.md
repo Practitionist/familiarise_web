@@ -21,6 +21,14 @@ Five columns held a closed vocabulary as free text, so a typo stored a new spell
 
 Not here: AC-A3 (`Meeting.endedReason`, about 85 files and a sidecar CHECK), AC-A1 and AC-A8 (the types-and-enums pull request already assigned), AC-B1 (`Refund.endsSeat`, money) and AC-D2 (the discount-code split, money). They are separate pull requests.
 
+## The owner's calls (9 December 2026)
+
+| Call                           | Decision                                                      | Rejected alternative                                            |
+| ------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| `WebhookProvider`              | Two values, `RAZORPAY` and `STREAM`, the two that are written | The spec's four values                                          |
+| The admin payout list's `kind` | Becomes `isInstant`                                           | Keeping a derived `kind` until the mobile repository is checked |
+| `VideoResolution` keys         | The code keeps `"480p"` and a two-way table                   | `P480`, `P720`, `P1080` on the wire and the form                |
+
 ## Deprecated & Superseded Approaches
 
 - **A free-text column held to a vocabulary by a CHECK or a constant list** (`platform_video_config_values`): the enum is the one guard, and a Zod subset covers what an enum cannot say.
