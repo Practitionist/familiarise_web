@@ -5,8 +5,6 @@ import { PayoutsBoard } from "@/components/dashboard/backoffice/payouts/PayoutsB
 import { EarningsTab } from "./EarningsTab";
 import { OrgPayoutsTab } from "./OrgPayoutsTab";
 import { RefundDoorsPanel } from "./RefundsTab";
-import { ReconcileTab } from "./ReconcileTab";
-import { IncidentsTab } from "./IncidentsTab";
 import { ApprovalsTab } from "./ApprovalsTab";
 import { AuditTab } from "./AuditTab";
 import { SupportSpendTab } from "./SupportSpendTab";
@@ -91,12 +89,8 @@ export async function MoneyTabBody({
         />
       );
     }
-    case "reconcile":
-      return <ReconcileTab />;
     case "approvals":
       return <ApprovalsTab viewerId={viewer.userId} />;
-    case "incidents":
-      return <IncidentsTab canDeclare={can(cap, "incidents.declare")} />;
     case "support-spend":
       return (
         <SupportSpendTab

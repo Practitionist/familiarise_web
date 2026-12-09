@@ -7,7 +7,6 @@
  * enterprise design doc's follow-up section for the full migration plan.
  *
  * Current migrations:
- *   - [x] getOperatorDashboardStats  ← used by /api/admin/stats
  *   - [x] getOperatorInvoices        ← used by /api/admin/invoices (both dashboards)
  *   - [x] getOperatorPayouts         ← used by /api/admin/payouts
  *   - [x] getVerificationQueue       ← used by /api/admin/verification
@@ -19,9 +18,6 @@
  * The route handlers remain thin shells that call these utilities after
  * their back-office surface gate (`requireBackofficeSurface`).
  */
-
-export { getOperatorDashboardStats } from "./stats";
-export type { OperatorDashboardStats } from "./stats";
 
 export { getOperatorInvoices } from "./invoices";
 export type { OperatorInvoice, OperatorInvoiceResult } from "./invoices";

@@ -27,6 +27,7 @@ import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   OPEN_DISPUTE_STATUSES,
   OPEN_DISPUTE_WHERE,
+  RESPONSE_DUE_DISPUTE_STATUSES,
 } from "@/lib/backoffice/queue-predicates";
 import { z } from "zod";
 
@@ -47,10 +48,6 @@ const adminDisputesQuerySchema = z.object({
     .transform((n) => Math.min(100, Math.max(1, n)))
     .default(20),
 });
-
-const ACTIONABLE_OPEN_STATUSES: DisputeStatus[] = OPEN_DISPUTE_STATUSES.filter(
-  (s) => s !== "UNDER_REVIEW",
-);
 
 /** List rows never carry evidence, billing details or internal notes; the buyer's email follows the detail view's `disputes.manage` gate. */
 const disputeListSelect = (withEmail: boolean) =>
@@ -101,7 +98,7 @@ async function urgentByEvidence(): Promise<{
       by: ["status", "paymentGateway"],
       where: {
         ...OPEN_DISPUTE_WHERE,
-        status: { in: ACTIONABLE_OPEN_STATUSES },
+        status: { in: RESPONSE_DUE_DISPUTE_STATUSES },
         dueBy,
       },
       _count: { _all: true },
@@ -142,7 +139,7 @@ async function loadDisputePage(params: {
   const { where, status, skip, limit } = params;
   const select = disputeListSelect(params.withEmail);
   if (status) {
-    const isActionableOpen = ACTIONABLE_OPEN_STATUSES.includes(status);
+    const isActionableOpen = RESPONSE_DUE_DISPUTE_STATUSES.includes(status);
     return prisma.dispute.findMany({
       where,
       skip,
@@ -161,10 +158,10 @@ async function loadDisputePage(params: {
 
   // AND, not spread: the caller's own status set must survive the split.
   const openWhere: Prisma.DisputeWhereInput = {
-    AND: [where, { status: { in: ACTIONABLE_OPEN_STATUSES } }],
+    AND: [where, { status: { in: RESPONSE_DUE_DISPUTE_STATUSES } }],
   };
   const closedWhere: Prisma.DisputeWhereInput = {
-    AND: [where, { status: { notIn: ACTIONABLE_OPEN_STATUSES } }],
+    AND: [where, { status: { notIn: RESPONSE_DUE_DISPUTE_STATUSES } }],
   };
   const openCount = await prisma.dispute.count({
     where: openWhere,

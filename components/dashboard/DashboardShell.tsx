@@ -26,6 +26,7 @@ import {
 import {
   FindButton,
   FindDialog,
+  OpenFindProvider,
   useFindShortcut,
 } from "@/components/dashboard/FindDialog";
 import { MobileNav } from "@/components/dashboard/MobileNav";
@@ -185,7 +186,9 @@ export function DashboardShell({
             {/* Flex column with a viewport floor so editor save bars can pin
                 to the bottom via mt-auto. */}
             <div className="flex min-h-full flex-col p-4 sm:p-6 lg:p-8">
-              <DashboardErrorBoundary>{children}</DashboardErrorBoundary>
+              <OpenFindProvider value={openFind}>
+                <DashboardErrorBoundary>{children}</DashboardErrorBoundary>
+              </OpenFindProvider>
             </div>
           </main>
 

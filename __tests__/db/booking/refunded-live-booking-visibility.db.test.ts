@@ -45,7 +45,7 @@ jest.mock("../../../lib/email/render", () => ({
 
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { readNeedsAttention } from "../../../lib/backoffice/needs-attention";
+import { backlogQueueItems } from "./harness-backlog";
 
 type RefundDoor = (input: {
   paymentId: string;
@@ -139,13 +139,7 @@ const cancelAsBuyer = (appointmentId: string) =>
     { params: Promise.resolve({ appointmentId }) },
   );
 
-async function listed() {
-  const queue = (await readNeedsAttention()).find(
-    (q) => q.key === "refundedLiveBookings",
-  );
-  if (!queue?.items) throw new Error("refundedLiveBookings read failed");
-  return [...queue.items.oldest, ...queue.items.newest];
-}
+const listed = () => backlogQueueItems("refundedLiveBookings");
 
 const refundedPaise = async (paymentId: string) =>
   (

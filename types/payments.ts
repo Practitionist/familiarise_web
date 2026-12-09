@@ -100,49 +100,6 @@ export interface PaymentDigitalProductPurchase {
   _count: { downloads: number };
 }
 
-// ─── Admin Dashboard Stats (admin/home) ────────────────────────────
-export interface RecentPayment {
-  id: string;
-  amountPaise: number;
-  currency: string;
-  paymentStatus: string;
-  paymentGateway: string;
-  createdAt: string;
-  appointment: {
-    appointmentType: AppointmentsType;
-  } | null;
-}
-
-export interface RecentRefund {
-  id: string;
-  /**
-   * `Refund` stores money in `amountPaise`, and the operator-stats query
-   * selects exactly that. This interface said `amount` — a field the payload
-   * has never carried — so the admin dashboard's Recent Refunds list formatted
-   * `undefined` and rendered a literal "₹NaN". Same defect class the refunds
-   * and disputes tables already had; the drift test now covers this one too.
-   */
-  amountPaise: number;
-  currency: string;
-  status: string;
-  paymentGateway: string;
-  createdAt: string;
-}
-
-export interface AdminDashboardStats {
-  totalPayments: number;
-  totalPaymentsValue: number;
-  pendingPayments: number;
-  pendingPaymentsValue: number;
-  totalRefunds: number;
-  totalRefundsValue: number;
-  activeDisputes: number;
-  totalDisputes: number;
-  recentPayments: RecentPayment[];
-  recentRefunds: RecentRefund[];
-  gatewayStats: Record<string, { count: number }>;
-}
-
 // ─── Earnings (admin/payouts) ──────────────────────────────────────
 export interface Earning {
   id: string;

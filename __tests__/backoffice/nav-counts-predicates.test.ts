@@ -35,6 +35,11 @@ const SHARED: Array<[string, string]> = [
   ["OPEN_ERASURE_WHERE", "app/api/admin/erasure-requests/route.ts"],
   ["OPEN_BREACH_WHERE", "app/api/admin/data-breaches/route.ts"],
   ["readRefundNeedsHuman", "app/api/admin/refunds/needs-human/route.ts"],
+  ["OPEN_PRODUCT_REPORT_WHERE", "lib/backoffice/products-read.ts"],
+  ["HELD_REFERRAL_WHERE", "app/api/admin/referrals/held/route.ts"],
+  ["needsHumanWhere", "lib/backoffice/session-outcomes.ts"],
+  ["proposalStatusWhere", "lib/backoffice/ops-proposals.ts"],
+  ["inboxViewQueueRead", "lib/support/case-read.ts"],
 ];
 
 describe("nav badges reuse their page's predicate", () => {

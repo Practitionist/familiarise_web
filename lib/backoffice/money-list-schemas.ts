@@ -220,7 +220,7 @@ export const disputeStatusParam = disputeStatusFilterSchema
   .optional()
   .catch(undefined);
 
-/** The list query each Home money tile opens on: exactly the set the tile counts. */
+/** The list query a Home link opens on: the status its figure counts. */
 export const HOME_TILE_LIST_QUERY = {
   payments: `?status=${PaymentStatus.SUCCEEDED}`,
   refunds: `?status=${RefundStatus.SUCCEEDED}`,

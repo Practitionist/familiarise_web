@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * Stuck work's queue of bookings still live after a refund made outside the app covered their
+ * The Backlog's queue of bookings still live after a refund made outside the app covered their
  * payment: each row names the buyer, the amount and the booking, says what to do next, and links
  * the booking's Ops actions, the payment and its trace. The selection itself is pinned on real
  * Postgres in `__tests__/db/booking/refunded-live-booking-visibility.db.test.ts`.
@@ -111,13 +111,11 @@ it("says who was refunded what for which booking, how much outside the app, what
   const queue = queues.find((q) => q.key === "refundedLiveBookings");
   expect(queue).toMatchObject({
     label: "Fully refunded, booking still live",
-    money: true,
-    limitMs: 0,
   });
   expect(queue?.items).toEqual({
     total: 2,
-    newest: [],
-    oldest: [
+    page: 1,
+    rows: [
       {
         id: "pay-1to1",
         state:

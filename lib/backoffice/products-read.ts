@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { DIGITAL_PRODUCT_MAX_FILES } from "@/lib/digital-products/constants";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { OPEN_PRODUCT_REPORT_WHERE } from "./queue-predicates";
 import type { PersonLike } from "./person";
 
 export const PRODUCTS_PAGE_SIZE = 50;
@@ -45,7 +46,9 @@ export function productsWhere(
   const and: Prisma.DigitalProductWhereInput[] = [];
   if (filters.status) and.push({ status: filters.status });
   if (filters.category) and.push({ category: filters.category });
-  if (filters.reported) and.push({ reports: { some: { resolvedAt: null } } });
+  if (filters.reported) {
+    and.push({ reports: { some: OPEN_PRODUCT_REPORT_WHERE } });
+  }
   if (filters.takenDown) and.push({ takenDownAt: { not: null } });
   if (filters.reviewReported) {
     and.push({
@@ -79,7 +82,7 @@ const SUMMARY_SELECT = {
       purchases: {
         where: { status: DigitalProductPurchaseStatus.SUCCEEDED },
       },
-      reports: { where: { resolvedAt: null } },
+      reports: { where: OPEN_PRODUCT_REPORT_WHERE },
     },
   },
 } satisfies Prisma.DigitalProductSelect;

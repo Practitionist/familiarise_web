@@ -378,7 +378,7 @@ async function reserveConsoleAttempt(
         where: { parkedCaptureId: capture.id, status: RefundStatus.PENDING },
       });
       const now = new Date();
-      // The same rule Stuck work shows the action by.
+      // The same rule the Backlog shows the action by.
       const step = consoleRefundStep(capture, pendingAtGateway, now);
       if (step === "refunded") return { capture, reserved: null };
       if (step === "first_attempt") {

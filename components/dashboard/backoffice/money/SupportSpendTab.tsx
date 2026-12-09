@@ -15,7 +15,7 @@ import {
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { AUDIT_TAB, moneyHubHref } from "@/lib/backoffice/money-tabs";
+import { moneyHubHref } from "@/lib/backoffice/money-tabs";
 import {
   readListBody,
   targetRefSchema,
@@ -174,7 +174,7 @@ function OperatorCard({
   const { refunds, holds } = operator;
   const { caps } = report;
   const audit = (filters: OpsLogFilters) =>
-    moneyHubHref(basePath, AUDIT_TAB.key, filters);
+    moneyHubHref(basePath, "audit", filters);
   return (
     <Card>
       <CardHeader>

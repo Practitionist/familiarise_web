@@ -71,8 +71,8 @@ jest.mock("../../lib/trials/pricing-config", () => ({
   PRICING_CONFIG_ID: "singleton",
   getMinTrialPriceInPaise: async () => 0,
 }));
-jest.mock("../../lib/data/admin-stats", () => ({
-  getAdminStats: async () => ({}),
+jest.mock("../../lib/backoffice/today-money", () => ({
+  readTodayMoney: async () => ({}),
 }));
 jest.mock("../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF", bypassSecret: null }),
@@ -545,6 +545,17 @@ const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
 );
 
 beforeEach(() => jest.clearAllMocks());
+
+it("puts the newsletter list, with its subscriber emails, on an ADMIN-only key", () => {
+  expect(hasBackofficePermission("ADMIN", "newsletter.manage")).toBe(true);
+  expect(hasBackofficePermission("STAFF", "newsletter.manage")).toBe(false);
+  expect(
+    cases.find(
+      ([name, role]) =>
+        name === "GET /api/admin/newsletter" && role === "STAFF",
+    )?.[4],
+  ).toBe(403);
+});
 
 it("puts the trial-price floor on an ADMIN-only key", () => {
   expect(hasBackofficePermission("ADMIN", "trialPricing.manage")).toBe(true);

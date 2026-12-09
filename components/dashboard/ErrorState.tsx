@@ -12,8 +12,8 @@ export interface ErrorStateProps {
   /** A query refetch or a boundary reset. Never a page reload. */
   onRetry?: () => void;
   retryLabel?: string;
-  /** Next's server-error hash, shown so support can find the log line. */
-  digest?: string;
+  /** Next's server-error hash, shown so support can find the log line; a node renders in its place. */
+  digest?: ReactNode;
   /** Development only: the caught error, printed under the description. */
   error?: unknown;
   /** A second way out, e.g. a link back to the dashboard home. */

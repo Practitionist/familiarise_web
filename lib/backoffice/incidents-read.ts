@@ -1,8 +1,11 @@
 /**
- * The Incidents tab's reads: declared incidents with their remedy counts, and
- * a read-only suggestion of hours that look like an outage. Nothing here
- * declares an incident; only an operator does.
+ * The Incidents tab's reads: declared incidents with their remedy counts and
+ * the remedies that need a person, and a read-only suggestion of hours that
+ * look like an outage. Nothing here declares an incident; only an operator does.
  */
+
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import {
@@ -25,6 +28,15 @@ const EXPECTED_END_REASONS: MeetingEndReason[] = [
 const MIN_SIGNALS = 5;
 const BASELINE_MULTIPLE = 3;
 
+/** A remedy every retry gave up on, with the payment it was to refund when it has one. */
+export interface FailedRemedy {
+  id: string;
+  kind: string;
+  paymentId: string | null;
+  /** Why the last attempt failed, without the stored marker. */
+  error: string;
+}
+
 export interface IncidentListRow {
   id: string;
   startsAt: string;
@@ -36,7 +48,21 @@ export interface IncidentListRow {
   reportedAt: string | null;
   settledAt: string | null;
   remedies: { due: number; done: number; rebooked: number; failed: number };
+  /** The oldest failed remedies, at most `FAILED_REMEDIES_SHOWN`; `remedies.failed` is the full count. */
+  failedRemedies: FailedRemedy[];
 }
+
+/** An incident is open until every remedy is done or has given up. */
+export const incidentStateSchema = z.enum(["open", "resolved"]);
+export type IncidentState = z.infer<typeof incidentStateSchema>;
+
+const STATE_WHERE: Record<IncidentState, Prisma.PlatformIncidentWhereInput> = {
+  open: { settledAt: null },
+  resolved: { settledAt: { not: null } },
+};
+
+/** Failed remedies listed per incident; the count beside them is never capped. */
+export const FAILED_REMEDIES_SHOWN = 10;
 
 const countsBy = (
   groups: { incidentId: string; _count: { _all: number } }[],
@@ -45,12 +71,15 @@ const countsBy = (
 
 export const INCIDENTS_PAGE_SIZE = 20;
 
-/** One page of declared incidents, newest first, with the total for the pager. */
+/** One page of declared incidents, newest first, with the total for the pager; `state` keeps the open or the resolved ones. */
 export async function readIncidents(
   page = 1,
+  state: IncidentState | null = null,
 ): Promise<{ rows: IncidentListRow[]; total: number }> {
-  const total = await prisma.platformIncident.count();
+  const where = state ? STATE_WHERE[state] : {};
+  const total = await prisma.platformIncident.count({ where });
   const incidents = await prisma.platformIncident.findMany({
+    where,
     relationLoadStrategy: "join",
     orderBy: [{ startsAt: "desc" }, { id: "desc" }],
     skip: (page - 1) * INCIDENTS_PAGE_SIZE,
@@ -84,15 +113,35 @@ export async function readIncidents(
     where: { incidentId, rebookedOccurrenceId: { not: null } },
     _count: { _all: true },
   });
+  const failedWhere: Prisma.IncidentRemedyWhereInput = {
+    incidentId,
+    doneAt: null,
+    lastError: { startsWith: DEAD_LETTER_PREFIX },
+  };
   const failed = await prisma.incidentRemedy.groupBy({
     by: ["incidentId"],
-    where: {
-      incidentId,
-      doneAt: null,
-      lastError: { startsWith: DEAD_LETTER_PREFIX },
-    },
+    where: failedWhere,
     _count: { _all: true },
   });
+  // One read per incident a count says has one, so a page of settled incidents costs nothing more.
+  const failedByIncident = new Map<string, FailedRemedy[]>();
+  for (const group of failed) {
+    const rows = await prisma.incidentRemedy.findMany({
+      where: { ...failedWhere, incidentId: group.incidentId },
+      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+      take: FAILED_REMEDIES_SHOWN,
+      select: { id: true, kind: true, paymentId: true, lastError: true },
+    });
+    failedByIncident.set(
+      group.incidentId,
+      rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        paymentId: r.paymentId,
+        error: (r.lastError ?? "").slice(DEAD_LETTER_PREFIX.length).trim(),
+      })),
+    );
+  }
   const [dueBy, doneBy, rebookedBy, failedBy] = [
     due,
     done,
@@ -115,6 +164,7 @@ export async function readIncidents(
       rebooked: rebookedBy.get(i.id) ?? 0,
       failed: failedBy.get(i.id) ?? 0,
     },
+    failedRemedies: failedByIncident.get(i.id) ?? [],
   }));
   return { rows, total };
 }

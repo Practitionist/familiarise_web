@@ -19,6 +19,21 @@ export function countActiveAdmins(db: Pick<Tx, "user">): Promise<number> {
   return db.user.count({ where: { role: "ADMIN", banned: false } });
 }
 
+/**
+ * Whether the Approvals page has a use: a second admin exists to approve, or a
+ * proposal is still open. One count while two admins are active, two otherwise.
+ */
+export async function approvalsInUse(
+  db: Pick<Tx, "user" | "opsActionProposal">,
+  now: Date,
+): Promise<boolean> {
+  if ((await countActiveAdmins(db)) >= 2) return true;
+  const open = await db.opsActionProposal.count({
+    where: proposalStatusWhere("PROPOSED", now),
+  });
+  return open > 0;
+}
+
 /** True when the amount needs a second ADMIN; a NaN amount fails closed. */
 export async function requiresSecondApprover(
   db: Pick<Tx, "user">,

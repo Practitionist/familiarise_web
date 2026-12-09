@@ -9,7 +9,6 @@ import type {
   ProfileVerificationStatus,
   SupportPriority,
   SupportCaseStatus,
-  SystemJobStatus,
 } from "@prisma/client";
 
 import { PLATFORM_FEEDBACK_STATUS_LABEL as FEEDBACK_LABEL } from "@/lib/labels/session-labels";
@@ -142,15 +141,6 @@ export function incidentPhase(i: {
   if (i.settledAt) return INCIDENT_PHASE.SETTLED;
   return i.enumeratedAt ? INCIDENT_PHASE.REMEDYING : INCIDENT_PHASE.VOIDING;
 }
-
-export const RECONCILE_JOB_STATUS: Record<SystemJobStatus, ToneLabel> = {
-  RUNNING: { label: "Running", tone: "info" },
-  COMPLETED: { label: "Completed", tone: "success" },
-  FAILED: { label: "Failed", tone: "critical" },
-  CANCELLED: { label: "Stood down", tone: "neutral" },
-};
-export const reconcileJobStatus = (v: string | null | undefined) =>
-  resolve(RECONCILE_JOB_STATUS, v);
 
 export const VERIFICATION_STATUS: Record<ProfileVerificationStatus, ToneLabel> =
   {

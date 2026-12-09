@@ -64,6 +64,16 @@ const SYNONYMS: Record<string, string[]> = {
   webhooks: ["integrations", "api"],
   "data-exports": ["export", "download", "dpdp"],
   "get-paid": ["bank", "payouts", "tax"],
+  "system-jobs": [
+    "jobs",
+    "system jobs",
+    "stuck",
+    "stuck work",
+    "backlog",
+    "reconcile",
+    "incidents",
+    "outage",
+  ],
   availability: ["schedule", "hours", "calendar"],
 };
 

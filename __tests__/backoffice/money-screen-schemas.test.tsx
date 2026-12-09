@@ -18,7 +18,7 @@ import {
 } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { consultantsPageSchema } from "@/app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
 import { opsLogPageSchema } from "@/components/dashboard/backoffice/money/AuditTab";
-import { incidentsPageSchema } from "@/components/dashboard/backoffice/money/IncidentsTab";
+import { incidentsPageSchema } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import { supportSpendReportSchema } from "@/components/dashboard/backoffice/money/SupportSpendTab";
 import { payoutTrendSchema } from "@/components/dashboard/backoffice/payouts/PayoutsBoard";
 import {

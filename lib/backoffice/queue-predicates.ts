@@ -10,9 +10,9 @@ import {
 } from "@/lib/payments/webhooks/auto-refund-marker";
 
 /**
- * #1527 Q12 — the `where` behind every back-office queue, shared by the page's
- * own route and `/api/backoffice/nav-counts`, so a badge can never count a
- * different set than the page it opens (#1345). Pure: no Prisma client.
+ * The `where` behind every back-office queue, shared by the page's own route
+ * and `/api/backoffice/nav-counts`, so a badge or a Home tile can never count
+ * a different set than the page it opens. Pure: no Prisma client.
  */
 
 // ── Support ─────────────────────────────────────────────────────────────
@@ -31,6 +31,10 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
 export const REPORTED_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
   moderationReports: { some: PENDING_REPORT_WHERE },
 };
+
+/** A product report nobody has answered; a takedown answers every one on its product. */
+export const OPEN_PRODUCT_REPORT_WHERE: Prisma.DigitalProductReportWhereInput =
+  { resolvedAt: null };
 
 // ── Verification ────────────────────────────────────────────────────────
 
@@ -54,8 +58,11 @@ export const OPEN_DISPUTE_STATUSES: DisputeStatus[] = [
 export const OPEN_DISPUTE_WHERE: Prisma.DisputeWhereInput = {
   status: { in: OPEN_DISPUTE_STATUSES },
 };
+/** Open disputes still waiting on our response; their respond-by date is the deadline. */
+export const RESPONSE_DUE_DISPUTE_STATUSES: DisputeStatus[] =
+  OPEN_DISPUTE_STATUSES.filter((s) => s !== "UNDER_REVIEW");
 
-/** Captures parked for manual recovery and not returned; the Stuck work queue and its gauge read this. */
+/** Captures parked for manual recovery and not returned; the Backlog queue and its gauge read this. */
 export const PARKED_CAPTURE_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: "SUCCEEDED",
   deletedAt: null,
@@ -87,6 +94,14 @@ export const parkedCaptureSince = (p: {
 
 // Payouts: `payoutListWhere({ status: "PENDING" })` in
 // lib/api/operators/payouts.ts, the Awaiting approval tab's own builder.
+
+/** Referral rewards stopped before they vest, waiting for an admin to release or void them. */
+export const HELD_REFERRAL_WHERE: Prisma.ReferralWhereInput = {
+  status: "HELD",
+};
+
+// Sessions waiting for a decision: `needsHumanWhere(now)` in lib/booking/misses.ts.
+// Approvals: `proposalStatusWhere("PROPOSED", now)` in lib/backoffice/ops-proposals.ts.
 
 // ── Compliance ──────────────────────────────────────────────────────────
 

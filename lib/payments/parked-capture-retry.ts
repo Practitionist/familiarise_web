@@ -1,6 +1,6 @@
 /**
  * What a console click on a parked capture does next, decided from database rows alone: the refund door decides
- * with it inside its transaction, and Stuck work shows it without asking the gateway.
+ * with it inside its transaction, and the Backlog shows it without asking the gateway.
  */
 
 /** A reservation older than this has no gateway call still answering it, so a click may send it again. */

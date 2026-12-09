@@ -1,0 +1,184 @@
+/**
+ * The Incidents tab of System health: an Open / Resolved filter kept in the
+ * URL, and each remedy that gave up linked to its payment and its trace.
+ */
+import * as React from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const listeners = new Set<() => void>();
+const urlStore = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  snapshot: () => window.location.search,
+};
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/admin/system-jobs",
+  useSearchParams: () => {
+    const search = React.useSyncExternalStore(
+      urlStore.subscribe,
+      urlStore.snapshot,
+    );
+    return React.useMemo(() => new URLSearchParams(search), [search]);
+  },
+}));
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    listeners.forEach((listener) => listener());
+  },
+}));
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: jest.fn() }),
+}));
+
+import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { IncidentsTab } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
+
+const INCIDENT = {
+  id: "inc-1",
+  startsAt: "2026-12-01T10:00:00.000Z",
+  endsAt: "2026-12-01T11:00:00.000Z",
+  reason: "Video provider outage",
+  declaredBy: "Asha",
+  createdAt: "2026-12-01T12:00:00.000Z",
+  enumeratedAt: "2026-12-01T12:05:00.000Z",
+  reportedAt: null,
+  settledAt: null,
+  remedies: { due: 1, done: 4, rebooked: 0, failed: 12 },
+  failedRemedies: [
+    {
+      id: "rem-1",
+      kind: "REFUND_NOW",
+      paymentId: "pay-1",
+      error: "gateway refused the refund",
+    },
+    { id: "rem-2", kind: "TRIAL_REOFFER", paymentId: null, error: "" },
+  ],
+};
+
+function serve(incidents: unknown[]) {
+  global.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      incidents,
+      total: incidents.length,
+      page: 1,
+      pageSize: 20,
+      suggestions: [],
+    }),
+  })) as unknown as typeof fetch;
+}
+
+const requested = () =>
+  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+
+function renderTab(canDeclare = true) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <BackofficeCapabilityProvider
+        value={{
+          tree: "admin",
+          basePath: "/dashboard/admin",
+          role: "ADMIN",
+          audience: "ADMIN",
+        }}
+        viewerId="admin-1"
+      >
+        <IncidentsTab canDeclare={canDeclare} />
+      </BackofficeCapabilityProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  window.history.replaceState(
+    null,
+    "",
+    "/dashboard/admin/system-jobs?tab=incidents",
+  );
+});
+afterEach(cleanup);
+
+it("links each remedy that gave up to its payment and its trace, and says how many more there are", async () => {
+  serve([INCIDENT]);
+  renderTab();
+  const table = within(await screen.findByRole("table"));
+  const failed = table.getByText("Refund failed").closest("li");
+  if (!failed) throw new Error("no failed remedy row");
+  expect(failed.textContent).toContain("gateway refused the refund");
+  expect(
+    within(failed).getByRole("link", { name: "Payment" }).getAttribute("href"),
+  ).toBe("/dashboard/admin/payments/pay-1");
+  expect(
+    within(failed).getByRole("link", { name: "Trace" }).getAttribute("href"),
+  ).toBe("/dashboard/admin/trace?kind=payment&id=pay-1");
+  // A remedy with no payment has nothing to link.
+  const reoffer = table.getByText("New trial failed").closest("li");
+  expect(reoffer && within(reoffer).queryByRole("link")).toBeNull();
+  expect(table.getByText("Showing the oldest 2 of 12.")).toBeTruthy();
+  expect(table.getByText(/12 need a person/)).toBeTruthy();
+  // The tab has no page title of its own, and no stored marker reaches the page.
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/dead-letter|sweep/i);
+});
+
+it("filters to open or resolved incidents through the URL, and asks the route for that state", async () => {
+  serve([INCIDENT]);
+  renderTab();
+  await screen.findByRole("table");
+  expect(requested()).toEqual(["/api/admin/incidents?page=1"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "State: All" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Resolved" }));
+  await waitFor(() =>
+    expect(requested()).toContain("/api/admin/incidents?page=1&state=resolved"),
+  );
+  expect(window.location.search).toBe("?tab=incidents&state=resolved");
+});
+
+it("opens on the state the URL names", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/dashboard/admin/system-jobs?tab=incidents&state=open",
+  );
+  serve([]);
+  renderTab();
+  expect(await screen.findByText("No open incidents")).toBeTruthy();
+  expect(requested()).toEqual(["/api/admin/incidents?page=1&state=open"]);
+});
+
+it("offers Settle now on an open incident only to a viewer who may declare", async () => {
+  serve([
+    INCIDENT,
+    {
+      ...INCIDENT,
+      id: "inc-2",
+      settledAt: INCIDENT.endsAt,
+      failedRemedies: [],
+    },
+  ]);
+  renderTab();
+  const table = within(await screen.findByRole("table"));
+  expect(table.getAllByRole("button", { name: "Settle now" })).toHaveLength(1);
+  cleanup();
+  serve([INCIDENT]);
+  renderTab(false);
+  const readOnly = within(await screen.findByRole("table"));
+  expect(readOnly.queryByRole("button", { name: "Settle now" })).toBeNull();
+  expect(screen.queryByText("Declare an incident")).toBeNull();
+});

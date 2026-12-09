@@ -35,11 +35,12 @@ jest.mock("../../hooks/use-toast", () => ({
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/dashboard/admin/system-jobs",
 }));
 
 import { ApprovalsTab } from "../../components/dashboard/backoffice/money/ApprovalsTab";
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
-import { IncidentsTab } from "../../components/dashboard/backoffice/money/IncidentsTab";
+import { IncidentsTab } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { SupportSpendTab } from "../../components/dashboard/backoffice/money/SupportSpendTab";
 import AdminTDSPage, {
   collectConsultantPages,

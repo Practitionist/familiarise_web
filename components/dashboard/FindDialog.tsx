@@ -11,7 +11,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { Search } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -37,6 +45,16 @@ import {
 import { filterFind, type FindEntry } from "@/lib/dashboard/nav/find-index";
 import { cn } from "@/utils/tailwind";
 
+const OpenFindContext = createContext<(() => void) | null>(null);
+
+/** The shell hands its Find opener to the page it wraps. */
+export const OpenFindProvider = OpenFindContext.Provider;
+
+/** Opens the shell's Find dialog from inside a page; null outside a dashboard shell. */
+export function useOpenFind(): (() => void) | null {
+  return useContext(OpenFindContext);
+}
+
 /** Ctrl/⌘ K opens Find; Ctrl/⌘ \ stays the rail toggle. */
 export function useFindShortcut(open: () => void) {
   useEffect(() => {
@@ -57,7 +75,13 @@ export function useFindShortcut(open: () => void) {
 export function FindButton({
   onOpen,
   collapsed = false,
-}: Readonly<{ onOpen: () => void; collapsed?: boolean }>) {
+  label = "Find",
+}: Readonly<{
+  onOpen: () => void;
+  collapsed?: boolean;
+  /** The words in the box; a page that leads with Find says what it looks up. */
+  label?: string;
+}>) {
   const button = (
     <button
       type="button"
@@ -73,7 +97,7 @@ export function FindButton({
       <Search className="h-4 w-4 shrink-0" aria-hidden />
       {!collapsed && (
         <>
-          <span className="flex-1 text-left">Find</span>
+          <span className="min-w-0 flex-1 truncate text-left">{label}</span>
           <kbd
             aria-hidden
             className="rounded border border-border px-1.5 font-mono text-[10px] text-muted-foreground"

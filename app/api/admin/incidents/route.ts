@@ -7,6 +7,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   INCIDENTS_PAGE_SIZE,
+  incidentStateSchema,
   readIncidentSuggestions,
   readIncidents,
 } from "@/lib/backoffice/incidents-read";
@@ -22,7 +23,12 @@ export async function GET(req: NextRequest) {
   const page = pageNumberSchema.parse(
     req.nextUrl.searchParams.get("page") ?? undefined,
   );
-  const { rows, total } = await readIncidents(page);
+  // An unknown state lists every incident.
+  const state = incidentStateSchema
+    .nullable()
+    .catch(null)
+    .parse(req.nextUrl.searchParams.get("state"));
+  const { rows, total } = await readIncidents(page, state);
   const suggestions = await readIncidentSuggestions();
   return NextResponse.json(
     {

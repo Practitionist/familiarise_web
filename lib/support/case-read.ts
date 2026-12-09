@@ -18,8 +18,10 @@ import {
   countSlaBreaches,
   inboxBadgeFilters,
   inboxCaseWhere,
+  inboxViewFilters,
   slaCandidateWhere,
   type InboxFilters,
+  type InboxView,
 } from "./inbox-query";
 import { slaStateOf } from "./sla";
 export { extractCallbackInfo } from "./callback-info";
@@ -224,6 +226,15 @@ export function inboxBadgeCountReads(viewerId: string) {
       where: inboxWhere(inboxBadgeFilters(viewerId)),
     }),
   ] as const;
+}
+
+/** One inbox view's count and its oldest case, in one statement; Home's tile for that view reads it. */
+export function inboxViewQueueRead(viewerId: string, view: InboxView) {
+  return prisma.supportCase.aggregate({
+    where: inboxWhere(inboxViewFilters(viewerId, view)),
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
 }
 
 export async function readInboxStats(now = new Date()): Promise<InboxStats> {

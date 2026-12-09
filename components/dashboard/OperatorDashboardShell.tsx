@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Back-office (admin / staff) adapter onto the shared DashboardShell (#1527).
- * The sidebar now hides below md like every other shell — it used to take a
- * fixed 256px on phones — and the mobile tabs + Menu sheet reach every item.
+ * Back-office (admin / staff) adapter onto the shared DashboardShell. The
+ * sidebar hides below md like every other shell, and the mobile tabs + Menu
+ * sheet reach every item.
  *
  * Access is enforced upstream in the server layout; this component is chrome
  * only. The nav and role label come from the capability context the layout
@@ -35,8 +35,10 @@ const LIST_HOMES = {
 export interface OperatorDashboardShellProps {
   userName: string | null;
   userImage: string | null;
-  /** #863 — ENABLE_TDS_ADMIN_VIEW, read by the server layout. */
+  /** ENABLE_TDS_ADMIN_VIEW, read by the server layout. */
   showTds?: boolean;
+  /** Whether Approvals has a use, read by the server layout. */
+  showApprovals?: boolean;
   children: React.ReactNode;
 }
 
@@ -44,16 +46,22 @@ export function OperatorDashboardShell({
   userName,
   userImage,
   showTds = false,
+  showApprovals = false,
   children,
 }: Readonly<OperatorDashboardShellProps>) {
   const cap = useBackofficeCapability();
   const nav = useMemo(
-    () => buildBackofficeDashboardNav(cap, { showTds }),
-    [cap, showTds],
+    () => buildBackofficeDashboardNav(cap, { showTds, showApprovals }),
+    [cap, showTds, showApprovals],
   );
   const roleLabel = cap.tree === "admin" ? "Admin" : "Staff";
-  // #1527 Q12 — queue badges on the nav and the mobile tabs.
-  const { data: badges } = useBackofficeNavCounts();
+  const pathname = usePathname() ?? "";
+  // Queue badges on the nav and the mobile tabs. Home reads the detail body
+  // for its tiles, so on Home the badges come from that one request.
+  const { data: navCounts } = useBackofficeNavCounts({
+    detail: cap.tree === "admin" && pathname === backofficeLandingHref(cap),
+  });
+  const badges = navCounts?.counts;
   const prefetchPaths = useMemo(
     () => [
       backofficeLandingHref(cap),
@@ -61,7 +69,6 @@ export function OperatorDashboardShell({
     ],
     [cap, nav],
   );
-  const pathname = usePathname() ?? "";
   usePrefetchNavPaths(prefetchPaths);
 
   // Crumb labels come from the nav itself: the last segment of each item
@@ -94,8 +101,8 @@ export function OperatorDashboardShell({
         name: displayName,
         image: userImage,
         roleLabel,
-        // #1527 — the avatar menu's one "Settings": the operator's own profile
-        // page, in the tree they are viewing.
+        // The avatar menu's "Settings": the operator's own profile page, in
+        // the tree they are viewing. The sidebar has no item for it.
         settingsHref: `${nav.basePath}/settings`,
       }}
       onSignOut={() => void signOutEverywhere()}

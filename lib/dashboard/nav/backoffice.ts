@@ -6,13 +6,13 @@ import type { BackofficeCapability } from "@/lib/backoffice/capability";
 
 import type { DashboardNav } from "./types";
 
-// #1527 Q12 — staff land on the Support inbox, so their tabs lead with it.
+// Staff land on the Support inbox, so their tabs lead with it.
 const MOBILE_TABS: Record<BackofficeCapability["tree"], string[]> = {
   admin: ["home", "support", "appointments", "money/payments"],
   staff: ["support", "appointments", "users", "moderation"],
 };
 
-/** Adapts `buildBackofficeNav` to the shared shell (#1527). */
+/** Adapts `buildBackofficeNav` to the shared shell. */
 export function buildBackofficeDashboardNav(
   cap: BackofficeCapability,
   options: BackofficeNavOptions = {},

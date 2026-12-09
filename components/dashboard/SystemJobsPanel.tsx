@@ -1,262 +1,203 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import { cn } from "@/utils/tailwind";
-import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
+import { useQueryClient } from "@tanstack/react-query";
+import { formatDistanceToNow } from "date-fns";
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+
+import { AdminRunRequests } from "@/components/dashboard/AdminRunRequests";
+import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
+import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  JOB_RUNS_QUERY_KEY,
+  JobRunsDrawer,
+} from "@/components/dashboard/backoffice/system-health/JobRunsDrawer";
+import {
+  RECONCILE_QUERY_KEY,
+  useReconcileOverview,
+} from "@/components/dashboard/backoffice/system-health/system-health-queries";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Button } from "@/components/ui/button";
+import {
+  ResponsiveTable,
+  type ResponsiveColumn,
+} from "@/components/ui/responsive-table";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { AdminRunRequests } from "@/components/dashboard/AdminRunRequests";
+import { useToast } from "@/hooks/use-toast";
+import { useListParams } from "@/hooks/useListParams";
 import {
-  JOB_CATEGORIES,
-  type JobCategory,
-  type SystemJobCard,
-} from "@/lib/cron/job-categories";
-import type { Tone } from "@/lib/ui/tone";
-import { OperatorTime } from "@/lib/time/operator-time";
-import type { MetricsEnvironment } from "@/lib/backoffice/job-run-metrics";
+  JOB_HEALTH,
+  jobLines,
+  problemLines,
+  type JobLine,
+} from "@/lib/backoffice/job-health";
+import type {
+  JobRunMetric,
+  JobRunMetrics,
+  MetricsEnvironment,
+} from "@/lib/backoffice/job-run-metrics";
+import { ledgerCheck } from "@/lib/backoffice/ledger-check";
+import type { SystemJobRow } from "@/lib/cron/job-categories";
 import {
-  formatDuration,
   isStandDownOutcome,
   outcomeLabel,
   scalarFields,
-  summaryFields,
 } from "@/lib/cron/run-display";
-import {
-  CreditCard,
-  Clock,
-  RefreshCw,
-  AlertTriangle,
-  DollarSign,
-  Calendar,
-  Wallet,
-  Play,
-  Loader2,
-  Trash2,
-  Database,
-  Bell,
-  History,
-  Receipt,
-  ShieldCheck,
-  Mail,
-  Video,
-  LifeBuoy,
-} from "lucide-react";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { reconcileFeedbackSchema } from "@/schemas/backoffice/reconciliation";
 
-const CATEGORY_ICONS: Record<JobCategory, typeof CreditCard> = {
-  Payments: CreditCard,
-  Refunds: RefreshCw,
-  Disputes: AlertTriangle,
-  Earnings: DollarSign,
-  Payouts: Wallet,
-  Billing: Receipt,
-  Compliance: ShieldCheck,
-  Appointments: Calendar,
-  Messaging: Mail,
-  Recordings: Video,
-  Support: LifeBuoy,
-  Reconciliation: Database,
-  Alerts: Bell,
-  Cleanup: Trash2,
-};
-
-const EXECUTION_STATUS: Record<
-  JobExecution["status"],
-  { label: string; tone: Tone }
-> = {
-  COMPLETED: { label: "Completed", tone: "success" },
-  FAILED: { label: "Failed", tone: "critical" },
-  RUNNING: { label: "Running", tone: "info" },
-  CANCELLED: { label: "Stood down", tone: "neutral" },
-};
-
-/** A completed run that flagged findings with no item failing. */
-const NEEDS_ATTENTION: { label: string; tone: Tone } = {
-  label: "Needs attention",
-  tone: "caution",
-};
-
-interface JobCardProps {
-  job: SystemJobCard;
-  isRunning: boolean;
-  onRun: () => void;
+/** The newest moment the job ran or was skipped for having no work. */
+function lastRunAt(metric: JobRunMetric | undefined): string | null {
+  const at = [metric?.lastRun?.at, metric?.lastSuccessAt]
+    .flatMap((value) => (value ? [value] : []))
+    .sort();
+  return at.at(-1) ?? null;
 }
 
-function JobCard({ job, isRunning, onRun }: JobCardProps) {
-  const Icon = CATEGORY_ICONS[job.category];
-
+function TimeWithAge({
+  value,
+  fallback,
+}: Readonly<{ value: string | null; fallback: string }>) {
+  if (!value) return <>{fallback}</>;
   return (
-    <motion.div
-      whileHover={{ y: -2 }}
-      transition={{ duration: 0.2 }}
-      className="relative overflow-hidden rounded-xl border border-border bg-card p-5"
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-              <Icon className="h-5 w-5 text-foreground" />
-            </div>
-            <div>
-              <h3 className="font-semibold text-foreground text-sm">
-                {job.title}
-              </h3>
-              <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-xs font-medium bg-muted text-muted-foreground">
-                {job.category}
-              </span>
-            </div>
-          </div>
-          <p className="text-sm text-muted-foreground mb-3">
-            {job.description}
-          </p>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground/70">
-            <Clock className="h-3.5 w-3.5" />
-            <span title={job.scheduleUtc}>{job.schedule}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4 pt-4 border-t border-border">
-        {job.runBlocked ? (
-          <TooltipProvider delayDuration={150}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* aria-disabled, not disabled: a disabled button is unfocusable and fires no pointer events, so the tooltip would never show. */}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-disabled="true"
-                  className="w-full cursor-not-allowed opacity-50"
-                >
-                  <Play className="mr-2 h-4 w-4" />
-                  Run Now
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                {job.runBlocked}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onRun}
-            disabled={isRunning}
-            className="w-full"
-          >
-            {isRunning ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Running...
-              </>
-            ) : (
-              <>
-                <Play className="mr-2 h-4 w-4" />
-                Run Now
-              </>
-            )}
-          </Button>
-        )}
-      </div>
-    </motion.div>
+    <span className="whitespace-nowrap">
+      <OperatorTime value={value} />{" "}
+      <span className="text-xs text-muted-foreground">
+        ({formatDistanceToNow(new Date(value))} ago)
+      </span>
+    </span>
   );
 }
 
-interface JobExecution {
-  id: string;
-  jobId: string;
-  jobName: string;
-  status: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
-  startedAt: string;
-  completedAt: string | null;
-  durationMs: number | null;
-  itemsProcessed: number | null;
-  result: Record<string, unknown> | null;
-  errorMessage: string | null;
-  triggeredBy: {
-    name: string | null;
-  };
+function JobName({ line }: Readonly<{ line: JobLine }>) {
+  return (
+    <div>
+      <p className="font-medium">{line.name}</p>
+      {line.job?.operatorDescription && (
+        <p className="text-xs text-muted-foreground">
+          {line.job.operatorDescription}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RunNowButton({
+  job,
+  running,
+  onRun,
+}: Readonly<{ job: SystemJobRow; running: boolean; onRun: () => void }>) {
+  if (job.runBlocked) {
+    return (
+      <TooltipProvider delayDuration={150}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            {/* aria-disabled, not disabled: a disabled button is unfocusable and fires no pointer events, so the tooltip would never show. */}
+            <Button
+              size="sm"
+              variant="outline"
+              aria-disabled="true"
+              className="cursor-not-allowed opacity-50"
+            >
+              Run now
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-xs">
+            {job.runBlocked}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
+  }
+  return (
+    <Button size="sm" variant="outline" onClick={onRun} disabled={running}>
+      {running ? "Running…" : "Run now"}
+    </Button>
+  );
 }
 
 interface SystemJobsPanelProps {
-  className?: string;
+  /** `problems` lists the failing and overdue jobs; `all` lists every job. */
+  view: "problems" | "all";
   /** Built on the server from the cleanup registry. */
-  jobs: SystemJobCard[];
-  /** Recent executions list only this environment's runs. */
+  jobs: SystemJobRow[];
+  /** Null when the run history could not be read; Run now still works. */
+  metrics: JobRunMetrics | null;
+  /** Every figure and run list reads only this environment's runs. */
   environment: MetricsEnvironment;
+  /** Scheduled jobs are paused or held, so a job past its budget is paused, not a problem. */
+  schedulePaused: boolean;
 }
 
+/**
+ * System health's two job tables. Run now posts to the audited run route with
+ * a reason, and a money job also asks for a typed phrase.
+ */
 export function SystemJobsPanel({
-  className,
+  view,
   jobs,
+  metrics,
   environment,
+  schedulePaused,
 }: Readonly<SystemJobsPanelProps>) {
-  const [runningJobs, setRunningJobs] = useState<Set<string>>(new Set());
-  const [executions, setExecutions] = useState<JobExecution[]>([]);
-  const [loadingExecutions, setLoadingExecutions] = useState(true);
-  const [requestsKey, setRequestsKey] = useState(0);
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
-
-  // Only the latest request may set state, so a slower answer for a previous environment is dropped.
-  const latestExecutionsRequest = useRef(0);
-  const fetchExecutions = useCallback(async () => {
-    const request = ++latestExecutionsRequest.current;
-    try {
-      setLoadingExecutions(true);
-      const response = await fetch(
-        `/api/staff/system-jobs/executions?limit=10&environment=${environment}`,
-      );
-      if (!response.ok) throw new Error("Failed to fetch executions");
-      const data = await response.json();
-      if (request === latestExecutionsRequest.current)
-        setExecutions(data.executions || []);
-    } catch (error) {
-      console.error("Error fetching executions:", error);
-    } finally {
-      if (request === latestExecutionsRequest.current)
-        setLoadingExecutions(false);
-    }
-  }, [environment]);
-
-  useEffect(() => {
-    fetchExecutions();
-  }, [fetchExecutions]);
-
-  // #1527 Q10 — every "Run now" asks for a reason (the route writes it to the
-  // audit log); a money job also needs a typed confirmation.
-  const [confirmJob, setConfirmJob] = useState<SystemJobCard | null>(null);
+  const { q, setQ } = useListParams();
+  const [runningJobs, setRunningJobs] = useState<Set<string>>(new Set());
+  const [requestsKey, setRequestsKey] = useState(0);
+  const [confirmJob, setConfirmJob] = useState<SystemJobRow | null>(null);
   // One key per Run click; a retry from the same dialog reuses it, so the server returns the same request.
   const [runKey, setRunKey] = useState("");
+  const [viewing, setViewing] = useState<JobLine | null>(null);
+  const [checking, setChecking] = useState<JobLine | null>(null);
+
+  const reconcile = useReconcileOverview();
+  const ledger = ledgerCheck(reconcile.data?.ledgerReport ?? null);
+  const check = useOpsDoor({
+    success: (data) => {
+      const batch = reconcileFeedbackSchema.safeParse(data).data?.batch;
+      if (!batch) return "Check finished";
+      return batch.full
+        ? `Checked a full batch of ${batch.limit}; more may remain, so run it again`
+        : `Checked ${batch.processed}`;
+    },
+    invalidate: [RECONCILE_QUERY_KEY, JOB_RUNS_QUERY_KEY],
+    onDone: () => {
+      setChecking(null);
+      router.refresh();
+    },
+  });
+
+  const lines = useMemo(
+    () => jobLines(jobs, metrics, schedulePaused),
+    [jobs, metrics, schedulePaused],
+  );
+  const jobTitles = useMemo(
+    () => Object.fromEntries(jobs.map((job) => [job.id, job.title])),
+    [jobs],
+  );
 
   const handleRunJob = async (
-    job: SystemJobCard,
+    job: SystemJobRow,
     reason: string,
     idempotencyKey: string,
   ) => {
     setRunningJobs((prev) => new Set(prev).add(job.id));
-
     try {
       const response = await fetch("/api/admin/system-jobs/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jobId: job.id, reason, idempotencyKey }),
       });
-
       const result = await response.json();
       const runOutcome = response.headers.get("x-run-outcome");
 
@@ -264,23 +205,19 @@ export function SystemJobsPanel({
         toast({
           title: `${job.title} ${outcomeLabel(runOutcome)?.toLowerCase() ?? "skipped"}`,
           description: result.error ?? "The job did not run.",
-          variant: "default",
         });
         return;
       }
-
       if (!response.ok) {
         // Shown inside the dialog, which stays open.
-        throw new Error(result.error || "Failed to run job");
+        throw new Error(result.error || "The job could not be run.");
       }
-
-      // #1846 N6 — the payout jobs answer 202 and finish after the response.
+      // A long job answers before it finishes; its status shows under Run requests.
       if (result.dispatched) {
         if (result.requestId) setRequestsKey((key) => key + 1);
         toast({
           title: `${job.title} ${result.accepted ? "queued" : "started"}`,
           description: result.message,
-          variant: "default",
         });
         return;
       }
@@ -288,19 +225,19 @@ export function SystemJobsPanel({
       const outcome = outcomeLabel(runOutcome);
       const counts = scalarFields(result, 5);
       const failed = outcome === "Failed" || outcome === "Partial";
-
       toast({
         title: `${job.title} ${outcome?.toLowerCase() ?? "completed"}`,
-        description:
-          counts.length > 0 ? counts.join(" | ") : (outcome ?? "Job finished"),
+        description: failed
+          ? "The run did not finish cleanly. Open the job's runs for the error."
+          : counts.length > 0
+            ? counts.join(" | ")
+            : (outcome ?? "Job finished"),
         variant: failed ? "destructive" : "default",
       });
-
-      // Check for critical alerts
       if (result.alreadyPaidCount > 0) {
         toast({
-          title: "CRITICAL: Manual Recovery Required",
-          description: `${result.alreadyPaidCount} earnings were already PAID when dispute was lost`,
+          title: `${result.alreadyPaidCount} earnings were already paid out when their dispute was lost`,
+          description: "Recover each one by hand.",
           variant: "destructive",
         });
       }
@@ -310,132 +247,196 @@ export function SystemJobsPanel({
         next.delete(job.id);
         return next;
       });
-      fetchExecutions();
+      void queryClient.invalidateQueries({ queryKey: [...JOB_RUNS_QUERY_KEY] });
+      // The tables are server-read; this re-reads them with the new run.
+      router.refresh();
     }
   };
 
-  const categories = JOB_CATEGORIES.filter((category) =>
-    jobs.some((job) => job.category === category),
+  const openRun = (job: SystemJobRow) => {
+    // Random v4, not newId(): an idempotency key.
+    setRunKey(crypto.randomUUID());
+    setConfirmJob(job);
+  };
+
+  const checkLabel = (line: JobLine): string =>
+    line.check === "ledgers" && ledger ? ledger.action : "Run check now";
+
+  const actions = (line: JobLine, withRuns: boolean) => (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {line.check && (
+        <Button size="sm" variant="outline" onClick={() => setChecking(line)}>
+          {checkLabel(line)}
+        </Button>
+      )}
+      {line.job && (
+        <RunNowButton
+          job={line.job}
+          running={runningJobs.has(line.job.id)}
+          onRun={() => line.job && openRun(line.job)}
+        />
+      )}
+      {withRuns && (
+        <Button size="sm" variant="ghost" onClick={() => setViewing(line)}>
+          View runs
+        </Button>
+      )}
+    </span>
   );
-  const jobsIn = (category: JobCategory) =>
-    jobs.filter((job) => job.category === category);
+
+  const nameColumn: ResponsiveColumn<JobLine> = {
+    key: "job",
+    header: "Job",
+    primary: true,
+    cell: (line) => <JobName line={line} />,
+  };
+
+  const problems = problemLines(lines);
+  const problemColumns: ResponsiveColumn<JobLine>[] = [
+    nameColumn,
+    {
+      key: "lastSuccess",
+      header: "Last success",
+      cell: (line) => (
+        <TimeWithAge
+          value={line.metric?.lastSuccessAt ?? null}
+          fallback="None recorded"
+        />
+      ),
+    },
+    {
+      key: "failures",
+      header: "Failures in a row",
+      className: "tabular-nums",
+      cell: (line) => line.metric?.consecutiveFailures ?? 0,
+    },
+    {
+      key: "error",
+      header: "Last error",
+      cell: (line) =>
+        line.metric?.lastError ? (
+          <span
+            title={line.metric.lastError}
+            className="line-clamp-2 max-w-sm break-words text-xs text-muted-foreground"
+          >
+            {line.metric.lastError}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">
+            Has not finished on schedule
+          </span>
+        ),
+    },
+  ];
+
+  const search = q.trim().toLowerCase();
+  const matching = search
+    ? lines.filter((line) =>
+        [line.name, line.jobName, line.job?.operatorDescription ?? ""].some(
+          (text) => text.toLowerCase().includes(search),
+        ),
+      )
+    : lines;
+  const allColumns: ResponsiveColumn<JobLine>[] = [
+    nameColumn,
+    {
+      key: "schedule",
+      header: "Schedule",
+      cell: (line) =>
+        line.job ? (
+          <span title={line.job.scheduleUtc}>{line.job.schedule}</span>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "lastRun",
+      header: "Last run",
+      cell: (line) => (
+        <TimeWithAge value={lastRunAt(line.metric)} fallback="None recorded" />
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (line) =>
+        line.health ? (
+          <StatusBadge {...JOB_HEALTH[line.health]} size="sm" />
+        ) : (
+          "—"
+        ),
+    },
+  ];
+
+  const historyUnread = metrics === null && (
+    <p role="alert" className="text-sm text-muted-foreground">
+      Run history could not be read. Run now still works.
+    </p>
+  );
 
   return (
-    <div className={cn("space-y-8", className)}>
-      <AdminRunRequests refreshKey={requestsKey} />
+    <div className="space-y-4">
+      <AdminRunRequests refreshKey={requestsKey} jobTitles={jobTitles} />
+      {historyUnread}
+      {view === "problems" ? (
+        metrics !== null && (
+          <ResponsiveTable<JobLine>
+            columns={problemColumns}
+            rows={problems}
+            getRowId={(line) => line.key}
+            rowActions={(line) => actions(line, true)}
+            empty={<AllCaughtUp title="All jobs healthy" />}
+          />
+        )
+      ) : (
+        <ResponsiveTable<JobLine>
+          columns={allColumns}
+          rows={matching}
+          getRowId={(line) => line.key}
+          onRowClick={setViewing}
+          rowActions={(line) => actions(line, false)}
+          toolbar={
+            <FilterBar
+              search={{ label: "Search jobs", value: q, onChange: setQ }}
+              onClear={() => setQ("")}
+            />
+          }
+          empty={
+            <NoResults
+              title="No job matches this search"
+              onClear={() => setQ("")}
+            />
+          }
+        />
+      )}
 
-      {/* Recent Executions */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <History className="h-5 w-5" />
-                Recent Executions
-              </CardTitle>
-              <CardDescription>
-                Last 10 job executions in {environment}
-              </CardDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={fetchExecutions}
-              disabled={loadingExecutions}
-            >
-              <RefreshCw
-                className={`h-4 w-4 ${loadingExecutions ? "animate-spin" : ""}`}
-              />
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {loadingExecutions ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/70" />
-            </div>
-          ) : executions.length === 0 ? (
-            <p className="text-center text-muted-foreground py-8">
-              No recent executions
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {executions.map((execution) => (
-                <div
-                  key={execution.id}
-                  className="flex flex-col gap-2 p-3 rounded-lg border border-border sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium text-sm truncate">
-                        {execution.jobName}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        by {execution.triggeredBy?.name || "System"} •{" "}
-                        <OperatorTime value={execution.startedAt} />
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground/70">
-                      {[
-                        outcomeLabel(execution.result?.outcome),
-                        ...summaryFields(execution.result, 3),
-                        execution.itemsProcessed !== null
-                          ? `items: ${execution.itemsProcessed}`
-                          : null,
-                        execution.durationMs !== null
-                          ? formatDuration(execution.durationMs)
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(", ")}
-                    </span>
-                    <StatusBadge
-                      {...(execution.status === "COMPLETED" &&
-                      execution.result?.outcome === "attention"
-                        ? NEEDS_ATTENTION
-                        : EXECUTION_STATUS[execution.status])}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Job Categories */}
-      {categories.map((category) => (
-        <div key={category}>
-          <div className="flex items-center gap-2 mb-4">
-            {(() => {
-              const Icon = CATEGORY_ICONS[category];
-              return <Icon className="h-5 w-5 text-muted-foreground/70" />;
-            })()}
-            <h2 className="text-fluid-xl font-semibold tracking-tight text-foreground">
-              {category}
-            </h2>
-            <span className="text-sm text-muted-foreground/70">
-              ({jobsIn(category).length} jobs)
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {jobsIn(category).map((job) => (
-              <JobCard
-                key={job.id}
-                job={job}
-                isRunning={runningJobs.has(job.id)}
-                onRun={() => {
-                  // Random v4, not newId(): an idempotency key.
-                  setRunKey(crypto.randomUUID());
-                  setConfirmJob(job);
-                }}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
+      {viewing && (
+        <JobRunsDrawer
+          open
+          onOpenChange={(open) => !open && setViewing(null)}
+          name={viewing.name}
+          description={viewing.job?.operatorDescription ?? null}
+          schedule={
+            viewing.job
+              ? { ist: viewing.job.schedule, utc: viewing.job.scheduleUtc }
+              : null
+          }
+          jobName={viewing.jobName}
+          metric={viewing.metric}
+          environment={environment}
+          note={
+            viewing.check === "ledgers" &&
+            reconcile.data?.ledgerReport &&
+            ledger ? (
+              <>
+                Latest full ledger check:{" "}
+                <OperatorTime value={reconcile.data.ledgerReport.runAt} />,{" "}
+                {ledger.verdict}.
+              </>
+            ) : undefined
+          }
+        />
+      )}
 
       {confirmJob && (
         <ConfirmDialog
@@ -443,7 +444,14 @@ export function SystemJobsPanel({
           open
           onOpenChange={(open) => !open && setConfirmJob(null)}
           title={`Run ${confirmJob.title} now?`}
-          description={`${confirmJob.description}. Schedule: ${confirmJob.schedule}.`}
+          description={[
+            confirmJob.operatorDescription
+              ? `${confirmJob.operatorDescription}.`
+              : null,
+            `Schedule: ${confirmJob.schedule}.`,
+          ]
+            .filter(Boolean)
+            .join(" ")}
           confirmLabel="Run now"
           tone={confirmJob.confirmPhrase ? "destructive" : "default"}
           requireReason={{ label: "Why run it by hand?" }}
@@ -454,6 +462,22 @@ export function SystemJobsPanel({
           }}
         />
       )}
+
+      <ReasonDialog
+        open={checking !== null}
+        onOpenChange={(open) => !open && setChecking(null)}
+        title={`${checking ? checkLabel(checking) : "Run check now"}: ${checking?.name ?? ""}`}
+        description="Runs one batch. Repeat to continue unfinished work."
+        confirmLabel="Run"
+        pending={check.isPending}
+        onConfirm={(reason) =>
+          checking?.check &&
+          check.mutate({
+            url: `/api/admin/reconcile/${checking.check}`,
+            body: { reason },
+          })
+        }
+      />
     </div>
   );
 }

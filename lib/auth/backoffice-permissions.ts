@@ -133,7 +133,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "appointments.manage": OPERATORS,
   // Support's call on who may come back; it moves no money and records no verdict.
   "appointments.liftSeatRemoval": OPERATORS,
-  "newsletter.manage": OPERATORS,
+  // The page lists every subscriber's email and staff have no send role.
+  "newsletter.manage": ADMIN_ONLY,
   // #1230 wave-4c — enterprise sales pipeline triage. Admin-only (#1527
   // §17b): staff are support (#1771), and the merged tree would otherwise
   // hand them a working Leads page.
@@ -201,7 +202,7 @@ export const BACKOFFICE_PERMISSIONS: Record<
   // #1527 Q5 — personal-data obligations (DPDP erasure, breach notices) and
   // the failed-email retry queue are admin's; staff read none of it.
   "compliance.manage": ADMIN_ONLY,
-  // #1527 — staff triage the newsletter list, but a mass send is admin's.
+  // A mass send is an audited action with a reason.
   "newsletter.send": ADMIN_ONLY,
 };
 

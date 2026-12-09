@@ -17,7 +17,7 @@
  */
 
 import { captureClientException } from "@/lib/observability/client-capture";
-import { useEffect, useState, startTransition } from "react";
+import { useEffect, useState, startTransition, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -38,6 +38,8 @@ export interface DashboardRouteErrorProps {
   devFallbackMessage: string;
   /** Escape link rendered next to "Try again". */
   escape: { href: string; label: string };
+  /** How the error id is shown; plain text when absent. */
+  renderErrorId?: (id: string) => ReactNode;
 }
 
 // A cold instance's connect timeout surfaces as a server-thrown
@@ -66,6 +68,7 @@ export function DashboardRouteError({
   title,
   devFallbackMessage,
   escape,
+  renderErrorId,
 }: DashboardRouteErrorProps) {
   const router = useRouter();
   const [eventId, setEventId] = useState<string | undefined>(undefined);
@@ -134,6 +137,7 @@ export function DashboardRouteError({
     );
   }
 
+  const errorId = error.digest ?? eventId;
   // #1527: the shell owns the gutter, so no public-page geometry here.
   return (
     <ErrorState
@@ -141,7 +145,7 @@ export function DashboardRouteError({
       title={title}
       description="An unexpected error occurred. Please try again."
       error={error.message ? error : devFallbackMessage}
-      digest={error.digest ?? eventId}
+      digest={errorId && renderErrorId ? renderErrorId(errorId) : errorId}
       onRetry={() => refreshAndReset(router, reset)}
       action={
         <Button variant="outline" size="sm" asChild>

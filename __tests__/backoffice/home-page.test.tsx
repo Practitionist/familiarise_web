@@ -1,0 +1,210 @@
+/**
+ * @jest-environment jsdom
+ */
+
+/**
+ * Admin Home: a Find box, one linked tile per queue that holds work (or "All
+ * caught up" and no tiles), and today's money on one line, from two requests.
+ */
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+
+import AdminHomePageClient from "@/app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient";
+import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { OpenFindProvider } from "@/components/dashboard/FindDialog";
+import type { NavCounts } from "@/lib/backoffice/queues";
+import type { TodayMoney } from "@/lib/backoffice/today-money-schema";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+const TODAY: TodayMoney = {
+  since: "2026-12-08T18:30:00.000Z",
+  captured: { count: 9, amountPaise: 1_230_000 },
+  refunded: { count: 1, amountPaise: 100_000 },
+  disputesOpened: 0,
+  payoutsSent: { count: 0, amountPaise: 0 },
+};
+
+const EMPTY = { count: 0, oldestAt: null };
+
+const openFind = jest.fn();
+
+function serve(counts: NavCounts) {
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
+    ok: true,
+    json: async () =>
+      String(input).startsWith("/api/backoffice/nav-counts") ? counts : TODAY,
+  })) as unknown as typeof fetch;
+}
+
+const requested = () =>
+  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+
+function renderHome() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <BackofficeCapabilityProvider
+        value={{
+          tree: "admin",
+          basePath: "/dashboard/admin",
+          role: "ADMIN",
+          audience: "ADMIN",
+        }}
+        viewerId="admin-1"
+      >
+        <OpenFindProvider value={openFind}>
+          <AdminHomePageClient />
+        </OpenFindProvider>
+      </BackofficeCapabilityProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const hrefOf = (name: RegExp) =>
+  screen.getByRole("link", { name }).getAttribute("href");
+
+beforeEach(() => jest.clearAllMocks());
+afterEach(cleanup);
+
+it("is titled Home and loads from two requests: the queue detail and today's money", async () => {
+  serve({ counts: {}, queues: {} });
+  renderHome();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Home");
+  await screen.findByText("All caught up");
+  await screen.findByText("Captured");
+  expect(requested().sort()).toEqual([
+    "/api/admin/stats",
+    "/api/backoffice/nav-counts?tree=admin&detail=1",
+  ]);
+});
+
+it("shows one linked tile per queue that holds work, with the oldest item's age", async () => {
+  serve({
+    counts: { support: 4, moderation: 2 },
+    queues: {
+      support: { count: 4, oldestAt: "2026-12-01T00:00:00.000Z" },
+      supportAtRisk: EMPTY,
+      reports: EMPTY,
+      productReports: { count: 2, oldestAt: "2026-12-02T00:00:00.000Z" },
+      sessions: { count: 3, oldestAt: "2026-12-03T00:00:00.000Z" },
+      payouts: EMPTY,
+      heldReferrals: { count: 1, oldestAt: "2026-12-04T00:00:00.000Z" },
+    },
+  });
+  renderHome();
+
+  await screen.findByText("Sessions to decide");
+  expect(hrefOf(/^Support/)).toBe("/dashboard/admin/support");
+  expect(hrefOf(/Product reports/)).toBe(
+    "/dashboard/admin/products?reported=1",
+  );
+  expect(hrefOf(/Sessions to decide/)).toBe("/dashboard/admin/appointments");
+  expect(hrefOf(/Held referrals/)).toBe(
+    "/dashboard/admin/referral-credits?tab=held",
+  );
+  expect(
+    screen.getByRole("link", { name: /Sessions to decide/ }).textContent,
+  ).toMatch(/3.*Oldest waiting/);
+  // An empty queue has no tile, and nothing says "all caught up".
+  expect(screen.queryByText("Reports")).toBeNull();
+  expect(screen.queryByText("Payouts to approve")).toBeNull();
+  expect(screen.queryByText("Support deadlines")).toBeNull();
+  expect(screen.queryByText("All caught up")).toBeNull();
+});
+
+it("shows the system backlog as a tile that opens the Backlog tab", async () => {
+  serve({
+    counts: {},
+    queues: { systemBacklog: { count: 7, oldestAt: null } },
+  });
+  renderHome();
+  const tile = await screen.findByRole("link", { name: /System backlog/ });
+  expect(tile.getAttribute("href")).toBe(
+    "/dashboard/admin/system-jobs?tab=backlog",
+  );
+  expect(tile.textContent).toContain("7");
+  expect(tile.textContent).not.toContain("Oldest waiting");
+});
+
+it("shows a dispute's respond-by date in place of its age", async () => {
+  serve({
+    counts: { disputes: 1 },
+    queues: {
+      disputes: {
+        count: 1,
+        oldestAt: "2026-12-01T00:00:00.000Z",
+        respondBy: "2026-12-11T06:30:00.000Z",
+      },
+    },
+  });
+  renderHome();
+  const tile = await screen.findByRole("link", { name: /Open disputes/ });
+  expect(tile.getAttribute("href")).toBe(
+    "/dashboard/admin/money/disputes?status=OPEN",
+  );
+  expect(tile.textContent).toContain("Respond by 11 Dec 2026");
+  expect(tile.textContent).not.toContain("Oldest waiting");
+});
+
+it("shows All caught up and no tiles when every queue is empty", async () => {
+  serve({
+    counts: { support: 0 },
+    queues: { support: EMPTY, reports: EMPTY, disputes: EMPTY },
+  });
+  renderHome();
+  await screen.findByText("All caught up");
+  for (const label of ["Support", "Reports", "Open disputes"]) {
+    expect(screen.queryByText(label)).toBeNull();
+  }
+});
+
+it("puts today's money on one line, each figure a link to its list", async () => {
+  serve({ counts: {}, queues: {} });
+  renderHome();
+  await screen.findByText("Captured");
+  const links = screen
+    .getAllByRole("link")
+    .map((a) => [a.textContent, a.getAttribute("href")]);
+  expect(links).toEqual([
+    ["₹12,300.00 (9)", "/dashboard/admin/money/payments?status=SUCCEEDED"],
+    ["₹1,000.00 (1)", "/dashboard/admin/money/refunds?status=SUCCEEDED"],
+    ["0", "/dashboard/admin/money/disputes"],
+    ["₹0.00 (0)", "/dashboard/admin/money/payouts?tab=paid"],
+  ]);
+});
+
+it("leads with a box that opens Find", async () => {
+  serve({ counts: {}, queues: {} });
+  renderHome();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Find a person, payment, booking or case/,
+    }),
+  );
+  expect(openFind).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(requested()).toHaveLength(2));
+});
+
+it("says so when the queues cannot be loaded, and still shows today's money", async () => {
+  global.fetch = jest.fn(async (input: RequestInfo | URL) =>
+    String(input).startsWith("/api/backoffice/nav-counts")
+      ? { ok: false, json: async () => null }
+      : { ok: true, json: async () => TODAY },
+  ) as unknown as typeof fetch;
+  renderHome();
+  await screen.findByText("The queues could not be loaded");
+  await screen.findByText("Captured");
+  expect(screen.queryByText("All caught up")).toBeNull();
+});

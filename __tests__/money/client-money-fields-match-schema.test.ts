@@ -71,11 +71,6 @@ describe("the money list schemas name the field the model declares", () => {
 
 describe("client money interfaces name the field the schema declares", () => {
   it.each([
-    // The admin dashboard's Recent Refunds list had the same defect and this
-    // test did not cover it, so it shipped the same literal "₹NaN" to the
-    // operator home page. Covering every hand-written interface over a money
-    // model is the point; covering some of them is how this recurred.
-    ["Refund", "types/payments.ts", "RecentRefund"],
     // The shared payment-detail view (admin + staff) had it in both of its
     // money lists at once, which is what "£NaN" under Refunds AND Disputes on
     // one screen looks like. Its API used a bare `include`, so the payload
@@ -84,7 +79,6 @@ describe("client money interfaces name the field the schema declares", () => {
     ["Dispute", "types/payments.ts", "PaymentDetailDispute"],
     ["Dispute", "types/disputes.ts", "DisputeDetails"],
     // The `Payment`-backed interfaces: they carry the model's own field name.
-    ["Payment", "types/payments.ts", "RecentPayment"],
     ["Payment", "types/payments.ts", "PaymentDetail"],
     // #1527 — the support case's payment card (types/tickets.ts retired).
     ["Payment", "types/support-case.ts", "CasePayment"],
@@ -154,26 +148,22 @@ describe("paise values reach a paise formatter", () => {
   });
 
   it("the admin home page formats its paise aggregates instead of printing them raw", () => {
-    // These are `sumPaise(...)` totals — plain numbers in paise. They used to
-    // be interpolated straight into a template literal, so the operator home
-    // page read "264768347 total value" where the truth is ₹26,47,683.47.
-    //
-    // That is the more dangerous half of this bug class: ₹NaN is obviously
-    // broken and gets reported, whereas a plausible-looking number that is
-    // 100x off gets believed and acted on.
+    // Today's figures are `sumPaise(...)` totals: plain numbers in paise. A
+    // total interpolated straight into a template literal reads 100x too
+    // large, and a plausible-looking number that is 100x off gets believed
+    // and acted on, where ₹NaN is obviously broken and gets reported.
     const src = read(
       "app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx",
     );
-    for (const field of [
-      "totalPaymentsValue",
-      "pendingPaymentsValue",
-      "totalRefundsValue",
-    ]) {
-      expect(src).toMatch(
-        new RegExp(`formatCurrencyAmount\\(\\s*stats\\?\\.${field}`),
-      );
+    expect(src).toContain(
+      'const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");',
+    );
+    for (const figure of ["captured", "refunded", "payoutsSent"]) {
+      expect(src).toMatch(new RegExp(`rupees\\(${figure}\\.amountPaise\\)`));
       // and never bare-interpolated
-      expect(src).not.toMatch(new RegExp(`\\$\\{stats\\?\\.${field}`));
+      expect(src).not.toMatch(new RegExp(`\\$\\{${figure}\\.amountPaise`));
     }
+    // Every paise field the page reads goes through the formatter.
+    expect(src.match(/amountPaise/g)).toHaveLength(3);
   });
 });

@@ -46,7 +46,7 @@ import { POST as tdsPost } from "../../app/api/admin/tds/route";
 import { GET as trendGet } from "../../app/api/admin/payouts/trend/route";
 import { getCurrentFY } from "../../app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
 import { payoutCsvFilename } from "../../components/dashboard/backoffice/payouts/sections/PayoutListSection";
-import { incidentWindowBody } from "../../components/dashboard/backoffice/money/IncidentsTab";
+import { incidentWindowBody } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { istDateKey, istFilingDate } from "../../lib/compliance/ist-period";
 
 void tdsPost;

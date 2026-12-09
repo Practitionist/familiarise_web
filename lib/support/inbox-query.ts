@@ -258,6 +258,14 @@ export function inboxBadgeFilters(viewerId: string): InboxFilters {
   return parseInboxFilters(() => null, viewerId);
 }
 
+/** One view with no other filter, exactly as its `?view=` link opens it. */
+export function inboxViewFilters(
+  viewerId: string,
+  view: InboxView,
+): InboxFilters {
+  return parseInboxFilters((key) => (key === "view" ? view : null), viewerId);
+}
+
 // ── Inbox ordering ────────────────────────────────────────────
 
 export interface SortKey {

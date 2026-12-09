@@ -51,6 +51,55 @@ describe("Find index", () => {
     expect(results.map((e) => e.label)).toContain("Payments");
   });
 
+  it("an operator's Find still reaches Settings through the avatar menu's link", () => {
+    const nav = buildBackofficeDashboardNav(
+      resolveBackofficeCapability("ADMIN", "admin")!,
+    );
+    const settingsHref = `${nav.basePath}/settings`;
+    expect(buildFindIndex({ nav }).map((e) => e.href)).not.toContain(
+      settingsHref,
+    );
+    const account = accountSettingsLinks({
+      name: null,
+      image: null,
+      roleLabel: "Admin",
+      settingsHref,
+    });
+    const hits = filterFind(buildFindIndex({ nav, account }), "settings");
+    expect(hits).toEqual([
+      expect.objectContaining({ href: settingsHref, group: "Account" }),
+    ]);
+  });
+
+  it("an operator's Find lists the audit log and System health under Platform", () => {
+    const nav = buildBackofficeDashboardNav(
+      resolveBackofficeCapability("ADMIN", "admin")!,
+    );
+    const index = buildFindIndex({ nav });
+    const groupOf = (path: string) =>
+      index.find((e) => e.href === `${nav.basePath}/${path}`)?.group;
+    expect(groupOf("money/audit")).toBe("Platform");
+    expect(groupOf("system-jobs")).toBe("Platform");
+    expect(groupOf("money/incidents")).toBeUndefined();
+    expect(groupOf("money/payments")).toBe("Money");
+    expect(groupOf("feedback")).toBe("Growth");
+    expect(groupOf("compliance")).toBe("Queues");
+  });
+
+  it.each(["stuck", "jobs", "reconcile", "incidents", "backlog"])(
+    "an operator who types %s finds System health first",
+    (word) => {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability("ADMIN", "admin")!,
+      );
+      const [first] = filterFind(buildFindIndex({ nav }), word);
+      expect(first).toMatchObject({
+        label: "System health",
+        href: "/dashboard/admin/system-jobs",
+      });
+    },
+  );
+
   it("lists the account menu's My library once, and the workspace settings once", () => {
     const nav = buildWorkspaceNav("ow-1");
     const settingsHref = "/dashboard/org-workspace/ow-1/settings";
