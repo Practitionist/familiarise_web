@@ -19,7 +19,7 @@ Dropping the columns raises a second question: should the JSON, webhook, email a
    - The value comes from `SETTLEMENT_CURRENCY` in `lib/payments/settlement-currency.ts`, a dependency-free module that client components can import.
    - A hand-written type that describes a wire payload keeps `currency: string`. A type that mirrors a database row drops it.
    - A route or reader that returns a row, or a nested row, of a model that lost its column passes it through `withSettlementCurrency(row)` from the same module. That includes rows read whole, through an `include` or a read with no `select`: dropping the column removes the key from those silently, and the compiler cannot see it because the JSON is cast to a hand-written type on the client.
-3. **Incoming vendor codes are still checked.** `toSettlementCurrency` upper-cases the code and refuses anything but INR. A refund, dispute or capture webhook in another currency therefore dead-letters, as the removed CHECKs used to make it fail.
+3. **Incoming vendor codes are still checked.** `toSettlementCurrency` upper-cases the code and refuses anything but INR. A refund or dispute webhook in another currency therefore dead-letters, as the removed CHECKs used to make it fail. A capture in another currency is not refused: it is parked with its own code in `ParkedCapture.currency`.
    - `assertInrSettlement` still guards every gateway order.
 4. **Four request keys go, each with a row in the wire-change ledger:**
    - **`displayCurrency` on organisation invoices.** It leaves the invoice JSON and the `invoice.issued` webhook. `CreateOrgInvoiceSchema` is `.strict()`, so a body that still sends it is a 400 rather than a silently INR invoice.

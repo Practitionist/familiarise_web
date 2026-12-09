@@ -191,7 +191,10 @@ export async function GET(
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
   return NextResponse.json({
-    payout: withSettlementCurrency(payout),
+    payout: {
+      ...withSettlementCurrency(payout),
+      earnings: payout.earnings.map(withSettlementCurrency),
+    },
   });
 }
 

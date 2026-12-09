@@ -130,7 +130,10 @@ export async function GET(
   const nextCursor = hasMore ? (rows[rows.length - 1]?.id ?? null) : null;
 
   return NextResponse.json({
-    data: rows.map(withSettlementCurrency),
+    data: rows.map((e) => ({
+      ...withSettlementCurrency(e),
+      payment: e.payment && withSettlementCurrency(e.payment),
+    })),
     pagination: { hasMore, nextCursor, limit: q.limit },
     aggregates: aggregates.map((g) => ({
       status: g.status,

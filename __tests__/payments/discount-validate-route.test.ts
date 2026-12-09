@@ -3,11 +3,9 @@
  */
 
 /**
- * #1584 P1-FX04c — POST /api/payments/discounts/validate re-implemented the
- * discount arithmetic and skipped the currency guard, so the preview could
- * disagree with checkout and a FIXED_AMOUNT non-INR code previewed as valid
- * and then failed at charge. The route now calls `computeDiscountPaise` and
- * `validateDiscountCurrency`, the same pair checkout uses.
+ * POST /api/payments/discounts/validate prices the discount with
+ * `computeDiscountPaise`, the arithmetic checkout uses, so the preview and the
+ * charge agree.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));

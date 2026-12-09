@@ -527,6 +527,7 @@ export async function readEntityTrace(args: {
               select: {
                 id: true,
                 gatewayPaymentId: true,
+                currency: true,
                 amountMinor: true,
                 status: true,
                 closedAt: true,
@@ -550,14 +551,15 @@ export async function readEntityTrace(args: {
             ...makeRow("refund", c.id, "parked", c.createdAt, {
               status: "Capture parked: no booking can take it",
               amountPaise: c.amountMinor,
-              currency: SETTLEMENT_CURRENCY,
+              // The one stored currency: a parked capture keeps the code the gateway sent.
+              currency: c.currency,
               detail: `gateway ${c.gatewayPaymentId}`,
             }),
             ...c.refunds.slice(0, TRACE_ROW_CAP).flatMap((r) =>
               makeRow("refund", r.id, "status", r.updatedAt, {
                 status: `Refund to source ${enumWords(r.status)}`,
                 amountPaise: r.amountMinor,
-                currency: SETTLEMENT_CURRENCY,
+                currency: c.currency,
                 detail: join([
                   `gateway ${r.gatewayRefundId}`,
                   r.opsActionId

@@ -1447,7 +1447,6 @@ async function createSingleOwnerConsultantEarnings(
       cycleOrdinal: k,
       status: initialEarningStatus,
       holdUntil: null,
-      currency: "INR" as const,
     });
     const first = await tx.expertEarnings.create({
       data: trancheData(0, rows[0]),

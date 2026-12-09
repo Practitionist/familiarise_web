@@ -38,6 +38,25 @@ const mockPo = {
   invoices: [],
 };
 const mockPayment = { id: "pay-1", amountPaise: 50_000, createdAt: mockAt };
+const mockOrgEarning = {
+  id: "oe-1",
+  organizationId: "org-1",
+  paymentId: "pay-1",
+  grossAmountPaise: 50_000,
+  orgSharePaise: 10_000,
+  platformFeePaise: 5_000,
+  expertSharePaise: 35_000,
+  refundedAmountPaise: 0,
+  status: "READY",
+  createdAt: mockAt,
+  payment: {
+    ...mockPayment,
+    originalAmountPaise: 50_000,
+    paymentStatus: "SUCCEEDED",
+    appointmentId: null,
+  },
+  orgPayout: null,
+};
 const mockRows: Record<string, Row> = {
   organization: {
     id: "org-1",
@@ -67,8 +86,9 @@ const mockRows: Record<string, Row> = {
     netPayoutPaise: 30_000,
     status: "COMPLETED",
     createdAt: mockAt,
-    earnings: [],
+    earnings: [mockOrgEarning],
   },
+  organizationEarnings: mockOrgEarning,
   organizationInvoice: {
     id: "inv-1",
     organizationId: "org-1",
@@ -130,6 +150,9 @@ jest.mock("@/lib/payments/payouts/clawback-recovery", () => ({
 jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   invoiceOutstandingPaise: jest.fn(async () => 0),
 }));
+jest.mock("@/lib/enterprise/feature-flag", () => ({
+  isHostOrgsEnabled: () => true,
+}));
 jest.mock("@/lib/novu/org-workflows", () => ({}));
 jest.mock("@/lib/novu/stage-then-attempt", () => ({}));
 jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({}));
@@ -174,6 +197,20 @@ it.each<Case>([
     2,
   ],
   ["payouts", "payouts", {}, (b) => b.data as unknown[], 1],
+  [
+    "payout detail",
+    "payouts/[payoutId]",
+    { payoutId: "op-1" },
+    (b) => [B(b).payout, ...(B(b).payout.earnings as unknown[])],
+    2,
+  ],
+  [
+    "earnings",
+    "earnings",
+    {},
+    (b) => (b.data as Row[]).flatMap((e) => [e, e.payment]),
+    2,
+  ],
   ["settings", "settings", {}, (b) => [B(b).profile.billingAccount], 1],
   [
     "invoice detail",

@@ -391,7 +391,6 @@ describe("recarveOverageBase", () => {
         sgstPaise: 63,
         igstPaise: 0,
         totalPaise: 826,
-        inrEquivalentPaise: 826,
       },
     });
     expect(lineItemUpdateMany).toHaveBeenCalledWith({

@@ -40,8 +40,7 @@ const FundingSourceSchema = z.enum([
   "INVOICE",
 ]);
 
-// INR only: wallet top-ups forward `BillingAccount.currency` verbatim into
-// `createRazorpayOrder`, and every stored amount is INR paise.
+// Accepted for old clients and ignored: no row stores a currency, and every amount is INR paise.
 const CurrencySchema = z.literal("INR");
 
 // Wallet minimum balance is a notify-only floor (the cron emails finance below it).
@@ -234,7 +233,6 @@ export async function PATCH(
           ...(body.billingEmail !== undefined && {
             billingEmail: body.billingEmail,
           }),
-          ...(body.currency !== undefined && { currency: body.currency }),
           ...(body.fundingSource !== undefined && {
             fundingSource: body.fundingSource,
             // Initialize walletBalancePaise when moving TO wallet, clear

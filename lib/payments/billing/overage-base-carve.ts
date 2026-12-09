@@ -474,7 +474,6 @@ function computeRecarvedDraftInvoiceTotals(
     cgstPaise: newCgst,
     sgstPaise: newSgst,
     totalPaise: newTotal,
-    inrEquivalentPaise: newTotal,
   };
 }
 

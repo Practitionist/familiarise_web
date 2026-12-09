@@ -1,6 +1,6 @@
 /**
- * A paid checkout through the route records an INR Payment, even when a stale
- * page still sends a display currency.
+ * A paid checkout through the route mints an INR gateway order, even when a
+ * stale page still sends a display currency. The Payment row stores none.
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
@@ -24,8 +24,9 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 );
 
 import { POST as checkout } from "../../../app/api/checkout/route";
+import { createPaymentIntent } from "../../../lib/payments/index";
 
-it("a checkout body with displayCurrency writes an INR payment", async () => {
+it("a checkout body with displayCurrency mints an INR order", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "INR-only consultation");
@@ -47,8 +48,8 @@ it("a checkout body with displayCurrency writes an INR payment", async () => {
       paymentStatus: true,
     },
   });
-  expect(payment).toMatchObject({
+  expect(payment).toMatchObject({ paymentStatus: "PENDING" });
+  expect(jest.mocked(createPaymentIntent).mock.calls[0][0]).toMatchObject({
     currency: "INR",
-    paymentStatus: "PENDING",
   });
 });

@@ -17,6 +17,7 @@ import {
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   payoutNet,
   sanitizePayoutFailure,
@@ -171,7 +172,8 @@ function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
 
 function toEarningRow(e: EarningRecord): ConsultantEarningRow {
   return {
-    ...e,
+    ...withSettlementCurrency(e),
+    payment: withSettlementCurrency(e.payment),
     title: planTitle(e.payment.appointment),
     sponsorOrgName: isSponsoredPayment(e.payment)
       ? (e.payment.organization?.name ?? null)
