@@ -124,7 +124,6 @@ describe("dropped columns", () => {
       "consultantBpsAtBooking",
     ],
     UsageLedgerEntry: ["minutesConsumed"],
-    DataBreach: ["principalNotificationChannel", "principalNotificationNote"],
     OrgWorkspaceProfile: ["notificationRoutingMode"],
     Mentorship: [
       "lastRolledAt",
