@@ -3166,6 +3166,8 @@ model DataBreach {
   // Board (dual 72-hour duty under the 2025 Rules). reportedAt alone only
   // proves the Board leg; these prove the principal leg.
   principalsNotifiedAt         DateTime? @db.Timestamptz(3)
+  principalNotificationChannel String? // EMAIL | IN_APP | SMS — free-form until a channel enum earns its keep
+  principalNotificationNote    String?   @db.Text
 
   @@index([detectedAt])
 }
