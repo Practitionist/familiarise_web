@@ -148,4 +148,37 @@ describe("the persona constraints", () => {
       }),
     ).resolves.toBe(0);
   });
+
+  // A cascaded delete queues its RESTRICT checks to the end of the outer
+  // statement, so the account delete holds whichever user link fires first.
+  it.each(["Membership_userId_fkey", "ConsulteeProfile_userId_fkey"])(
+    "deletes the account when %s is recreated to fire last",
+    async (constraint) => {
+      await expect(
+        inRolledBackTransaction(async (tx) => {
+          const w = await world(tx);
+          await tx.membership.create({
+            data: {
+              userId: w.userId,
+              organizationId: w.organizationId,
+              role: "MEMBER",
+              persona: "LEARNER",
+              learnerProfileId: w.learnerId,
+            },
+          });
+          const [fk] = await tx.$queryRaw<{ tbl: string; def: string }[]>`
+            SELECT conrelid::regclass::text AS tbl, pg_get_constraintdef(oid) AS def
+            FROM pg_constraint WHERE conname = ${constraint}`;
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE ${fk.tbl} DROP CONSTRAINT "${constraint}"`,
+          );
+          await tx.$executeRawUnsafe(
+            `ALTER TABLE ${fk.tbl} ADD CONSTRAINT "${constraint}" ${fk.def}`,
+          );
+          await tx.user.delete({ where: { id: w.userId } });
+          return tx.membership.count({ where: { userId: w.userId } });
+        }),
+      ).resolves.toBe(0);
+    },
+  );
 });
