@@ -66,7 +66,7 @@ jest.mock("../../lib/prisma", () => ({
     expertPayout: {
       findUnique: jest.fn(async () => ({
         status: "PENDING",
-        kind: "INSTANT",
+        isInstant: true,
         amount: 900000,
       })),
     },

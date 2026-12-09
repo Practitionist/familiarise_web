@@ -6,6 +6,7 @@
 
 import {
   FundingSource,
+  LeadSource,
   LeadStatus,
   NewsletterMailingListMemberSource,
   NewsletterMailingListMemberStatus,
@@ -181,7 +182,7 @@ export const leadPageSchema = z.object({
   leads: z.array(
     z.object({
       id: z.string(),
-      sourceCategory: z.string(),
+      sourceCategory: z.nativeEnum(LeadSource),
       companyName: z.string().nullable(),
       contactName: z.string(),
       contactEmail: z.string(),

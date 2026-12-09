@@ -75,7 +75,7 @@ export async function recordStreamEventReceipt(
   try {
     await prisma.webhookEvent.create({
       data: {
-        provider: "stream",
+        provider: "STREAM",
         eventId,
         eventType,
         payload: toInputJson(scrubStreamEventForStorage(eventType, event)),

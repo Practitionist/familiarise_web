@@ -342,7 +342,7 @@ describe("Stream Webhook Megafix Regression Suite", () => {
       expect(res.status).toBe(200);
       expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          provider: "stream",
+          provider: "STREAM",
           eventId: "stream_wh-uuid-12345",
           eventType: "call.recording_stopped",
           signature: expect.any(String),

@@ -389,7 +389,7 @@ async function webhookSection(db: Db, now: Date): Promise<SectionBody> {
   const resend = await db.emailEvent.aggregate({ _max: { receivedAt: true } });
   const lines = [
     ...providers.map((row) => ({
-      provider: row.provider,
+      provider: row.provider.toLowerCase(),
       at: row._max.receivedAt,
     })),
     { provider: "resend (email events)", at: resend._max.receivedAt },
