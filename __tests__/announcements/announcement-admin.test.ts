@@ -111,6 +111,22 @@ describe("announcement dates", () => {
     }
   });
 
+  it("compares instants, not strings, when the precision differs", () => {
+    const parse = (startDate: string, endDate: string) =>
+      CreateAnnouncementSchema.safeParse({
+        title: "t",
+        content: "c",
+        startDate,
+        endDate,
+      }).success;
+    expect(parse("2027-01-01T00:00:00Z", "2027-01-01T00:00:00.001Z")).toBe(
+      true,
+    );
+    expect(parse("2027-01-01T00:00:00.001Z", "2027-01-01T00:00:00Z")).toBe(
+      false,
+    );
+  });
+
   it("accepts a later end date and a single bound", () => {
     expect(
       CreateAnnouncementSchema.safeParse({

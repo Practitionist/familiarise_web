@@ -30,10 +30,16 @@ export const CreateAnnouncementSchema = z
     postToInbox: z.boolean().default(false),
   })
   // Mirrors the announcement_date_order CHECK so a bad range is a 400.
-  .refine((v) => !v.startDate || !v.endDate || v.endDate > v.startDate, {
-    message: "endDate must be after startDate",
-    path: ["endDate"],
-  });
+  .refine(
+    (v) =>
+      !v.startDate ||
+      !v.endDate ||
+      Date.parse(v.endDate) > Date.parse(v.startDate),
+    {
+      message: "endDate must be after startDate",
+      path: ["endDate"],
+    },
+  );
 
 /** A partial edit; `null` clears a date or link. */
 export const UpdateAnnouncementSchema = z
