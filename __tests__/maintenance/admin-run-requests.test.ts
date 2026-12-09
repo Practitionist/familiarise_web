@@ -83,7 +83,11 @@ it("answers idle with no backlog and has-work without querying once out of time"
 });
 
 it("claims by CAS, runs as the admin with the admitted window and links the run row", async () => {
-  let seen: { triggeredBy?: string; opsActionLogId?: string } = {};
+  let seen: {
+    trigger?: string;
+    triggeredByUserId?: string;
+    opsActionLogId?: string;
+  } = {};
   mockInvoke.mockImplementationOnce(async (req: NextRequest) => {
     seen = { ...currentRun() };
     expect(req.nextUrl.searchParams.get("windowStart")).toBe(
@@ -101,7 +105,8 @@ it("claims by CAS, runs as the admin with the admitted window and links the run 
     data: expect.objectContaining({ status: "CLAIMED", attempts: 1 }),
   });
   expect(seen).toMatchObject({
-    triggeredBy: "admin:admin-1",
+    trigger: "ADMIN",
+    triggeredByUserId: "admin-1",
     opsActionLogId: "req-1",
   });
   expect(mockDb.adminRunRequest.updateMany).toHaveBeenLastCalledWith({

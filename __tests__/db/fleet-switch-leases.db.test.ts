@@ -109,7 +109,8 @@ it("drill (f): both hosts dispatching one five-minute slot, the tick claim admit
 });
 
 it("an idle skip counts only from a tick row whose finish was recorded: a legacy claim row without one advances nothing", async () => {
-  const environment = `fleet-drill-${randomUUID()}`;
+  // Unique per run and within the column's 32 characters.
+  const environment = `fleet-${randomUUID().slice(0, 8)}`;
   const [legacy, confirmed] = TARGETS;
   const at = new Date();
   const tickRow = (
@@ -123,11 +124,11 @@ it("an idle skip counts only from a tick row whose finish was recorded: a legacy
     startedAt: at,
     endedAt: at,
     durationMs: dispatch ? 1_200 : 0,
-    triggeredBy: "cron",
+    trigger: "CRON" as const,
+    environment,
     outcome: "COMPLETED" as const,
     result: {
       reason: "tick-claim",
-      environment,
       idle,
       idleCount: idle.length,
       ...(dispatch ? { dispatch } : {}),

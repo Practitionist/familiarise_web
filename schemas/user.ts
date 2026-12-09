@@ -500,7 +500,7 @@ export const NotificationPreferenceSchema = z.object({
   supportUpdates: z.boolean().default(true),
   feedbackAlerts: z.boolean().default(true),
   trialNotifications: z.boolean().default(true),
-  subscriptionAlerts: z.boolean().default(true),
+  mentorshipAlerts: z.boolean().default(true),
 
   // Org category preferences (ADR 23) — the categories above are all
   // B2C-shaped, which left the ORG_* workflow family unmutable.

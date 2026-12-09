@@ -471,7 +471,7 @@ The owner creates this monitor; the code never creates vendor monitors. It is th
 
 During an approved maintenance window, pause the monitor or use Better Stack's maintenance window; do not turn a blocked completion into success. As prior successes age out the probe returns 503 even during maintenance, by design.
 
-The shared database also holds preview and development runs. The probe counts only rows whose `result.environment` matches the serving deployment's `NEXT_PUBLIC_SENTRY_ENVIRONMENT` (or `SENTRY_ENVIRONMENT`); an unset label returns 503 `JOB_ENVIRONMENT_UNCONFIGURED`, and an explicitly empty public label fails instead of falling back. Untagged historical rows never establish production freshness.
+The shared database also holds preview and development runs. The probe counts only rows whose the `environment` column matches the serving deployment's `NEXT_PUBLIC_SENTRY_ENVIRONMENT` (or `SENTRY_ENVIRONMENT`); an unset label returns 503 `JOB_ENVIRONMENT_UNCONFIGURED`, and an explicitly empty public label fails instead of falling back. Untagged historical rows never establish production freshness.
 
 What the probe does not prove: that a run's vendor effects are correct, that a backlog is draining (the oldest-pending-age alerts below cover that), or that the alert reaches a human (prove that once with a controlled failure). See [Better Stack HTTP monitor configuration](https://betterstack.com/docs/uptime/api/create-a-new-monitor/) for protected request headers and expected-status monitoring.
 

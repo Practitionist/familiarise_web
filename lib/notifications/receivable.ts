@@ -23,7 +23,7 @@ import {
 const PERSONAL = [
   "appointmentReminders",
   "paymentNotifications",
-  "subscriptionAlerts",
+  "mentorshipAlerts",
   "trialNotifications",
   "supportUpdates",
   "feedbackAlerts",
