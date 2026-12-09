@@ -30,8 +30,8 @@ enum CancellationReason {
   EXPIRED                  // Booking expired
 
   // Issue-related
-  EXPERT_ISSUE         // Problem with the consultant
-  TECHNICAL_ISSUE          // Platform technical problems
+  EXPERT_ISSUE         // Problem with the consultant (stored only; the cancel routes reject it)
+  TECHNICAL_ISSUE          // Platform technical problems (stored only; the cancel routes reject it)
 
   // Other
   OTHER                    // Other reason not listed
@@ -57,7 +57,7 @@ Content-Type: application/json
 
 **Parameters:**
 
-- `reason` (optional): One of the `CancellationReason` enum values
+- `reason` (optional): One of the values `CancellationReasonEnum` accepts: `SCHEDULE_CONFLICT`, `FOUND_ALTERNATIVE`, `FINANCIAL_REASONS`, `PERSONAL_EMERGENCY`, `NO_LONGER_NEEDED`, `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `PAYMENT_FAILED`, `EXPIRED` and `OTHER`. `EXPERT_ISSUE` and `TECHNICAL_ISSUE` are stored values the cancel routes reject with a 400
 - `notes` (optional): Free-form text with additional details
 
 **Response (200 OK):**
@@ -86,16 +86,14 @@ Content-Type: application/json
 
 ### Reason Display Labels
 
-| Enum Value         | Display Label         | Description for User                  |
-| ------------------ | --------------------- | ------------------------------------- |
-| SCHEDULE_CONFLICT  | Schedule conflict     | I have a scheduling conflict          |
-| FOUND_ALTERNATIVE  | Found alternative     | I've found another option             |
-| FINANCIAL_REASONS  | Financial reasons     | I can no longer afford this           |
-| PERSONAL_EMERGENCY | Personal emergency    | An unexpected situation came up       |
-| NO_LONGER_NEEDED   | No longer needed      | I don't need this anymore             |
-| EXPERT_ISSUE       | Issue with consultant | I'm having issues with the consultant |
-| TECHNICAL_ISSUE    | Technical issues      | I'm having technical problems         |
-| OTHER              | Other reason          | Another reason not listed             |
+| Enum Value         | Display Label      | Description for User            |
+| ------------------ | ------------------ | ------------------------------- |
+| SCHEDULE_CONFLICT  | Schedule conflict  | I have a scheduling conflict    |
+| FOUND_ALTERNATIVE  | Found alternative  | I've found another option       |
+| FINANCIAL_REASONS  | Financial reasons  | I can no longer afford this     |
+| PERSONAL_EMERGENCY | Personal emergency | An unexpected situation came up |
+| NO_LONGER_NEEDED   | No longer needed   | I don't need this anymore       |
+| OTHER              | Other reason       | Another reason not listed       |
 
 ### Example Flutter Implementation
 
@@ -108,8 +106,6 @@ enum CancellationReason {
   financialReasons('FINANCIAL_REASONS', 'Financial reasons'),
   personalEmergency('PERSONAL_EMERGENCY', 'Personal emergency'),
   noLongerNeeded('NO_LONGER_NEEDED', 'No longer needed'),
-  consultantIssue('EXPERT_ISSUE', 'Issue with consultant'),
-  technicalIssue('TECHNICAL_ISSUE', 'Technical issues'),
   other('OTHER', 'Other reason');
 
   final String apiValue;

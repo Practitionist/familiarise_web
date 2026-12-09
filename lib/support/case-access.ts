@@ -28,6 +28,10 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
   "WRONG_EXPERT",
+  // The free-text category of a row written before the issue types were renamed.
+  "CONSULTANT_NO_SHOW",
+  "CONSULTANT_LATE",
+  "WRONG_CONSULTANT",
 ] as const;
 
 /** The SupportIssueType half of the same sensitive set. */

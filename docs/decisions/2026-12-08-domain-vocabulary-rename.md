@@ -340,6 +340,8 @@ Also unchanged on purpose, because each is a separate vocabulary and not one of 
 
 Each new member keeps its stored value with `@map("<old>")`, so the schema diff stays empty. One derived string spells a ledger kind: `LedgerAccount.id` is `<kind>|<organization or _>|<expert profile or _>|<currency>`, built by `ledgerAccountId`. The id keeps the stored spelling (`CONSULTANT_PAYABLE|_|<id>|INR`) through a two-entry table in `lib/payments/ledger/post.ts`, because a new spelling would mint a second account beside every existing one and split its balance. No other string is derived from these values: reconcile findings are keyed by finding kind, no cache tag, lock, idempotency key or `SystemEvent.context` carries a ledger kind, a cancellation reason or an issue type, and no sidecar or raw SQL names them.
 
+`SupportCase.category` is free text and a ticket stores its issue type's name there, so rows written earlier carry the old spelling; `ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the old and the new names so an old row is never shown to the presenter it is about.
+
 Not renamed, because they are other vocabularies that share a spelling: the expert-reliability strike cause and the session outcome `CONSULTANT_NO_SHOW` (stored in `SystemEvent.context`, read by the reliability card), and the `PROPOSED_CONSULTANT_NO_SHOW` filter. The history reason `EXPERT_UNAVAILABLE` for a lapsed approval already existed under that spelling, so the trace now words it like the cancellation reason of the same name.
 
 ## Alternatives not chosen
