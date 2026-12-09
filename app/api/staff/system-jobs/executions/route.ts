@@ -111,6 +111,7 @@ export async function GET(req: NextRequest) {
       durationMs: execution.durationMs,
       itemsProcessed: execution.itemsProcessed,
       errorCount: execution.errorCount,
+      outcome: execution.outcome,
       triggeredBy: execution.triggeredBy
         ? SYSTEM_TRIGGER_LABELS[execution.triggeredBy]
           ? {

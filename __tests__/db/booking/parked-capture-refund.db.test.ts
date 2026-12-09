@@ -284,7 +284,7 @@ describe("a refund of a payment that is not parked takes the path it always took
       data: {
         amountPaise: BigInt(SEAT_PRICE),
         originalAmountPaise: BigInt(SEAT_PRICE),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: payment.order_id,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

@@ -339,6 +339,13 @@ with "Query read timeout" and leaves those three uniques missing. Rerun with
 That is safe because every sidecar file is one transaction written with
 `IF EXISTS` and `IF NOT EXISTS`. Then confirm the three indexes exist.
 
+A column that holds a fixed vocabulary is a Prisma enum, and code derives its Zod
+schema from that enum (`z.nativeEnum`), never from a second hand-written list:
+`Payment.paymentMethod` is `PaymentMethod` and `SystemJobExecution.outcome` is
+`RunOutcome`. One column holds one fact. The rail an organisation's money paid on
+is `PaymentLeg.source`, never the payment's instrument; the record is
+`docs/decisions/2026-12-09-baseline-types-enums.md`.
+
 Until the cutover, do not write a data migration for existing rows. Do not push from a worktree to
 prove a test passes. If a change genuinely requires a rename, a drop or a type
 change, say so and stop; that is a freeze-table decision.

@@ -35,7 +35,7 @@ import {
   seatLapsedOrReleased,
 } from "@/lib/appointments/status";
 import { payLinkHref, payablePaymentId } from "@/lib/payments/pay-link-href";
-import { isOrgFundedPaymentMethod } from "@/lib/payments/org-funded";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   isCancelledLikeStatus,
@@ -107,10 +107,13 @@ export interface ProcessedEvent {
   orgFunded: boolean;
 }
 
-/** True when one of the viewer's live payments on the booking rode an org rail. */
+/** True when one of the viewer's live payments on the booking has an org-funded leg. */
 function paidByOrg(
   payments:
-    | ReadonlyArray<{ paymentMethod?: string | null; paymentStatus?: string }>
+    | ReadonlyArray<{
+        legs?: ReadonlyArray<{ source: string }>;
+        paymentStatus?: string;
+      }>
     | null
     | undefined,
 ): boolean {
@@ -118,7 +121,7 @@ function paidByOrg(
     (p) =>
       p.paymentStatus !== "FAILED" &&
       p.paymentStatus !== "EXPIRED" &&
-      isOrgFundedPaymentMethod(p.paymentMethod),
+      isOrgFundedLegs(p.legs),
   );
 }
 

@@ -201,7 +201,7 @@ it("prunes only plain old no-op runs, keeping checkpoint, idle, admin and newest
         ...extra,
       },
     });
-  const plain = await run(20, { result: { outcome: "completed" } });
+  const plain = await run(20, { result: { environment: "production" } });
   const checkpoint = await run(19, { result: { checkpoint: { cursor: "c" } } });
   const idle = await run(18, { result: { idle: ["some-target"] } });
   const admin = await run(17, { triggeredBy: "admin:operator" });
