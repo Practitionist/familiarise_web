@@ -25,7 +25,7 @@ export type NovuWorkflowId =
 export type PreferenceCategory =
   | "appointments"
   | "payments"
-  | "subscriptions"
+  | "mentorships"
   | "trials"
   | "support"
   | "feedback"

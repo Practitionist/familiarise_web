@@ -150,7 +150,7 @@ export async function GET() {
               supportUpdates: true,
               feedbackAlerts: true,
               trialNotifications: true,
-              subscriptionAlerts: true,
+              mentorshipAlerts: true,
             },
           },
           learnerProfile: {

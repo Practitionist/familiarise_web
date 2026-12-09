@@ -74,7 +74,7 @@ model User {
   removedSeats                AppointmentParticipant[] @relation("AppointmentParticipantRemovedBy")
   bookingStatusActions        BookingStatusHistory[]   @relation("BookingStatusHistoryActor")
   consultationsCancelled      Consultation[]           @relation("ConsultationCancelledBy")
-  mentorshipsCancelled        Mentorship[]             @relation("SubscriptionCancelledBy")
+  mentorshipsCancelled        Mentorship[]             @relation("MentorshipCancelledBy")
   rescheduleRequestsResolved  RescheduleRequest[]      @relation("RescheduleResolver")
   rescheduleTimesProposed     RescheduleProposedTime[] @relation("ProposedTimeAuthor")
 
@@ -974,7 +974,7 @@ model NotificationPreference {
   supportUpdates       Boolean @default(true)
   feedbackAlerts       Boolean @default(true)
   trialNotifications   Boolean @default(true)
-  subscriptionAlerts   Boolean @default(true)
+  mentorshipAlerts     Boolean @default(true)
 
   // Org category preferences (ADR 23). The seven categories above are all
   // B2C-shaped, so the entire ORG_* workflow family was unmutable — an org
@@ -3237,8 +3237,8 @@ model ExpertProfile {
 
   domain     Domain      @relation(fields: [domainId], references: [id])
   domainId   String
-  subDomains SubDomain[] @relation("ConsultantProfileToSubDomain")
-  tags       Tag[]       @relation("ConsultantProfileToTag")
+  subDomains SubDomain[] @relation("ExpertProfileToSubDomain")
+  tags       Tag[]       @relation("ExpertProfileToTag")
 
   reviews      ExpertReview[]
   scheduleType ScheduleType
@@ -3352,7 +3352,7 @@ model SubDomain {
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
   domainId           String
-  expertProfiles ExpertProfile[] @relation("ConsultantProfileToSubDomain")
+  expertProfiles ExpertProfile[] @relation("ExpertProfileToSubDomain")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3366,7 +3366,7 @@ model Tag {
   name               String
   domain             Domain              @relation(fields: [domainId], references: [id])
   domainId           String
-  expertProfiles ExpertProfile[] @relation("ConsultantProfileToTag")
+  expertProfiles ExpertProfile[] @relation("ExpertProfileToTag")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -4025,7 +4025,7 @@ model MentorshipPlan {
   whatsIncluded          String[]         @default([])
   imageUrl               String?
   slug                   String?          @unique
-  topics                 Topic[]          @relation("TopicToSubscriptionPlan")
+  topics                 Topic[]          @relation("TopicToMentorshipPlan")
 
   // Trial offer. Free by default ONLY until paid-trial checkout is
   // wired (booking rejects paid trials today); the wiring PR flips the
@@ -4103,7 +4103,7 @@ model Mentorship {
   cancellationNotes  String?             @db.Text
   cancelledAt        DateTime?           @db.Timestamptz(3)
   // #1319 — see Consultation.cancelledBy.
-  cancelledByUser    User?               @relation("SubscriptionCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
+  cancelledByUser    User?               @relation("MentorshipCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
   cancelledBy        String?
 
   /// Freeze ledger for this pair's DM channel. See `Consultation.chatFrozenAt`
@@ -4136,8 +4136,8 @@ model Mentorship {
   convertedFromTrial      Trial?
   // #1743 — nullable-unique continuity link for same-plan re-purchase renewals.
   renewedFromMentorshipId String?      @unique @map("renewedFromSubscriptionId")
-  renewedFrom             Mentorship?  @relation("SubscriptionRenewal", fields: [renewedFromMentorshipId], references: [id], onDelete: SetNull)
-  renewal                 Mentorship?  @relation("SubscriptionRenewal")
+  renewedFrom             Mentorship?  @relation("MentorshipRenewal", fields: [renewedFromMentorshipId], references: [id], onDelete: SetNull)
+  renewal                 Mentorship?  @relation("MentorshipRenewal")
 
   // #1319 A-series hygiene — soft-delete tombstone; mirrors Appointment.deletedAt.
   deletedAt DateTime? @db.Timestamptz(3)
@@ -4575,7 +4575,7 @@ model Topic {
   webinarPlans      WebinarPlan[]      @relation("TopicToWebinarPlan")
   classPlans        ClassPlan[]        @relation("TopicToClassPlan")
   consultationPlans ConsultationPlan[] @relation("TopicToConsultationPlan")
-  mentorshipPlans   MentorshipPlan[]   @relation("TopicToSubscriptionPlan")
+  mentorshipPlans   MentorshipPlan[]   @relation("TopicToMentorshipPlan")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -8290,7 +8290,7 @@ model NotificationOutbox {
 enum NotificationCategory {
   appointments
   payments
-  subscriptions
+  mentorships
   trials
   support
   feedback
