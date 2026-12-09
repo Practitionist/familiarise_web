@@ -67,7 +67,6 @@ const alreadyWords = (
 const ALLOWED: readonly Allowed[] = [
   staffOnly("app/dashboard/(backoffice)/"),
   staffOnly("components/dashboard/backoffice/"),
-  staffOnly("components/admin/"),
   staffOnly("app/api/admin/", BOTH, "API"),
   staffOnly("app/api/staff/", ["raw-field"], "API"),
   {

@@ -1,10 +1,13 @@
+import { readFileSync } from "fs";
+import { join } from "path";
+
 import { fireEvent, render, screen } from "@testing-library/react";
 
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
 
-import VerificationReviewModal from "@/components/admin/VerificationReviewModal";
+import VerificationReviewModal from "@/components/dashboard/backoffice/verification/VerificationReviewModal";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 
 function applicant(documentCount: number): VerificationItem {
@@ -73,5 +76,43 @@ describe("VerificationReviewModal approval", () => {
       screen.queryByText(/No documents are attached/),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Approve$/ })).toBeEnabled();
+  });
+});
+
+describe("VerificationReviewModal LinkedIn link", () => {
+  it("links to the applicant's profile with text, loading no image from another site", () => {
+    const verification = applicant(1);
+    render(
+      <VerificationReviewModal
+        verification={{
+          ...verification,
+          consultant: {
+            ...verification.consultant,
+            linkedinUrl: "https://www.linkedin.com/in/aarav",
+          },
+        }}
+        open
+        onOpenChange={jest.fn()}
+        onVerificationComplete={jest.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: /LinkedIn Profile/ }),
+    ).toHaveAttribute("href", "https://www.linkedin.com/in/aarav");
+    const remote = Array.from(document.querySelectorAll("img")).filter((img) =>
+      /^(https?:)?\/\//.test(img.getAttribute("src") ?? ""),
+    );
+    expect(remote).toEqual([]);
+  });
+
+  it("names no Wikimedia or Wikipedia address in its source", () => {
+    const source = readFileSync(
+      join(
+        process.cwd(),
+        "components/dashboard/backoffice/verification/VerificationReviewModal.tsx",
+      ),
+      "utf8",
+    );
+    expect(source).not.toMatch(/wikimedia|wikipedia/i);
   });
 });

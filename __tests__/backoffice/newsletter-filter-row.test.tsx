@@ -16,7 +16,7 @@ jest.mock("@/hooks/use-media-query", () => ({
   useIsDesktop: () => true,
 }));
 
-import { NewsletterManagement } from "@/components/admin/NewsletterManagement";
+import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
 
 const fetchMock = jest.fn();
 

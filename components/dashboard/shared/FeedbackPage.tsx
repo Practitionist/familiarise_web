@@ -22,7 +22,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import {
   ResponsiveModal,
   ResponsiveModalContent,
@@ -309,9 +309,9 @@ export function FeedbackPage({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <DashboardHeader
+      <PageHeader
         title={title}
-        subtitle={description}
+        description={description}
         actions={
           <Button
             onClick={() => refetch()}

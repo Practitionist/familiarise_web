@@ -2,6 +2,7 @@
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -35,7 +36,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import {
   RotateCcw,
   RefreshCw,
@@ -58,7 +59,7 @@ export interface RefundsPageProps {
   description?: string;
   /** React Query key prefix */
   queryKeyPrefix?: string;
-  /** Operational panel rendered directly below DashboardHeader */
+  /** Operational panel rendered directly below PageHeader */
   beforeContent?: React.ReactNode;
   /** The status a link opened the list on */
   initialStatus?: RefundStatus;
@@ -81,6 +82,13 @@ export function RefundsPage({
   const [gatewayFilter, setGatewayFilter] = useState("all");
   const [page, setPage] = useState(1);
 
+  // The filters as the list and its CSV export both send them.
+  const filterParams = new URLSearchParams();
+  if (searchQuery) filterParams.set("search", searchQuery);
+  if (statusFilter !== "all") filterParams.set("status", statusFilter);
+  if (gatewayFilter !== "all") filterParams.set("gateway", gatewayFilter);
+  const filterQuery = filterParams.toString();
+
   const queryKey = [
     queryKeyPrefix,
     page,
@@ -96,12 +104,9 @@ export function RefundsPage({
   } = useQuery({
     queryKey,
     queryFn: async () => {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams(filterQuery);
       params.set("page", page.toString());
       params.set("limit", String(PAGE_SIZE));
-      if (searchQuery) params.set("search", searchQuery);
-      if (statusFilter !== "all") params.set("status", statusFilter);
-      if (gatewayFilter !== "all") params.set("gateway", gatewayFilter);
       const response = await fetch(`${apiEndpoint}?${params}`);
       return readListBody(
         response,
@@ -219,20 +224,23 @@ export function RefundsPage({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <DashboardHeader
+      <PageHeader
         title={title}
-        subtitle={description}
+        description={description}
         actions={
-          <Button
-            variant="outline"
-            onClick={() => refetchRefunds()}
-            disabled={loading}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
+          <>
+            <ExportCsvButton endpoint={apiEndpoint} filters={filterParams} />
+            <Button
+              variant="outline"
+              onClick={() => refetchRefunds()}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`}
+              />
+              Refresh
+            </Button>
+          </>
         }
       />
 

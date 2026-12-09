@@ -2,6 +2,7 @@
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -21,7 +22,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { useQuery } from "@tanstack/react-query";
 import { keepPreviousPageOnly } from "./paged-list-filters";
 import Link from "next/link";
@@ -34,25 +35,37 @@ import {
 } from "@prisma/client";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-// Fetch payments with filters
-async function fetchPayments(params: {
-  page: number;
-  limit: number;
+const PAYMENTS_ENDPOINT = "/api/admin/payments";
+
+interface PaymentFilters {
   status?: PaymentStatus;
   gateway?: PaymentGateway;
   appointmentType?: AppointmentsType;
   search?: string;
-}) {
-  const searchParams = new URLSearchParams({
-    page: params.page.toString(),
-    limit: params.limit.toString(),
-    ...(params.status && { status: params.status }),
-    ...(params.gateway && { gateway: params.gateway }),
-    ...(params.appointmentType && { appointmentType: params.appointmentType }),
-    ...(params.search && { search: params.search }),
-  });
+}
 
-  const response = await fetch(`/api/admin/payments?${searchParams}`);
+/** The filters as the list and its CSV export both send them. */
+function paymentFilterParams(filters: PaymentFilters): URLSearchParams {
+  return new URLSearchParams({
+    ...(filters.status && { status: filters.status }),
+    ...(filters.gateway && { gateway: filters.gateway }),
+    ...(filters.appointmentType && {
+      appointmentType: filters.appointmentType,
+    }),
+    ...(filters.search && { search: filters.search }),
+  });
+}
+
+async function fetchPayments(
+  filters: PaymentFilters,
+  page: number,
+  limit: number,
+) {
+  const searchParams = paymentFilterParams(filters);
+  searchParams.set("page", page.toString());
+  searchParams.set("limit", limit.toString());
+
+  const response = await fetch(`${PAYMENTS_ENDPOINT}?${searchParams}`);
   return readListBody(
     response,
     paymentListPageSchema,
@@ -98,6 +111,7 @@ export function PaymentsPage({
   const [search, setSearch] = useState("");
   const limit = PAGE_SIZE;
 
+  const filters: PaymentFilters = { status, gateway, appointmentType, search };
   const queryKey = [
     "operator-payments",
     page,
@@ -108,8 +122,7 @@ export function PaymentsPage({
   ];
   const { data, isLoading, error } = useQuery({
     queryKey,
-    queryFn: () =>
-      fetchPayments({ page, limit, status, gateway, appointmentType, search }),
+    queryFn: () => fetchPayments(filters, page, limit),
     staleTime: 30 * 1000,
     placeholderData: keepPreviousPageOnly(queryKey, 1),
   });
@@ -224,9 +237,15 @@ export function PaymentsPage({
 
   return (
     <div className="space-y-6">
-      <DashboardHeader
+      <PageHeader
         title="Payments"
-        subtitle="Manage and view all platform payments"
+        description="Manage and view all platform payments"
+        actions={
+          <ExportCsvButton
+            endpoint={PAYMENTS_ENDPOINT}
+            filters={paymentFilterParams(filters)}
+          />
+        }
       />
 
       {/* Filters */}

@@ -1,5 +1,5 @@
 import {
-  DashboardHeader,
+  PageHeader,
   DashboardContent,
 } from "@/components/dashboard/PageScaffold";
 import MaintenanceControls from "@/components/dashboard/MaintenanceControls";
@@ -11,9 +11,9 @@ export default async function BackofficeMaintenancePage({
   await requireBackofficePage("maintenance.manage", (await params).tree);
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Maintenance Mode"
-        subtitle="Control platform maintenance windows. Users see a warning banner (degraded) or a full maintenance page (offline)."
+        description="Control platform maintenance windows. Users see a warning banner (degraded) or a full maintenance page (offline)."
       />
       <DashboardContent>
         <MaintenanceControls />

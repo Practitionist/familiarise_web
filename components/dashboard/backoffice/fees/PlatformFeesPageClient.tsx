@@ -12,7 +12,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import {
   DashboardContent,
-  DashboardHeader,
+  PageHeader,
 } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -186,9 +186,9 @@ export function PlatformFeesPageClient() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Platform fees"
-        subtitle="The take rates every booking is priced with, proposed by one admin and approved by another."
+        description="The take rates every booking is priced with, proposed by one admin and approved by another."
       />
       <DashboardContent>
         <Card>

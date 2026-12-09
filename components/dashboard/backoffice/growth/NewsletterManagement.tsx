@@ -40,7 +40,7 @@ import {
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 import { FilterBar } from "@/components/dashboard/FilterBar";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -341,9 +341,9 @@ export function NewsletterManagement() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Newsletter"
-        subtitle="Everyone signed up for the Familiarise newsletter"
+        description="Everyone signed up for the Familiarise newsletter"
         actions={
           <Button variant="outline" size="sm" asChild>
             <a href={`/api/admin/newsletter?${toQuery(filters)}&format=csv`}>

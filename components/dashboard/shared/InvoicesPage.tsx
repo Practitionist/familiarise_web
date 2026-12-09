@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 import {
-  DashboardHeader,
+  PageHeader,
   DashboardContent,
   DashboardGrid,
 } from "@/components/dashboard/PageScaffold";
@@ -688,7 +688,7 @@ export function InvoicesPage({
 }: InvoicesPageProps) {
   return (
     <>
-      <DashboardHeader title={title} subtitle={subtitle ?? description} />
+      <PageHeader title={title} description={subtitle ?? description} />
       <DashboardContent>
         <UrlTabs
           tabs={[

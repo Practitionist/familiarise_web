@@ -53,7 +53,7 @@ jest.mock("@/components/ui/select", () => {
   };
 });
 
-import { LeadsManagement } from "../../components/admin/LeadsManagement";
+import { LeadsManagement } from "../../components/dashboard/backoffice/organizations/LeadsManagement";
 import { leadTransitionShape } from "../../lib/backoffice/lead-transition";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 

@@ -155,7 +155,7 @@ it("ignores copyable ID clicks on getRowHref tables while following plain row cl
   expect(linkClick).toHaveBeenCalledTimes(1);
 });
 
-it("keeps internal dispute ID clicks and double-clicks from opening the dispute row", async () => {
+it("keeps dispute ID clicks, double-clicks and copies from opening the dispute row", async () => {
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.assign(navigator, { clipboard: { writeText } });
   global.fetch = jest.fn().mockResolvedValue({
@@ -214,20 +214,31 @@ it("keeps internal dispute ID clicks and double-clicks from opening the dispute 
     </QueryClientProvider>,
   );
 
-  const internalIds = await waitFor(() => screen.getAllByText("9876ABCD"));
-  for (const idButton of internalIds) {
+  // Both ids show in full; selecting or copying one never opens the row.
+  const ids = await waitFor(() => [
+    ...screen.getAllByText("cm9dispute9876abcd"),
+    ...screen.getAllByText("dp_external_123456"),
+  ]);
+  for (const idText of ids) {
     window.getSelection()?.removeAllRanges();
-    fireEvent.click(idButton, { detail: 1 });
-    selectElementText(idButton);
-    fireEvent.click(idButton, { detail: 2 });
-    fireEvent.dblClick(idButton, { detail: 2 });
+    fireEvent.click(idText, { detail: 1 });
+    selectElementText(idText);
+    fireEvent.click(idText, { detail: 2 });
+    fireEvent.dblClick(idText, { detail: 2 });
+  }
+  window.getSelection()?.removeAllRanges();
+  for (const copy of screen.getAllByRole("button", {
+    name: "Copy Internal ID",
+  })) {
+    fireEvent.click(copy);
   }
 
   expect(mockPush).not.toHaveBeenCalled();
   expect(writeText).toHaveBeenCalledWith("cm9dispute9876abcd");
 
-  window.getSelection()?.removeAllRanges();
-  fireEvent.click(screen.getAllByText("ernal_123456")[0]);
+  const row = ids[0].closest("tr");
+  expect(row).not.toBeNull();
+  if (row) fireEvent.click(row);
   expect(mockPush).toHaveBeenCalledWith(
     "/dashboard/admin/disputes/cm9dispute9876abcd",
   );

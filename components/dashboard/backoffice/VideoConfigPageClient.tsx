@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import {
   DashboardContent,
-  DashboardHeader,
+  PageHeader,
 } from "@/components/dashboard/PageScaffold";
 import {
   CALL_RESOLUTIONS,
@@ -130,9 +130,9 @@ export default function VideoConfigPageClient() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Video quality"
-        subtitle="Call, screen-share and recording quality applied when a call is created or reopened. Calls already running keep their quality."
+        description="Call, screen-share and recording quality applied when a call is created or reopened. Calls already running keep their quality."
       />
       <DashboardContent>
         <Card className="max-w-3xl">

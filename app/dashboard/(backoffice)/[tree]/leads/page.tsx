@@ -1,4 +1,4 @@
-import { LeadsManagement } from "@/components/admin/LeadsManagement";
+import { LeadsManagement } from "@/components/dashboard/backoffice/organizations/LeadsManagement";
 import { requireBackofficePage } from "@/lib/auth-guard";
 
 export default async function BackofficeLeadsPage({

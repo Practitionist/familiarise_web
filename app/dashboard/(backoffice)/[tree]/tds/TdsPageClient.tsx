@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 import {
-  DashboardHeader,
+  PageHeader,
   DashboardContent,
   DashboardGrid,
 } from "@/components/dashboard/PageScaffold";
@@ -527,9 +527,9 @@ export default function AdminTDSPage() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="TDS Management (Section 194O / 194J)"
-        subtitle="Track tax deducted at source, Challan / BSR filings, Form 26Q (Form 140), and Form 16A (Form 131) compliance"
+        description="Track tax deducted at source, Challan / BSR filings, Form 26Q (Form 140), and Form 16A (Form 131) compliance"
         actions={
           <div className="flex items-center gap-2">
             <Select

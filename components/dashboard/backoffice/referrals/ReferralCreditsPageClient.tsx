@@ -16,7 +16,7 @@ import {
 
 import {
   DashboardContent,
-  DashboardHeader,
+  PageHeader,
 } from "@/components/dashboard/PageScaffold";
 import {
   FilterBar,
@@ -2001,9 +2001,9 @@ export function ReferralCreditsPageClient() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Referral credits"
-        subtitle="Referral credit balances, expert fee waivers, referrals held for review and the program economics. The platform take rates are on Platform fees."
+        description="Referral credit balances, expert fee waivers, referrals held for review and the program economics. The platform take rates are on Platform fees."
         actions={headerAction}
       />
 

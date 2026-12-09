@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { z } from "zod";
-import Image from "next/image";
 import {
   Dialog,
   DialogContent,
@@ -292,13 +291,6 @@ export function VerificationReviewModal({
                   rel="noopener noreferrer"
                   className="flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 hover:underline mt-0.5"
                 >
-                  <Image
-                    src="https://upload.wikimedia.org/wikipedia/commons/c/ca/LinkedIn_logo_initials.png"
-                    alt="LinkedIn"
-                    width={12}
-                    height={12}
-                    className="w-3 h-3"
-                  />
                   LinkedIn Profile
                   <ExternalLink className="h-3 w-3" />
                 </a>

@@ -33,7 +33,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingOpsPanel } from "@/components/dashboard/backoffice/money/BookingOpsPanel";
 import { DoorDialog } from "@/components/dashboard/backoffice/money/DoorDialog";
@@ -405,9 +405,9 @@ export function SubscriptionsPage({
 
   return (
     <div className="space-y-6">
-      <DashboardHeader
+      <PageHeader
         title={title}
-        subtitle={description}
+        description={description}
         actions={
           <Button
             variant="outline"

@@ -1,4 +1,4 @@
-import { NewsletterManagement } from "@/components/admin/NewsletterManagement";
+import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
 import { requireBackofficePage } from "@/lib/auth-guard";
 
 /** The newsletter mailing-list member list. */

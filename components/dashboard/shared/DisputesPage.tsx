@@ -2,6 +2,7 @@
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { TablePagination } from "@/components/dashboard/TablePagination";
@@ -32,7 +33,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 // Paise-aware and per-currency: the local helper this replaces divided by 100
 // and rounded to whole rupees, so 12,345 paise printed as ₹123 rather than
 // ₹123.45, and any currency with different minor-unit rules was wrong too.
@@ -130,23 +131,10 @@ const disputeColumns = (
     cell: (dispute) => (
       <div className="min-w-0 space-y-1">
         <BookingCell booking={dispute.payment?.booking} basePath={basePath} />
-        <p className="break-all font-mono text-xs">
-          {dispute.disputeId?.slice(-12) || dispute.id.slice(-8).toUpperCase()}
-        </p>
-        <p className="text-xs text-muted-foreground/70">
-          Internal:{" "}
-          <button
-            type="button"
-            data-copyable=""
-            className="select-text font-mono hover:underline"
-            title={dispute.id}
-            onClick={(e) => {
-              e.stopPropagation();
-              void navigator.clipboard?.writeText(dispute.id);
-            }}
-          >
-            {dispute.id.slice(-8).toUpperCase()}
-          </button>
+        <CopyId value={dispute.disputeId} label="Dispute ID" />
+        <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground/70">
+          Internal:
+          <CopyId value={dispute.id} label="Internal ID" />
         </p>
         {dispute.payment && (
           <p className="break-all text-xs text-muted-foreground/70">
@@ -310,9 +298,9 @@ export function DisputesPage({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <DashboardHeader
+      <PageHeader
         title={title}
-        subtitle={description}
+        description={description}
         actions={
           <Button
             variant="outline"

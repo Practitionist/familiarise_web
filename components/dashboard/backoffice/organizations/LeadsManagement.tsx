@@ -10,7 +10,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { LeadStatus } from "@prisma/client";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -98,9 +98,9 @@ export function LeadsManagement() {
 
   return (
     <>
-      <DashboardHeader
+      <PageHeader
         title="Enterprise leads"
-        subtitle="Inquiries from the enterprise funnel — work them to Won or Lost"
+        description="Inquiries from the enterprise funnel — work them to Won or Lost"
         actions={
           <Select
             value={statusFilter}

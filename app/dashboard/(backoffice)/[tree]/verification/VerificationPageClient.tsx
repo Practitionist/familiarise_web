@@ -1,6 +1,6 @@
 "use client";
 
-import { VerificationQueue } from "@/components/admin/VerificationQueue";
+import { VerificationQueue } from "@/components/dashboard/backoffice/verification/VerificationQueue";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { OrgVerificationQueue } from "@/components/dashboard/backoffice/organizations/OrgVerificationQueue";
 import { PageHeader } from "@/components/dashboard/PageScaffold";

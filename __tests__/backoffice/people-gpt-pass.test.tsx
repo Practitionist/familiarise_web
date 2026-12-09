@@ -24,7 +24,7 @@ jest.mock("@/lib/payments/wallet-freeze", () => ({
   isWalletFrozen: jest.fn(),
 }));
 
-import { VerificationQueue } from "@/components/admin/VerificationQueue";
+import { VerificationQueue } from "@/components/dashboard/backoffice/verification/VerificationQueue";
 import { readPendingSsoApprovals } from "@/lib/backoffice/org-detail";
 
 const reply = (body: unknown) =>

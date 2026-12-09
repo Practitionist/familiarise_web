@@ -19,7 +19,7 @@ jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
 
-import VerificationReviewModal from "@/components/admin/VerificationReviewModal";
+import VerificationReviewModal from "@/components/dashboard/backoffice/verification/VerificationReviewModal";
 import {
   makerOrSystem,
   parseWholeBps,

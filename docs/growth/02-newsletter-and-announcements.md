@@ -46,7 +46,7 @@ Every emailed link that works without a login is a signed token: newsletter conf
 
 ## Broadcasting
 
-The back-office Newsletter page (`components/admin/NewsletterManagement.tsx`, permission `newsletter.manage`, administrators only) posts to `POST /api/admin/newsletter/broadcast`. The body is validated by a Zod schema with four modes. **(after #2655)**
+The back-office Newsletter page (`components/dashboard/backoffice/growth/NewsletterManagement.tsx`, permission `newsletter.manage`, administrators only) posts to `POST /api/admin/newsletter/broadcast`. The body is validated by a Zod schema with four modes. **(after #2655)**
 
 | Mode      | What it does                                                                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
