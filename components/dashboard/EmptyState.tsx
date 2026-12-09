@@ -1,5 +1,6 @@
-import type { LucideIcon } from "lucide-react";
+import { CheckCircle2, SearchX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/tailwind";
 
 export interface EmptyStateProps {
@@ -65,5 +66,52 @@ export function EmptyState({
       )}
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+/** A queue with nothing left in it: one line, no call to action. */
+export function AllCaughtUp({
+  title = "All caught up",
+  variant,
+  className,
+}: Readonly<
+  Pick<EmptyStateProps, "variant" | "className"> & { title?: string }
+>) {
+  return (
+    <EmptyState
+      icon={CheckCircle2}
+      title={title}
+      variant={variant}
+      className={className}
+    />
+  );
+}
+
+/** A list whose filters or search matched nothing; `onClear` resets them. */
+export function NoResults({
+  title = "Nothing matches these filters",
+  onClear,
+  variant,
+  className,
+}: Readonly<
+  Pick<EmptyStateProps, "variant" | "className"> & {
+    title?: string;
+    onClear?: () => void;
+  }
+>) {
+  return (
+    <EmptyState
+      icon={SearchX}
+      title={title}
+      action={
+        onClear && (
+          <Button variant="outline" size="sm" onClick={onClear}>
+            Clear filters
+          </Button>
+        )
+      }
+      variant={variant}
+      className={className}
+    />
   );
 }

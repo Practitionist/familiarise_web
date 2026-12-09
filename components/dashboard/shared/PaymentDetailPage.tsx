@@ -24,6 +24,7 @@ import {
   refundStatusBadge,
 } from "@/lib/labels/session-labels";
 import { BookingCell } from "@/components/dashboard/backoffice/BookingCell";
+import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -184,15 +185,15 @@ export function PaymentDetailPage({
           <CardContent className="space-y-4">
             <div>
               <Label className="text-muted-foreground">Order ID</Label>
-              <p className="font-mono text-sm text-foreground break-all">
-                {payment.paymentIntent}
+              <p>
+                <CopyId value={payment.paymentIntent} label="Order ID" />
               </p>
             </div>
             {payment.gatewayPaymentId && (
               <div>
                 <Label className="text-muted-foreground">Payment ID</Label>
-                <p className="font-mono text-sm text-foreground break-all">
-                  {payment.gatewayPaymentId}
+                <p>
+                  <CopyId value={payment.gatewayPaymentId} label="Payment ID" />
                 </p>
               </div>
             )}

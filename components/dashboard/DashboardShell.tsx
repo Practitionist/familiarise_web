@@ -33,6 +33,7 @@ import { NotificationInbox } from "@/components/notifications/NotificationInbox"
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { useNovuSubscriberSync } from "@/hooks/useNovuSubscriberSync";
 import type { DashboardNav, NavItem } from "@/lib/dashboard/nav/types";
+import { isBackofficeTree } from "@/lib/backoffice/capability";
 import {
   buildFindIndex,
   type FindSettingsGroup,
@@ -122,6 +123,10 @@ export function DashboardShell({
   const [findOpen, setFindOpen] = useState(false);
   const openFind = useCallback(() => setFindOpen(true), []);
   useFindShortcut(openFind);
+  // The back office's Find also looks up records; its base path ends in the tree.
+  const tree = nav.basePath.split("/").at(-1) ?? "";
+  const lookupTree =
+    kind === "backoffice" && isBackofficeTree(tree) ? tree : undefined;
   const findEntries = useMemo(
     () =>
       buildFindIndex({
@@ -204,6 +209,7 @@ export function DashboardShell({
         open={findOpen}
         onOpenChange={setFindOpen}
         entries={findEntries}
+        lookupTree={lookupTree}
       />
     </>
   );

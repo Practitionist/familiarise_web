@@ -1,12 +1,15 @@
 "use client";
 
 /**
- * "Find" quick-jump (#1527): a box under the switcher (an icon on the
- * collapsed rail, a row in the mobile Menu sheet) and Ctrl/⌘ K open a
- * dialog listing every page and settings section this viewer can open,
- * grouped as in the sidebar. Arrows move, Enter opens, Esc closes.
+ * "Find" quick-jump: a box under the switcher (an icon on the collapsed rail,
+ * a row in the mobile Menu sheet) and Ctrl/⌘ K open a dialog listing every
+ * page and settings section this viewer can open, grouped as in the sidebar.
+ * In the back office it also looks up records: a pasted id, email or phone
+ * lists the records it names ahead of the pages. Arrows move, Enter opens,
+ * Esc closes.
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
@@ -24,6 +27,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import type { BackofficeTree } from "@/lib/backoffice/capability";
+import {
+  detectLookupKind,
+  lookupResponseSchema,
+  type LookupResult,
+  type LookupResultKind,
+} from "@/lib/backoffice/lookup-query";
 import { filterFind, type FindEntry } from "@/lib/dashboard/nav/find-index";
 import { cn } from "@/utils/tailwind";
 
@@ -85,19 +95,106 @@ export function FindButton({
   );
 }
 
+const RECORD_GROUP: Record<LookupResultKind, string> = {
+  person: "People",
+  payment: "Payments",
+  refund: "Refunds",
+  dispute: "Disputes",
+  booking: "Bookings",
+  case: "Cases",
+  organization: "Organizations",
+};
+
+const LOOKUP_DEBOUNCE_MS = 250;
+
+function useDebounced(value: string, ms: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
+
+async function fetchLookup(
+  tree: BackofficeTree,
+  q: string,
+): Promise<LookupResult[]> {
+  const res = await fetch(
+    `/api/backoffice/lookup?tree=${tree}&q=${encodeURIComponent(q)}`,
+  );
+  if (!res.ok) throw new Error("Lookup failed");
+  return lookupResponseSchema.parse(await res.json()).results;
+}
+
+/** One row of the list: a record the lookup found, or a page. */
+interface FindOption {
+  key: string;
+  label: string;
+  detail?: string;
+  group: string;
+  href: string;
+}
+
 function FindList({
   entries,
+  lookupTree,
   onClose,
-}: Readonly<{ entries: FindEntry[]; onClose: () => void }>) {
+}: Readonly<{
+  entries: FindEntry[];
+  lookupTree?: BackofficeTree;
+  onClose: () => void;
+}>) {
   const router = useRouter();
   const baseId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const results = useMemo(() => filterFind(entries, query), [entries, query]);
+  const pages = useMemo(() => filterFind(entries, query), [entries, query]);
+
+  const lookupQuery = useDebounced(query.trim(), LOOKUP_DEBOUNCE_MS);
+  const lookupOn =
+    lookupTree !== undefined && detectLookupKind(lookupQuery) !== null;
+  const lookup = useQuery({
+    queryKey: ["backoffice-lookup", lookupTree, lookupQuery],
+    queryFn: () => fetchLookup(lookupTree ?? "staff", lookupQuery),
+    enabled: lookupOn,
+    staleTime: 30_000,
+  });
+  // Records are listed only for exactly what is in the box: Enter must never
+  // open a record an earlier query found.
+  const settled = query.trim() === lookupQuery;
+  const records = useMemo(
+    () => (lookupOn && settled ? (lookup.data ?? []) : []),
+    [lookupOn, settled, lookup.data],
+  );
+  const searching =
+    lookupTree !== undefined &&
+    detectLookupKind(query) !== null &&
+    (!settled || lookup.isFetching);
+
+  const results = useMemo<FindOption[]>(
+    () => [
+      ...records.map((r) => ({
+        key: `${r.kind}:${r.id}`,
+        label: r.title,
+        detail: r.detail,
+        group: RECORD_GROUP[r.kind],
+        href: r.href,
+      })),
+      ...pages.map((e) => ({
+        key: e.href,
+        label: e.label,
+        group: e.group,
+        href: e.href,
+      })),
+    ],
+    [records, pages],
+  );
   const current = Math.min(active, Math.max(0, results.length - 1));
   const optionId = (i: number) => `${baseId}-option-${i}`;
+  const what = lookupTree ? "Find a record or a page" : "Find a page";
 
-  const go = (entry: FindEntry | undefined) => {
+  const go = (entry: FindOption | undefined) => {
     if (!entry) return;
     onClose();
     router.push(entry.href);
@@ -125,11 +222,10 @@ function FindList({
 
   // Consecutive entries share a group: render a caption where it changes.
   // A title can recur (two unlabelled nav groups, or ranking splitting one),
-  // so groups key by their first href: keyed by title, React reused a stale
-  // group and two options stayed aria-selected (#1527 QA G10).
+  // so groups key by their first entry, never by title.
   const groups: {
     title: string;
-    items: { entry: FindEntry; index: number }[];
+    items: { entry: FindOption; index: number }[];
   }[] = [];
   results.forEach((entry, index) => {
     const last = groups.at(-1);
@@ -152,8 +248,12 @@ function FindList({
             results.length > 0 ? optionId(current) : undefined
           }
           aria-autocomplete="list"
-          aria-label="Find a page"
-          placeholder="Type a page name, e.g. invoices"
+          aria-label={what}
+          placeholder={
+            lookupTree
+              ? "Paste an ID, email or phone, or type a page name"
+              : "Type a page name, e.g. invoices"
+          }
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -172,17 +272,23 @@ function FindList({
             : "sr-only"
         }
       >
-        {results.length === 0 && <>No pages match &ldquo;{query}&rdquo;</>}
+        {searching && "Searching…"}
+        {!searching && results.length === 0 && (
+          <>
+            {lookupTree ? "Nothing matches" : "No pages match"} &ldquo;{query}
+            &rdquo;
+          </>
+        )}
       </p>
       <div
         id={`${baseId}-list`}
         role="listbox"
-        aria-label="Pages"
+        aria-label={lookupTree ? "Records and pages" : "Pages"}
         className="max-h-[60vh] overflow-y-auto"
       >
         {groups.map((group, gi) => (
           <div
-            key={group.items[0].entry.href}
+            key={group.items[0].entry.key}
             role="group"
             aria-labelledby={`${baseId}-group-${gi}`}
             className="pb-2"
@@ -195,7 +301,7 @@ function FindList({
             </p>
             {group.items.map(({ entry, index }) => (
               <div
-                key={entry.href}
+                key={entry.key}
                 id={optionId(index)}
                 role="option"
                 aria-selected={index === current}
@@ -213,6 +319,11 @@ function FindList({
                 )}
               >
                 {entry.label}
+                {entry.detail && (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {entry.detail}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -226,21 +337,32 @@ export function FindDialog({
   open,
   onOpenChange,
   entries,
+  lookupTree,
 }: Readonly<{
   open: boolean;
   onOpenChange: (open: boolean) => void;
   entries: FindEntry[];
+  /** Set in the back office: Find also looks up records in this tree. */
+  lookupTree?: BackofficeTree;
 }>) {
   return (
     <ResponsiveModal open={open} onOpenChange={onOpenChange}>
       <ResponsiveModalContent className="sm:max-w-lg">
-        <ResponsiveModalTitle>Find a page</ResponsiveModalTitle>
+        <ResponsiveModalTitle>
+          {lookupTree ? "Find" : "Find a page"}
+        </ResponsiveModalTitle>
         <ResponsiveModalDescription className="sr-only">
-          Jump to any page or settings section you can open here.
+          {lookupTree
+            ? "Look up a person, payment, booking or case, or jump to any page you can open here."
+            : "Jump to any page or settings section you can open here."}
         </ResponsiveModalDescription>
         {/* Mounted per open, so each opening starts from an empty search. */}
         {open && (
-          <FindList entries={entries} onClose={() => onOpenChange(false)} />
+          <FindList
+            entries={entries}
+            lookupTree={lookupTree}
+            onClose={() => onOpenChange(false)}
+          />
         )}
       </ResponsiveModalContent>
     </ResponsiveModal>
