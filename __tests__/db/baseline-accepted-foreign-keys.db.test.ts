@@ -16,75 +16,48 @@ interface Relation {
   parent: string;
   child: string;
   column: string;
-  /** Columns the parent row needs, such as a date old enough for an append-only guard. */
-  parentValues?: Record<string, unknown>;
 }
 
-const RESTRICT: Relation[] = [
-  {
-    parent: "OrganizationPayout",
-    child: "OrganizationEarnings",
-    column: "releasedFromPayoutId",
-  },
-  { parent: "Payment", child: "ParkedCapture", column: "paymentId" },
-  {
-    parent: "ops_action_logs",
-    child: "ops_action_proposals",
-    column: "executedOpsActionLogId",
-    // The append-only guard refuses to delete a log row younger than two years.
-    parentValues: { createdAt: new Date("2020-01-01T00:00:00Z") },
-  },
-  { parent: "Payment", child: "PaymentLeg", column: "paymentId" },
-  { parent: "Payment", child: "ReferralCreditUsage", column: "paymentId" },
-  {
-    parent: "ReferralCredit",
-    child: "ReferralCreditUsage",
-    column: "creditId",
-  },
-  {
-    parent: "Payment",
-    child: "ExpertCustomerRelationship",
-    column: "firstPaymentId",
-  },
-  { parent: "organizations", child: "Payment", column: "organizationId" },
-  { parent: "organizations", child: "Payment", column: "hostOrganizationId" },
-  { parent: "BillingAccount", child: "Payment", column: "billingAccountId" },
-  { parent: "users", child: "Referral", column: "referredUserId" },
-  { parent: "Referral", child: "ConsultantFeeWaiver", column: "referralId" },
-  {
-    parent: "ConsultationPlan",
-    child: "Consultation",
-    column: "consultationPlanId",
-  },
-  {
-    parent: "SubscriptionPlan",
-    child: "Subscription",
-    column: "subscriptionPlanId",
-  },
-  { parent: "WebinarPlan", child: "Webinar", column: "webinarPlanId" },
-  { parent: "ClassPlan", child: "Class", column: "classPlanId" },
-  {
-    parent: "ConsulteeProfile",
-    child: "Consultation",
-    column: "requestedById",
-  },
-  {
-    parent: "ConsulteeProfile",
-    child: "Subscription",
-    column: "requestedById",
-  },
-];
+/** "parent <- child.column": the child's column names the parent's id. */
+const relations = (...specs: string[]): Relation[] =>
+  specs.map((spec) => {
+    const [, parent, child, column] =
+      /^(\S+) <- (\S+)\.(\S+)$/.exec(spec) ?? [];
+    return { parent, child, column };
+  });
 
-const SET_NULL: Relation[] = [
-  {
-    parent: "organizations",
-    child: "org_workspace_profiles",
-    column: "defaultLandingOrganizationId",
-  },
-  { parent: "users", child: "ModerationReport", column: "assignedToId" },
-];
+/** Columns a parent row needs: the append-only guard refuses to delete a log row younger than two years. */
+const PARENT_VALUES: Record<string, Record<string, unknown>> = {
+  ops_action_logs: { createdAt: new Date("2020-01-01T00:00:00Z") },
+};
 
-const NEW_KEYS: Relation[] = [...RESTRICT.slice(0, 3), ...SET_NULL];
+const RESTRICT = relations(
+  "OrganizationPayout <- OrganizationEarnings.releasedFromPayoutId",
+  "Payment <- ParkedCapture.paymentId",
+  "ops_action_logs <- ops_action_proposals.executedOpsActionLogId",
+  "Payment <- PaymentLeg.paymentId",
+  "Payment <- ReferralCreditUsage.paymentId",
+  "ReferralCredit <- ReferralCreditUsage.creditId",
+  "Payment <- ExpertCustomerRelationship.firstPaymentId",
+  "organizations <- Payment.organizationId",
+  "organizations <- Payment.hostOrganizationId",
+  "BillingAccount <- Payment.billingAccountId",
+  "users <- Referral.referredUserId",
+  "Referral <- ConsultantFeeWaiver.referralId",
+  "ConsultationPlan <- Consultation.consultationPlanId",
+  "SubscriptionPlan <- Subscription.subscriptionPlanId",
+  "WebinarPlan <- Webinar.webinarPlanId",
+  "ClassPlan <- Class.classPlanId",
+  "ConsulteeProfile <- Consultation.requestedById",
+  "ConsulteeProfile <- Subscription.requestedById",
+);
+
+const SET_NULL = relations(
+  "organizations <- org_workspace_profiles.defaultLandingOrganizationId",
+  "users <- ModerationReport.assignedToId",
+);
+
+const NEW_KEYS = [...RESTRICT.slice(0, 3), ...SET_NULL];
 
 const refusal = (run: Promise<unknown>) =>
   run.then(
@@ -105,9 +78,13 @@ describe("baseline accepted foreign keys", () => {
 
   it.each(RESTRICT)(
     "$parent cannot be deleted while a $child row names it by $column",
-    async ({ parent, child, column, parentValues }) => {
+    async ({ parent, child, column }) => {
       const error = await inRolledBackTransaction(async (tx) => {
-        const parentId = await fkInsert(tx, parent, parentValues ?? {});
+        const parentId = await fkInsert(
+          tx,
+          parent,
+          PARENT_VALUES[parent] ?? {},
+        );
         await fkInsert(tx, child, { [column]: parentId });
         return refusal(
           tx.$executeRawUnsafe(
