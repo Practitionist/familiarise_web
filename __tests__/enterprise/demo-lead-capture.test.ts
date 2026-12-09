@@ -62,6 +62,17 @@ describe("POST /api/contact demo requests", () => {
     ).toContain("Company: Acme Ltd");
   });
 
+  it("stores the category as its lead source and keeps only the two that open a lead", async () => {
+    await post(demoBody);
+    await post({ ...demoBody, category: "team-training" });
+    await post({ ...demoBody, category: "general" });
+
+    const stored = (prisma.lead.create as jest.Mock).mock.calls.map(
+      ([arg]) => arg.data.sourceCategory,
+    );
+    expect(stored).toEqual(["ENTERPRISE", "TEAM_TRAINING"]);
+  });
+
   it("rejects a team size outside the offered bands", async () => {
     const res = await post({ ...demoBody, teamSize: "a few" });
     expect(res.status).toBe(400);

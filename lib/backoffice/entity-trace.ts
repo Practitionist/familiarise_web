@@ -840,7 +840,7 @@ export async function readEntityTrace(args: {
             amount: true,
             netAmount: true,
             status: true,
-            kind: true,
+            isInstant: true,
             failureReason: true,
             gatewayUtr: true,
             clawbackAmountPaise: true,
@@ -861,7 +861,7 @@ export async function readEntityTrace(args: {
             status: "Payout created",
             ...money,
             detail: join([
-              p.kind === "INSTANT" ? "instant payout" : "weekly batch",
+              p.isInstant ? "instant payout" : "weekly batch",
               "covers this booking's earnings among others",
             ]),
           }),

@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, type LeadSource } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { sendContactInquiryEmail } from "@/lib/email";
@@ -73,7 +73,10 @@ const ContactBodySchema = z.object({
 
 type ContactBody = z.infer<typeof ContactBodySchema>;
 
-const LEAD_CATEGORIES = new Set(["enterprise", "team-training"]);
+const LEAD_SOURCE_BY_CATEGORY: Partial<Record<string, LeadSource>> = {
+  enterprise: "ENTERPRISE",
+  "team-training": "TEAM_TRAINING",
+};
 
 /** The demo form's structured answers, appended so staff see them in the lead and the email. */
 function messageWithDemoDetails(data: ContactBody): string {
@@ -95,7 +98,8 @@ function messageWithDemoDetails(data: ContactBody): string {
 }
 
 async function recordContactLeadIfApplicable(data: ContactBody): Promise<void> {
-  if (!LEAD_CATEGORIES.has(data.category ?? "")) return;
+  const sourceCategory = LEAD_SOURCE_BY_CATEGORY[data.category ?? ""];
+  if (!sourceCategory) return;
   const message = messageWithDemoDetails(data);
   const dayBucket = new Date().toISOString().slice(0, 10);
   const submissionKey = createHash("sha256")
@@ -117,7 +121,7 @@ async function recordContactLeadIfApplicable(data: ContactBody): Promise<void> {
     await prisma.lead.create({
       data: {
         submissionKey,
-        sourceCategory: data.category ?? "",
+        sourceCategory,
         companyName: data.companyName || null,
         contactName: `${data.firstName} ${data.lastName}`.trim(),
         contactEmail: data.email,
