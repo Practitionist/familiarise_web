@@ -94,14 +94,14 @@ enum PaymentMethod {
 
 Built on the baseline branch in two pull requests ([`../decisions/2026-12-09-baseline-types-enums.md`](../decisions/2026-12-09-baseline-types-enums.md)): `RunOutcome` and the `outcome` column, then `JobTrigger`, `triggeredByUserId` and the `environment` column. `MANUAL` is not a value, because nothing writes it.
 
-**Today.** `triggeredBy String?` packs two facts into one string, and its schema comment ("User ID if manual, null if cron") is wrong. `result Json?` is filtered by JSON path in the health, digest and staff routes (`lib/cron/completion-evidence.ts`, `lib/observability/ops-digest.ts`, `lib/backoffice/job-run-metrics.ts`, `app/api/health/jobs/route.ts`, `app/api/health/jobs/streaks/route.ts`, `app/api/staff/system-jobs/executions/route.ts`, `lib/cron/admin-run-requests.ts`, `app/api/health/route.ts`), so every read scans by status plus a JSON predicate. Writers of `triggeredBy`: `cron` from `lib/cron/background-worker.ts` and `app/api/health/jobs/tick/route.ts`, `admin:<userId>` from `lib/cron/admin-run-requests.ts` and `app/api/admin/system-jobs/run/route.ts`, and `schedulerTrigger()` in `lib/cron/run-context.ts` (`github-actions` when `GITHUB_ACTIONS` is set, otherwise `cron`).
+**Today** (before this change). `triggeredBy String?` packs two facts into one string, and its schema comment ("User ID if manual, null if cron") is wrong. `result Json?` is filtered by JSON path in the health, digest and staff routes (`lib/cron/completion-evidence.ts`, `lib/observability/ops-digest.ts`, `lib/backoffice/job-run-metrics.ts`, `app/api/health/jobs/route.ts`, `app/api/health/jobs/streaks/route.ts`, `app/api/staff/system-jobs/executions/route.ts`, `lib/cron/admin-run-requests.ts`, `app/api/health/route.ts`), so every read scans by status plus a JSON predicate. Writers of `triggeredBy`: `cron` from `lib/cron/background-worker.ts` and `app/api/health/jobs/tick/route.ts`, `admin:<userId>` from `lib/cron/admin-run-requests.ts` and `app/api/admin/system-jobs/run/route.ts`, and `schedulerTrigger()` in `lib/cron/run-context.ts` (`github-actions` when `GITHUB_ACTIONS` is set, otherwise `cron`).
 
 **Live data.** `SystemJobExecution`: about 40,450 rows. `triggeredBy`: `cron` 40,295, `github-actions` 75, `manual` 64, `admin:<id>` 17, null 0. `result.outcome`: `success` 20,091, `completed` 14,135, none 6,033, `skipped` 151, `failure` 15, `refused` 7, `failed` 6, plus `completed` 13 on preview and development; `result.environment`: `production` for all but 22 rows (`preview` 16, `development` 4, none on the 6,033). Two writers' vocabularies are mixed: `success` and `failure` are older.
 
 **Baseline edit.**
 
 ```prisma
-enum JobTrigger { CRON GITHUB_ACTIONS MANUAL ADMIN }
+enum JobTrigger { CRON GITHUB_ACTIONS ADMIN }
 enum RunOutcome { COMPLETED ATTENTION PARTIAL FAILED HELD SKIPPED REFUSED PAUSED }
 // model SystemJobExecution: remove triggeredBy
 //   trigger           JobTrigger
@@ -111,7 +111,7 @@ enum RunOutcome { COMPLETED ATTENTION PARTIAL FAILED HELD SKIPPED REFUSED PAUSED
 // keep: result Json? for the free payload
 ```
 
-`RunOutcome` is exactly the eight values of `runOutcomeSchema` in `lib/cron/run-outcome.ts`; the audit proposed `OK`, `PARTIAL` and `SKIPPED`, which are not the vocabulary in code (see the corrections in the overview). `lib/cron/job-outcome.ts` already exports a TypeScript type named `JobOutcome` with different values, so the Prisma enum is `RunOutcome`. `MANUAL` is a value because the live data has it; check `rg '"manual"' lib app scripts` before keeping it, because nothing in `lib/cron` writes it today. The `@@index([triggeredBy])` moves to `@@index([trigger, startedAt])`.
+`RunOutcome` is exactly the eight values of `runOutcomeSchema` in `lib/cron/run-outcome.ts`; the audit proposed `OK`, `PARTIAL` and `SKIPPED`, which are not the vocabulary in code (see the corrections in the overview). `lib/cron/job-outcome.ts` already exports a TypeScript type named `JobOutcome` with different values, so the Prisma enum is `RunOutcome`. `MANUAL` is not a value: `rg '"manual"' lib app scripts` finds no writer, and the 64 live `manual` rows go with the reseed. The `@@index([triggeredBy])` moves to `@@index([trigger, startedAt])`.
 
 **Code change.** The two writers set `trigger` and `triggeredByUserId` (no more `` `admin:${id}` ``), `ADMIN_TRIGGER` and `userIdOf` in the staff route disappear, the completion-evidence and digest queries filter on the columns, and `runOutcomeOfJob` writes the enum. The seeds that insert executions use the new columns. **Risk.** Operational telemetry only; the health routes and the digest are covered by tests. **Proof.** `__tests__/cron/` tests for completion evidence, the digest and the staff executions route are updated; `__tests__/db/job-checkpoint.db.test.ts` stays green.
 
