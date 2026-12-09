@@ -259,9 +259,9 @@ function buildInventory(
 const TAG = /(\$queryRaw|\$executeRaw|\bsql|Prisma\.sql|queryRawTyped)$/;
 const CALL =
   /(\$queryRawUnsafe|\$executeRawUnsafe|Prisma\.raw|\.query|\.unsafe)$/;
-// Upper-case keywords only: this repo writes SQL in capitals, and UI copy says "Select".
+// Upper-case keywords only (UI copy says "Select"), or an alias-qualified quoted column (`a."col"`).
 const SQLISH =
-  /\b(SELECT\s|INSERT\s+INTO|UPDATE\s+("|[a-z_]+\s+SET\s)|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|FUNCTION|UNIQUE\s+INDEX|INDEX|TABLE|VIEW)|information_schema|pg_catalog|pg_constraint|pg_trigger|pg_indexes|pg_class|::regclass|FROM\s+"|JOIN\s+"|::"\w+")/;
+  /\b(SELECT\s|INSERT\s+INTO|UPDATE\s+("|[a-z_]+\s+SET\s)|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(OR\s+REPLACE\s+)?(TRIGGER|FUNCTION|UNIQUE\s+INDEX|INDEX|TABLE|VIEW)|information_schema|pg_catalog|pg_constraint|pg_trigger|pg_indexes|pg_class|::regclass|FROM\s+"|JOIN\s+"|::"\w+"|\b[a-z]{1,3}\."\w+")/;
 const CATALOG =
   /(table_name|column_name|attname|relname|conname|typname|tablename|indexname|tgname|to_regclass|regclass|enum_range|udt_name)\W*$/i;
 const BARE_TABLE_LEAD =
