@@ -49,7 +49,7 @@ beforeEach(() => {
     supportUpdates: true,
     feedbackAlerts: true,
     trialNotifications: true,
-    subscriptionAlerts: true,
+    mentorshipAlerts: true,
     orgBillingAlerts: true,
     orgMembershipAlerts: true,
     orgProgramAlerts: true,

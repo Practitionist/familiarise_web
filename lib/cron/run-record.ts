@@ -78,7 +78,6 @@ export async function recordRouteRun(
     await settleTelemetry(run.telemetry);
     const base = {
       reason: record.reason,
-      environment: jobEnvironment(),
       httpStatus: record.httpStatus,
       counters: run.counters,
       tickId: run.tickId,
@@ -116,7 +115,9 @@ export async function recordRouteRun(
         startedAt: now,
         endedAt: now,
         durationMs: 0,
-        triggeredBy: run.triggeredBy,
+        trigger: run.trigger,
+        triggeredByUserId: run.triggeredByUserId,
+        environment: jobEnvironment(),
         outcome: record.outcome,
         result: base,
       },

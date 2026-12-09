@@ -17,7 +17,7 @@ import { buildEmailUnsubscribeUrl } from "./unsubscribe";
 export type EmailCategoryColumn =
   | "appointmentReminders"
   | "paymentNotifications"
-  | "subscriptionAlerts"
+  | "mentorshipAlerts"
   | "trialNotifications"
   | "supportUpdates"
   | "feedbackAlerts"
@@ -32,7 +32,7 @@ export const EMAIL_CATEGORY_COLUMN: Record<
 > = {
   appointments: "appointmentReminders",
   payments: "paymentNotifications",
-  subscriptions: "subscriptionAlerts",
+  mentorships: "mentorshipAlerts",
   trials: "trialNotifications",
   support: "supportUpdates",
   feedback: "feedbackAlerts",
@@ -76,7 +76,7 @@ export const EMAIL_PREFERENCE_SELECT = {
   emailEnabled: true,
   appointmentReminders: true,
   paymentNotifications: true,
-  subscriptionAlerts: true,
+  mentorshipAlerts: true,
   trialNotifications: true,
   supportUpdates: true,
   feedbackAlerts: true,

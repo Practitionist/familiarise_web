@@ -18,6 +18,7 @@ function run(
       status: extra.status ?? "COMPLETED",
       startedAt: minutesAgo(minutes),
       endedAt: minutesAgo(minutes),
+      trigger: "CRON",
       outcome: extra.status === "RUNNING" ? null : "COMPLETED",
       ...(extra.result && { result: extra.result }),
     },
