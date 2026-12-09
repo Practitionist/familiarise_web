@@ -300,7 +300,7 @@ describe("cancel × capture", () => {
 
   it("a retired SUCCEEDED payment on the booking does not read as a capture", async () => {
     const { booking, payment } = await seedUnpaidApproval();
-    const other = await seedUser("LEARNER");
+    const other = await seedUser("USER", "learner");
     await prisma.payment.create({
       data: {
         ...paymentData(booking.appointmentId, other.userId, "SUCCEEDED"),

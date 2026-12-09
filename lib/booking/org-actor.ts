@@ -59,7 +59,7 @@ export function canActForOrg(
   role: OrgRole | null | undefined,
   action: OrgActorAction,
 ): boolean {
-  return !!role && hasOrgPermission(role, ACTION_GRANT[action]);
+  return !!role && hasOrgPermission({ role }, ACTION_GRANT[action]);
 }
 
 /**

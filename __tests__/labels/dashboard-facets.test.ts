@@ -29,14 +29,12 @@ describe("resolveDashboardFacets", () => {
       organizations: [],
       platform: [],
       create: null,
-      becomeExpert: "/form/onboarding?add=CONSULTANT",
+      becomeExpert: "/form/onboarding?add=EXPERT",
     });
   });
 
   it("consultant only: Expert, nothing to add", () => {
-    expect(
-      keys({ ...base, role: "CONSULTANT", expertProfileId: "cp-1" }),
-    ).toEqual({
+    expect(keys({ ...base, role: "USER", expertProfileId: "cp-1" })).toEqual({
       you: ["Expert"],
       organizations: [],
       platform: [],
@@ -48,7 +46,7 @@ describe("resolveDashboardFacets", () => {
   it("consultant who also booked: Expert and Learner", () => {
     const f = resolveDashboardFacets({
       ...base,
-      role: "CONSULTANT",
+      role: "USER",
       expertProfileId: "cp-1",
       learnerProfileId: "ce-1",
     });
@@ -67,7 +65,8 @@ describe("resolveDashboardFacets", () => {
         {
           organizationId: "o1",
           organizationName: "Acme",
-          role: "LEARNER",
+          role: "MEMBER",
+          persona: "LEARNER",
           status: "ACTIVE",
           orgStatus: "ACTIVE",
         },
@@ -104,11 +103,11 @@ describe("resolveDashboardFacets", () => {
     expect(f.organizations[0].statusLabel).toBe("Pending verification");
   });
 
-  it("ORG_WORKSPACE: All organizations, create in the workspace", () => {
+  it("ORG_OPERATOR: All organizations, create in the workspace", () => {
     expect(
       keys({
         ...base,
-        role: "ORG_WORKSPACE",
+        role: "ORG_OPERATOR",
         orgWorkspaceProfileId: "ow-1",
         canBecomeExpert: true,
       }),
@@ -117,7 +116,7 @@ describe("resolveDashboardFacets", () => {
       organizations: ["All organizations"],
       platform: [],
       create: "/dashboard/org-workspace/ow-1/create",
-      becomeExpert: "/form/onboarding?add=CONSULTANT",
+      becomeExpert: "/form/onboarding?add=EXPERT",
     });
   });
 

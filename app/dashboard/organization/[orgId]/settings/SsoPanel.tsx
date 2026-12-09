@@ -141,10 +141,9 @@ async function fetchSso(orgId: string): Promise<SsoSettingsResponse> {
 
 type PatchPayload = {
   enforceSSO?: boolean;
-  // Locked to LEARNER per JIT principle-of-least-privilege (audit
-  // Phase A.1). The API rejects any other role with 400 even if the
-  // client sends one.
-  defaultRoleForAutoJoin?: "LEARNER";
+  // Locked to LEARNER, the least privilege; the API refuses any other
+  // persona with 400 even if the client sends one.
+  defaultPersonaForAutoJoin?: "LEARNER";
 };
 
 async function patchSso(orgId: string, payload: PatchPayload) {
@@ -253,7 +252,7 @@ export function SsoPanel({ orgId }: { orgId: string }) {
     mutationFn: () =>
       patchSso(orgId, {
         enforceSSO: enforce,
-        // defaultRoleForAutoJoin is locked to LEARNER server-side; we
+        // defaultPersonaForAutoJoin is locked to LEARNER server-side; we
         // don't send it in the PATCH so the API can keep its existing
         // default-on-create logic without our form forcing a value.
       }),

@@ -988,7 +988,7 @@ async function orgHostedAppointmentIds(
   if (scoped.length === 0) return new Set();
   const hosted = await prisma.membership.findMany({
     where: {
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       payoutRecipient: "ORGANIZATION",
       OR: scoped.map((r) => ({

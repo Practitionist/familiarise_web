@@ -128,7 +128,7 @@ export async function PATCH(
   const body = parsed.data;
   if (
     body.fundingSource !== undefined &&
-    !hasOrgPermission(access.member.role, "billing.fundingSource.switch")
+    !hasOrgPermission(access.member, "billing.fundingSource.switch")
   ) {
     return NextResponse.json(
       { error: "Your role cannot switch the funding source." },

@@ -93,7 +93,7 @@ export async function writeCheckoutPayment(
         ? await tx.membership.findFirst({
             where: {
               expertProfileId: bookedPlan.expertProfileId,
-              role: "EXPERT",
+              persona: "EXPERT",
               status: "ACTIVE",
               organizationId: planOwnerOrgId,
               organization: { canHost: true, status: "ACTIVE" },
@@ -106,7 +106,7 @@ export async function writeCheckoutPayment(
         (await tx.membership.findFirst({
           where: {
             expertProfileId: bookedPlan.expertProfileId,
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: { canHost: true, status: "ACTIVE" },
           },

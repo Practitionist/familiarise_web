@@ -119,7 +119,7 @@ export async function POST(
   // say-so.
   if (
     carriesMemberData(parsed.data.eventSubscriptions) &&
-    !hasOrgPermission(access.member.role, "webhooks.subscribe.memberEvents")
+    !hasOrgPermission(access.member, "webhooks.subscribe.memberEvents")
   ) {
     return NextResponse.json(
       {

@@ -2,7 +2,8 @@
  * POST /api/organizations/[orgId]/members/bulk-import
  *
  * Wave-8 (#1230) — enterprise provisioning. Accepts a JSON array of
- * {email, name} entries and sends each person a LEARNER invitation.
+ * {email, name} entries and sends each person a MEMBER invitation with the
+ * LEARNER persona.
  *
  * #1846 bucket C — joining is invite + accept only, so an import creates
  * Invitations, never memberships. It used to create PENDING LEARNER rows
@@ -78,7 +79,7 @@ export async function POST(
   ) {
     return NextResponse.json({ error: "ORG_NOT_ACTIVE" }, { status: 409 });
   }
-  // Everyone imported joins as a LEARNER, which only a sponsoring org funds
+  // Everyone imported joins with the LEARNER persona, which only a sponsoring org funds
   // (the same gate the single invite applies).
   if (!access.org.canSponsor) {
     return NextResponse.json(
@@ -109,7 +110,8 @@ export async function POST(
   const base: Omit<IssueInvitationInput, "email"> = {
     orgId,
     orgName: access.org.name,
-    role: "LEARNER",
+    role: "MEMBER",
+    persona: "LEARNER",
     expiresAt: new Date(Date.now() + INVITE_TTL_MS),
     inviter: {
       userId: access.session.user.id,

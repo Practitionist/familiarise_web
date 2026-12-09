@@ -95,9 +95,7 @@ describe("/api/admin/video-config", () => {
   it("lets only ADMIN manage the surface: quality drives the video bill", () => {
     expect(hasBackofficePermission("STAFF", "videoConfig.manage")).toBe(false);
     expect(hasBackofficePermission("ADMIN", "videoConfig.manage")).toBe(true);
-    expect(hasBackofficePermission("CONSULTANT", "videoConfig.manage")).toBe(
-      false,
-    );
+    expect(hasBackofficePermission("USER", "videoConfig.manage")).toBe(false);
   });
 
   it("refuses a caller without the surface", async () => {

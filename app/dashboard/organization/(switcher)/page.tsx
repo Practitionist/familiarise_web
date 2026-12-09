@@ -3,11 +3,9 @@
  * portfolio lives at /dashboard/org-workspace/<id>/home. This page only
  * keeps old bookmarks and bell payloads working.
  *
- * RT-D1 (#1527): it used to send an ORG_WORKSPACE user without a workspace
- * profile to /dashboard, whose landing sends that user straight back here —
- * a two-hop loop. Every case now resolves in one redirect:
+ * Every case resolves in one redirect, so no two-hop loop through /dashboard:
  *   - workspace profile → the portfolio home
- *   - ORG_WORKSPACE without one (legacy rows, #724) → the create wizard
+ *   - ORG_OPERATOR without one → the create wizard
  *   - anyone else → /dashboard, which routes by role
  */
 
@@ -23,7 +21,7 @@ export default async function OrganizationSwitcherRedirect() {
       `/dashboard/org-workspace/${session.user.orgWorkspaceProfileId}/home`,
     );
   }
-  if (session.user.role === "ORG_WORKSPACE") {
+  if (session.user.role === "ORG_OPERATOR") {
     redirect("/dashboard/organization/create");
   }
   redirect("/dashboard");

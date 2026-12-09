@@ -2111,3 +2111,25 @@ CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION assert_parked_capture_refunded_sum();
+-- SPLIT
+-- A membership's persona names its one profile link: EXPERT holds only the
+-- expert link, LEARNER only the learner link, no persona neither.
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_persona_matches_profile";
+-- SPLIT
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_persona_matches_profile" CHECK (
+  ("persona" IS NULL AND "consultantProfileId" IS NULL AND "consulteeProfileId" IS NULL)
+  OR ("persona" = 'EXPERT' AND "consultantProfileId" IS NOT NULL AND "consulteeProfileId" IS NULL)
+  OR ("persona" = 'LEARNER' AND "consulteeProfileId" IS NOT NULL AND "consultantProfileId" IS NULL)
+);
+-- SPLIT
+-- MEMBER grants no management, so a MEMBER row without a persona grants nothing.
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_member_has_persona";
+-- SPLIT
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_member_has_persona"
+  CHECK ("role" <> 'MEMBER' OR "persona" IS NOT NULL);
+-- SPLIT
+-- A MEMBER invitation names the persona the invitee joins with.
+ALTER TABLE "invitations" DROP CONSTRAINT IF EXISTS "invitation_member_has_persona";
+-- SPLIT
+ALTER TABLE "invitations" ADD CONSTRAINT "invitation_member_has_persona"
+  CHECK ("role" <> 'MEMBER' OR "persona" IS NOT NULL);

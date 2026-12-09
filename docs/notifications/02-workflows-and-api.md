@@ -392,7 +392,7 @@ The panel shows only the category switches whose notifications can reach the vie
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------ |
 | Consultee                                | Bookings & sessions, Payments & earnings, Subscriptions, Trial sessions, Support, Feedback | No                             |
 | Consultant                               | The same six                                                                               | Yes                            |
-| Workspace operator (`ORG_WORKSPACE`)     | Support, Feedback, and the three organisation switches                                     | No                             |
+| Workspace operator (`ORG_OPERATOR`)      | Support, Feedback, and the three organisation switches                                     | No                             |
 | Any user with an organisation membership | Their role's switches plus Billing & payouts, Membership, Programs                         | As their role                  |
 | Staff and admins                         | All nine                                                                                   | Only with a consultant profile |
 

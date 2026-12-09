@@ -441,7 +441,7 @@ describe("planner GET projects expertProfile", () => {
     jest.clearAllMocks();
     mockedAuth.mockResolvedValue({
       session: {
-        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+        user: { id: "u-1", role: "USER", expertProfileId: "cp-1" },
       },
     });
     db.expertProfile.findUnique.mockResolvedValue({ userId: "u-1" });
@@ -540,7 +540,7 @@ describe("planner GET projects expertProfile", () => {
           organizationId: "org-1",
           organization: {
             memberships: [
-              { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
+              { expertProfileId: "cp-1", status: standing, persona: "EXPERT" },
             ],
           },
           collaborators: [],

@@ -1,6 +1,6 @@
 # ADR: The role split: a platform role, personas from profiles, and an organisation role with a persona
 
-- **Status**: Accepted by the owner on 8 December 2026: all ten decisions in section 8 as recommended. Not built yet; section 5 gives the implementation order.
+- **Status**: Accepted by the owner on 8 December 2026: all ten decisions in section 8 as recommended. Pull request A (readers) is on `dev`; pull request B (the schema split) is built on `feat/cutover-baseline` and goes live with the cutover. Section 5.4 records where B's build differs from this text, and the owner settled its open points on 9 December 2026 (section 5.5).
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
 - **Related**: [the domain vocabulary rename](2026-12-08-domain-vocabulary-rename.md), section "Roles" (the type rename that came first); [the three authorization matrices](../authorization/01-authorization-matrices.md); [identity and organisation permutations](../onboarding/02-identity-and-org-permutations.md); [the schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md); [the mobile wire-change ledger](../api/wire-change-ledger.md); issue #3265 (the infrastructure tracker); issue #3156 (the mobile repository).
@@ -202,7 +202,7 @@ enum OnboardingPath {
 `PlatformRole` carries authority over the platform and nothing else.
 
 - **`USER`** is the default written by Better Auth on every sign-up (D1). It grants nothing beyond the account's own data.
-- **`ORG_OPERATOR`** is the right to create organisations and to own the workspace home (`OrgWorkspaceProfile`). It is stored (D6) and written in the same transaction as the user's first organisation (`POST /api/organizations`), exactly where `ORG_WORKSPACE` is written today; an `ADMIN` can grant it through an audited back-office door. It does not make the account a platform operator: it gets no back-office surface, no operator two-factor rule and no `isPrivileged()` pass. It does not imply a role inside any organisation either; the `OWNER` row does that.
+- **`ORG_OPERATOR`** is the right to create organisations and to own the workspace home (`OrgWorkspaceProfile`). It is stored (D6) and written in the same transaction as the user's first organisation (`POST /api/organizations`), exactly where `ORG_WORKSPACE` is written today; an `ADMIN` can grant it through an audited back-office door (issue #3350). It does not make the account a platform operator: it gets no back-office surface, no operator two-factor rule and no `isPrivileged()` pass. It does not imply a role inside any organisation either; the `OWNER` row does that.
 - **`STAFF`** and **`ADMIN`** keep their meaning, their two-factor rule, their session-path allowlist (`lib/auth/operator-session-policy.ts`) and the back-office matrix unchanged. The helpers that test for them take back-office names (D7): `isOperatorRole()` becomes `isBackofficeRole()`, `OPERATOR_ROLES` becomes `BACKOFFICE_ROLES`, and `createOperator()` becomes `createBackofficeUser()`, so "operator" no longer means two things.
 
 The values are mutually exclusive because a user has one row. The one composition that matters, an organisation operator who also teaches, is expressed by personas, not by a second role value.
@@ -453,9 +453,26 @@ Word 4's last pull request renames the `CONSULTANT` value in `ParticipantRole`, 
 
 **What it changes.** The enums and fields in section 2.2; the session shape in section 2.7; every site marked **B** or **A+B** in section 3.2; all of sections 3.3, 3.4 and 3.5; the back-office helper renames (D7); the dropped mirrors (D8); the CHECK constraint; the program self-assignment refusal; the back-office persona refusal in each profile creator (section 2.4, rule 2); the seed; the ledger rows; and the docs that describe today's roles (`docs/authorization/`, `docs/onboarding/02-identity-and-org-permutations.md`, the enterprise and support skills).
 
-**Onboarding is decided here, not in A.** `isFullyOnboarded()` (`utils/onboarding-shared.ts`) stays unchanged in the readers-only pull request (#3329), as the owner decided on 8 December 2026: the section 3.2 rule would send every invite-gate member back to the wizard, because the gate finishes onboarding with no profile. This pull request decides onboarding with the new `Membership.persona`, so an invite-gate member counts as onboarded through their membership persona. The persona pin's allowlist entry for `utils/onboarding-shared.ts` is removed with it.
+**Onboarding is decided here, not in A.** `isFullyOnboarded()` (`utils/onboarding-shared.ts`) stays unchanged in the readers-only pull request (#3329), as the owner decided on 8 December 2026: the section 3.2 rule would send every invite-gate member back to the wizard, because the gate finishes onboarding with no profile. The owner's 9 December decision (section 5.5) supersedes the plan to decide onboarding with the new `Membership.persona`: `isFullyOnboarded()` keeps the completion flag. The persona pin's allowlist entry for `utils/onboarding-shared.ts` is removed with this pull request.
 
 **Size and timing.** Removing an enum value fails every literal that names it, so this pull request is compiler-atomic and may pass 150 files; its body states the count and the reason, the same exception the renames used. It squash-merges into `feat/cutover-baseline` in step 2 of the cutover and reaches the databases only through `0_baseline`, in the order section 4.2 gives.
+
+### 5.4 What pull request B built, where it differs from the text above
+
+- **`hasOrgPermission()`** takes `{ role, persona? }`. A caller that passes only a role is refused every persona-granted surface, which is the safe direction; the two persona surfaces (`myProgram.read`, `myArrangement.read`) are read only through a membership row or `useOrgRole()`, which carry the persona.
+- **`isFullyOnboarded()`** stays on the completion flag, with the staff profile checked for a `STAFF` account (section 5.5, decision 1). Every completion writes its profile in the same transaction as the flag.
+- **The members list** keeps `counts` by role and adds a sibling `personaCounts`, because `counts` is a record keyed by role.
+- **The just-in-time persona** stays locked to `LEARNER` (`JitDefaultPersonaSchema`), as the role was.
+- **The org email and Novu payloads** carry a label from `memberRoleLabel(role, persona)` in their existing `role` fields, so no template changes.
+- **A profile with no money history** can still be hard-deleted by its owner, unless a membership holds it as its persona (section 5.5, decision 2).
+- **The organisation admin door to `ORG_OPERATOR`** (an `ADMIN` granting the platform role from the back office, with an audit row) is not built here; it is the follow-up issue #3350, part of #3265.
+
+### 5.5 The owner's decisions on 9 December 2026
+
+1. **Onboarding stays on the completion flag.** `isFullyOnboarded()` returns true once `onboardingCompleted` is set, and for a `STAFF` account only when the staff profile exists too. This supersedes the 9 December note that would have decided it from the membership persona, because that rule sends two kinds of invitee back to the wizard in a loop: a `MANAGER` or `SUPPORT` invitee, who holds no persona at all, and any invitee between the invite gate and accept, who holds no membership yet. Example: Rahul is invited to Wipro as `SUPPORT`; the gate sets his flag, and he lands on the Wipro home instead of the wizard.
+2. **A profile a membership holds is not deleted.** Both membership profile links are `onDelete: Restrict`. The owner's delete routes (`DELETE /api/user/consultants/[id]` and `DELETE /api/user/consultees/[id]`) count the memberships that hold the profile first and answer 409 with code `PROFILE_IN_MEMBERSHIP` ("remove the membership persona first"); a delete that loses a race to a new membership hits the foreign key and gets the same answer. Deleting the whole account still cascades through the membership and the profile together. Example: Priya learns at Wipro as `MEMBER` with persona `LEARNER`; her learner-profile delete is refused until she leaves Wipro or an operator changes her persona.
+3. **A `MEMBER` invitation names its persona in the database.** The sidecar CHECK `invitation_member_has_persona` on `invitations` mirrors `membership_member_has_persona`, so an invite that would mint a persona-less `MEMBER` row is refused at write time, not at accept. The versioned-migration cutover (#3287) carries it with the other CHECKs.
+4. **Calls 4 to 9 are accepted as built:** the single-sign-on just-in-time persona stays `LEARNER`; the persona is optional in permission checks; the persona counts sit under `personaCounts`; the email and Novu payloads carry the role label; the sign-in and sign-up responses drop the profile-id keys (ledger section 6.4); and the `ADMIN` door to `ORG_OPERATOR` is the follow-up issue #3350.
 
 ## 6. Test plan
 

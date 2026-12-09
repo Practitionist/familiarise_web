@@ -34,7 +34,7 @@ export async function createOrgCatalog() {
       name: true,
       memberships: {
         where: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           expertProfileId: { not: null },
         },

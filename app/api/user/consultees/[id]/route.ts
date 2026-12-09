@@ -11,6 +11,10 @@ import { PARTY_USER_SELECT } from "@/lib/booking/list-selects";
 import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 import { checkConsulteeActiveBookings } from "../../consultants/utils/consultee-bookings";
 import { readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 
 export async function GET(
   req: NextRequest,
@@ -211,9 +215,15 @@ export async function DELETE(
       );
     }
 
+    const membershipLinks = await prisma.membership.count({
+      where: { learnerProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
     await prisma.learnerProfile.delete({ where: { id } });
     return NextResponse.json({ message: "Consultee profile deleted" });
   } catch (error) {
+    if (isMembershipRestrictError(error)) return profileInMembershipResponse();
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "user" } },

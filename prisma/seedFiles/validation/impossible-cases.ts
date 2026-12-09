@@ -25,6 +25,35 @@ interface ValidationTestCase {
   cleanup?: () => Promise<void>;
 }
 
+/** A throwaway user and organisation for the persona shape cases. */
+async function personaFixture(
+  tag: string,
+  role: "USER" | "STAFF" = "USER",
+): Promise<{ user: { id: string }; org: { id: string } }> {
+  const user = await prisma.user.create({
+    data: {
+      name: `Persona ${tag}`,
+      email: `persona-${tag}-${Date.now()}@example.com`,
+      role,
+    },
+    select: { id: true },
+  });
+  const org = await prisma.organization.create({
+    data: { name: `Persona ${tag}`, slug: `persona-${tag}-${Date.now()}` },
+    select: { id: true },
+  });
+  return { user, org };
+}
+
+async function cleanupPersonaFixture(tag: string): Promise<void> {
+  await prisma.organization.deleteMany({
+    where: { slug: { startsWith: `persona-${tag}-` } },
+  });
+  await prisma.user.deleteMany({
+    where: { email: { startsWith: `persona-${tag}-` } },
+  });
+}
+
 /**
  * All impossible test cases organized by category
  */
@@ -46,7 +75,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email,
-          role: "LEARNER",
+          role: "USER",
         },
       });
 
@@ -55,7 +84,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User Duplicate",
           email, // Same email - should fail
-          role: "LEARNER",
+          role: "USER",
         },
       });
     },
@@ -76,7 +105,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test Consultant",
           email: `test-fk-${Date.now()}@example.com`,
-          role: "CONSULTANT",
+          role: "USER",
         },
       });
 
@@ -128,7 +157,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-neg-${Date.now()}@example.com`,
-          role: "LEARNER",
+          role: "USER",
         },
       });
 
@@ -163,7 +192,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test User",
           email: `test-refund-${Date.now()}@example.com`,
-          role: "LEARNER",
+          role: "USER",
         },
       });
 
@@ -218,7 +247,7 @@ export const impossibleCases: ValidationTestCase[] = [
         data: {
           name: "Test Consultant",
           email: `test-rating-${Date.now()}@example.com`,
-          role: "CONSULTANT",
+          role: "USER",
         },
       });
 
@@ -363,6 +392,57 @@ export const impossibleCases: ValidationTestCase[] = [
   },
 
   {
+    name: "member_without_persona",
+    description: "A MEMBER membership with no persona grants nothing",
+    category: "constraint",
+    expectedError: "membership_member_has_persona",
+    execute: async () => {
+      const { user, org } = await personaFixture("member-no-persona");
+      await prisma.membership.create({
+        data: { userId: user.id, organizationId: org.id, role: "MEMBER" },
+      });
+    },
+    cleanup: () => cleanupPersonaFixture("member-no-persona"),
+  },
+
+  {
+    name: "expert_persona_with_learner_link",
+    description: "Persona EXPERT on a row that holds the learner link",
+    category: "constraint",
+    expectedError: "membership_persona_matches_profile",
+    execute: async () => {
+      const { user, org } = await personaFixture("expert-learner-link");
+      const learner = await prisma.learnerProfile.create({
+        data: { userId: user.id },
+      });
+      await prisma.membership.create({
+        data: {
+          userId: user.id,
+          organizationId: org.id,
+          role: "MEMBER",
+          persona: "EXPERT",
+          learnerProfileId: learner.id,
+        },
+      });
+    },
+    cleanup: () => cleanupPersonaFixture("expert-learner-link"),
+  },
+
+  {
+    name: "backoffice_account_with_persona",
+    description: "A STAFF account taking a learner profile through the creator",
+    category: "business_logic",
+    expectedError: "BACKOFFICE_HOLDS_NO_PERSONA",
+    execute: async () => {
+      const { ensureConsulteeProfile } =
+        await import("../../../lib/profiles/ensure-consultee-profile");
+      const { user } = await personaFixture("staff-persona", "STAFF");
+      await ensureConsulteeProfile(prisma, user.id);
+    },
+    cleanup: () => cleanupPersonaFixture("staff-persona"),
+  },
+
+  {
     name: "consultant_booking_own_session",
     description: "Consultant attempting to book their own consultation",
     category: "data_integrity",
@@ -371,7 +451,7 @@ export const impossibleCases: ValidationTestCase[] = [
       // Find a consultant who also has a consultee profile (if exists)
       // or create the scenario
       const consultant = await prisma.user.findFirst({
-        where: { role: "CONSULTANT" },
+        where: { expertProfile: { isNot: null } },
         include: {
           expertProfile: { include: { consultationPlans: true } },
         },

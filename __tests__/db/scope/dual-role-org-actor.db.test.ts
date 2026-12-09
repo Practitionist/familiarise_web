@@ -22,10 +22,6 @@ import { seedWebinar } from "../booking/harness-seats";
 
 it("lists an expert's own client bookings on their Home, read-only, linked to the learner facet", async () => {
   const dual = await seedDualRole();
-  await prisma.user.update({
-    where: { id: dual.userId },
-    data: { learnerProfileId: dual.learnerProfileId },
-  });
   const other = await seedHost();
   const startsAt = futureAt(3, 11);
   const booked = await seedOneToOne(
