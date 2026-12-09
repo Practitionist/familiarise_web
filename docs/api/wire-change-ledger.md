@@ -458,7 +458,7 @@ These land with the cutover baseline (`docs/prisma/04-baseline-drops.md`: DR-01,
 
 Dropped columns that no route returned are listed in `docs/prisma/04-baseline-drops.md` and are not repeated here: `Mentorship.lastRolledAt` and `rollPausedAt`, `Meeting.passcode` and `hostKeys`, `MeetingPresence.closedByEnd`, the two `Referral` reward-paid stamps, `ReferralCode.referrerRewardPaise` and `refereeRewardPaise`, `OverageEvent.lastChargeAttemptAt` and `chargeAttemptCount`, `WebhookEndpoint.createdByMembershipId`, `missingDetectedAt` on documents and materials, `PlatformVideoConfig.updatedById`, `MaintenanceRemediation.appointmentIds`, `DataBreach.principalNotification*`, `OrgWorkspaceProfile.notificationRoutingMode`, the occurrence remedy-choice stamps, the booking bps snapshots and `UsageLedgerEntry.minutesConsumed`.
 
-### 6.3 Cutover baseline adds (#3341, cutover baseline branch)
+### 6.4 Cutover baseline adds (#3341, cutover baseline branch)
 
 These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. Each column is born with its new name, so there is no `@map`. The record is `docs/decisions/2026-12-09-baseline-adds.md`.
 
