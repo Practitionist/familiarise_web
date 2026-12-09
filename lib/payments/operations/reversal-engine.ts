@@ -404,7 +404,7 @@ export function consultantClawbackKey(
 
 /**
  * Consultant clawback for a PAID payout (no reverse-transfer on this rail):
- * `Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE`, net of TDS. A pure
+ * `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`, net of TDS. A pure
  * reclassification of the debit the chargeback reversal left on the payable.
  */
 async function reverseConsultantPayoutClawback(
@@ -489,7 +489,7 @@ export async function postConsultantPayoutClawback(
       postings: [
         {
           account: {
-            kind: "CONSULTANT_RECEIVABLE",
+            kind: "EXPERT_RECEIVABLE",
             expertProfileId: consultantProfileId,
           },
           direction: "DEBIT",
@@ -499,7 +499,7 @@ export async function postConsultantPayoutClawback(
           // The lost-chargeback journal already debited this payable for the
           // reversed share; move that debit balance onto the receivable.
           account: {
-            kind: "CONSULTANT_PAYABLE",
+            kind: "EXPERT_PAYABLE",
             expertProfileId: consultantProfileId,
           },
           direction: "CREDIT",

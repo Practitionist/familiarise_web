@@ -3,7 +3,7 @@
  *
  * A refund or lost dispute that lands after a payee was paid leaves them owing
  * the platform: on the consultant rail that balance sits on
- * CONSULTANT_RECEIVABLE, on the org rail it is the net of the `clawback:*`
+ * EXPERT_RECEIVABLE, on the org rail it is the net of the `clawback:*`
  * journals on the org's ORG_PAYABLE (booked against ORG_RECEIVABLE). When a
  * payout is built, the outstanding balance is netted from it, the remainder
  * carries to the next payout, and the TDS base is untouched: the payout row
@@ -61,7 +61,7 @@ export function clawbackRecoveryReleaseKey(payoutId: string): string {
 function payableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
-        kind: "CONSULTANT_PAYABLE",
+        kind: "EXPERT_PAYABLE",
         expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_PAYABLE", organizationId: payee.organizationId };
@@ -71,7 +71,7 @@ function payableAccount(payee: ClawbackPayee): AccountRef {
 function receivableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
-        kind: "CONSULTANT_RECEIVABLE",
+        kind: "EXPERT_RECEIVABLE",
         expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_RECEIVABLE", organizationId: payee.organizationId };

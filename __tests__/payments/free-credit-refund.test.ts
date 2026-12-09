@@ -322,7 +322,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
           amountPaise: 118_000,
         }),
         expect.objectContaining({
-          account: { kind: "CONSULTANT_PAYABLE", expertProfileId: "cp-1" },
+          account: { kind: "EXPERT_PAYABLE", expertProfileId: "cp-1" },
           direction: "DEBIT",
           amountPaise: 80_000,
         }),

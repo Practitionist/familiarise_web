@@ -1011,7 +1011,7 @@ function assertReturnable(
  * leg for leg — how the credit funding was originally booked
  * (earnings-service.ts): the journal debited PLATFORM_PROMO for the
  * REFERRAL_CREDIT legs (or DISCOUNT on legacy rows without legs) and credited
- * CONSULTANT_PAYABLE per party, ORG_PAYABLE per org, GST_PAYABLE and the
+ * EXPERT_PAYABLE per party, ORG_PAYABLE per org, GST_PAYABLE and the
  * platform fee. The reversal credits PLATFORM_PROMO back and debits those
  * payables, with PLATFORM_FEE absorbing the residual so the txn balances to
  * the paise.
@@ -1294,7 +1294,7 @@ async function reverseFreeCreditSettlement(
     if (delta > 0) {
       debits.push({
         account: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: earnings.expertProfileId,
         },
         direction: "DEBIT",

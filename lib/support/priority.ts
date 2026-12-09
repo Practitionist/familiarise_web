@@ -52,17 +52,17 @@ export function escalationPriority(
 const ISSUE_TYPE_BY_REASON: Readonly<Record<string, SupportIssueType>> = {
   // Attendance. Note there is deliberately NO entry for `attendee_no_show`:
   // that is the provider reporting an absent LEARNER, and the enum has no
-  // member for it. Typing it CONSULTANT_NO_SHOW would invert the blame — a
+  // member for it. Typing it EXPERT_NO_SHOW would invert the blame — a
   // consultant who turned up and reported the other side missing would appear
   // in the queue as the no-show. It resolves in-flow anyway ("the fee stays
   // with you"), so it reaches this map only via a policy escalation, where
   // unclassified is the honest answer.
-  provider_no_show: "CONSULTANT_NO_SHOW",
+  provider_no_show: "EXPERT_NO_SHOW",
 
   // Delivery quality
   quality_ended_early: "SESSION_ENDED_EARLY",
   quality_poor: "SESSION_QUALITY_POOR",
-  quality_wrong_expert: "WRONG_CONSULTANT",
+  quality_wrong_expert: "WRONG_EXPERT",
   quality_av: "COMMUNICATION_ISSUE",
   quality_other: "SESSION_QUALITY_POOR",
 

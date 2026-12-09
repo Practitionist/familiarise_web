@@ -189,6 +189,31 @@ it.each(ORG_SENSITIVE_PERSONAL_CATEGORIES)(
   },
 );
 
+// A ticket stores its issue type's name as the free-text category, so rows
+// written before the rename carry the old spelling.
+it.each(["CONSULTANT_NO_SHOW", "CONSULTANT_LATE", "WRONG_CONSULTANT"])(
+  "hides a row whose category holds the pre-rename %s from the presenter it is about",
+  async (category) => {
+    const access = await visibleCaseAccess({
+      userId: "presenter",
+      role: "LEARNER",
+    });
+    const row = {
+      ownershipScope: "PERSONAL" as const,
+      organizationId: null,
+      submitterUserId: "learner",
+      appointmentId: "appt-presenter",
+      externalRequesterEmail: null,
+      category,
+      issueType: null,
+    };
+    const page = new Set(["appt-presenter"]);
+    expect(access.canCorrespond(row, page)).toBe(false);
+    expect(access.isPresenter(row, page)).toBe(false);
+    expect(ORG_SENSITIVE_PERSONAL_CATEGORIES).toContain(category);
+  },
+);
+
 it("hides a sensitive issue type even when the category is null", async () => {
   const access = await visibleCaseAccess({
     userId: "presenter",
@@ -201,7 +226,7 @@ it("hides a sensitive issue type even when the category is null", async () => {
     appointmentId: "appt-presenter",
     externalRequesterEmail: null,
     category: null,
-    issueType: "WRONG_CONSULTANT" as const,
+    issueType: "WRONG_EXPERT" as const,
   };
   const page = new Set(["appt-presenter"]);
   expect(access.canCorrespond(row, page)).toBe(false);

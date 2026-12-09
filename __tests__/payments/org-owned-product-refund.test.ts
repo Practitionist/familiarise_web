@@ -155,6 +155,6 @@ describe("a full refund of an organisation's product sale", () => {
     ).toMatchObject({ organizationId: ORG });
     expect(debit("GST_PAYABLE")).toBe(TAX);
     expect(debit("PLATFORM_FEE")).toBe(FEE);
-    expect(debit("CONSULTANT_PAYABLE")).toBe(0);
+    expect(debit("EXPERT_PAYABLE")).toBe(0);
   });
 });

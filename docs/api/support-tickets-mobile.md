@@ -58,10 +58,10 @@ model SupportTicket {
 ```typescript
 enum SupportIssueType {
   // Booking Issues
-  CONSULTANT_NO_SHOW
+  EXPERT_NO_SHOW
   SESSION_QUALITY_POOR
   TECHNICAL_ISSUES
-  WRONG_CONSULTANT
+  WRONG_EXPERT
 
   // Payment Issues
   PAYMENT_FAILED
@@ -110,7 +110,7 @@ Content-Type: application/json
   "title": "Session issue",
   "description": "The consultant didn't join the scheduled call",
   "priority": "HIGH",               // Optional: LOW, MEDIUM, HIGH, URGENT
-  "issueType": "CONSULTANT_NO_SHOW", // Optional: See enum above
+  "issueType": "EXPERT_NO_SHOW", // Optional: See enum above
   "consultationId": "clx..."        // Optional: Link to booking for context
 }
 ```
@@ -124,7 +124,7 @@ Content-Type: application/json
   "description": "The consultant didn't join the scheduled call",
   "priority": "HIGH",
   "status": "OPEN",
-  "issueType": "CONSULTANT_NO_SHOW",
+  "issueType": "EXPERT_NO_SHOW",
   "consultationId": "clx...",
   "createdAt": "2025-12-31T10:00:00Z",
   "updatedAt": "2025-12-31T10:00:00Z",
@@ -150,7 +150,7 @@ Authorization: Bearer <token>
     "description": "...",
     "priority": "HIGH",
     "status": "IN_PROGRESS",
-    "issueType": "CONSULTANT_NO_SHOW",
+    "issueType": "EXPERT_NO_SHOW",
     "responses": [
       {
         "id": "uuid-...",

@@ -165,18 +165,18 @@ The enum values are organized by who initiates the cancellation. This categoriza
 
 Defined in `schemas/enums.ts`:
 
-| Category             | Value                    | Typical Use Case                                 |
-| -------------------- | ------------------------ | ------------------------------------------------ |
-| User-initiated       | `SCHEDULE_CONFLICT`      | The consultee has a conflicting commitment       |
-| User-initiated       | `FOUND_ALTERNATIVE`      | The consultee found another consultant           |
-| User-initiated       | `FINANCIAL_REASONS`      | The consultee can no longer afford the session   |
-| User-initiated       | `PERSONAL_EMERGENCY`     | Unforeseen personal circumstances                |
-| User-initiated       | `NO_LONGER_NEEDED`       | The consultee's problem was resolved             |
-| Consultant-initiated | `CONSULTANT_UNAVAILABLE` | The consultant cannot make the scheduled time    |
-| Consultant-initiated | `CONSULTANT_EMERGENCY`   | The consultant has an emergency                  |
-| System-initiated     | `PAYMENT_FAILED`         | An automated cancellation due to payment failure |
-| System-initiated     | `EXPIRED`                | An automated cancellation due to expiration      |
-| Other                | `OTHER`                  | None of the above; use `notes` for details       |
+| Category             | Value                | Typical Use Case                                 |
+| -------------------- | -------------------- | ------------------------------------------------ |
+| User-initiated       | `SCHEDULE_CONFLICT`  | The consultee has a conflicting commitment       |
+| User-initiated       | `FOUND_ALTERNATIVE`  | The consultee found another consultant           |
+| User-initiated       | `FINANCIAL_REASONS`  | The consultee can no longer afford the session   |
+| User-initiated       | `PERSONAL_EMERGENCY` | Unforeseen personal circumstances                |
+| User-initiated       | `NO_LONGER_NEEDED`   | The consultee's problem was resolved             |
+| Consultant-initiated | `EXPERT_UNAVAILABLE` | The consultant cannot make the scheduled time    |
+| Consultant-initiated | `EXPERT_EMERGENCY`   | The consultant has an emergency                  |
+| System-initiated     | `PAYMENT_FAILED`     | An automated cancellation due to payment failure |
+| System-initiated     | `EXPIRED`            | An automated cancellation due to expiration      |
+| Other                | `OTHER`              | None of the above; use `notes` for details       |
 
 ### Body Parsing Logic
 

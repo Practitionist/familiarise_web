@@ -399,7 +399,7 @@ async function staleForRail(
     where: {
       ...(accountIds ? { accountId: { in: accountIds } } : {}),
       ...(rail === "CONSULTANT"
-        ? { account: { kind: "CONSULTANT_RECEIVABLE" } }
+        ? { account: { kind: "EXPERT_RECEIVABLE" } }
         : {
             account: {
               kind: "ORG_PAYABLE",

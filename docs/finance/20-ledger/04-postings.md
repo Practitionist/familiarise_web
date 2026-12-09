@@ -50,7 +50,7 @@ There is no `OVERAGE` kind. A charge-the-organisation overage rides the invoice 
 ```mermaid
 flowchart LR
   L["PaymentLeg rows<br/>by source"] --> D["Debit side<br/>GATEWAY_CLEARING, WALLET,<br/>ORG_RECEIVABLE, PLATFORM_PROMO,<br/>DISCOUNT for any gap"]
-  S["Earnings split<br/>fee, consultant, host org"] --> C["Credit side<br/>PLATFORM_FEE, CONSULTANT_PAYABLE,<br/>ORG_PAYABLE, GST_PAYABLE"]
+  S["Earnings split<br/>fee, consultant, host org"] --> C["Credit side<br/>PLATFORM_FEE, EXPERT_PAYABLE,<br/>ORG_PAYABLE, GST_PAYABLE"]
   D --> J["postLedgerTxn<br/>booking:paymentId"]
   C --> J
   J --> T["COMMIT:<br/>ledger_txn_balanced"]
@@ -67,12 +67,12 @@ Dr ORG_RECEIVABLE(org)        sum of INVOICE_ACCRUAL + OVERAGE_INVOICE_ACCRUAL l
 Dr PLATFORM_PROMO             sum of REFERRAL_CREDIT legs
 Dr DISCOUNT                   max(0, Payment.originalAmountPaise + Payment.taxAmountPaise − Σ the four lines above)
    Cr PLATFORM_FEE            platform fee (+ any overage surcharge)
-   Cr CONSULTANT_PAYABLE      the consultant's share, one line per collaborator
+   Cr EXPERT_PAYABLE      the consultant's share, one line per collaborator
    Cr ORG_PAYABLE(host org)   the host organisation's share, if greater than 0
    Cr GST_PAYABLE             Payment.taxAmountPaise
 ```
 
-`LICENSE` legs are 0 and contribute nothing. The `DISCOUNT` line is the gap between what the sale was worth and what funded it, computed from the funding debits and not from `Payment.amountPaise`; a referral credit is already excluded from `amount`, so basing the plug on `amount` would count the credit twice and the transaction would not balance. Credits are summed over the earnings parties, so a multi-collaborator booking posts one `CONSULTANT_PAYABLE` credit per collaborator. A posting failure rolls back the earnings write that wraps it, so earnings never exist without their journal: the whole checkout on the synchronous rails, and the Phase 1 savepoint on a capture, which `sync-payment-earnings` and Phase 2 then retry. The fee is `Payment.originalAmountPaise × bps / 10,000`, with the bps taken from the fee schedule or the host organisation's rate card ([checkout and pricing](../10-money-in/01-checkout-and-pricing.md#the-platform-fee-is-not-a-flat-20-)). Examples use the seeded schedule of 2,000 bps.
+`LICENSE` legs are 0 and contribute nothing. The `DISCOUNT` line is the gap between what the sale was worth and what funded it, computed from the funding debits and not from `Payment.amountPaise`; a referral credit is already excluded from `amount`, so basing the plug on `amount` would count the credit twice and the transaction would not balance. Credits are summed over the earnings parties, so a multi-collaborator booking posts one `EXPERT_PAYABLE` credit per collaborator. A posting failure rolls back the earnings write that wraps it, so earnings never exist without their journal: the whole checkout on the synchronous rails, and the Phase 1 savepoint on a capture, which `sync-payment-earnings` and Phase 2 then retry. The fee is `Payment.originalAmountPaise × bps / 10,000`, with the bps taken from the fee schedule or the host organisation's rate card ([checkout and pricing](../10-money-in/01-checkout-and-pricing.md#the-platform-fee-is-not-a-flat-20-)). Examples use the seeded schedule of 2,000 bps.
 
 ### Worked examples
 
@@ -80,61 +80,61 @@ These examples show the journal shape for each funding mix. Checkout's profitabi
 
 **1. Card booking.** Charlotte Brown pays ₹1,180 for Hannah Anderson's ₹1,000 consultation.
 
-| Account                       | Dir    |   Paise |    Rupees |
-| ----------------------------- | ------ | ------: | --------: |
-| `GATEWAY_CLEARING`            | DEBIT  | 118,000 | ₹1,180.00 |
-| `PLATFORM_FEE`                | CREDIT |  20,000 |   ₹200.00 |
-| `CONSULTANT_PAYABLE` (Hannah) | CREDIT |  80,000 |   ₹800.00 |
-| `GST_PAYABLE`                 | CREDIT |  18,000 |   ₹180.00 |
+| Account                   | Dir    |   Paise |    Rupees |
+| ------------------------- | ------ | ------: | --------: |
+| `GATEWAY_CLEARING`        | DEBIT  | 118,000 | ₹1,180.00 |
+| `PLATFORM_FEE`            | CREDIT |  20,000 |   ₹200.00 |
+| `EXPERT_PAYABLE` (Hannah) | CREDIT |  80,000 |   ₹800.00 |
+| `GST_PAYABLE`             | CREDIT |  18,000 |   ₹180.00 |
 
 **2. Card plus referral credit.** Same sale, ₹200 of credit (the 20 % cap on a ₹1,000 list): the card is charged ₹980.
 
-| Account              | Dir    |  Paise |  Rupees |
-| -------------------- | ------ | -----: | ------: |
-| `GATEWAY_CLEARING`   | DEBIT  | 98,000 | ₹980.00 |
-| `PLATFORM_PROMO`     | DEBIT  | 20,000 | ₹200.00 |
-| `PLATFORM_FEE`       | CREDIT | 20,000 | ₹200.00 |
-| `CONSULTANT_PAYABLE` | CREDIT | 80,000 | ₹800.00 |
-| `GST_PAYABLE`        | CREDIT | 18,000 | ₹180.00 |
+| Account            | Dir    |  Paise |  Rupees |
+| ------------------ | ------ | -----: | ------: |
+| `GATEWAY_CLEARING` | DEBIT  | 98,000 | ₹980.00 |
+| `PLATFORM_PROMO`   | DEBIT  | 20,000 | ₹200.00 |
+| `PLATFORM_FEE`     | CREDIT | 20,000 | ₹200.00 |
+| `EXPERT_PAYABLE`   | CREDIT | 80,000 | ₹800.00 |
+| `GST_PAYABLE`      | CREDIT | 18,000 | ₹180.00 |
 
 Debits 118,000, credits 118,000. There is no `DISCOUNT` line because the gap is zero.
 
 **3. Discount code.** A 20 % code takes ₹200 off: base ₹800, GST ₹144, card ₹944.
 
-| Account              | Dir    |  Paise |  Rupees |
-| -------------------- | ------ | -----: | ------: |
-| `GATEWAY_CLEARING`   | DEBIT  | 94,400 | ₹944.00 |
-| `DISCOUNT`           | DEBIT  | 20,000 | ₹200.00 |
-| `PLATFORM_FEE`       | CREDIT | 20,000 | ₹200.00 |
-| `CONSULTANT_PAYABLE` | CREDIT | 80,000 | ₹800.00 |
-| `GST_PAYABLE`        | CREDIT | 14,400 | ₹144.00 |
+| Account            | Dir    |  Paise |  Rupees |
+| ------------------ | ------ | -----: | ------: |
+| `GATEWAY_CLEARING` | DEBIT  | 94,400 | ₹944.00 |
+| `DISCOUNT`         | DEBIT  | 20,000 | ₹200.00 |
+| `PLATFORM_FEE`     | CREDIT | 20,000 | ₹200.00 |
+| `EXPERT_PAYABLE`   | CREDIT | 80,000 | ₹800.00 |
+| `GST_PAYABLE`      | CREDIT | 14,400 | ₹144.00 |
 
 The consultant and the fee are computed on the ₹1,000 list price, so the platform alone funds the discount.
 
 **4. Fully credit-funded.** On a ₹3,000 list with an 85 % code, GST is ₹81 on a ₹450 base, the tax-inclusive total is ₹531 and a ₹531 credit covers it, so the card is not charged (`free_` intent).
 
-| Account              | Dir    |   Paise |    Rupees |
-| -------------------- | ------ | ------: | --------: |
-| `PLATFORM_PROMO`     | DEBIT  |  53,100 |   ₹531.00 |
-| `DISCOUNT`           | DEBIT  | 255,000 | ₹2,550.00 |
-| `PLATFORM_FEE`       | CREDIT |  60,000 |   ₹600.00 |
-| `CONSULTANT_PAYABLE` | CREDIT | 240,000 | ₹2,400.00 |
-| `GST_PAYABLE`        | CREDIT |   8,100 |    ₹81.00 |
+| Account          | Dir    |   Paise |    Rupees |
+| ---------------- | ------ | ------: | --------: |
+| `PLATFORM_PROMO` | DEBIT  |  53,100 |   ₹531.00 |
+| `DISCOUNT`       | DEBIT  | 255,000 | ₹2,550.00 |
+| `PLATFORM_FEE`   | CREDIT |  60,000 |   ₹600.00 |
+| `EXPERT_PAYABLE` | CREDIT | 240,000 | ₹2,400.00 |
+| `GST_PAYABLE`    | CREDIT |   8,100 |    ₹81.00 |
 
 **5. Wallet-funded.** A learner at IIT Madras books Grace Anderson's ₹5,000 session on the organisation's wallet. The funded amount is ₹5,900.
 
-| Account                      | Dir    |   Paise |    Rupees |
-| ---------------------------- | ------ | ------: | --------: |
-| `WALLET` (`iit-madras`)      | DEBIT  | 590,000 | ₹5,900.00 |
-| `PLATFORM_FEE`               | CREDIT | 100,000 | ₹1,000.00 |
-| `CONSULTANT_PAYABLE` (Grace) | CREDIT | 400,000 | ₹4,000.00 |
-| `GST_PAYABLE`                | CREDIT |  90,000 |   ₹900.00 |
+| Account                  | Dir    |   Paise |    Rupees |
+| ------------------------ | ------ | ------: | --------: |
+| `WALLET` (`iit-madras`)  | DEBIT  | 590,000 | ₹5,900.00 |
+| `PLATFORM_FEE`           | CREDIT | 100,000 | ₹1,000.00 |
+| `EXPERT_PAYABLE` (Grace) | CREDIT | 400,000 | ₹4,000.00 |
+| `GST_PAYABLE`            | CREDIT |  90,000 |   ₹900.00 |
 
 **6. Invoice-accrued.** The same ₹5,900 on an invoice-funded organisation (Wipro) debits `ORG_RECEIVABLE` (`wipro`) 590,000 and credits the same three accounts; no cash moves until the invoice is paid.
 
-**7. Licensed seat.** A licensed booking has no funding debit, so `DISCOUNT` carries the whole sale and no GST is posted, because the licence invoice books it. For a ₹1,000 sale: `Dr DISCOUNT 100,000`, `Cr PLATFORM_FEE 20,000`, `Cr CONSULTANT_PAYABLE 80,000`.
+**7. Licensed seat.** A licensed booking has no funding debit, so `DISCOUNT` carries the whole sale and no GST is posted, because the licence invoice books it. For a ₹1,000 sale: `Dr DISCOUNT 100,000`, `Cr PLATFORM_FEE 20,000`, `Cr EXPERT_PAYABLE 80,000`.
 
-**8. Host organisation split.** On LearnPro Academy's 1,000/1,000/8,000 bps card, a ₹10,000 sale with ₹1,800 GST posts `Dr GATEWAY_CLEARING 1,180,000` against `Cr PLATFORM_FEE 100,000`, `Cr CONSULTANT_PAYABLE` 800,000, `Cr ORG_PAYABLE` 100,000 and `Cr GST_PAYABLE` 180,000 (full table in [chart of accounts](02-chart-of-accounts.md#worked-example)).
+**8. Host organisation split.** On LearnPro Academy's 1,000/1,000/8,000 bps card, a ₹10,000 sale with ₹1,800 GST posts `Dr GATEWAY_CLEARING 1,180,000` against `Cr PLATFORM_FEE 100,000`, `Cr EXPERT_PAYABLE` 800,000, `Cr ORG_PAYABLE` 100,000 and `Cr GST_PAYABLE` 180,000 (full table in [chart of accounts](02-chart-of-accounts.md#worked-example)).
 
 ## 4. Capture-side postings
 
@@ -176,15 +176,15 @@ The consultant and the fee are computed on the ₹1,000 list price, so the platf
 
 | First refund, 47,200 (not completing) | Dir    |  Paise |
 | ------------------------------------- | ------ | -----: |
-| `CONSULTANT_PAYABLE` (Hannah)         | DEBIT  | 40,000 |
+| `EXPERT_PAYABLE` (Hannah)             | DEBIT  | 40,000 |
 | `GST_PAYABLE`                         | DEBIT  |  7,200 |
 | `PLATFORM_FEE` (plug)                 | DEBIT  | 10,000 |
 | `GATEWAY_CLEARING`                    | CREDIT | 47,200 |
 | `DISCOUNT`                            | CREDIT | 10,000 |
 
-Debits 57,200, credits 57,200. The second refund completes the payment: `CONSULTANT_PAYABLE` takes 80,000 − 40,000 = 40,000, `GST_PAYABLE` 14,400 − 7,200 = 7,200, `DISCOUNT` the remaining 10,000, and the plug is again 10,000. Across both, `GATEWAY_CLEARING`, `CONSULTANT_PAYABLE`, `GST_PAYABLE`, `DISCOUNT` and `PLATFORM_FEE` all net to zero.
+Debits 57,200, credits 57,200. The second refund completes the payment: `EXPERT_PAYABLE` takes 80,000 − 40,000 = 40,000, `GST_PAYABLE` 14,400 − 7,200 = 7,200, `DISCOUNT` the remaining 10,000, and the plug is again 10,000. Across both, `GATEWAY_CLEARING`, `EXPERT_PAYABLE`, `GST_PAYABLE`, `DISCOUNT` and `PLATFORM_FEE` all net to zero.
 
-**Worked example, rounding.** Booking 1 (₹1,180) refunded in three parts of 39,333, 39,333 and 39,334 paise. The first two each reverse floor shares, `CONSULTANT_PAYABLE` 26,666 and `GST_PAYABLE` 5,999, with a fee plug of 6,668. The third completes the payment: consultant 80,000 − 53,332 = 26,668, GST 18,000 − 11,998 = 6,002, plug 6,664. The fee plugs add to 20,000 and the consultant and GST lines to their booked totals, so nothing is left behind by rounding.
+**Worked example, rounding.** Booking 1 (₹1,180) refunded in three parts of 39,333, 39,333 and 39,334 paise. The first two each reverse floor shares, `EXPERT_PAYABLE` 26,666 and `GST_PAYABLE` 5,999, with a fee plug of 6,668. The third completes the payment: consultant 80,000 − 53,332 = 26,668, GST 18,000 − 11,998 = 6,002, plug 6,664. The fee plugs add to 20,000 and the consultant and GST lines to their booked totals, so nothing is left behind by rounding.
 
 **With a referral credit.** Booking 2 with a full refund credits `GATEWAY_CLEARING` 98,000 and `DISCOUNT` 0, and debits the consultant 80,000 and GST 18,000; the plug is 0. `PLATFORM_FEE` (credit 20,000) and `PLATFORM_PROMO` (debit 20,000) remain as a matched pair, and `reverseCreditsForPayment` then restores the ₹200 to the buyer's credit balance with `referral-restore:<usageId>:<restored total>` (`Dr PLATFORM_PROMO / Cr REFERRAL_CREDIT_LIABILITY`, posted for a vested credit). The pair nets to zero across the two lines but neither line is zero on its own, so a full refund of a card-plus-credit booking leaves `PLATFORM_FEE` and `PLATFORM_PROMO` each grossed up by the credit. A fully credit-funded refund (below) does credit `PLATFORM_PROMO` back and debit the fee, so on that path both lines net to zero.
 
@@ -198,15 +198,15 @@ Debits 57,200, credits 57,200. The second refund completes the payment: `CONSULT
 
 A lost dispute settles in `settleLostDispute` (`app/api/webhooks/utils.ts`). The amount to reverse is the deducted amount less any refunds already succeeded on the payment.
 
-- **Card-funded (personal or organisation-tagged):** `applyB2cChargebackReversal` reads the payment's `booking:<paymentId>` entries, flips each direction and floor-scales it by the reversed fraction, and balances the rounding residual on `PLATFORM_FEE`. For a total loss of booking 1: `Dr PLATFORM_FEE 20,000`, `Dr CONSULTANT_PAYABLE 80,000`, `Dr GST_PAYABLE 18,000`, `Cr GATEWAY_CLEARING 118,000`. For a half loss (59,000 deducted) every line halves. Past the GST cutoff the GST line is omitted and the fee absorbs it.
+- **Card-funded (personal or organisation-tagged):** `applyB2cChargebackReversal` reads the payment's `booking:<paymentId>` entries, flips each direction and floor-scales it by the reversed fraction, and balances the rounding residual on `PLATFORM_FEE`. For a total loss of booking 1: `Dr PLATFORM_FEE 20,000`, `Dr EXPERT_PAYABLE 80,000`, `Dr GST_PAYABLE 18,000`, `Cr GATEWAY_CLEARING 118,000`. For a half loss (59,000 deducted) every line halves. Past the GST cutoff the GST line is omitted and the fee absorbs it.
 - **Organisation-funded (wallet or invoice legs):** the funder bears it. `Dr WALLET(org)` if the wallet can cover the amount and is debited, otherwise `Dr ORG_RECEIVABLE`, against `Cr GATEWAY_CLEARING`.
-- **A consultant share already paid out** is reclassified, not recovered inline: `Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE` for the net of withholding, key `clawback:dispute:<disputeRowId>:<payoutId>`, and recovered from the next payout. A host organisation's share already paid posts `Dr ORG_RECEIVABLE / Cr ORG_PAYABLE` for the net of withholding under the same key shape.
+- **A consultant share already paid out** is reclassified, not recovered inline: `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE` for the net of withholding, key `clawback:dispute:<disputeRowId>:<payoutId>`, and recovered from the next payout. A host organisation's share already paid posts `Dr ORG_RECEIVABLE / Cr ORG_PAYABLE` for the net of withholding under the same key shape.
 
 See [chargebacks](../30-refunds-disputes/02-chargebacks.md) for the lifecycle that decides when this runs.
 
 ## 9. Payouts and clawbacks
 
-Completion of a payout posts `Dr <CONSULTANT_PAYABLE or ORG_PAYABLE> gross`, `Cr CASH net`, `Cr TDS_PAYABLE tds` (the withholding line is a debit when excess tax is credited back). The gross is `amount − clawback already recovered` (on an organisation payout, `netPayoutPaise − recovered`), and the identity `amountPaise + tdsAmountPaise + recovered = netPayoutPaise` is asserted before an organisation payout posts (`assertOrgPayoutWithholdingIdentity`). A bank-returned payout posts the same lines with the directions flipped under `payout-reversal:` or `orgpayout-reversal:`. Clawbacks use `clawback:<driver>:<payoutId>` as above; when a later payout nets an outstanding clawback it posts `Dr <payable> / Cr CONSULTANT_RECEIVABLE` (`Cr ORG_RECEIVABLE` on the organisation rail) as `clawback-recovery:<payoutId>`, and a payout that does not complete releases or voids that recovery with its mirror. Illustratively, for a 10 bps withholding on a ₹80,000 consultant payout: `Dr CONSULTANT_PAYABLE 8,000,000`, `Cr CASH 7,992,000`, `Cr TDS_PAYABLE 8,000`. Whether and how much to withhold is decided in [TDS withholding](../40-payouts/06-tds-withholding.md); the lifecycle is in [consultant payouts](../40-payouts/03-consultant-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
+Completion of a payout posts `Dr <EXPERT_PAYABLE or ORG_PAYABLE> gross`, `Cr CASH net`, `Cr TDS_PAYABLE tds` (the withholding line is a debit when excess tax is credited back). The gross is `amount − clawback already recovered` (on an organisation payout, `netPayoutPaise − recovered`), and the identity `amountPaise + tdsAmountPaise + recovered = netPayoutPaise` is asserted before an organisation payout posts (`assertOrgPayoutWithholdingIdentity`). A bank-returned payout posts the same lines with the directions flipped under `payout-reversal:` or `orgpayout-reversal:`. Clawbacks use `clawback:<driver>:<payoutId>` as above; when a later payout nets an outstanding clawback it posts `Dr <payable> / Cr EXPERT_RECEIVABLE` (`Cr ORG_RECEIVABLE` on the organisation rail) as `clawback-recovery:<payoutId>`, and a payout that does not complete releases or voids that recovery with its mirror. Illustratively, for a 10 bps withholding on a ₹80,000 consultant payout: `Dr EXPERT_PAYABLE 8,000,000`, `Cr CASH 7,992,000`, `Cr TDS_PAYABLE 8,000`. Whether and how much to withhold is decided in [TDS withholding](../40-payouts/06-tds-withholding.md); the lifecycle is in [consultant payouts](../40-payouts/03-consultant-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
 
 ## 10. Invariants
 
@@ -233,4 +233,4 @@ Completion of a payout posts `Dr <CONSULTANT_PAYABLE or ORG_PAYABLE> gross`, `Cr
 
 ## Deprecated & Superseded Approaches
 
-Earlier postings documents listed only thirteen transaction kinds and omitted `GATEWAY_FEE`, `GATEWAY_SETTLEMENT` and `WALLET_ADJUSTMENT`; the enum has sixteen. They debited `CASH` for card captures and top-ups (it is `GATEWAY_CLEARING`), showed an operator referral reversal as `Dr PLATFORM_FEE / Cr PLATFORM_PROMO` (it debits `REFERRAL_CREDIT_LIABILITY`), showed a consultant clawback as `Dr CASH / Cr CONSULTANT_PAYABLE` (it is `Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE`), and showed a member overage as crediting the organisation the whole amount with no GST line. A flat 20 % fee appeared in every example; the fee is a schedule. `GRANT` is declared and has never posted. The maintained account-balance snapshot and the rule that multi-collaborator bookings defer their journal are gone: every party posts in the one `booking:` transaction. A refund once left a platform-fee plug that absorbed the whole `DISCOUNT` and a rounding remainder; the `DISCOUNT` now returns with its funding and the completing refund takes the exact remainder. Delete any copy of the old shapes.
+Earlier postings documents listed only thirteen transaction kinds and omitted `GATEWAY_FEE`, `GATEWAY_SETTLEMENT` and `WALLET_ADJUSTMENT`; the enum has sixteen. They debited `CASH` for card captures and top-ups (it is `GATEWAY_CLEARING`), showed an operator referral reversal as `Dr PLATFORM_FEE / Cr PLATFORM_PROMO` (it debits `REFERRAL_CREDIT_LIABILITY`), showed a consultant clawback as `Dr CASH / Cr EXPERT_PAYABLE` (it is `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`), and showed a member overage as crediting the organisation the whole amount with no GST line. A flat 20 % fee appeared in every example; the fee is a schedule. `GRANT` is declared and has never posted. The maintained account-balance snapshot and the rule that multi-collaborator bookings defer their journal are gone: every party posts in the one `booking:` transaction. A refund once left a platform-fee plug that absorbed the whole `DISCOUNT` and a rounding remainder; the `DISCOUNT` now returns with its funding and the completing refund takes the exact remainder. Delete any copy of the old shapes.

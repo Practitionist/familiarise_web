@@ -23,20 +23,24 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "SAFETY_CONCERN",
   "CONDUCT_REMOVAL",
   "GRIEVANCE",
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
+  "WRONG_EXPERT",
+  // The free-text category of a row written before the issue types were renamed.
+  "CONSULTANT_NO_SHOW",
+  "CONSULTANT_LATE",
   "WRONG_CONSULTANT",
 ] as const;
 
 /** The SupportIssueType half of the same sensitive set. */
 export const ORG_SENSITIVE_PERSONAL_ISSUE_TYPES = [
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
-  "WRONG_CONSULTANT",
+  "WRONG_EXPERT",
 ] as const satisfies readonly SupportIssueType[];
 
 const SENSITIVE_CATEGORIES = new Set<string>(ORG_SENSITIVE_PERSONAL_CATEGORIES);
