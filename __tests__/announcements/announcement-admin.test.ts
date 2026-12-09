@@ -176,6 +176,35 @@ describe("PATCH /api/announcements/[id]", () => {
   });
 });
 
+describe("PATCH /api/announcements/[id] dates against the stored row", () => {
+  const stored = {
+    id: "ann-1",
+    startDate: new Date("2027-02-01T00:00:00.000Z"),
+    endDate: new Date("2027-03-01T00:00:00.000Z"),
+  };
+
+  it.each([
+    [{ endDate: "2027-01-15T00:00:00.000Z" }],
+    [{ startDate: "2027-03-01T00:00:00.000Z" }],
+  ])("refuses %j, which ends at or before the merged start", async (body) => {
+    mockFindUnique.mockResolvedValue(stored);
+    const response = await PATCH(patchRequest(body), params);
+
+    expect(response.status).toBe(400);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a one-sided edit that keeps the order, and a cleared bound", async () => {
+    mockFindUnique.mockResolvedValue(stored);
+    for (const body of [
+      { endDate: "2027-02-02T00:00:00.000Z" },
+      { endDate: null, startDate: "2027-04-01T00:00:00.000Z" },
+    ]) {
+      expect((await PATCH(patchRequest(body), params)).status).toBe(200);
+    }
+  });
+});
+
 describe("GET /api/announcements/manage", () => {
   const list = (query = "") =>
     listForAdmin(
