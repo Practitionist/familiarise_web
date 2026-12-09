@@ -535,6 +535,9 @@ function splitStatements(text: string): string[] {
 
 type Range = { start: number; end: number };
 
+/** Column keys renamed in DB-tier fixtures, printed for a human to confirm. */
+const reviews: string[] = [];
+
 function sqlRanges(
   file: string,
   text: string,
@@ -551,8 +554,15 @@ function sqlRanges(
   const allSql = overrides.sqlFiles.includes(file);
   const readsSidecars = /prisma\/sql/.test(text);
   const tableData = overrides.tableDataDirs.some((d) => file.startsWith(d));
+  const rowsForRelaxedInsert = /relaxed-insert-harness/.test(text);
   const sql: Range[] = [];
   const data: Range[] = [];
+  // A fixture may match a derived index by its leading part (`"invitations_organizationId_"`).
+  const derivedPrefix = (value: string) =>
+    /^[A-Za-z]\w*_$/.test(value) &&
+    Object.keys(inv.ident).some(
+      (k) => k.startsWith(`"${value}`) && /_(pkey|key|idx|fkey)"$/.test(k),
+    );
   // A type literal is a table only when it carries a renamed word; `"sessions"` there is a key.
   const renamedTables = new Set(
     inv.maps
@@ -605,7 +615,9 @@ function sqlRanges(
           (ts.isLiteralTypeNode(n.parent)
             ? renamedTables.has(value)
             : inv.tables[value] ||
-              (/_(pkey|key|idx|fkey)$/.test(value) && inv.ident[`"${value}"`])))
+              (/_(pkey|key|idx|fkey)$/.test(value) &&
+                inv.ident[`"${value}"`]) ||
+              derivedPrefix(value)))
       ) {
         data.push({ start: n.getStart(sf), end: n.getEnd() });
       }
@@ -614,14 +626,24 @@ function sqlRanges(
       }
       return;
     }
-    // A fixture keyed by table (`{ ConsultantPayout: [...] }`) names the table in its key.
+    // A fixture keyed by table (`{ ConsultantPayout: [...] }`) names the table in its key, and a
+    // row built for relaxedInsert (`{ totalEarned: -1 }`) names its columns. Elsewhere a key is
+    // a route parameter or a payload, which keeps its name.
     if (
       tableData &&
-      ts.isIdentifier(n) &&
+      (ts.isIdentifier(n) || ts.isStringLiteral(n)) &&
       ts.isPropertyAssignment(n.parent) &&
       n.parent.name === n &&
-      renamedTables.has(n.text)
+      (renamedTables.has(n.text) ||
+        (rowsForRelaxedInsert &&
+          /[A-Z]/.test(n.text) &&
+          inv.ident[`"${n.text}"`]))
     ) {
+      if (!renamedTables.has(n.text)) {
+        reviews.push(
+          `${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1} ${n.text}`,
+        );
+      }
       data.push({ start: n.getStart(sf), end: n.getEnd() });
       return;
     }
@@ -684,11 +706,18 @@ function rewriteFile(
   }
   for (const r of tableData) {
     const seg = text.slice(r.start, r.end);
+    const column = (w: string) => inv.ident[`"${w}"`]?.slice(1, -1) ?? w;
     const rename = (part: string) =>
-      part.replace(
-        /\b([A-Za-z_][A-Za-z0-9_]*)\b/g,
-        (w) => inv.tables[w] ?? inv.ident[`"${w}"`]?.slice(1, -1) ?? w,
-      );
+      part.replace(/\b([A-Za-z_][A-Za-z0-9_]*)\b/g, (w) => {
+        if (inv.tables[w] || inv.ident[`"${w}"`])
+          return inv.tables[w] ?? column(w);
+        // A derived-name prefix renames its table, then each column segment.
+        if (!/_$/.test(w)) return w;
+        const [table, ...cols] = w.slice(0, -1).split("_");
+        return (
+          [inv.tables[table] ?? table, ...cols.map(column)].join("_") + "_"
+        );
+      });
     // A relation list renames only the words after `relation:`, up to the next label.
     const out = /\brelation:/.test(seg)
       ? seg.replace(
@@ -834,6 +863,7 @@ function main() {
   for (const f of rw.flags)
     console.log(`FLAG ${f.file}:${f.line} ${f.rule} ${f.text}`);
   for (const p of problems) console.log(`PROBLEM ${p}`);
+  for (const r of reviews) console.log(`REVIEW fixture column key ${r}`);
   if (
     problems.length > 0 ||
     (mode === "check" && (touched.length > 0 || rw.flags.length > 0))
