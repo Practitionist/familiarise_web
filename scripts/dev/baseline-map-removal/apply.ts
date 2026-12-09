@@ -815,6 +815,18 @@ function main() {
     if (result === "applied") console.log(`patched ${patch}`);
   }
 
+  // A renamed identifier changes line lengths, so the touched code is formatted the repo's way.
+  const code = touched.filter((f) => /\.(ts|tsx|js|mjs|cjs)$/.test(f));
+  if (mode === "apply" && code.length > 0) {
+    execFileSync(
+      join(ROOT, "node_modules/.bin/prettier"),
+      ["--write", ...code],
+      {
+        stdio: "ignore",
+      },
+    );
+  }
+
   console.log(
     `${mode === "check" ? "would change" : "changed"} ${touched.length} files, ${rw.changes} rewrites`,
   );
