@@ -124,7 +124,6 @@ function material(
       originalName: `${id}.pdf`,
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: `/files/materials/${id}`,
       storagePath: `plans/class-plans/${classPlanId}/${id}.pdf`,
       classPlanId,
       organizationId,
@@ -269,7 +268,7 @@ describe("per-session material access", () => {
     });
     await prisma.planMaterial.update({
       where: { id: gone.id },
-      data: { isStorageMissing: true, missingDetectedAt: new Date() },
+      data: { isStorageMissing: true },
     });
     const as = async (userId: string) => {
       sessionUser.current = { id: userId };

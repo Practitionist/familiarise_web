@@ -88,7 +88,6 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
           recording: {
             playbackUrl:
               "https://acct.r2.cloudflarestorage.com/recordings/rec-long-session/composite.mp4?X-Amz-Expires=14400&sig=fresh",
-            previewTranscript: null,
           },
         }),
       });
@@ -115,7 +114,6 @@ describe("RecordingPlayerModal mid-stream presigned URL recovery", () => {
         recording: {
           playbackUrl:
             "https://acct.r2.cloudflarestorage.com/recordings/rec-long-session/composite.mp4?X-Amz-Expires=14400&sig=broken",
-          previewTranscript: null,
         },
       }),
     });

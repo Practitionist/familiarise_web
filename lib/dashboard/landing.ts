@@ -1,3 +1,4 @@
+import { personaHomeHref, personasOf } from "@/lib/auth/personas";
 import { backofficeLandingHref as treeLandingHref } from "@/lib/backoffice/capability";
 import { resolvePersonalDashboardHref } from "@/lib/labels/personal-dashboard";
 import {
@@ -51,17 +52,13 @@ export function resolveDashboardLanding(
       : "/dashboard/organization";
   }
 
-  // Consumer identities: the onboarding role's home, then any personal facet,
-  // then the highest-ranked org (deterministic across logins).
-  let roleHome: string | null = null;
-  if (user.role === "LEARNER" && user.learnerProfileId) {
-    roleHome = `/dashboard/consultee/${user.learnerProfileId}/home`;
-  } else if (user.role === "CONSULTANT" && user.expertProfileId) {
-    roleHome = `/dashboard/consultant/${user.expertProfileId}/home`;
-  }
+  // Personal accounts: the first persona's home (expert before learner), then
+  // any personal facet, then the highest-ranked org (deterministic across logins).
+  const [persona] = personasOf(user);
+  const personaHome = persona ? personaHomeHref(persona, user) : null;
   const firstOrg = selectFallbackOrgMembership(memberships)?.organizationId;
   return (
-    roleHome ??
+    personaHome ??
     resolvePersonalDashboardHref(user) ??
     (firstOrg ? `/dashboard/organization/${firstOrg}/home` : null) ??
     ONBOARDING_HREF

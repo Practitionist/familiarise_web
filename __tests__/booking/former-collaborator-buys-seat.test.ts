@@ -149,11 +149,11 @@ describe("a former collaborator buys a seat", () => {
     await recordParticipants(
       event.tx,
       APPOINTMENT,
-      [{ userId: BUYER, role: "CONSULTANT" }],
+      [{ userId: BUYER, role: "EXPERT" }],
       { status: "CONFIRMED" },
     );
     expect(event.buyerRows()).toEqual([
-      expect.objectContaining({ role: "CONSULTANT", status: "CONFIRMED" }),
+      expect.objectContaining({ role: "EXPERT", status: "CONFIRMED" }),
     ]);
   });
 });

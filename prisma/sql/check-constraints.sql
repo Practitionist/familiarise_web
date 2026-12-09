@@ -125,16 +125,6 @@ ALTER TABLE "AppointmentOccurrence"
   VALIDATE CONSTRAINT "occurrence_confirmed_requires_consultant_chk";
 
 -- SPLIT
--- The refund choice and the one move of a make-up are recorded on the missed
--- session: a row that was neither voided nor host-cancelled carries neither.
-ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_replacement_stamps_on_miss";
--- SPLIT
-ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_replacement_stamps_on_miss"
-  CHECK (("replacementRefundChosenAt" IS NULL AND "replacementMovedAt" IS NULL)
-    OR "voidedAt" IS NOT NULL
-    OR "hostCancelledAt" IS NOT NULL);
-
--- SPLIT
 -- #747 / #685 — DB-enforced "at most one pending invite per (org, email)".
 -- Prisma's `partialIndexes` is still preview at 7.7.0 (drift bugs
 -- prisma/prisma#29263 / #29415), so the partial unique index ships via this
@@ -948,6 +938,145 @@ CREATE TRIGGER booking_status_history_immutable
   EXECUTE FUNCTION assert_booking_status_history_immutable();
 
 -- SPLIT
+-- Audit-table guards. Each refuses a change to the audit facts (actor, action, target, timestamps,
+-- amounts) and allows only what current code writes. A trigger fires on future writes and never
+-- scans existing rows, so these ship live. The FK columns that are ON DELETE SET NULL are
+-- allowed to become NULL: Postgres runs that as an UPDATE of the column.
+--
+-- ops_action_logs: `after` is rewritten when a gateway door settles its REQUESTED row
+-- (lib/backoffice/ops-action-log.ts) and when an admin run request settles
+-- (lib/cron/admin-run-requests.ts). Rows go only by age: scripts/cleanup/prune-audit-logs.ts
+-- deletes past the 8-year money and 2-year other windows, so the 2-year floor is the rule.
+DROP TRIGGER IF EXISTS ops_action_log_append_only ON "ops_action_logs";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_ops_action_log_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."createdAt" < now() - interval '2 years' THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'ops_action_logs % is append-only (DELETE refused)', OLD."id";
+  END IF;
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+    OR NEW."actorRole" IS DISTINCT FROM OLD."actorRole"
+    OR NEW."surface" IS DISTINCT FROM OLD."surface"
+    OR NEW."action" IS DISTINCT FROM OLD."action"
+    OR NEW."targetKind" IS DISTINCT FROM OLD."targetKind"
+    OR NEW."targetId" IS DISTINCT FROM OLD."targetId"
+    OR NEW."reason" IS DISTINCT FROM OLD."reason"
+    OR NEW."before" IS DISTINCT FROM OLD."before"
+    OR NEW."correlationId" IS DISTINCT FROM OLD."correlationId"
+    OR NEW."createdAt" IS DISTINCT FROM OLD."createdAt"
+    OR (NEW."actorUserId" IS DISTINCT FROM OLD."actorUserId" AND NEW."actorUserId" IS NOT NULL)
+  THEN
+    RAISE EXCEPTION 'ops_action_logs % is append-only (UPDATE refused)', OLD."id";
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER ops_action_log_append_only
+  BEFORE UPDATE OR DELETE ON "ops_action_logs"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_ops_action_log_append_only();
+
+-- SPLIT
+-- OrgAuditLog: nothing updates a row. Rows go by age (prune-audit-logs: 8 years for money
+-- categories, 2 years for the rest, so 2 years is the floor), and a money-untouched shell
+-- organization's rows go with its hard delete (app/api/organizations/[orgId]/route.ts), which
+-- sets the transaction-local flag `familiarise.org_audit_purge` first.
+DROP TRIGGER IF EXISTS org_audit_log_append_only ON "OrgAuditLog";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_org_audit_log_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."createdAt" < now() - interval '2 years'
+      OR coalesce(current_setting('familiarise.org_audit_purge', true), '') = 'on' THEN
+      RETURN OLD;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'OrgAuditLog % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER org_audit_log_append_only
+  BEFORE UPDATE OR DELETE ON "OrgAuditLog"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_org_audit_log_append_only();
+
+-- SPLIT
+-- SupportCaseEvent: evidence purge nulls `note` (lib/support/evidence-retention.ts). No code
+-- deletes an event, and the case's foreign key restricts its delete.
+DROP TRIGGER IF EXISTS support_case_event_append_only ON "SupportCaseEvent";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_support_case_event_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+    AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+    AND NEW."caseId" IS NOT DISTINCT FROM OLD."caseId"
+    AND NEW."kind" IS NOT DISTINCT FROM OLD."kind"
+    AND NEW."fromValue" IS NOT DISTINCT FROM OLD."fromValue"
+    AND NEW."toValue" IS NOT DISTINCT FROM OLD."toValue"
+    AND NEW."createdAt" IS NOT DISTINCT FROM OLD."createdAt"
+    AND (NEW."note" IS NOT DISTINCT FROM OLD."note" OR NEW."note" IS NULL)
+    AND (NEW."actorId" IS NOT DISTINCT FROM OLD."actorId" OR NEW."actorId" IS NULL)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'SupportCaseEvent % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER support_case_event_append_only
+  BEFORE UPDATE OR DELETE ON "SupportCaseEvent"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_support_case_event_append_only();
+
+-- SPLIT
+-- ModerationAction: the enforcement writers rewrite `sideEffects` (lib/moderation/side-effects.ts,
+-- scripts/cleanup/retry-moderation-enforcement.ts) and the erasure scrub nulls `notes`
+-- (lib/support/erasure.ts). No code deletes an action, and its report's foreign key restricts that.
+DROP TRIGGER IF EXISTS moderation_action_append_only ON "ModerationAction";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_moderation_action_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+    AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+    AND NEW."actionType" IS NOT DISTINCT FROM OLD."actionType"
+    AND NEW."reportId" IS NOT DISTINCT FROM OLD."reportId"
+    AND NEW."createdAt" IS NOT DISTINCT FROM OLD."createdAt"
+    AND (NEW."notes" IS NOT DISTINCT FROM OLD."notes" OR NEW."notes" IS NULL)
+    AND (NEW."reviewId" IS NOT DISTINCT FROM OLD."reviewId" OR NEW."reviewId" IS NULL)
+    AND (NEW."feedbackId" IS NOT DISTINCT FROM OLD."feedbackId" OR NEW."feedbackId" IS NULL)
+    AND (NEW."takenById" IS NOT DISTINCT FROM OLD."takenById" OR NEW."takenById" IS NULL)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'ModerationAction % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER moderation_action_append_only
+  BEFORE UPDATE OR DELETE ON "ModerationAction"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_moderation_action_append_only();
+
+-- SPLIT
+-- TdsRate rows are inserted and never rewritten; only the seed writes them, insert-if-absent.
+DROP TRIGGER IF EXISTS tds_rate_append_only ON "TdsRate";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_tds_rate_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'TdsRate % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER tds_rate_append_only
+  BEFORE UPDATE OR DELETE ON "TdsRate"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_tds_rate_append_only();
+
+-- SPLIT
 -- ============================================================================
 -- APPLIED AT THE PRE-MVP RESET (#1169 decision 8; #1554 uncommented them).
 -- Each of these could fail against pre-reset data, so they shipped commented
@@ -1216,12 +1345,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS "organization_earnings_split_key"
   NULLS NOT DISTINCT;
 
 -- SPLIT
--- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane).
+-- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane). The budget is whole credits, at least one.
 ALTER TABLE "CreditPoolConfig" DROP CONSTRAINT IF EXISTS "credit_pool_config_pricing_sane";
 -- SPLIT
 ALTER TABLE "CreditPoolConfig" ADD CONSTRAINT "credit_pool_config_pricing_sane"
   CHECK (
-    "creditBudgetPerCycle" > 0
+    "creditBudgetPaise" >= 100 AND "creditBudgetPaise" % 100 = 0
     AND ("overageSurchargeBps" IS NULL OR ("overageSurchargeBps" >= 0 AND "overageSurchargeBps" <= 10000))
     AND ("maxOveragePerCyclePaise" IS NULL OR "maxOveragePerCyclePaise" > 0)
     AND ("priceCapPerEngagementPaise" IS NULL OR "priceCapPerEngagementPaise" > 0)
@@ -1352,36 +1481,26 @@ ALTER TABLE "PlanMaterial"
 ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
--- Recording storage and marketplace listing invariants:
--- Active PLATFORM rows require a storagePath; AVAILABLE rows require PLATFORM
--- storage + storagePath; PUBLISHED listings require PLATFORM storage, storagePath,
--- positive listPricePaise, and explicit consent attestation.
-ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_and_publish_check";
+-- A FAQ belongs to exactly one plan.
+ALTER TABLE "PlanFaq" DROP CONSTRAINT IF EXISTS "PlanFaq_single_plan_fk_check";
 -- SPLIT
-ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_and_publish_check"
+ALTER TABLE "PlanFaq" ADD CONSTRAINT "PlanFaq_single_plan_fk_check"
+  CHECK (num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1) NOT VALID;
+-- SPLIT
+ALTER TABLE "PlanFaq" VALIDATE CONSTRAINT "PlanFaq_single_plan_fk_check";
+
+-- SPLIT
+-- Recording storage invariant: an active PLATFORM row requires a storagePath;
+-- an AVAILABLE row requires PLATFORM storage.
+ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_check";
+-- SPLIT
+ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
   CHECK (
-    (
-      "storageType" = 'PLATFORM'
-      AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL)
-      AND (
-        "listingStatus" <> 'PUBLISHED'
-        OR (
-          "storagePath" IS NOT NULL
-          AND "listPricePaise" IS NOT NULL
-          AND "listPricePaise" > 0
-          AND "consentAttestedAt" IS NOT NULL
-          AND "consentAttestedById" IS NOT NULL
-        )
-      )
-    )
-    OR (
-      "storageType" <> 'PLATFORM'
-      AND "status" <> 'AVAILABLE'
-      AND "listingStatus" <> 'PUBLISHED'
-    )
+    ("storageType" = 'PLATFORM' AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL))
+    OR ("storageType" <> 'PLATFORM' AND "status" <> 'AVAILABLE')
   ) NOT VALID;
 -- SPLIT
-ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_and_publish_check";
+ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_check";
 
 -- SPLIT
 -- Partial indexes backing active outbox relay scans and the 7-day SENT body scrub sweep.
@@ -1488,35 +1607,6 @@ ALTER TABLE "Subscription" DROP CONSTRAINT IF EXISTS "subscription_frozen_terms_
 ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_frozen_terms_positive"
   CHECK (("sessionsPerWeek" IS NULL OR "sessionsPerWeek" >= 1)
     AND ("sessionMinutes" IS NULL OR "sessionMinutes" >= 1));
--- SPLIT
--- A Regular-time slot is an ISO weekday and a minute of the local day.
-ALTER TABLE "RegularTime" DROP CONSTRAINT IF EXISTS "regular_time_ranges";
--- SPLIT
-ALTER TABLE "RegularTime" ADD CONSTRAINT "regular_time_ranges"
-  CHECK ("weekday" BETWEEN 1 AND 7 AND "localStartMinutes" BETWEEN 0 AND 1439);
--- SPLIT
--- One live row per plan slot; superseded rows keep their validUntil as history.
-DROP INDEX IF EXISTS "regular_time_one_live_slot";
--- SPLIT
-CREATE UNIQUE INDEX IF NOT EXISTS "regular_time_one_live_slot"
-  ON "RegularTime" ("subscriptionId", "weekday", "localStartMinutes")
-  WHERE "validUntil" IS NULL;
--- SPLIT
--- An open plan-end choice has no decision; every other status has one.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_shape";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_shape"
-  CHECK (("status" = 'OFFERED' AND "decidedAt" IS NULL)
-    OR ("status" <> 'OFFERED' AND "decidedAt" IS NOT NULL));
--- SPLIT
--- An extension adds 1..4 weeks and remembers the plan end it replaced.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_extended";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_extended"
-  CHECK ("status" NOT IN ('EXTENDED', 'EXPERT_DECLINED')
-    OR ("extraWeeksOffered" IS NOT NULL
-      AND "extraWeeksOffered" BETWEEN 1 AND 4
-      AND "previousPlanEndsAt" IS NOT NULL));
 -- SPLIT
 -- A declared platform incident is a real window.
 ALTER TABLE "PlatformIncident" DROP CONSTRAINT IF EXISTS "platform_incident_time_order";

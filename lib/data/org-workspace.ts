@@ -446,7 +446,6 @@ export interface WorkspaceSettingsProfile {
   id: string;
   defaultLandingOrganizationId: string | null;
   locale: string | null;
-  currencyDisplayCode: string | null;
   updatedAt: string;
 }
 
@@ -482,7 +481,6 @@ export async function getWorkspaceSettings(
       id: true,
       defaultLandingOrganizationId: true,
       locale: true,
-      currencyDisplayCode: true,
       updatedAt: true,
     },
   });
@@ -516,7 +514,6 @@ export async function getWorkspaceSettings(
       id: profile.id,
       defaultLandingOrganizationId: profile.defaultLandingOrganizationId,
       locale: profile.locale,
-      currencyDisplayCode: profile.currencyDisplayCode,
       updatedAt: profile.updatedAt.toISOString(),
     },
     candidateOrgs,

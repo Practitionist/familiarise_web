@@ -50,6 +50,32 @@ beforeEach(() => {
   mockedGroupBy.mockResolvedValue([]);
 });
 
+describe("GET /api/admin/disputes — a fragment search", () => {
+  it("caps the list count and the open/closed split count, and leaves the dashboard-wide stats exact", async () => {
+    mockedCount.mockResolvedValue(0);
+    await GET(req("http://localhost/api/admin/disputes?search=Abc1"));
+    const counts = mockedCount.mock.calls.map(([args]) => args);
+    const searched = counts.filter((args) =>
+      JSON.stringify(args).includes("Abc1"),
+    );
+    // The list total and the split that orders open disputes first.
+    expect(searched).toHaveLength(2);
+    for (const args of searched) expect(args.take).toBe(500);
+    const stats = counts.filter(
+      (args) => !JSON.stringify(args).includes("Abc1"),
+    );
+    for (const args of stats) expect(args).not.toHaveProperty("take");
+  });
+
+  it("counts a complete dispute id exactly, with no cap", async () => {
+    mockedCount.mockResolvedValue(0);
+    await GET(req("http://localhost/api/admin/disputes?search=disp_9"));
+    for (const [args] of mockedCount.mock.calls) {
+      expect(args).not.toHaveProperty("take");
+    }
+  });
+});
+
 describe("GET /api/admin/disputes — stats", () => {
   it("returns dashboard-wide underReviewCount/wonCount independent of the page size", async () => {
     // Page 1 of a filtered search only returns 2 rows, but the platform

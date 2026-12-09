@@ -42,7 +42,7 @@ export async function lockMemberOveragesForSend(
       chargeStatus: "FAILED",
       payment: { parentPayment: earningsPayment },
     },
-    data: { chargeAttemptCount: { increment: 0 } },
+    data: { basePaise: { increment: 0 } },
   });
 }
 
@@ -158,15 +158,7 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: {
-      panNumber: null,
-      panOnFile,
-      residencyStatus: "RESIDENT",
-      tdsSection: null,
-      tdsRateBps: null,
-      tdsLowerRateCert: null,
-      providerCountry: null,
-    },
+    consultant: { panOnFile },
     resolvedRate,
   });
 }

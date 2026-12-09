@@ -260,7 +260,7 @@ export async function PATCH(request: NextRequest) {
             ? await stampRejectionRefundOwed(tx, {
                 kind: "consultation",
                 requestId: id,
-                actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+                actor: isConsultant ? "EXPERT" : "PLATFORM",
               })
             : null;
         return {
@@ -286,7 +286,7 @@ export async function PATCH(request: NextRequest) {
             kind: "consultation",
             requestId: id,
             initiatedByUserId: session.user.id,
-            actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+            actor: isConsultant ? "EXPERT" : "PLATFORM",
             plan: rejectionPlan,
           })
         : null;

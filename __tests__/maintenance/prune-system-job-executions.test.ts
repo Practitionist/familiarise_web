@@ -58,7 +58,6 @@ jest.mock("../../lib/prisma", () => ({
         "cookiePreference",
         "newsletterMailingListMember",
         "meetingPresence",
-        "meetingAttendance",
         "streamRevocationOutbox",
       ].map((model) => [
         model,

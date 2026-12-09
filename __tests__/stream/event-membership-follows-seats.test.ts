@@ -183,7 +183,7 @@ const ENDED = ["left", "removed", "refunded", "lapsed-hold", "auto-refunded"];
 
 function seatsWith(newcomerPayment: Row): Row[] {
   return [
-    { ...seat("host", "CONFIRMED", null), role: "CONSULTANT" },
+    { ...seat("host", "CONFIRMED", null), role: "EXPERT" },
     seat("stays", "CONFIRMED", pay()),
     seat("left", "CANCELLED", pay({ amountPaise: 0 })),
     seat("removed", "CANCELLED", pay()),

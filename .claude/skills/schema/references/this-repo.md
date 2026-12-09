@@ -97,6 +97,40 @@ against a throwaway Postgres that gets the branch's `db push` + `db:sidecars`.
 `scripts/ci/check-db-sidecars.ts` against the live database daily and on manual
 trigger.
 
+## Delete rules
+
+A relation that holds evidence (an audit trail, a refund obligation, an invoice
+line) is `onDelete: Restrict`, so deleting its parent fails instead of erasing the
+record: `InvoiceLineItem.invoice`, `IncidentRemedy.incident`,
+`IncidentRemedy.occurrence`, `SupportCaseEvent.supportCase` and
+`ModerationAction.report`. Before restricting a relation, list every code path that
+deletes the parent or any ancestor that cascades to it, and make each one refuse
+or clear the children first; a user's hard delete is the usual ancestor, and
+`supportRetainedHistoryCount()` sends such an account to the scrub path.
+
+`AppointmentOccurrence.appointment` and `AppointmentParticipant.appointment` stay
+`Cascade`: a re-plan hard-deletes an appointment left with no session and no
+payment (`lib/booking/allocation/commit/release-tentative.ts`), and the seat rows
+go with it. The `payment: { none: {} }` guard on that delete is the protection, not
+the foreign key. A Restrict violation is SQLSTATE 23001, which Prisma reports as
+P2003. Record: `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`.
+
+## Audit guards
+
+Five tables that read like audit logs carry a column-limited guard trigger in
+`check-constraints.sql`: `ops_action_logs`, `OrgAuditLog`, `SupportCaseEvent`,
+`ModerationAction` and `TdsRate`. Each refuses a change to the audit facts and allows
+only the columns its writers change, so a new writer that updates another column is
+refused by the database until the trigger names it. Three rules follow from how
+Postgres runs them. A foreign key that is `ON DELETE SET NULL` runs as an `UPDATE` of
+that column, so the guards let such a column become NULL. Retention deletes pass by
+age: the shortest window (2 years) is the floor, so no session flag is needed. The one
+recent-row delete, the hard delete of a money-untouched shell organization, sets the
+transaction-local flag `familiarise.org_audit_purge` with `set_config(..., true)`, which
+cannot leak through the transaction pooler. The table of what each trigger allows is in
+`docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`; its test is
+`__tests__/db/audit-guard-triggers.db.test.ts`.
+
 ## Connections
 
 `prisma.config.ts` gives the CLI `process.env.DIRECT_URL`, falling back to a
@@ -282,6 +316,14 @@ merge. That script runs the preflight, `prisma db push`, `npm run db:sidecars`
 and finally `scripts/ci/check-db-sidecars.ts`, which fails when a sidecar object
 is missing.
 
+**Drops on the cutover baseline.** A column the baseline drops goes in one pull
+request with every reader, writer, seed and test that named it, into
+`feat/cutover-baseline`, never `dev`; the per-column list and live counts are in
+`docs/prisma/04-baseline-drops.md`. A tax fact lives on the encrypted tax-info row
+(`ExpertTaxInfo`, `OrganizationTaxInfo`), never on a profile: the TDS engine reads
+only whether a PAN is on file. No row stores a display currency or an FX rate for
+a buyer, because every amount is charged and shown in INR.
+
 **When the sidecar step times out.** `prisma db push` drops the sidecar-owned
 uniques `appointment_feedback_level_key`, `consultant_earnings_occurrence_key`
 and `organization_earnings_split_key`, and `db:sidecars` re-creates them. On the
@@ -406,6 +448,10 @@ The full ordered plan, including the freeze table it depends on, is
 checklist, with the owner-only steps and the rehearsal, is
 `references/runbook-cutover.md`. Those are the files to open on launch day, not
 this one.
+
+### Product drops already made on `feat/cutover-baseline`
+
+The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed under DR-01, DR-07 and DR-09 to DR-14 in `docs/prisma/04-baseline-drops.md`. Their sidecar CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
 
 ## Related skills and documents
 

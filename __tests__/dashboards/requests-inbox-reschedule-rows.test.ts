@@ -59,7 +59,7 @@ async function rowFor(...args: Parameters<typeof movingConsultation>) {
 const actionsOf = (row: Awaited<ReturnType<typeof rowFor>>) =>
   rowActions(
     row,
-    deriveBookingPresentation(row.presentation, "CONSULTANT", {
+    deriveBookingPresentation(row.presentation, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     }),
@@ -93,7 +93,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the consultant's own proposal waits on the client, with Withdraw only", async () => {
-    const row = await rowFor("CONSULTANT", true);
+    const row = await rowFor("EXPERT", true);
     expect(actionsOf(row)).toEqual({
       primary: null,
       secondary: [{ kind: "withdraw-proposal" }],
@@ -105,7 +105,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the consultant's own 'any time works' offers no placement the server refuses", async () => {
-    const row = await rowFor("CONSULTANT", false);
+    const row = await rowFor("EXPERT", false);
     expect(actionsOf(row)).toEqual({
       primary: null,
       secondary: [{ kind: "withdraw-proposal" }],
@@ -153,8 +153,8 @@ describe("Requests inbox rows for a booking being moved", () => {
     for (const [by, times] of [
       ["LEARNER", true],
       ["LEARNER", false],
-      ["CONSULTANT", true],
-      ["CONSULTANT", false],
+      ["EXPERT", true],
+      ["EXPERT", false],
     ] as const) {
       const actions = actionsOf(await rowFor(by, times));
       const kinds = [actions.primary, ...actions.secondary].map((a) => a?.kind);
@@ -197,7 +197,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
     expect(kinds).not.toContain("keep-original");
     expect(row.proposal).toBeNull();
     expect(
-      deriveBookingPresentation(row.presentation, "CONSULTANT", {
+      deriveBookingPresentation(row.presentation, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       }).bookingState.state,

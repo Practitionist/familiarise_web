@@ -127,7 +127,7 @@ const STATUS_PREFILTER: Record<
     uploadedByRole: "LEARNER",
     reviewStatus: { in: ["APPROVED", "REJECTED"] },
   }),
-  shared: () => ({ uploadedByRole: "CONSULTANT", rootDocumentId: null }),
+  shared: () => ({ uploadedByRole: "EXPERT", rootDocumentId: null }),
 };
 
 function threadMatches(

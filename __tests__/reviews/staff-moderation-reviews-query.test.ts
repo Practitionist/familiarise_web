@@ -65,6 +65,16 @@ describe("GET /api/staff/moderation/reviews query validation", () => {
     );
   });
 
+  it("lists and counts only reviews that carry a pending report", async () => {
+    const res = await GET(request(""));
+    expect(res.status).toBe(200);
+    const reported = { moderationReports: { some: { status: "PENDING" } } };
+    expect(mockedFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: reported }),
+    );
+    expect(mockedCount).toHaveBeenCalledWith({ where: reported });
+  });
+
   it("clamps the page size to 100", async () => {
     const res = await GET(request("?limit=5000"));
     expect(res.status).toBe(200);
@@ -83,7 +93,10 @@ describe("GET /api/staff/moderation/reviews query validation", () => {
     expect(res.status).toBe(200);
     expect(mockedFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { rating: { gte: 2, lte: 4 } },
+        where: {
+          moderationReports: { some: { status: "PENDING" } },
+          rating: { gte: 2, lte: 4 },
+        },
         skip: 0,
         take: 20,
       }),

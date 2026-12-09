@@ -15,6 +15,11 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 import { CheckCircle2, Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
+import {
+  BOOKING_BLOCK_COPY,
+  bookingBlockFor,
+  readTrialEligibility,
+} from "./booking-access";
 import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
@@ -161,40 +166,12 @@ export default function SubscriptionPricingToggle({
       setTrialEligibility((prev) => ({ ...prev, isLoading: true }));
 
       try {
-        // First get consultee profile
-        const profileResponse = await fetch(
-          `/api/profiles/consultee?userId=${session.user.id}`,
-        );
-        if (!profileResponse.ok) {
-          setTrialEligibility({
-            isEligible: false,
-            reason: "Could not verify profile",
-            isLoading: false,
-          });
-          return;
-        }
-        const { data: learnerProfile } = await profileResponse.json();
-
-        if (!learnerProfile?.id) {
-          setTrialEligibility({ isEligible: true, isLoading: false }); // No profile yet, eligible
-          return;
-        }
-
-        // Check eligibility
-        const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?learnerProfileId=${learnerProfile.id}&expertProfileId=${consultantDetails?.id}&mentorshipPlanId=${selectedPlanDetails.id}`,
-        );
-
-        if (eligibilityResponse.ok) {
-          const { data } = await eligibilityResponse.json();
-          setTrialEligibility({
-            isEligible: data.isEligible,
-            reason: data.reason,
-            isLoading: false,
-          });
-        } else {
-          setTrialEligibility({ isEligible: true, isLoading: false });
-        }
+        const eligibility = await readTrialEligibility(fetch, {
+          userId: session.user.id,
+          expertProfileId: consultantDetails.id,
+          mentorshipPlanId: selectedPlanDetails.id,
+        });
+        setTrialEligibility({ ...eligibility, isLoading: false });
       } catch (error) {
         Sentry.captureException(
           error instanceof Error ? error : new Error(String(error)),
@@ -210,7 +187,7 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
     selectedPlanDetails?.id,
     selectedPlanDetails?.trialEnabled,
-    consultantDetails?.id,
+    consultantDetails.id,
   ]);
 
   const trialOpen =
@@ -298,18 +275,15 @@ export default function SubscriptionPricingToggle({
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To subscribe to services, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }

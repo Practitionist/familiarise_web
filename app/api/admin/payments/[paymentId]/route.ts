@@ -40,6 +40,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         receiptUrl: true,
         paymentMethod: true,
         paymentIntent: true,
+        gatewayPaymentId: true,
         paymentGateway: true,
         paymentStatus: true,
         isMockPayment: true,

@@ -208,7 +208,7 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
 it("leaves out the expert's own move with times, as the count does", async () => {
   serveRows(
     [
-      movingConsultation("CONSULTANT", true),
+      movingConsultation("EXPERT", true),
       { ...movingConsultation("LEARNER", true), id: "c-learner-move" },
     ],
     [],

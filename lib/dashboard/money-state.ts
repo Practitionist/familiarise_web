@@ -56,7 +56,7 @@ import {
 
 export type { HistoryEdgeInput, OpenRescheduleInput };
 
-export type Viewer = "CONSULTANT" | "LEARNER" | "ORG_ADMIN";
+export type Viewer = "EXPERT" | "LEARNER" | "ORG_ADMIN";
 
 // The tones moved to lib/ui/tone.ts (#1527); re-exported so importers keep working.
 export { TONE_CLASS, type Tone } from "@/lib/ui/tone";
@@ -783,7 +783,7 @@ function deriveNext(
   const move = input.reschedule;
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
-      (move.by === "REQUESTER" && viewer === "CONSULTANT") ||
+      (move.by === "REQUESTER" && viewer === "EXPERT") ||
       (move.by === "CONSULTANT" && viewer === "LEARNER");
     return counterparty
       ? {
@@ -793,7 +793,7 @@ function deriveNext(
         }
       : none;
   }
-  if (viewer === "CONSULTANT") {
+  if (viewer === "EXPERT") {
     if (booking === "REQUESTED")
       return { kind: "APPROVE_OR_DECLINE", label: "Approve", deadline };
     // #1775 — the deadline is the pay order's own clock (the live PENDING
@@ -908,7 +908,7 @@ function deriveTimeline(
   const p = input.names.payer;
   const me = (name: string, isMe: boolean) => (isMe ? "you" : name);
   const payer = me(p, viewer === "LEARNER");
-  const consultant = me(c, viewer === "CONSULTANT");
+  const consultant = me(c, viewer === "EXPERT");
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // The timeline names when the booking was made, not the hold clock a move restarts.
   const requestedAt = toDateOrNull(

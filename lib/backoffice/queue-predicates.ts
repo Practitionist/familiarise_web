@@ -27,6 +27,11 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
   status: "PENDING",
 };
 
+/** A review enters the moderation queue only by carrying a pending report. */
+export const REPORTED_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
+  moderationReports: { some: PENDING_REPORT_WHERE },
+};
+
 // ── Verification ────────────────────────────────────────────────────────
 
 export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
@@ -97,9 +102,9 @@ export const OPEN_ERASURE_WHERE: Prisma.ErasureRequestWhereInput = {
 /** DPDP: the Board must hear of a breach within 72 hours of detection. */
 export const BREACH_REPORTING_DEADLINE_HOURS = 72;
 
-/** A breach the Board has not been told about yet (72-hour duty). */
-export const UNREPORTED_BREACH_WHERE: Prisma.DataBreachWhereInput = {
-  reportedAt: null,
+/** A breach with a notification step still open: the Board's or the affected people's. */
+export const OPEN_BREACH_WHERE: Prisma.DataBreachWhereInput = {
+  OR: [{ reportedAt: null }, { principalsNotifiedAt: null }],
 };
 
 /**

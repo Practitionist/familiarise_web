@@ -384,7 +384,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         by: ["programAssignmentId"],
         where: {
           programAssignmentId: { in: slice },
-          chargeStatus: { notIn: ["REVERSED", "BLOCKED"] },
+          chargeStatus: { notIn: ["REVERSED"] },
         },
         _count: { _all: true },
       }),
@@ -448,7 +448,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         deltaPaise: a.overageCount - liveOverage,
         details: {
           unit: "events",
-          note: "ProgramAssignment.overageCount disagrees with count(OverageEvent where chargeStatus not in REVERSED/BLOCKED). Check the bump in recordBookingUtilization() vs the full-reversal decrement in reverseBookingUtilization(); a charged-then-refunded overage is the expected #716 cause.",
+          note: "ProgramAssignment.overageCount disagrees with count(OverageEvent where chargeStatus not in REVERSED). Check the bump in recordBookingUtilization() vs the full-reversal decrement in reverseBookingUtilization(); a charged-then-refunded overage is the expected #716 cause.",
         },
       });
     }
@@ -777,7 +777,7 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         where: {
           overageBehavior: "CHARGE_ORG",
           surchargePaise: { gt: 0 },
-          chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+          chargeStatus: { notIn: ["REVERSED", "FAILED"] },
           bookingUtilization: { paymentId: { in: slice } },
         },
         select: {
@@ -922,7 +922,7 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: rev.refundedShareAmount,
         details: {
-          expertEarningsId: rev.id,
+          consultantEarningsId: rev.id,
           note: "ConsultantEarnings.refundedShareAmount > 0 but no REFUND ledger transaction for this payment.",
         },
       });

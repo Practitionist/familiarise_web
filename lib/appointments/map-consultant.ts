@@ -218,7 +218,7 @@ export function consultantHomeStatus(
         appointment.mentorship?.bookingSource,
       reschedule: listStatusFacts(appointment, []).reschedule,
     },
-    "CONSULTANT",
+    "EXPERT",
   );
 }
 

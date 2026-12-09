@@ -254,7 +254,7 @@ Word 4 renames the `Consultant…` models to `Expert…`. The schema has eight m
 | 2            | The relation fields typed with those models: `consultantProfile` (25 fields), `consultantProfiles`, `consultantReviews` and `EarningsHold.consultantEarnings`               | Built |
 | 3            | The foreign keys `consultantProfileId` (28 fields) and `consultantEarningsId`, each with `@map`, and the query parameters that mirror them                                  | Built |
 | 3b           | The six money scalars `consultantSharePaise` (two fields), `consultantBps`, `consultantBpsApplied`, `consultantBpsAtBooking` and `consultantInitiatedBps`, each with `@map` | Built |
-| 4            | The enum values `CONSULTANT` (five enums) and the two enum names above, with `@map`                                                                                         | Last  |
+| 4            | The enum values `CONSULTANT` (four enums, `PlatformRole` excepted) and the two enum names above, with `@map`                                                                | Built |
 
 ### Pull request 1: what changed
 
@@ -313,6 +313,21 @@ What stays old on purpose: every `$queryRaw` string and sidecar (they name the c
 | JSON and body keys that mirror the fields                        | the rate-card request body and response (`consultantBps`), earnings rows (`consultantSharePaise`, `consultantBpsApplied`), the rate-card wizard form key                                                                                            | `expertBps`, `expertSharePaise`, `expertBpsApplied`                                                                   |
 
 The default index and constraint names derive from the mapped column, so the schema diff stays empty. The sidecar constraints `organization_earnings_*` and `rate_card_bps_sum_is_whole` in `prisma/sql/check-constraints.sql` and every `$queryRaw` string name the columns and are unchanged. `scripts/ci/check-money-columns.ts` (no `Int` money column) and the BigInt drift guard `__tests__/lib/prisma-money-extension.test.ts` pass against the new names. The derived percent `consultantInitiatedPct` is not a schema field and keeps its name.
+
+### Pull request 4: what changed
+
+| Kind                                                              | Old                                                                                                                           | New                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Enum value (stored value kept by `@map("CONSULTANT")`)            | `CONSULTANT` in `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`                          | `EXPERT`                                            |
+| Enum names (database type kept by `@@map`)                        | `ConsultantFeeWaiverReason`, `ConsultantVerificationStatus`                                                                   | `ExpertFeeWaiverReason`, `ExpertVerificationStatus` |
+| App-defined unions that mirror the enum and already say `LEARNER` | `"CONSULTANT" \| "LEARNER"` in `Viewer`, `StatusViewer`, `RescheduleSide`, the `uploadedByRole` unions and the refund `actor` | `"EXPERT" \| "LEARNER"`                             |
+| Keys that carry the value                                         | `participants[].role`, `initiatorRole`, `uploadedByRole`, `ratingCause`, the `RatingCauseSchema` body value                   | the same keys with `"EXPERT"`                       |
+
+`PlatformRole.CONSULTANT` stays: the role-split design pull request replaces that enum, so renaming a value that is about to go would only move the session and JSON `role` twice. Everything that reads `User.role` (the session user, the user rows, the onboarding payload, the `?add=CONSULTANT` link, the notification audience map) keeps `"CONSULTANT"`. Raw SQL and the sidecars never name the value, so nothing there changed. The Novu document-share template compares `payload.uploadedByRole == 'LEARNER'` only, so a queued `"CONSULTANT"` payload reads as the expert branch and needs no rewrite and no sync.
+
+Stored JSON keeps its spelling: the foreign-key rename had written `expertProfileId` and `expertEarningsId` into audit and finding JSON, so this pull request restores `consultantProfileId` and `consultantEarningsId` in the fee-waiver doors' `before` and `after` images, the catalog plan's org audit `details` and the reversed-earning ledger finding. The Prisma field is the new name and the stored key is the old one; log, Sentry and strike-context keys follow the same rule.
+
+Also unchanged on purpose, because each is a separate vocabulary and not one of the four enums: the `CONSULTANT_PAYABLE` and `CONSULTANT_RECEIVABLE` ledger account kinds, the `CONSULTANT_*` values of `CancellationReason` and `SupportIssueType`, the `by` and `side` labels in the booking-status and money-state facts, the payout `rail` and the TDS `deducteeType`. The pull request is over 150 files because the compiler fails every reader of a renamed value; it is the same atomic exception as the earlier pull requests.
 
 ## Alternatives not chosen
 

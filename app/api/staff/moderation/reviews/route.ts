@@ -1,6 +1,6 @@
 /**
  * Staff Moderation Reviews API
- * List consultant reviews for moderation
+ * The reported-reviews queue: reviews that carry a pending report.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,6 +10,7 @@ import { Prisma } from "@prisma/client";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
+import { REPORTED_REVIEW_WHERE } from "@/lib/backoffice/queue-predicates";
 import type { ModerationReviewsPageInput } from "@/lib/backoffice/moderation-schemas";
 import { reportSentryError } from "@/lib/observability/report";
 
@@ -21,7 +22,7 @@ const querySchema = z.object({
 
 /**
  * GET /api/staff/moderation/reviews
- * List reviews (optionally filtered)
+ * Reviews with a pending report, optionally narrowed by expert or rating.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
     } = parsed.data;
     const { page, limit, skip: offset } = readPageParams(searchParams, 20);
 
-    const where: Prisma.ExpertReviewWhereInput = {};
+    const where: Prisma.ExpertReviewWhereInput = { ...REPORTED_REVIEW_WHERE };
 
     if (consultantProfileId) {
       where.expertProfileId = consultantProfileId;

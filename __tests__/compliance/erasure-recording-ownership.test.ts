@@ -8,7 +8,6 @@ const mockUpdateManyAndReturn = jest.fn();
 const mockUpdate = jest.fn();
 const mockFindUnique = jest.fn();
 const mockRemoveObjects = jest.fn();
-const mockListPreviews = jest.fn();
 const mockErasureRequestUpdate = jest.fn();
 const mockDeleteStreamCopy = jest.fn();
 let mockRequestStatus: ErasureStatus;
@@ -115,9 +114,7 @@ jest.mock("../../lib/stream/recording-stream-delete", () => ({
 }));
 jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-  adminStorage: () => ({
-    from: () => ({ list: (...args: unknown[]) => mockListPreviews(...args) }),
-  }),
+  adminStorage: jest.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -309,7 +306,6 @@ beforeEach(() => {
   jest.mocked(headR2Object).mockResolvedValue({ contentLength: 4 });
   mockRemoveObjects.mockResolvedValue(true);
   mockDeleteStreamCopy.mockResolvedValue({ success: true });
-  mockListPreviews.mockResolvedValue({ data: [], error: null });
   jest.spyOn(global, "fetch").mockResolvedValue(
     new Response("copy", {
       headers: { "content-length": "4", "content-type": "video/mp4" },
@@ -446,29 +442,6 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
     // The row was already EXPIRED, so the retry claim re-captures it without restamping removal.
     expect.objectContaining({ data: { recordingUrl: "" } }),
   );
-});
-
-it("retains the claimed pointer when preview deletion fails", async () => {
-  row.status = "AVAILABLE";
-  row.storagePath = "recordings/recording-one/attempt-1.mp4";
-  objects.add(row.storagePath);
-  mockListPreviews.mockResolvedValueOnce({
-    data: [{ name: "preview.mp4" }],
-    error: null,
-  });
-  mockRemoveObjects.mockResolvedValueOnce(false);
-
-  expect((await scrubUser(prisma, "erased-user")).vendorFailures).toHaveLength(
-    1,
-  );
-  expect(row).toMatchObject({
-    status: "EXPIRED",
-    storagePath: "recordings/recording-one/attempt-1.mp4",
-  });
-  expect(objects.size).toBe(0);
-  expect(mockRemoveObjects).toHaveBeenCalledWith("recordings-previews", [
-    "recording-one/preview.mp4",
-  ]);
 });
 
 it("accepts expiry clearing the same pointers while erasure waits for deletion", async () => {

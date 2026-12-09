@@ -96,7 +96,7 @@ export async function seedWalletMember(userId: string, balancePaise: number) {
       name: "Pool",
       coveredPlanTypes: ["CONSULTATION"],
       creditPoolConfig: {
-        create: { cycle: "MONTHLY", creditBudgetPerCycle: 100_000 },
+        create: { cycle: "MONTHLY", creditBudgetPaise: 10_000_000 },
       },
     },
   );

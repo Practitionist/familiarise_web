@@ -8,10 +8,8 @@
  *   - `TDSRecord` audit-trail writes (drives Form 26Q quarterly filing)
  *   - Admin queries for the TDS dashboard
  *
- * The companion lib `lib/compliance/tds.ts` handles the org-side payout
- * pipeline with the full 2026 statutory surface (Section 194-O ECO default,
- * 194J, 194C, Section 197 lower-rate certs, Section 206AA PAN fallback,
- * DTAA rate lookup). The two pipelines have different defaults and
+ * The companion lib `lib/compliance/tds.ts` computes the 194-O withholding
+ * (0.1%, or 5% without a PAN on file) for every payout. The two pipelines have different defaults and
  * different audit shapes — unifying them requires accountant signoff on
  * which section governs consultant payouts post-194-O (ECO precedence
  * argument vs the existing 194J threshold-based approach) and is tracked
@@ -28,7 +26,7 @@
  *
  * Decision: consolidate to a SINGLE TDS engine — `lib/compliance/tds.ts`
  * (Section 194-O) — and deprecate this 194J/₹50K consultant pipeline. 194-O
- * (0.1%, 5% no-PAN, 206AA, DTAA) is the correct default for an e-commerce
+ * (0.1%, 5% no-PAN) is the correct default for an e-commerce
  * operator post-Oct-2024; running two engines with different defaults on
  * consultant vs org payouts is the divergence v3 flagged.
  *
@@ -40,7 +38,7 @@
  *   1. Route consultant payouts through `deriveTds()` in compliance/tds.ts.
  *   2. Use the now-frozen schema: `ConsultantTaxInfo.taxEntityType` (#778 §D;
  *      canonical since the BLOCKER-0 dedup, #1230)
- *      + `tdsSection` override drive the residual 194J/194C threshold cases
+ *      drives the residual 194J/194C threshold cases
  *      this engine handled; the ₹50K/entity-type threshold logic moves there.
  *   3. Keep `TDSRecord` + this file's FY/quarter arithmetic as the shared
  *      audit-trail writer; delete only the rate/section DECISION logic here.

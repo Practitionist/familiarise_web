@@ -22,7 +22,7 @@ export async function eraseUserSessionDocuments(
   const scope = {
     OR: [
       { appointment: asLearner },
-      { appointment: asExpert, uploadedByRole: "CONSULTANT" as const },
+      { appointment: asExpert, uploadedByRole: "EXPERT" as const },
     ],
   };
   try {

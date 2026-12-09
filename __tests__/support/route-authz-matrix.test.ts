@@ -269,7 +269,6 @@ import * as cases from "../../app/api/support/cases/route";
 import * as evidenceDetail from "../../app/api/support/evidence/[requestId]/route";
 import * as evidenceList from "../../app/api/support/evidence/route";
 import * as externalVerify from "../../app/api/support/external-verify/route";
-import * as flowRating from "../../app/api/support/flow-outcomes/[id]/rating/route";
 import * as platform from "../../app/api/support/platform/route";
 import * as ownRequest from "../../app/api/support/requests/[caseKey]/route";
 import * as requests from "../../app/api/support/requests/route";
@@ -618,7 +617,7 @@ function seed() {
       {
         userId: "u-expert",
         organizationId: null,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
     ],
@@ -683,11 +682,6 @@ function seed() {
     id: "rec-1",
     caseId: "case-personal",
     amountPaise: 1000,
-  });
-  mockTable("supportFlowOutcome").push({
-    id: "fo-1",
-    userId: "u-owner",
-    helpfulRating: null,
   });
 }
 
@@ -1378,24 +1372,6 @@ const HANDLERS: HandlerCase[] = [
       other: 403,
       staff: 403,
       admin: "pass",
-    },
-  },
-  {
-    name: "POST /api/support/flow-outcomes/[id]/rating",
-    call: () =>
-      flowRating.POST(
-        request("POST", "/api/support/flow-outcomes/fo-1/rating", {
-          rating: 4,
-        }),
-        params({ id: "fo-1" }),
-      ),
-    // requireApiSession carries no 2FA precondition; the outcome row is scoped to its user.
-    matrix: {
-      anonymous: 401,
-      owner: "pass",
-      other: 409,
-      staff: 409,
-      staffNo2fa: 409,
     },
   },
   {
