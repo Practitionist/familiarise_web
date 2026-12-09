@@ -113,6 +113,8 @@ import { driveCollaboratorRevocation } from "../../lib/stream/collaborator-acces
 import { redriveAccessRevocation } from "../../lib/stream/access-revocation";
 import * as Sentry from "@sentry/nextjs";
 
+const DRAINABLE_WHERE = { in: ["PENDING", "RETRY", "IN_FLIGHT"] };
+
 const findMany = prisma.moderationAction.findMany as jest.Mock;
 const update = prisma.moderationAction.update as jest.Mock;
 const outboxFindMany = prisma.streamRevocationOutbox.findMany as jest.Mock;
@@ -511,7 +513,12 @@ describe("retryModerationEnforcement", () => {
       { deadlineMs: expect.any(Number) },
     );
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-dm", attempts: 0, nextRetryAt: null },
+      where: {
+        id: "retry-dm",
+        status: DRAINABLE_WHERE,
+        attempts: 0,
+        nextRetryAt: null,
+      },
       data: { status: "SENT", attempts: 1, completedAt: expect.any(Date) },
     });
     expect(result.accessRevocationsRecovered).toBe(1);
@@ -563,6 +570,7 @@ describe("retryModerationEnforcement", () => {
       expect.objectContaining({
         where: {
           id: "retry-a",
+          status: DRAINABLE_WHERE,
           attempts: 0,
           nextRetryAt: new Date(4_000_000),
         },
@@ -645,7 +653,12 @@ describe("retryModerationEnforcement", () => {
       nextRetryAt: true,
     });
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-seat", attempts: 2, nextRetryAt: new Date(1_000) },
+      where: {
+        id: "retry-seat",
+        status: DRAINABLE_WHERE,
+        attempts: 2,
+        nextRetryAt: new Date(1_000),
+      },
       data: { status: "SENT", attempts: 3, completedAt: expect.any(Date) },
     });
     expect(result).toMatchObject({
@@ -887,7 +900,12 @@ describe("retryModerationEnforcement", () => {
     const result = await retryModerationEnforcement();
 
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-dm", attempts: 5, nextRetryAt: new Date(1_000) },
+      where: {
+        id: "retry-dm",
+        status: DRAINABLE_WHERE,
+        attempts: 5,
+        nextRetryAt: new Date(1_000),
+      },
       data: {
         status: "DEAD_LETTER",
         attempts: 6,
@@ -923,7 +941,12 @@ describe("retryModerationEnforcement", () => {
 
     expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
     expect(outboxUpdateMany).toHaveBeenCalledWith({
-      where: { id: "retry-old", attempts: 6, nextRetryAt: null },
+      where: {
+        id: "retry-old",
+        status: DRAINABLE_WHERE,
+        attempts: 6,
+        nextRetryAt: null,
+      },
       data: { status: "SENT", attempts: 7, completedAt: expect.any(Date) },
     });
     expect(result.accessRevocationsRecovered).toBe(1);
@@ -1007,7 +1030,12 @@ describe("retryModerationEnforcement", () => {
 
       expect(redriveAccessRevocation).toHaveBeenCalledTimes(1);
       expect(outboxUpdateMany).toHaveBeenCalledWith({
-        where: { id: "retry-seat", attempts: 0, nextRetryAt: new Date(1_000) },
+        where: {
+          id: "retry-seat",
+          status: DRAINABLE_WHERE,
+          attempts: 0,
+          nextRetryAt: new Date(1_000),
+        },
         data: {
           status: "SENT",
           attempts: 1,

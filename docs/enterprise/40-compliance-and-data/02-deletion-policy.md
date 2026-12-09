@@ -160,9 +160,12 @@ The flow runs through four steps and a self-imposed clock.
    the request stays IN_PROGRESS, the route answers 202 with the owed steps
    (vendor steps and Stream revocations), and a repeat call is allowed. An
    attempt that fails after another attempt or the sweep settled the work
-   changes nothing: a failure never moves a `SENT` step back, and the route
-   writes the request's status only while it is still PENDING or
-   IN_PROGRESS, answering 409 when it is already COMPLETED or REJECTED.
+   changes nothing: a failure never moves a `SENT` step or Stream revocation
+   back, a second scrub of the same request never resets a settled step, and
+   the route writes the request's status only while it is still PENDING or
+   IN_PROGRESS, answering 409 when it is already COMPLETED or REJECTED. A
+   storage bucket is created on its first upload, so one that does not exist
+   yet counts as empty; any other listing error keeps the step owed.
 4. Alternatively the admin rejects the request via
    `POST /api/admin/erasure-requests/[id]/reject` with a required
    `reason` — for example, the user has an open financial dispute.

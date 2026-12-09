@@ -92,7 +92,7 @@ const db = {
   ...supportScrubModels(),
   membership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationOutbox: { update: jest.fn(async () => ({})) },
+  streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
@@ -104,7 +104,7 @@ beforeEach(() => {
 });
 
 describe("DPDP erasure Stream principal leg", () => {
-  it("hard-deletes the Stream user and messages and settles the principal outbox row SUCCEEDED", async () => {
+  it("hard-deletes the Stream user and messages and settles the principal outbox row SENT", async () => {
     const result = await scrubUser(db as never, "u-erased-1");
 
     expect(result.scrubbed).toBe(true);
@@ -126,13 +126,11 @@ describe("DPDP erasure Stream principal leg", () => {
       user: "hard",
       messages: "hard",
     });
-    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
       },
       data: {
         status: "SENT",
@@ -147,13 +145,12 @@ describe("DPDP erasure Stream principal leg", () => {
 
     await scrubUser(db as never, "u-erased-1");
 
-    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
+        status: { not: "SENT" },
       },
       data: {
         status: "RETRY",

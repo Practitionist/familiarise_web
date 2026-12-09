@@ -133,8 +133,11 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
 - `STORAGE` settles only when a fresh listing proves the files gone: empty a
   Supabase folder by re-listing it from the start until a listing is empty,
   never by offset paging while deleting, and re-list the R2 prefix and Stream's
-  recordings after their deletes. A failure outcome is written only
-  `WHERE status <> 'SENT'`, and the route's request-status writes only while the
+  recordings after their deletes; a missing bucket lists as empty, any other
+  listing error stays owed. A failure outcome is written only
+  `WHERE status <> 'SENT'` (vendor steps, the scrub's and the sweep's Stream
+  revocation writes), vendor steps are staged with `createMany` and
+  `skipDuplicates`, and the route's request-status writes only while the
   request is `PENDING` or `IN_PROGRESS`, so an overtaken attempt never reopens
   settled work.
 

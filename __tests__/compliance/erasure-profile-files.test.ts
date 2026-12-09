@@ -15,6 +15,8 @@ let inTx = false;
 const store = new Map<string, Set<string>>();
 const storage = {
   failRemove: false,
+  /** A bucket's listing error, as Supabase answers it. */
+  listErrors: new Map<string, string>(),
   /** Runs before each page is read, as another writer could between two requests. */
   beforePage: null as
     null | ((bucket: string, folder: string, offset: number) => void),
@@ -25,6 +27,8 @@ const storage = {
       page: { limit?: number; offset?: number } = {},
     ) => {
       events.push(`storage:list:${bucket}`);
+      const listError = storage.listErrors.get(bucket);
+      if (listError) return { data: null, error: new Error(listError) };
       const offset = page.offset ?? 0;
       storage.beforePage?.(bucket, folder, offset);
       // As Supabase lists: objects directly in the folder, and each sub-folder once with a null id, by name.
@@ -554,6 +558,29 @@ describe("the erasure retry", () => {
       expect(retry.vendorFailures).toEqual([]);
     } finally {
       storage.beforePage = null;
+    }
+  });
+
+  it.each([
+    ["a bucket not created yet lists as empty", "Bucket not found", []],
+    [
+      "an outage still leaves the step owed",
+      "503 Service Unavailable",
+      [
+        "profile_files:upload-staging: objects not confirmed deleted — re-run required",
+      ],
+    ],
+  ])("%s", async (_case, message, failures) => {
+    rows.erasedAt = new Date();
+    rows.image = null;
+    rows.profileDisplayImage = null;
+    storage.listErrors.set("upload-staging", message);
+    try {
+      const retry = await scrubUser(db as never, USER);
+
+      expect(retry.vendorFailures).toEqual(failures);
+    } finally {
+      storage.listErrors.clear();
     }
   });
 

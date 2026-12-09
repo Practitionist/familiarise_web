@@ -909,6 +909,40 @@ export async function retryErasedUserStoredFiles(
   ];
 }
 
+/** Records the scrub's own attempt on one of its request's Stream revocation rows. */
+async function settleErasureRevocation(
+  prisma: Db,
+  key: {
+    erasureRequestId: string;
+    planType: "WEBINAR" | "CLASS";
+    planId: string;
+  },
+  error: string | null,
+  now: Date,
+): Promise<void> {
+  if (!prisma.streamRevocationOutbox?.updateMany) return;
+  await prisma.streamRevocationOutbox
+    .updateMany({
+      // A failure never downgrades a row the retry sweep already settled SENT.
+      where: { ...key, ...(error ? { status: { not: "SENT" } } : {}) },
+      data: error
+        ? {
+            status: "RETRY",
+            attempts: 1,
+            lastError: error,
+            nextRetryAt: nextRetryAt(1, now),
+          }
+        : { status: "SENT", attempts: 1, completedAt: new Date() },
+    })
+    .catch((error_) =>
+      reportSentryError(error_, {
+        subsystem: "compliance",
+        op: "scrubUser.settleRevocationOutbox",
+        extra: key,
+      }),
+    );
+}
+
 async function settlePrincipalStreamErasure(
   prisma: Db,
   userId: string,
@@ -932,33 +966,12 @@ async function settlePrincipalStreamErasure(
       extra: { userId },
     });
   }
-  if (prisma.streamRevocationOutbox?.update) {
-    await prisma.streamRevocationOutbox
-      .update({
-        where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId,
-            planType: "WEBINAR",
-            planId: principalPlanId,
-          },
-        },
-        data: principalError
-          ? {
-              status: "RETRY",
-              attempts: 1,
-              lastError: principalError,
-              nextRetryAt: nextRetryAt(1, now),
-            }
-          : { status: "SENT", attempts: 1, completedAt: new Date() },
-      })
-      .catch((error_) =>
-        reportSentryError(error_, {
-          subsystem: "compliance",
-          op: "scrubUser.settlePrincipalRevocationOutbox",
-          extra: { userId },
-        }),
-      );
-  }
+  await settleErasureRevocation(
+    prisma,
+    { erasureRequestId, planType: "WEBINAR", planId: principalPlanId },
+    principalError,
+    now,
+  );
   await settleVendorErasureOutbox(
     prisma,
     erasureRequestId,
@@ -1334,7 +1347,7 @@ export async function scrubUser(
       principalOutboxQueued = true;
     }
 
-    if (erasureRequestId && tx.vendorErasureOutbox?.upsert) {
+    if (erasureRequestId && tx.vendorErasureOutbox?.createMany) {
       const vendorStages: Array<{
         vendor: ErasureVendorName;
         payload?: Record<string, unknown>;
@@ -1352,29 +1365,17 @@ export async function scrubUser(
           },
         });
       }
-      for (const stage of vendorStages) {
-        const payloadField = stage.payload ? { payload: stage.payload } : {};
-        await tx.vendorErasureOutbox.upsert({
-          where: {
-            erasureRequestId_vendor_vendorRef: {
-              erasureRequestId,
-              vendor: stage.vendor,
-              vendorRef: userId,
-            },
-          },
-          create: {
-            erasureRequestId,
-            vendor: stage.vendor,
-            vendorRef: userId,
-            ...payloadField,
-            status: "PENDING",
-          },
-          update: {
-            ...payloadField,
-            status: "PENDING",
-          },
-        });
-      }
+      // A step another scrub of this request already settled keeps its status.
+      const requestId = erasureRequestId;
+      await tx.vendorErasureOutbox.createMany({
+        data: vendorStages.map((stage) => ({
+          erasureRequestId: requestId,
+          vendor: stage.vendor,
+          vendorRef: userId,
+          ...(stage.payload ? { payload: stage.payload } : {}),
+        })),
+        skipDuplicates: true,
+      });
     }
 
     // Hard-delete sessions + accounts so SSO and password-based logins
@@ -1452,10 +1453,8 @@ export async function scrubUser(
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
-  // Stream revocation is best-effort after commit, as in the moderation
-  // side-effects; the rows are REMOVED either way. #1593 — each attempt
-  // settles its outbox row: SUCCEEDED here, or FAILED with the first retry
-  // slot for the sweep to pick up.
+  // Stream revocation is best-effort after commit; the rows are REMOVED either
+  // way, and each attempt settles its outbox row SENT, or RETRY for the sweep.
   for (const { planType, planId } of collaborationsRemoved) {
     let error: string | null = null;
     try {
@@ -1478,32 +1477,17 @@ export async function scrubUser(
         extra: { planType, planId },
       });
     }
-    if (!erasureRequestId || !prisma.streamRevocationOutbox?.update) continue;
-    await prisma.streamRevocationOutbox
-      .update({
-        where: {
-          erasureRequestId_planType_planId: {
-            erasureRequestId,
-            planType: planType === "webinar" ? "WEBINAR" : "CLASS",
-            planId,
-          },
-        },
-        data: error
-          ? {
-              status: "RETRY",
-              attempts: 1,
-              lastError: error,
-              nextRetryAt: nextRetryAt(1, now),
-            }
-          : { status: "SENT", attempts: 1, completedAt: new Date() },
-      })
-      .catch((caught) =>
-        reportSentryError(caught, {
-          subsystem: "compliance",
-          op: "scrubUser.settleRevocationOutbox",
-          extra: { planType, planId },
-        }),
-      );
+    if (!erasureRequestId) continue;
+    await settleErasureRevocation(
+      prisma,
+      {
+        erasureRequestId,
+        planType: planType === "webinar" ? "WEBINAR" : "CLASS",
+        planId,
+      },
+      error,
+      now,
+    );
   }
 
   // Without an outbox of its own the scrub drives each collaborator intent

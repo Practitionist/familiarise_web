@@ -46,6 +46,7 @@ const PLAN_TYPES: readonly PlanType[] = [
   "class",
 ];
 const LIST_PAGE = 1000;
+const BUCKET_MISSING = /bucket not found/i;
 /** Keys per storage remove call. */
 const REMOVE_CHUNK = 500;
 const LIVE_COLLABORATION: Prisma.CollaboratorWhereInput = {
@@ -256,6 +257,8 @@ async function listFolder(
     const { data, error } = await adminStorage()
       .from(bucket)
       .list(folder, { limit: LIST_PAGE, offset });
+    // A bucket is created on its first upload, so a missing one holds no object.
+    if (error && BUCKET_MISSING.test(error.message)) return paths;
     if (error) throw error;
     const page = data ?? [];
     // A sub-folder lists with a null id and is not an object.

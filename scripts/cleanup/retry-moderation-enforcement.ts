@@ -492,16 +492,18 @@ async function recordErasureOutboxOutcome(params: {
       }
     : { status: "SENT" as const, attempts, completedAt: now };
   if (params.generation) {
+    // The inline drive settles SENT without moving the generation, so the status fences it too.
     const { count } = await prisma.streamRevocationOutbox.updateMany({
       where: {
         id: row.id,
+        status: { in: [...OUTBOX_DRAINABLE] },
         attempts: row.attempts,
         nextRetryAt: params.generation.nextRetryAt,
       },
       data,
     });
     if (count === 0) {
-      // A writer re-armed the row during this attempt; its new revocation stays owed.
+      // Re-armed or settled by another writer during this attempt; nothing here to record.
       console.warn(
         JSON.stringify({ event: "access_revocation_rearmed", rowId: row.id }),
       );
