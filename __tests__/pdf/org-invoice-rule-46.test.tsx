@@ -9,49 +9,16 @@
  * (clause p).
  */
 
-type Node = unknown;
-const mockPdfDocs: Node[] = [];
-jest.mock("@react-pdf/renderer", () => ({
-  Document: "Document",
-  Page: "Page",
-  View: "View",
-  Text: "Text",
-  Image: "Image",
-  StyleSheet: { create: <T,>(s: T) => s },
-  Font: { register: () => undefined },
-  renderToBuffer: async (doc: Node) => {
-    mockPdfDocs.push(doc);
-    return new Uint8Array([37, 80, 68, 70]);
-  },
-}));
+jest.mock(
+  "@react-pdf/renderer",
+  () => jest.requireActual("../fixtures/react-pdf-lines").reactPdfMock,
+);
 
 import {
   renderOrgInvoicePdf,
   type OrgInvoicePdfData,
 } from "@/lib/pdf/invoice-renderer";
-
-/** Every Text line of a react-pdf tree, function components expanded. */
-function pdfLines(node: Node, out: string[] = []): string[] {
-  const flat = (n: Node): string => {
-    if (typeof n === "string" || typeof n === "number") return String(n);
-    if (Array.isArray(n)) return n.map(flat).join("");
-    if (!n || typeof n !== "object") return "";
-    const { type, props } = n as { type: unknown; props: { children?: Node } };
-    if (typeof type === "function") return flat(type(props));
-    return flat(props?.children);
-  };
-  if (Array.isArray(node)) node.forEach((n) => pdfLines(n, out));
-  else if (node && typeof node === "object") {
-    const { type, props } = node as {
-      type: unknown;
-      props: { children?: Node };
-    };
-    if (typeof type === "function") pdfLines(type(props), out);
-    else if (type === "Text") out.push(flat(props.children));
-    else pdfLines(props?.children, out);
-  }
-  return out;
-}
+import { linesOfRender } from "../fixtures/react-pdf-lines";
 
 const invoice = (heads: {
   placeOfSupply: string;
@@ -88,11 +55,8 @@ const invoice = (heads: {
   ...heads,
 });
 
-async function linesOf(data: OrgInvoicePdfData) {
-  mockPdfDocs.length = 0;
-  await renderOrgInvoicePdf(data);
-  return pdfLines(mockPdfDocs[0]);
-}
+const linesOf = (data: OrgInvoicePdfData) =>
+  linesOfRender(() => renderOrgInvoicePdf(data));
 
 it("an inter-state invoice names the place of supply, the IGST rate and no reverse charge", async () => {
   const lines = await linesOf(
