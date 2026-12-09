@@ -70,7 +70,7 @@ export async function readFilesExport(userId: string) {
         deletedAt: null,
         OR: [
           { appointment: asLearner, uploadedByRole: "LEARNER" },
-          { appointment: asExpert, uploadedByRole: "CONSULTANT" },
+          { appointment: asExpert, uploadedByRole: "EXPERT" },
         ],
       },
       orderBy: { uploadedAt: "desc" },

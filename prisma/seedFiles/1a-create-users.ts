@@ -5,7 +5,7 @@ import {
   BudgetPreference,
   CareerStage,
   ExpertProfile,
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   LearnerProfile,
   Gender,
   Prisma,
@@ -414,11 +414,11 @@ async function createConsultantProfileData() {
       : faker.datatype.boolean({ probability: 0.2 });
 
   // Verification status should be consistent with isVerified
-  const verificationStatus: ConsultantVerificationStatus = isVerified
-    ? ConsultantVerificationStatus.VERIFIED
-    : faker.helpers.arrayElement<ConsultantVerificationStatus>([
-        ConsultantVerificationStatus.PENDING_VERIFICATION,
-        ConsultantVerificationStatus.UNDER_REVIEW,
+  const verificationStatus: ExpertVerificationStatus = isVerified
+    ? ExpertVerificationStatus.VERIFIED
+    : faker.helpers.arrayElement<ExpertVerificationStatus>([
+        ExpertVerificationStatus.PENDING_VERIFICATION,
+        ExpertVerificationStatus.UNDER_REVIEW,
       ]);
 
   return {

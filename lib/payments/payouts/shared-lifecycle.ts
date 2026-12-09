@@ -47,12 +47,12 @@ export async function lockMemberOveragesForSend(
 }
 
 export type PayableLedgerAccount =
-  | { kind: "CONSULTANT_PAYABLE"; expertProfileId: string }
+  | { kind: "EXPERT_PAYABLE"; expertProfileId: string }
   | { kind: "ORG_PAYABLE"; organizationId: string };
 
 /**
  * Builds the balanced journal postings for a payout completion (`COMPLETED`):
- *   DEBIT  <CONSULTANT_PAYABLE | ORG_PAYABLE> = grossPayablePaise
+ *   DEBIT  <EXPERT_PAYABLE | ORG_PAYABLE> = grossPayablePaise
  *   CREDIT CASH (when netCashPaise > 0)       = netCashPaise
  *   CREDIT TDS_PAYABLE = tdsPaise, or DEBIT it when tdsPaise < 0 (excess TDS credited back)
  */

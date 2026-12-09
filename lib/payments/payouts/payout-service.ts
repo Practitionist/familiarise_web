@@ -2901,7 +2901,7 @@ async function completeConsultantPayoutInTx(
       payoutId: matched.id,
       postings: buildPayoutCompletionPostings({
         payableAccount: {
-          kind: "CONSULTANT_PAYABLE",
+          kind: "EXPERT_PAYABLE",
           expertProfileId: matched.expertProfileId,
         },
         grossPayablePaise: matched.amount - recoveredPaise,
@@ -3337,7 +3337,7 @@ export async function markConsultantPayoutReversed(
               payoutId: payout.id,
               postings: buildPayoutReversalPostings({
                 payableAccount: {
-                  kind: "CONSULTANT_PAYABLE",
+                  kind: "EXPERT_PAYABLE",
                   expertProfileId: payout.expertProfileId,
                 },
                 grossPayablePaise: payout.amount - recoveredPaise,

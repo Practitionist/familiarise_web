@@ -105,7 +105,7 @@ describe("Requests inbox anatomy (A-4)", () => {
       const row = rows.find((r) => r.id === id)!;
       return rowActions(
         row,
-        deriveBookingPresentation(row.presentation, "CONSULTANT", {
+        deriveBookingPresentation(row.presentation, "EXPERT", {
           viewerZone: "UTC",
           now: NOW,
         }),

@@ -74,7 +74,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
           id: documentId,
           appointmentId,
           deletedAt: null,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           rootDocumentId: null,
         },
         data: tombstone,

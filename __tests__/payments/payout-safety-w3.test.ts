@@ -218,12 +218,12 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
       {
         direction: "DEBIT",
         amountPaise: 40_000,
-        account: account("CONSULTANT_RECEIVABLE"),
+        account: account("EXPERT_RECEIVABLE"),
       },
       {
         direction: "CREDIT",
         amountPaise: 40_000,
-        account: account("CONSULTANT_PAYABLE"),
+        account: account("EXPERT_PAYABLE"),
       },
     ],
   };

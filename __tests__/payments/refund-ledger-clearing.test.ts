@@ -164,7 +164,7 @@ it("a booked payment keeps the fee, GST and payable reversal and never reads the
     expect.arrayContaining([
       "CREDIT:GATEWAY_CLEARING",
       "DEBIT:GST_PAYABLE",
-      "DEBIT:CONSULTANT_PAYABLE",
+      "DEBIT:EXPERT_PAYABLE",
       "DEBIT:PLATFORM_FEE",
     ]),
   );

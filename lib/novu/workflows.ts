@@ -651,7 +651,7 @@ export type RecordingFailedPayload = {
 export type DocumentUploadedPayload = NotificationScope & {
   appointmentId: string;
   documentId: string;
-  uploadedByRole: "LEARNER" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   fileName: string;
   isThreaded: boolean;
   versionNo: number;

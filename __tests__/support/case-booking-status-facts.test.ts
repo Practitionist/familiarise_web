@@ -55,7 +55,7 @@ it("a booking with an open move reads Being moved", async () => {
         status: "PENDING_REVIEW",
         reason: null,
         expiresAt: new Date(Date.now() + 24 * HOUR),
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         initiatedById: "u-ana",
         proposedTimes: [
           {
@@ -138,7 +138,7 @@ describe("without payments.read", () => {
           status: "PENDING_REVIEW",
           reason: null,
           expiresAt: new Date(Date.now() + 24 * HOUR),
-          initiatorRole: "CONSULTANT",
+          initiatorRole: "EXPERT",
           initiatedById: "u-ana",
           proposedTimes: [],
         },
@@ -189,7 +189,7 @@ describe("a whole-booking move that lapsed before cleanup", () => {
           reason: null,
           expiresAt: new Date(Date.now() - HOUR),
           originStatus: "APPROVED",
-          initiatorRole: "CONSULTANT",
+          initiatorRole: "EXPERT",
           initiatedById: "u-ana",
           proposedTimes: [],
         },

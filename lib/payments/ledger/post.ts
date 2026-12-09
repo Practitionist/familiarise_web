@@ -37,7 +37,7 @@ export interface AccountRef {
   kind: LedgerAccountKind;
   /** Org-scoped accounts (WALLET, ORG_PAYABLE, ORG_RECEIVABLE). */
   organizationId?: string | null;
-  /** Consultant-scoped accounts (CONSULTANT_PAYABLE, CONSULTANT_RECEIVABLE). */
+  /** Consultant-scoped accounts (EXPERT_PAYABLE, EXPERT_RECEIVABLE). */
   expertProfileId?: string | null;
   /**
    * Leave unset (INR): the ledger is INR paise, and the sidecar CHECK
@@ -78,10 +78,17 @@ export class LedgerImbalanceError extends Error {
   }
 }
 
+/** The kinds whose account ids were minted under their pre-rename spelling; rows keep it. */
+const STORED_KIND_IN_ID: Partial<Record<LedgerAccountKind, string>> = {
+  EXPERT_PAYABLE: "CONSULTANT_PAYABLE",
+  EXPERT_RECEIVABLE: "CONSULTANT_RECEIVABLE",
+};
+
 /** Deterministic account id for a scope; stable across calls, so inserts dedupe on the key. */
 export function ledgerAccountId(ref: AccountRef): string {
   const currency = ref.currency ?? "INR";
-  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${currency}`;
+  const kind = STORED_KIND_IN_ID[ref.kind] ?? ref.kind;
+  return `${kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${currency}`;
 }
 
 /**

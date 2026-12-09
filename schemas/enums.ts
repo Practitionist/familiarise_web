@@ -81,8 +81,8 @@ export const CancellationReasonEnum = z.enum([
   "FINANCIAL_REASONS",
   "PERSONAL_EMERGENCY",
   "NO_LONGER_NEEDED",
-  "CONSULTANT_UNAVAILABLE",
-  "CONSULTANT_EMERGENCY",
+  "EXPERT_UNAVAILABLE",
+  "EXPERT_EMERGENCY",
   "PAYMENT_FAILED",
   "EXPIRED",
   "OTHER",
@@ -98,13 +98,13 @@ export const ProfileVerificationStatusEnum = z.enum([
 export const SupportPriorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 
 export const SupportIssueTypeEnum = z.enum([
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
   "COMMUNICATION_ISSUE",
   "TECHNICAL_ISSUES",
-  "WRONG_CONSULTANT",
+  "WRONG_EXPERT",
   "ACCESS_ISSUE",
   "TIMEZONE_CONFUSION",
   "RESCHEDULING_HELP",
@@ -141,7 +141,7 @@ export const RequestStatusEnum = z.enum([
 ]);
 
 export const RatingCauseSchema = z.enum([
-  "CONSULTANT",
+  "EXPERT",
   "PLATFORM_TECHNICAL",
   "PAYMENT",
   "SCHEDULING",

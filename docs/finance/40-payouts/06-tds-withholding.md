@@ -82,7 +82,7 @@ The plan is computed and staged on the payout row just before the gateway call: 
 
 Nothing is recorded as a deduction until the bank confirms. `completeConsultantPayoutInTx` writes, in the completion transaction:
 
-- the ledger journal `payout:<id>`: `Dr CONSULTANT_PAYABLE`, `Cr CASH` for the cash sent and `Cr TDS_PAYABLE` for the TDS (the TDS line flips to a debit for a credit payout);
+- the ledger journal `payout:<id>`: `Dr EXPERT_PAYABLE`, `Cr CASH` for the cash sent and `Cr TDS_PAYABLE` for the TDS (the TDS line flips to a debit for a credit payout);
 - a `TDSRecord` for the quarter that contains the deduction date, with section `194O`, the rate applied in basis points, and the cumulative amount credited. The deduction date is the payout's first submission, stored in `tdsDeductedAt` when the amounts are staged (on the organisation rail, just before its first send, never at a claim that is then held) and never moved by a retry; the financial year and quarter come from it, not from the batch time or the bank's confirmation. A payout submitted on 31 March and confirmed on 1 April is filed in the January to March quarter of the year that ends that day. The record's cumulative amount adds the earlier completed payouts whose deduction date falls in the same financial year (`payoutsDeductedWithin`; a payout with no deduction date counts by its completion), so that 31 March payout is not counted in the running total of a payout deducted in April. A payout that carries no deduction date is filed under its completion instant;
 - for a credit, a negative `TDSRecord` and a `TdsAdjustment` that says why.
 

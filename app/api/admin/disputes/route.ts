@@ -10,6 +10,10 @@ import {
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import {
+  disputeSearch,
+  PARTIAL_SEARCH_COUNT_CAP,
+} from "@/lib/backoffice/money-search";
+import {
   disputeStatusFilterSchema,
   OPEN_DISPUTES_FILTER,
   type DisputeListItem,
@@ -132,6 +136,8 @@ async function loadDisputePage(params: {
   skip: number;
   limit: number;
   withEmail: boolean;
+  /** Set for a fragment search, which scans: the open/closed split count stops here. */
+  countCap?: number;
 }) {
   const { where, status, skip, limit } = params;
   const select = disputeListSelect(params.withEmail);
@@ -160,7 +166,10 @@ async function loadDisputePage(params: {
   const closedWhere: Prisma.DisputeWhereInput = {
     AND: [where, { status: { notIn: ACTIONABLE_OPEN_STATUSES } }],
   };
-  const openCount = await prisma.dispute.count({ where: openWhere });
+  const openCount = await prisma.dispute.count({
+    where: openWhere,
+    ...(params.countCap ? { take: params.countCap } : {}),
+  });
   const openTake = Math.max(0, Math.min(limit, openCount - skip));
   const closedTake = limit - openTake;
   const closedSkip = Math.max(0, skip - openCount);
@@ -235,13 +244,6 @@ export async function GET(req: NextRequest) {
       where.paymentGateway = gateway;
     }
 
-    if (search) {
-      where.disputeId = {
-        contains: search,
-        mode: "insensitive",
-      };
-    }
-
     if (orgId) {
       where.payment = { is: { organizationId: orgId } };
     }
@@ -251,13 +253,28 @@ export async function GET(req: NextRequest) {
     const withEmail =
       role.success && hasBackofficePermission(role.data, "disputes.manage");
 
+    // A viewer who is not sent payer emails cannot search by them either.
+    const found = search ? disputeSearch(search, { email: withEmail }) : null;
+    if (found) where.AND = [found.where];
+
     const [total, urgent, underReviewCount, wonCount, disputes] =
       await Promise.all([
-        prisma.dispute.count({ where }),
+        // A fragment search scans, so its count stops at the cap.
+        prisma.dispute.count({
+          where,
+          ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+        }),
         urgentByEvidence(),
         prisma.dispute.count({ where: { status: "UNDER_REVIEW" } }),
         prisma.dispute.count({ where: { status: "WON" } }),
-        loadDisputePage({ where, status, skip, limit, withEmail }),
+        loadDisputePage({
+          where,
+          status,
+          skip,
+          limit,
+          withEmail,
+          countCap: found?.partial ? PARTIAL_SEARCH_COUNT_CAP : undefined,
+        }),
       ]);
 
     return NextResponse.json({

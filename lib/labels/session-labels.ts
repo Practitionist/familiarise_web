@@ -30,7 +30,7 @@
  */
 
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   DocumentReviewStatus,
   EarningStatus,
   PaymentStatus,
@@ -498,13 +498,13 @@ export const referralStatusBadge = (
   status: ReferralStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(REFERRAL_STATUS_BADGE, status);
 
-// ───────────────────────────── ConsultantVerificationStatus ─────────────────────────────
+// ───────────────────────────── ExpertVerificationStatus ─────────────────────────────
 // PENDING_VERIFICATION is ACTIONABLE (the consultant must complete/submit
 // their verification from Settings) — the old overlay's passive "Awaiting
 // Verification" copy contradicted SettingsTab and stranded new consultants.
 
 export const VERIFICATION_STATUS_BADGE: Record<
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   StatusBadgeStyle
 > = {
   PENDING_VERIFICATION: {
@@ -526,7 +526,7 @@ export const VERIFICATION_STATUS_BADGE: Record<
 };
 
 export const verificationStatusBadge = (
-  status: ConsultantVerificationStatus | string | null | undefined,
+  status: ExpertVerificationStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(VERIFICATION_STATUS_BADGE, status);
 
 // ───────────────────────────── Sponsoring-org helper ─────────────────────────────

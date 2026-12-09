@@ -290,7 +290,7 @@ export function RefundsPage({
       <PagedListFilterCard
         search={{
           label: "Search refunds",
-          placeholder: "Search by refund ID...",
+          placeholder: "Refund ID, payment ID, email or amount",
           value: searchQuery,
           onChange: setSearchQuery,
         }}

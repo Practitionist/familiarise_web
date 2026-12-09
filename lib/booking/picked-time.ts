@@ -52,7 +52,8 @@ export function requestForApprovalBody(args: {
 }
 
 export function trialCreateBody(args: {
-  learnerProfileId: string;
+  /** Omitted before the buyer has one: the route creates it. */
+  learnerProfileId?: string;
   expertProfileId: string;
   mentorshipPlanId: string;
   notes?: string;

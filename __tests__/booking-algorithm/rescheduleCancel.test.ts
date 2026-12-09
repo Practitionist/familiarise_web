@@ -422,8 +422,8 @@ describe("CancelAppointmentSchema", () => {
       "FINANCIAL_REASONS",
       "PERSONAL_EMERGENCY",
       "NO_LONGER_NEEDED",
-      "CONSULTANT_UNAVAILABLE",
-      "CONSULTANT_EMERGENCY",
+      "EXPERT_UNAVAILABLE",
+      "EXPERT_EMERGENCY",
       "PAYMENT_FAILED",
       "EXPIRED",
       "OTHER",
@@ -801,7 +801,7 @@ describe("Reschedule Route Handler - POST", () => {
         expect.objectContaining({
           where: expect.objectContaining({
             appointmentId: "apt-1",
-            initiatorRole: "CONSULTANT",
+            initiatorRole: "EXPERT",
             status: { not: "WITHDRAWN" },
           }),
         }),
@@ -1639,7 +1639,7 @@ describe("Cancel Route Handler - POST", () => {
     mockTx.appointmentParticipant.updateManyAndReturn.mockResolvedValue([
       { userId: "attendee-9", role: "LEARNER" },
       { userId: "attendee-late", role: "LEARNER" },
-      { userId: "consultant-1", role: "CONSULTANT" },
+      { userId: "consultant-1", role: "EXPERT" },
     ]);
 
     await cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
@@ -1772,7 +1772,7 @@ describe("Cancel Route Handler - POST", () => {
       makeConsultationAppointment(),
     );
 
-    const req = makeCancelRequest("apt-1", { reason: "CONSULTANT_EMERGENCY" });
+    const req = makeCancelRequest("apt-1", { reason: "EXPERT_EMERGENCY" });
     await cancelHandler(req, makeParams("apt-1"));
 
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(

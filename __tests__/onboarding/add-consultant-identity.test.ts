@@ -26,6 +26,24 @@ describe("canAddConsultantIdentity", () => {
     ).toBe(true);
   });
 
+  it("reads the expert persona, not the role: any personal role without the profile may add one", () => {
+    expect(
+      canAddConsultantIdentity({
+        role: "CONSULTANT",
+        onboardingCompleted: true,
+        expertProfileId: null,
+        learnerProfileId: "ce1",
+      }),
+    ).toBe(true);
+    expect(
+      canAddConsultantIdentity({
+        role: "LEARNER",
+        onboardingCompleted: true,
+        expertProfileId: "cp1",
+      }),
+    ).toBe(false);
+  });
+
   it("refuses a user still in onboarding — the normal wizard owns them", () => {
     expect(
       canAddConsultantIdentity({

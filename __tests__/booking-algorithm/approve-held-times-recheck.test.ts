@@ -19,7 +19,7 @@ const tx = {
   appointment: {
     findUnique: async () => ({
       participants: [
-        { userId: "u-host", role: "CONSULTANT" },
+        { userId: "u-host", role: "EXPERT" },
         { userId: "u-buyer", role: "LEARNER" },
       ],
       occurrences: [

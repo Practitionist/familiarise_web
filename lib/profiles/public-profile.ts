@@ -1,4 +1,4 @@
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 
 /** The expert-profile fields a reader selects to answer `isPublicExpertProfile`; never sent to a client. */
 export const publicProfileFacts = {
@@ -8,7 +8,7 @@ export const publicProfileFacts = {
 
 /** Whether `/explore/experts/<id>` serves this profile: the `where` of `getConsultantDetail`. */
 export function isPublicExpertProfile(profile: {
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   deletedAt: Date | null;
 }): boolean {
   return (

@@ -115,7 +115,7 @@ describe("the one status on every surface", () => {
         },
         names: { payer: "Charlotte", consultant: "Hannah" },
       },
-      "CONSULTANT",
+      "EXPERT",
     );
     expect(s.line).toMatch(/^Hannah asked/);
   });
@@ -189,12 +189,7 @@ describe("a session parked for ops holds its booking's status", () => {
       status: "COMPLETED",
       parkedSessions: 1,
     };
-    for (const viewer of [
-      "LEARNER",
-      "CONSULTANT",
-      "ORG_ADMIN",
-      "STAFF",
-    ] as const) {
+    for (const viewer of ["LEARNER", "EXPERT", "ORG_ADMIN", "STAFF"] as const) {
       expect(bookingStatus(facts, viewer)).toMatchObject({
         stage: "AWAITING_DECISION",
         label: WAITING,
@@ -207,7 +202,7 @@ describe("a session parked for ops holds its booking's status", () => {
       status: "COMPLETED",
       parkedSessions: 1,
     };
-    expect(bookingStatus(webinar, "CONSULTANT").label).toBe(WAITING);
+    expect(bookingStatus(webinar, "EXPERT").label).toBe(WAITING);
     expect(
       staffStatus(
         staffRow({
@@ -218,7 +213,7 @@ describe("a session parked for ops holds its booking's status", () => {
       ).label,
     ).toBe(WAITING);
     expect(
-      bookingStatus({ ...webinar, parkedSessions: 0 }, "CONSULTANT").label,
+      bookingStatus({ ...webinar, parkedSessions: 0 }, "EXPERT").label,
     ).toBe("Completed");
   });
 
@@ -277,7 +272,7 @@ describe("a session parked for ops holds its booking's status", () => {
       sessions: live,
       parkedSessions: 2,
     };
-    for (const viewer of ["LEARNER", "CONSULTANT", "STAFF"] as const) {
+    for (const viewer of ["LEARNER", "EXPERT", "STAFF"] as const) {
       expect(bookingStatus(plan, viewer)).toMatchObject({
         label: "Confirmed",
         line: "2 sessions are waiting on a decision.",
@@ -287,7 +282,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(
       bookingStatus(
         { ...plan, planWait: "NEXT_CYCLE" as const, nextBatch: 2 },
-        "CONSULTANT",
+        "EXPERT",
       ).line,
     ).toBe(
       "Week done. Schedule the next 2. 2 sessions are waiting on a decision.",
@@ -320,7 +315,7 @@ describe("a session parked for ops holds its booking's status", () => {
           sessions: live,
           parkedSessions: 1,
         },
-        "CONSULTANT",
+        "EXPERT",
       ),
     ).toMatchObject({
       label: "Scheduled",

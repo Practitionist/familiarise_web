@@ -1,4 +1,4 @@
-import type { ConsultantVerificationStatus } from "@prisma/client";
+import type { ExpertVerificationStatus } from "@prisma/client";
 
 import type { ActivationStep } from "@/lib/enterprise/org-activation";
 import {
@@ -25,7 +25,7 @@ type ProfileFieldInputs = Pick<
 >;
 
 export interface ConsultantChecklistSnapshot {
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   profile: ProfileFieldInputs;
   /** Availability rows for the schedule type the expert actually runs. */
   hasAvailability: boolean;

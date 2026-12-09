@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type {
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   ProfileVerificationStatus,
   VerificationDocumentIssue,
 } from "@prisma/client";
@@ -20,7 +20,7 @@ export interface VerificationDocumentFeedback {
 export interface VerificationStatusData {
   profileId: string;
   isVerified: boolean;
-  verificationStatus: ConsultantVerificationStatus;
+  verificationStatus: ExpertVerificationStatus;
   linkedinUrl: string | null;
   latestRequest: {
     id: string;

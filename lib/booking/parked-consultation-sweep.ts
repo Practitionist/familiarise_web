@@ -246,7 +246,7 @@ async function cancelOneParked(
 ): Promise<CancelledParked> {
   const consultantInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
-    RescheduleInitiatorRole.CONSULTANT;
+    RescheduleInitiatorRole.EXPERT;
   const consulteeUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
     row.consultationPlan?.expertProfile?.user?.id ?? null;
@@ -262,7 +262,7 @@ async function cancelOneParked(
               cancelledAt: now,
               cancelledBy: null,
               cancellationReason: consultantInitiated
-                ? CancellationReason.CONSULTANT_UNAVAILABLE
+                ? CancellationReason.EXPERT_UNAVAILABLE
                 : CancellationReason.OTHER,
               cancellationNotes: PARKED_CONSULTATION_REASON,
             },

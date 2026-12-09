@@ -116,7 +116,7 @@ jest.mock("../../lib/prisma", () => ({
             {
               direction: "CREDIT",
               amountPaise: 120_000,
-              account: { kind: "CONSULTANT_PAYABLE" },
+              account: { kind: "EXPERT_PAYABLE" },
             },
           ],
         },

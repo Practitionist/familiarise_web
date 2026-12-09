@@ -469,7 +469,7 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
   // Only the state and deadline are kept; InboxRow re-derives the words in the viewer's zone.
   const { bookingState, nextAction } = deriveBookingPresentation(
     row.presentation,
-    "CONSULTANT",
+    "EXPERT",
     { now, viewerZone: UTC_ZONE },
   );
   // A paid plan's clock is capture + 48 h, not the request hold; an open
@@ -487,7 +487,7 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
     row.rescheduledSlotCount > 0 &&
     row.proposal === null;
   const bucket: InboxBucket =
-    openProposal?.initiatorRole === "CONSULTANT" &&
+    openProposal?.initiatorRole === "EXPERT" &&
     openProposal.proposedTimes.length > 0
       ? "waiting-on-them"
       : isStrandedReschedule

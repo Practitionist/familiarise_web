@@ -363,7 +363,7 @@ describe("Request again closes the old order first", () => {
     const move = await prisma.rescheduleRequest.create({
       data: {
         appointmentId: request.appointmentId,
-        initiatorRole: "CONSULTANT",
+        initiatorRole: "EXPERT",
         initiatedById: host.userId,
         releasedOccurrenceIds: [request.occurrenceId],
         originStatus: "APPROVED_PENDING_PAYMENT",

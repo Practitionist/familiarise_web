@@ -267,7 +267,7 @@ Video and recording quality are the two largest per-minute levers on the Stream 
 
 ### Decision
 
-Quality is one `PlatformVideoConfig` row, edited by staff and admin on the Video quality page through `PATCH /api/admin/video-config` (surface `videoConfig.manage`, mandatory reason, one `OpsActionLog` row). It follows the single-row precedent of `PlatformPricingConfig` and `ReferralProgramConfig`: an `id = "singleton"` row, no backfill, and a missing row reads as the defaults (720p calls, 720p recordings, 1080p screen share). There is no environment variable and no cache; the reader is one primary-key lookup per room creation.
+Quality is one `PlatformVideoConfig` row, edited by an admin on the Video quality page through `PATCH /api/admin/video-config` (surface `videoConfig.manage`, mandatory reason, one `OpsActionLog` row). It follows the single-row precedent of `PlatformPricingConfig` and `ReferralProgramConfig`: an `id = "singleton"` row, no backfill, and a missing row reads as the defaults (720p calls, 720p recordings, 1080p screen share). There is no environment variable and no cache; the reader is one primary-key lookup per room creation.
 
 The values are strings guarded by a CHECK, and `lib/stream/video-quality.ts` is the single place that lists them, maps them to Stream's `target_resolution` and `recording.quality`, and holds the cost hints. The shared builder applies them to every call it creates or updates, 1:1 and 1-to-Many alike. Stream supports `recording.quality` in a per-call `settings_override` (`RecordSettingsRequest`, which requires `mode`), so recording quality travels with the call and no call-type change is needed.
 

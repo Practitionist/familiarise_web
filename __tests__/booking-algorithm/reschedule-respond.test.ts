@@ -277,7 +277,7 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,
     initiatedById: CONSULTANT_USER,
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     // #1846 — the route reads the released ids with the request because it
     // reports which of the two decline outcomes it got.
     releasedOccurrenceIds: RELEASED_IDS,
@@ -1194,8 +1194,7 @@ describe("who counts as the counterparty", () => {
   function orgFundedRow(initiatedById: string) {
     return openRequestRow({
       initiatedById,
-      initiatorRole:
-        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "LEARNER",
+      initiatorRole: initiatedById === CONSULTANT_USER ? "EXPERT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
         mentorshipId: null,

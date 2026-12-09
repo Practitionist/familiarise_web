@@ -1446,7 +1446,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
     expect(result.amountRefundedPaise).toBe(8000);
 
     // The journal was POSTED (not skipped) and balances including the plug:
-    // Cr WALLET 8000 + Cr PLATFORM_FEE 500 vs Dr CONSULTANT_PAYABLE 8500.
+    // Cr WALLET 8000 + Cr PLATFORM_FEE 500 vs Dr EXPERT_PAYABLE 8500.
     const txnCreates = (tx.ledgerTransaction.create as jest.Mock).mock.calls;
     expect(txnCreates.length).toBeGreaterThan(0);
     const refundTxn = txnCreates
