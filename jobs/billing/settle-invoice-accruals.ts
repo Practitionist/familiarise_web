@@ -31,6 +31,7 @@ export interface SettleInvoiceAccrualsResult {
 interface RollupGaps {
   heldForPo: { organizationId: string; invoiceNumber: string }[];
   heldForAddress: { organizationId: string; invoiceNumber: string }[];
+  heldForLut: { organizationId: string; invoiceNumber: string }[];
   noGstState: string[];
 }
 
@@ -49,6 +50,9 @@ function noteRollupResult(
       organizationId,
       invoiceNumber: r.invoiceNumber,
     });
+  }
+  if (r.heldForLut && r.invoiceNumber) {
+    gaps.heldForLut.push({ organizationId, invoiceNumber: r.invoiceNumber });
   }
   if (!r.invoiceId) return false;
   console.log(
@@ -119,6 +123,14 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
       severity: "WARN",
       message: `ROLLUP_ADDRESS_MISSING: ${gaps.heldForAddress.length} invoice(s) held as DRAFT because the organisation has no complete registered address; issue each once the address is added`,
       context: { invoices: gaps.heldForAddress.slice(0, 50) },
+    });
+  }
+  if (gaps.heldForLut.length > 0) {
+    await recordSystemEvent({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `INVOICE_LUT_NOT_VALID: ${gaps.heldForLut.length} export invoice(s) held as DRAFT because their bookings were zero-rated under a LUT that is no longer valid; file a LUT or cancel and re-raise each with IGST`,
+      context: { invoices: gaps.heldForLut.slice(0, 50) },
     });
   }
 }
@@ -192,6 +204,7 @@ export async function settleInvoiceAccruals(
   const gaps: RollupGaps = {
     heldForPo: [],
     heldForAddress: [],
+    heldForLut: [],
     noGstState: [],
   };
   const failures: RollupFailure[] = [];

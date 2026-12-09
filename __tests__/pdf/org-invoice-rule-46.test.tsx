@@ -19,6 +19,7 @@ import {
   type OrgInvoicePdfData,
 } from "@/lib/pdf/invoice-renderer";
 import { linesOfRender } from "../fixtures/react-pdf-lines";
+import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
 const invoice = (heads: {
   placeOfSupply: string;
@@ -90,6 +91,41 @@ it("an intra-state invoice prints each half at 9%", async () => {
       "Place of supply: Haryana (06)",
       "CGST @ 9%",
       "SGST @ 9%",
+    ]),
+  );
+});
+
+it("an export invoice names the place of supply as Other Country (96) and prints the buyer's foreign address", async () => {
+  const parties = printedInvoiceParties({
+    buyerGstin: null,
+    buyerLegalName: "Acme Inc",
+    buyerAddressLine1: "500 Howard Street",
+    buyerAddressLine2: null,
+    buyerCity: "San Francisco",
+    buyerRegion: "California",
+    buyerPostalCode: "94105",
+    buyerCountryCode: "US",
+    buyerStateCode: null,
+    supplierName: "Practitionist (OPC) Private Limited",
+    supplierGstin: "06AAFCF1234Q1ZN",
+    supplierAddress: "Gurgaon, Haryana",
+    supplierStateCode: "06",
+  });
+  const lines = await linesOf({
+    ...invoice({
+      placeOfSupply: "96",
+      igstPaise: 0,
+      cgstPaise: 0,
+      sgstPaise: 0,
+    }),
+    gstin: null,
+    totalPaise: 10_000_000,
+    org: { name: "Acme Inc", address: parties?.buyer.address },
+  });
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      "Place of supply: Other Country (96)",
+      "500 Howard Street, San Francisco, California - 94105, United States",
     ]),
   );
 });

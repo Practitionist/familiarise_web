@@ -117,9 +117,11 @@ beforeEach(() => {
 
 const ADDRESS = {
   registeredAddressLine1: "Plot 4, Sector 18",
-  registeredAddressLine2: null,
+  registeredAddressLine2: null as string | null,
   registeredCity: "Gurugram",
-  registeredPincode: "122015",
+  registeredRegion: null as string | null,
+  registeredPostalCode: "122015",
+  registeredCountryCode: "IN",
 };
 
 /** A committed-looking tx double for the issue path. */
@@ -164,7 +166,9 @@ function issuingTx(opts: {
                   registeredAddressLine1: null,
                   registeredAddressLine2: null,
                   registeredCity: null,
-                  registeredPincode: null,
+                  registeredRegion: null,
+                  registeredPostalCode: null,
+                  registeredCountryCode: null,
                 }
               : (opts.address ?? ADDRESS)),
           },
@@ -403,7 +407,8 @@ describe("rollupOrgInvoiceAccruals — registered address", () => {
       buyerLegalName: "Acme",
       buyerAddressLine1: "Plot 4, Sector 18",
       buyerCity: "Gurugram",
-      buyerPincode: "122015",
+      buyerPostalCode: "122015",
+      buyerCountryCode: "IN",
       buyerStateCode: "06",
       supplierStateCode: "06",
     });
@@ -423,6 +428,86 @@ describe("rollupOrgInvoiceAccruals — registered address", () => {
     });
     expect(mockNotifyIssued).not.toHaveBeenCalled();
     expect(mockDispatchWebhook).not.toHaveBeenCalled();
+  });
+});
+
+describe("rollupOrgInvoiceAccruals — an export organisation's LUT", () => {
+  const OLD_ENV = process.env;
+  const SF_ADDRESS = {
+    registeredAddressLine1: "500 Howard Street",
+    registeredAddressLine2: null,
+    registeredCity: "San Francisco",
+    registeredRegion: "California",
+    registeredPostalCode: "94105",
+    registeredCountryCode: "US",
+  };
+  beforeEach(() => {
+    mockOrgFindUnique.mockResolvedValue({
+      id: "org_1",
+      name: "Acme Inc",
+      slug: "acme",
+      status: "ACTIVE",
+      deletedAt: null,
+      invoiceNumberPrefix: null,
+      billingAccountId: "ba_1",
+      dataResidencyRegion: "US",
+      paymentTermsDays: 30,
+      taxInfo: { gstStateCode: null, gstin: null, hsnDefault: null },
+    });
+  });
+  afterEach(() => {
+    process.env = OLD_ENV;
+  });
+
+  it("holds bookings zero-rated under a LUT that has since lapsed as a DRAFT", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604260012345",
+      PLATFORM_LUT_VALID_TILL: "2020-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({
+      address: SF_ADDRESS,
+      payments: [
+        { id: "pay_1", taxAmountPaise: 0, legs: [{ amountPaise: 1000 }] },
+      ],
+    });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    const r = await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(r.heldForLut).toBe(true);
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "DRAFT",
+      issuedAt: null,
+      igstPaise: 0,
+      lutNumber: null,
+    });
+    expect(mockNotifyIssued).not.toHaveBeenCalled();
+  });
+
+  it("issues bookings that paid IGST before a LUT took effect with that IGST", async () => {
+    process.env = {
+      ...OLD_ENV,
+      PLATFORM_LUT_NUMBER: "AD0604270012345",
+      PLATFORM_LUT_VALID_TILL: "2099-03-31",
+    };
+    const { tx, invoiceCreate } = issuingTx({ address: SF_ADDRESS });
+    mockTransaction.mockImplementation(async (fn) => fn(tx));
+
+    await rollupOrgInvoiceAccruals({ organizationId: "org_1" });
+
+    expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
+      status: "ISSUED",
+      subtotalPaise: 1000,
+      igstPaise: 180,
+      totalPaise: 1180,
+      placeOfSupply: "96",
+      lutNumber: null,
+      buyerCountryCode: "US",
+      buyerPostalCode: "94105",
+      buyerRegion: "California",
+      buyerStateCode: null,
+    });
   });
 });
 

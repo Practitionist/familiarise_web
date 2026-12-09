@@ -92,6 +92,7 @@ const dueSub = {
       slug: "wipro",
       invoiceNumberPrefix: "WIPRO",
       requiresPO: false,
+      dataResidencyRegion: "IN",
     },
   },
 };
@@ -115,7 +116,17 @@ const ADDRESS = {
   registeredAddressLine1: "Doddakannelli, Sarjapur Road",
   registeredAddressLine2: null,
   registeredCity: "Bengaluru",
-  registeredPincode: "560035",
+  registeredRegion: null,
+  registeredPostalCode: "560035",
+  registeredCountryCode: "IN",
+};
+const NO_ADDRESS = {
+  registeredAddressLine1: null,
+  registeredAddressLine2: null,
+  registeredCity: null,
+  registeredRegion: null,
+  registeredPostalCode: null,
+  registeredCountryCode: null,
 };
 
 beforeEach(() => {
@@ -145,7 +156,8 @@ it("issues with the eleven party columns as they stand inside the transaction", 
     buyerAddressLine1: "Doddakannelli, Sarjapur Road",
     buyerAddressLine2: null,
     buyerCity: "Bengaluru",
-    buyerPincode: "560035",
+    buyerPostalCode: "560035",
+    buyerCountryCode: "IN",
     buyerStateCode: "29",
     supplierName: COMPANY_INFO.name,
     supplierGstin: REGISTERED_TEST_GSTIN,
@@ -159,10 +171,7 @@ it("holds a DRAFT and reports it once while the address is missing", async () =>
     legalName: null,
     gstin: null,
     gstStateCode: "29",
-    registeredAddressLine1: null,
-    registeredAddressLine2: null,
-    registeredCity: null,
-    registeredPincode: null,
+    ...NO_ADDRESS,
   };
 
   await runGenerateSubscriptionInvoices({});
@@ -184,10 +193,7 @@ describe("a licence draft raised before the buyer had any GST state", () => {
     legalName: null,
     gstin: null,
     gstStateCode: null,
-    registeredAddressLine1: null,
-    registeredAddressLine2: null,
-    registeredCity: null,
-    registeredPincode: null,
+    ...NO_ADDRESS,
   };
   // The buyer later records a Haryana address: the supplier's own state.
   const HARYANA = {
@@ -197,7 +203,9 @@ describe("a licence draft raised before the buyer had any GST state", () => {
     registeredAddressLine1: "Plot 4, Sector 18",
     registeredAddressLine2: null,
     registeredCity: "Gurugram",
-    registeredPincode: "122015",
+    registeredRegion: null,
+    registeredPostalCode: "122015",
+    registeredCountryCode: "IN",
   };
 
   async function draftFromJob() {
@@ -255,11 +263,17 @@ describe("an export buyer's licence renewal", () => {
       PLATFORM_LUT_NUMBER: "AD0604270012345",
       PLATFORM_LUT_VALID_TILL: "2099-03-31",
     };
+    // A US buyer with a US address: no PIN, no GST state.
     taxRow = {
       legalName: "Acme Inc",
       gstin: null,
-      gstStateCode: "06",
-      ...ADDRESS,
+      gstStateCode: null,
+      registeredAddressLine1: "500 Howard Street",
+      registeredAddressLine2: null,
+      registeredCity: "San Francisco",
+      registeredRegion: "California",
+      registeredPostalCode: "94105",
+      registeredCountryCode: "US",
     };
     findMany.mockReset();
     findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
@@ -285,6 +299,11 @@ describe("an export buyer's licence renewal", () => {
       sgstPaise: 0,
       totalPaise: 10_000_000,
       lutNumber: "AD0604270012345",
+      placeOfSupply: "96",
+      buyerCountryCode: "US",
+      buyerPostalCode: "94105",
+      buyerRegion: "California",
+      buyerStateCode: null,
     });
   });
 });

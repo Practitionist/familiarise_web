@@ -53,6 +53,10 @@ import { hasValidPlatformLut } from "./lut";
 export type GstReason =
   | "EXPORT_NO_LUT_IGST"
   | "ZERO_RATED_EXPORT"
+  /** Charged nothing as a zero-rated export, but no LUT is valid now: not issuable. */
+  | "EXPORT_LUT_LAPSED"
+  /** IGST was charged before a LUT took effect; tax follows the time of supply, so it stays. */
+  | "EXPORT_IGST_CHARGED"
   | "INTRA_STATE_CGST_SGST"
   | "INTER_STATE_IGST"
   | "IGST_STATE_UNKNOWN";
@@ -72,6 +76,9 @@ export interface GstBreakdown {
 /** The standard rate for SAC 999293, 998311 and 998399; intra-state it splits into two equal halves. */
 export const GST_STANDARD_RATE_PERCENT = 18;
 const GST_RATE = GST_STANDARD_RATE_PERCENT / 100;
+
+/** The GST place-of-supply code for a recipient outside India ("96 - Other Country" on the GST portal). */
+export const EXPORT_PLACE_OF_SUPPLY = "96";
 
 /** An organisation's GST buyer country: domestic only when its data residency is India. */
 export function orgBuyerCountry(org: {
@@ -97,6 +104,8 @@ export function deriveGstBreakdown(params: {
   buyerStateCode: string | null;
   buyerCountry: string;
   hsnCode?: string;
+  /** The instant the LUT is judged at; pass the same one to `lutNumberForSupply`. */
+  now?: Date;
   // Optional GSTINs — when present their first 2 chars are the authoritative
   // state code and win over the stored/env codes.
   supplierGstin?: string | null;
@@ -130,36 +139,34 @@ export function deriveGstBreakdown(params: {
       : (supplierState ?? null);
 
   // Zero-rated export — but ONLY under a LUT valid for the current FY
-  // (Rule 96A / Form RFD-11). #1230: the platform previously zero-rated on
-  // buyer country alone; without a filed LUT those supplies were taxable at
-  // 18% with interest, retroactively. Fail closed to IGST instead.
+  // (Rule 96A / Form RFD-11). Without one the supply is taxable at 18% IGST.
+  // An export's place of supply is the recipient's location, outside India.
   if (params.buyerCountry !== "IN") {
-    if (!hasValidPlatformLut()) {
-      const taxPaise =
-        params.taxPaise ?? Math.round(params.subtotalPaise * GST_RATE);
-      return {
-        subtotalPaise: params.subtotalPaise,
-        igstPaise: taxPaise,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        totalPaise: params.subtotalPaise + taxPaise,
-        hsnCode,
-        placeOfSupply,
-        reverseCharge: false,
-        reason: "EXPORT_NO_LUT_IGST",
-      };
-    }
-    return {
+    const exportHeads = (igstPaise: number, reason: GstReason) => ({
       subtotalPaise: params.subtotalPaise,
-      igstPaise: 0,
+      igstPaise,
       cgstPaise: 0,
       sgstPaise: 0,
-      totalPaise: params.subtotalPaise,
+      totalPaise: params.subtotalPaise + igstPaise,
       hsnCode,
-      placeOfSupply,
+      placeOfSupply: EXPORT_PLACE_OF_SUPPLY,
       reverseCharge: false,
-      reason: "ZERO_RATED_EXPORT",
-    };
+      reason,
+    });
+    const charged = params.taxPaise;
+    if (!hasValidPlatformLut(params.now)) {
+      if (charged === 0 && params.subtotalPaise > 0) {
+        return exportHeads(0, "EXPORT_LUT_LAPSED");
+      }
+      return exportHeads(
+        charged ?? Math.round(params.subtotalPaise * GST_RATE),
+        "EXPORT_NO_LUT_IGST",
+      );
+    }
+    if (charged !== undefined && charged > 0) {
+      return exportHeads(charged, "EXPORT_IGST_CHARGED");
+    }
+    return exportHeads(0, "ZERO_RATED_EXPORT");
   }
 
   // #778 §C — deliberate exemption from the floor-everywhere policy: this is

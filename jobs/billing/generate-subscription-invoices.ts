@@ -28,6 +28,7 @@
  */
 
 import prisma from "@/lib/prisma";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
@@ -245,6 +246,7 @@ async function generateSubscriptionInvoices(
             parties,
             org: sub.contract.organization,
             supplierStateCode: supplierState,
+            now,
           });
 
           // An org that requires a PO gets a DRAFT for an admin to issue with one.
@@ -258,7 +260,8 @@ async function generateSubscriptionInvoices(
             : null;
           const poCovered =
             !sub.contract.organization.requiresPO || purchaseOrderId !== null;
-          const addressComplete = buyerAddressComplete(parties);
+          const buyerCountry = orgBuyerCountry(sub.contract.organization);
+          const addressComplete = buyerAddressComplete(parties, buyerCountry);
           const issue = poCovered && addressComplete;
 
           const invoice = await tx.organizationInvoice.create({
@@ -277,11 +280,14 @@ async function generateSubscriptionInvoices(
               sgstPaise: gst.sgstPaise,
               totalPaise: gst.totalPaise,
               hsnCode: gst.hsnCode,
-              // B2B place of supply is the buyer's state; unknown stays unknown, and the
-              // issue splits the heads once the state exists.
-              placeOfSupply: parties.buyerStateCode ? gst.placeOfSupply : null,
+              // B2B place of supply is the buyer's state, or 96 for an export; an unknown
+              // state stays unknown, and the issue splits the heads once it exists.
+              placeOfSupply:
+                buyerCountry !== "IN" || parties.buyerStateCode
+                  ? gst.placeOfSupply
+                  : null,
               reverseCharge: gst.reverseCharge,
-              lutNumber: lutNumberForSupply(gst.reason),
+              lutNumber: lutNumberForSupply(gst.reason, now),
               ...parties,
               lineItems: {
                 create: [

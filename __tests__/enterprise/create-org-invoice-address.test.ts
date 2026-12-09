@@ -44,35 +44,57 @@ import { z } from "zod";
 import { COMPANY_INFO } from "../../lib/company";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
   REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
   registeredAddressIsWhole,
 } from "../../schemas/registered-address";
 import type { Tx } from "../../lib/prisma";
 
 runAsRegisteredPlatform();
 
-const ADDRESS = {
+type Address = {
+  registeredAddressLine1: string | null;
+  registeredAddressLine2: string | null;
+  registeredCity: string | null;
+  registeredRegion: string | null;
+  registeredPostalCode: string | null;
+  registeredCountryCode: string | null;
+};
+const ADDRESS: Address = {
   registeredAddressLine1: "Doddakannelli, Sarjapur Road",
   registeredAddressLine2: null,
   registeredCity: "Bengaluru",
-  registeredPincode: "560035",
+  registeredRegion: null,
+  registeredPostalCode: "560035",
+  registeredCountryCode: "IN",
 };
-const NO_ADDRESS = {
+const NO_ADDRESS: Address = {
   registeredAddressLine1: null,
   registeredAddressLine2: null,
   registeredCity: null,
-  registeredPincode: null,
+  registeredRegion: null,
+  registeredPostalCode: null,
+  registeredCountryCode: null,
+};
+const SF_ADDRESS: Address = {
+  registeredAddressLine1: "500 Howard Street",
+  registeredAddressLine2: null,
+  registeredCity: "San Francisco",
+  registeredRegion: "California",
+  registeredPostalCode: "94105",
+  registeredCountryCode: "US",
 };
 
 /** The organisation as createOrgInvoice's select returns it. */
-const wipro = (address: typeof ADDRESS | typeof NO_ADDRESS) => ({
+const wipro = (address: Address) => ({
   id: "org-wipro",
   name: "Wipro",
   slug: "wipro",
   taxInfo: {
     legalName: "Wipro Limited",
-    gstin: "29AABCW1234K1Z5",
-    gstStateCode: "29",
+    gstin: "29AABCW1234K1Z5" as string | null,
+    gstStateCode: "29" as string | null,
     hsnDefault: "999293",
     ...address,
   },
@@ -82,13 +104,43 @@ const wipro = (address: typeof ADDRESS | typeof NO_ADDRESS) => ({
   requiresPO: false,
 });
 
+/** A US organisation billed as an export: no GSTIN, no GST state. */
+const acme = (address: Address = SF_ADDRESS) => {
+  const org = wipro(address);
+  return {
+    ...org,
+    name: "Acme",
+    taxInfo: {
+      ...org.taxInfo,
+      legalName: "Acme Inc",
+      gstin: null,
+      gstStateCode: null,
+    },
+    dataResidencyRegion: "US",
+  };
+};
+
+/** Runs `fn` with the platform LUT set as given, then restores the env. */
+async function withLut(validTill: string, fn: () => Promise<void>) {
+  const previous = { ...process.env };
+  process.env.PLATFORM_LUT_NUMBER = "AD0604270099999";
+  process.env.PLATFORM_LUT_VALID_TILL = validTill;
+  try {
+    await fn();
+  } finally {
+    process.env = previous;
+  }
+}
+
 const ISSUE_DAY_PARTIES = {
   buyerGstin: "29AABCW1234K1Z5",
   buyerLegalName: "Wipro Limited",
   buyerAddressLine1: "Doddakannelli, Sarjapur Road",
   buyerAddressLine2: null,
   buyerCity: "Bengaluru",
-  buyerPincode: "560035",
+  buyerRegion: null,
+  buyerPostalCode: "560035",
+  buyerCountryCode: "IN",
   buyerStateCode: "29",
   supplierName: COMPANY_INFO.name,
   supplierGstin: REGISTERED_TEST_GSTIN,
@@ -158,6 +210,47 @@ describe("createOrgInvoice", () => {
     const { data } = tx.organizationInvoice.create.mock.calls[0][0];
     expect(data).toMatchObject({ status: "ISSUED", ...ISSUE_DAY_PARTIES });
   });
+
+  it("issues a US organisation's invoice zero-rated under a LUT, with its US address", async () => {
+    await withLut("2099-03-31", async () => {
+      const tx = txFor(acme());
+      await createOrgInvoice(tx as unknown as Tx, {
+        orgId: "org-wipro",
+        actorMembershipId: "m-1",
+        input: input(true),
+      });
+      const { data } = tx.organizationInvoice.create.mock.calls[0][0];
+      expect(data).toMatchObject({
+        status: "ISSUED",
+        igstPaise: 0,
+        totalPaise: 10_000_000,
+        placeOfSupply: "96",
+        lutNumber: "AD0604270099999",
+        buyerAddressLine1: "500 Howard Street",
+        buyerCity: "San Francisco",
+        buyerRegion: "California",
+        buyerPostalCode: "94105",
+        buyerCountryCode: "US",
+        buyerStateCode: null,
+      });
+    });
+  });
+
+  it("refuses an export organisation whose registered address is in India", async () => {
+    const indian = acme(ADDRESS);
+    const tx = txFor({
+      ...indian,
+      taxInfo: { ...indian.taxInfo, gstStateCode: "29" },
+    });
+    await expect(
+      createOrgInvoice(tx as unknown as Tx, {
+        orgId: "org-wipro",
+        actorMembershipId: "m-1",
+        input: input(true),
+      }),
+    ).rejects.toMatchObject({ code: "ORG_ADDRESS_COUNTRY_MISMATCH" });
+    expect(tx.organizationInvoice.create).not.toHaveBeenCalled();
+  });
 });
 
 describe("issueDraftOrgInvoice", () => {
@@ -216,61 +309,79 @@ describe("issueDraftOrgInvoice", () => {
     expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
   });
 
+  /** A US draft, as issueDraftOrgInvoice's select returns it. */
+  const exportDraft = (heads: {
+    subtotalPaise: number;
+    igstPaise: number;
+    lutNumber?: string | null;
+  }) => ({
+    ...draft,
+    ...heads,
+    totalPaise: heads.subtotalPaise + heads.igstPaise,
+    placeOfSupply: "96",
+    organization: { ...draft.organization, dataResidencyRegion: "US" },
+  });
+  const issue = (tx: ReturnType<typeof txFor>) =>
+    issueDraftOrgInvoice(tx as unknown as Tx, {
+      orgId: "org-wipro",
+      invoiceId: "inv-1",
+      purchaseOrderId: null,
+      actorMembershipId: "m-1",
+    });
+
   it("refuses a zero-rated export draft once the LUT has lapsed", async () => {
-    const previous = { ...process.env };
-    process.env.PLATFORM_LUT_NUMBER = "AD0604270012345";
-    process.env.PLATFORM_LUT_VALID_TILL = "2020-03-31";
-    try {
-      const tx = txFor(wipro(ADDRESS));
-      tx.organizationInvoice.findFirst.mockResolvedValue({
-        ...draft,
-        totalPaise: 10_000_000,
-        igstPaise: 0,
-        organization: { ...draft.organization, dataResidencyRegion: "US" },
-      });
-      await expect(
-        issueDraftOrgInvoice(tx as unknown as Tx, {
-          orgId: "org-wipro",
-          invoiceId: "inv-1",
-          purchaseOrderId: null,
-          actorMembershipId: "m-1",
-        }),
-      ).rejects.toMatchObject({
+    await withLut("2020-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(
+        exportDraft({ subtotalPaise: 10_000_000, igstPaise: 0 }),
+      );
+      await expect(issue(tx)).rejects.toMatchObject({
         code: "INVOICE_LUT_NOT_VALID",
         httpStatus: 409,
       });
       expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
-    } finally {
-      process.env = previous;
-    }
+    });
   });
 
   it("quotes the LUT in force on the issue day on a zero-rated export draft", async () => {
-    const previous = { ...process.env };
-    process.env.PLATFORM_LUT_NUMBER = "AD0604270099999";
-    process.env.PLATFORM_LUT_VALID_TILL = "2099-03-31";
-    try {
-      const tx = txFor(wipro(ADDRESS));
-      tx.organizationInvoice.findFirst.mockResolvedValue({
-        ...draft,
-        totalPaise: 10_000_000,
-        igstPaise: 0,
-        organization: { ...draft.organization, dataResidencyRegion: "US" },
-      });
-      await issueDraftOrgInvoice(tx as unknown as Tx, {
-        orgId: "org-wipro",
-        invoiceId: "inv-1",
-        purchaseOrderId: null,
-        actorMembershipId: "m-1",
-      });
+    await withLut("2099-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(
+        exportDraft({ subtotalPaise: 10_000_000, igstPaise: 0 }),
+      );
+      await issue(tx);
       const { data } = tx.organizationInvoice.updateMany.mock.calls[0][0];
       expect(data).toMatchObject({
         status: "ISSUED",
+        placeOfSupply: "96",
         lutNumber: "AD0604270099999",
       });
-    } finally {
-      process.env = previous;
-    }
+    });
+  });
+
+  it("refuses an IGST export draft once a LUT is in force, with a LUT reason", async () => {
+    await withLut("2099-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(
+        exportDraft({ subtotalPaise: 10_000_000, igstPaise: 1_800_000 }),
+      );
+      await expect(issue(tx)).rejects.toMatchObject({
+        code: "INVOICE_LUT_NOW_IN_FORCE",
+        httpStatus: 409,
+      });
+    });
+  });
+
+  it("drops a lapsed LUT number from a ₹0 export draft", async () => {
+    await withLut("2020-03-31", async () => {
+      const tx = txFor(acme());
+      tx.organizationInvoice.findFirst.mockResolvedValue(
+        exportDraft({ subtotalPaise: 0, igstPaise: 0, lutNumber: "OLD/2526" }),
+      );
+      await issue(tx);
+      const { data } = tx.organizationInvoice.updateMany.mock.calls[0][0];
+      expect(data).toMatchObject({ status: "ISSUED", lutNumber: null });
+    });
   });
 
   it("takes the snapshot in the update that issues the draft", async () => {
@@ -288,13 +399,25 @@ describe("issueDraftOrgInvoice", () => {
 });
 
 describe("the organisation PATCH's registered address fields", () => {
-  // The route spreads these fields into its body schema and adds this refine.
+  // The route spreads these fields into its body schema and adds these refines.
   const schema = z
     .object(REGISTERED_ADDRESS_PATCH_FIELDS)
-    .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE);
+    .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+    .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE);
 
   it.each([
-    ["a whole address", { ...ADDRESS }],
+    ["a whole Indian address", { ...ADDRESS }],
+    ["a US address with a ZIP and a state", { ...SF_ADDRESS }],
+    [
+      "a UK address with no region",
+      {
+        ...SF_ADDRESS,
+        registeredCity: "London",
+        registeredRegion: null,
+        registeredPostalCode: "SW1A 1AA",
+        registeredCountryCode: "GB",
+      },
+    ],
     ["a whole address cleared", { ...NO_ADDRESS }],
     ["no address field", {}],
   ])("accepts %s", (_label, body) => {
@@ -304,7 +427,17 @@ describe("the organisation PATCH's registered address fields", () => {
   it.each([
     ["line 1 without a city", { registeredAddressLine1: "Sarjapur Road" }],
     ["line 2 alone", { registeredAddressLine2: "Block C" }],
-    ["a PIN with a leading zero", { ...ADDRESS, registeredPincode: "012345" }],
+    [
+      "an address with no country",
+      { ...ADDRESS, registeredCountryCode: undefined },
+    ],
+    ["a lower-case country", { ...SF_ADDRESS, registeredCountryCode: "us" }],
+    [
+      "an Indian PIN with a leading zero",
+      { ...ADDRESS, registeredPostalCode: "012345" },
+    ],
+    ["a ZIP in India", { ...ADDRESS, registeredPostalCode: "94105" }],
+    ["a region in India", { ...ADDRESS, registeredRegion: "Karnataka" }],
     ["half cleared", { ...ADDRESS, registeredCity: null }],
   ])("refuses %s", (_label, body) => {
     expect(schema.safeParse(body).success).toBe(false);

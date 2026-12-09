@@ -39,7 +39,9 @@ import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
   REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
   registeredAddressIsWhole,
 } from "@/schemas/registered-address";
 
@@ -129,6 +131,7 @@ const PatchBodySchema = z
     message: "PATCH body must contain at least one field",
   })
   .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE)
   // Capability flips gate the whole billing/payout subsystem — a stale tab must
   // get a 409, never last-write-wins. Other fields stay back-compatible.
   .refine(
@@ -404,7 +407,9 @@ function buildTaxInfoUpsert(
       registeredAddressLine1: body.registeredAddressLine1,
       registeredAddressLine2: body.registeredAddressLine2 ?? null,
       registeredCity: body.registeredCity,
-      registeredPincode: body.registeredPincode,
+      registeredRegion: body.registeredRegion ?? null,
+      registeredPostalCode: body.registeredPostalCode,
+      registeredCountryCode: body.registeredCountryCode,
     }),
   };
   const encryptedPan = body.pan

@@ -1552,14 +1552,19 @@ model OrganizationTaxInfo {
   // return falls back to it only when this is unset.
   legalName              String?
   gstin                  String?         @db.VarChar(15)
-  /// Also the registered address's state: there is no second state column.
+  /// Also the registered address's state in India: there is no second state column.
   gstStateCode           String?         @db.VarChar(2)
   /// The address on the GST registration, or the principal place of business when unregistered;
-  /// line 1, city and PIN are all-or-nothing (CHECK organization_tax_info_address_complete).
+  /// line 1, city, postal code and country are all-or-nothing, and an Indian postal code is a
+  /// 6-digit PIN (CHECK organization_tax_info_address_complete).
   registeredAddressLine1 String?         @db.VarChar(100)
   registeredAddressLine2 String?         @db.VarChar(100)
   registeredCity         String?         @db.VarChar(50)
-  registeredPincode      String?         @db.VarChar(6)
+  /// State or province outside India; null in India, where gstStateCode is the state.
+  registeredRegion       String?         @db.VarChar(50)
+  registeredPostalCode   String?         @db.VarChar(12)
+  /// ISO 3166-1 alpha-2.
+  registeredCountryCode  String?         @db.VarChar(2)
   gstRegStatus    GstRegStatus    @default(UNREGISTERED)
   // PAN encrypted at rest; last 4 cached for "ending XXXX" UI.
   panEncrypted    Bytes?
@@ -2417,13 +2422,16 @@ model OrganizationInvoice {
   lutNumber     String? // zero-rated exports
 
   // The parties as they stood on the day of issue; every reader prints these, never live data.
-  // CHECK organization_invoice_parties_complete requires all but buyerGstin and buyerAddressLine2 once issuedAt is set.
+  // CHECK organization_invoice_parties_complete: once issued, a buyer in India has a 6-digit PIN and
+  // a GST state; a buyer elsewhere has no GST state and the place of supply is "96".
   buyerGstin        String? @db.VarChar(15)
   buyerLegalName    String?
   buyerAddressLine1 String?
   buyerAddressLine2 String?
   buyerCity         String?
-  buyerPincode      String? @db.VarChar(6)
+  buyerRegion       String? @db.VarChar(50)
+  buyerPostalCode   String? @db.VarChar(12)
+  buyerCountryCode  String? @db.VarChar(2)
   buyerStateCode    String? @db.VarChar(2)
   supplierName      String?
   supplierGstin     String? @db.VarChar(15)

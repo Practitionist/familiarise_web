@@ -101,7 +101,7 @@ function buildPayloadFor(
       address1: candidate.buyerAddressLine1,
       address2: candidate.buyerAddressLine2,
       location: candidate.buyerCity,
-      pincode: candidate.buyerPincode,
+      pincode: candidate.buyerPostalCode,
       hsnDefault: candidate.organization.taxInfo?.hsnDefault ?? "999293",
     },
     seller,
@@ -162,7 +162,7 @@ function fetchIrpCandidates(
       buyerAddressLine1: true,
       buyerAddressLine2: true,
       buyerCity: true,
-      buyerPincode: true,
+      buyerPostalCode: true,
       buyerStateCode: true,
       organization: {
         select: { taxInfo: { select: { hsnDefault: true } } },

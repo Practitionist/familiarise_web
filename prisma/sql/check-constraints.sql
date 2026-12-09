@@ -442,27 +442,38 @@ ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positiv
 ALTER TABLE "WalletTopUp" ADD CONSTRAINT "wallet_topup_amount_positive"
   CHECK ("amountPaise" > 0);
 -- SPLIT
--- A registered address is all-or-nothing, so a half-filled one never reaches an invoice.
+-- A registered address is all-or-nothing, so a half-filled one never reaches an invoice. In India
+-- the postal code is a 6-digit PIN and the state is gstStateCode; elsewhere both are free text.
 ALTER TABLE "OrganizationTaxInfo" DROP CONSTRAINT IF EXISTS "organization_tax_info_address_complete";
 -- SPLIT
 ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_complete"
   CHECK (
     ("registeredAddressLine1" IS NULL) = ("registeredCity" IS NULL)
-    AND ("registeredCity" IS NULL) = ("registeredPincode" IS NULL)
+    AND ("registeredCity" IS NULL) = ("registeredPostalCode" IS NULL)
+    AND ("registeredPostalCode" IS NULL) = ("registeredCountryCode" IS NULL)
     AND ("registeredAddressLine2" IS NULL OR "registeredAddressLine1" IS NOT NULL)
-    AND ("registeredPincode" IS NULL OR "registeredPincode" ~ '^[1-9][0-9]{5}$')
+    AND ("registeredRegion" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND ("registeredCountryCode" IS NULL OR "registeredCountryCode" ~ '^[A-Z]{2}$')
+    AND ("registeredCountryCode" IS DISTINCT FROM 'IN'
+         OR ("registeredPostalCode" ~ '^[1-9][0-9]{5}$' AND "registeredRegion" IS NULL))
   );
 -- SPLIT
--- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46).
+-- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46). A buyer
+-- in India has a 6-digit PIN and a GST state; a buyer elsewhere has no GST state, and the place of
+-- supply is 96, the GST code for a recipient outside India.
 ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_parties_complete";
 -- SPLIT
 ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
   CHECK (
     "issuedAt" IS NULL
     OR ("buyerLegalName" IS NOT NULL AND "buyerAddressLine1" IS NOT NULL AND "buyerCity" IS NOT NULL
-        AND "buyerPincode" IS NOT NULL AND "buyerStateCode" IS NOT NULL
+        AND "buyerPostalCode" IS NOT NULL AND "buyerCountryCode" IS NOT NULL
         AND "supplierName" IS NOT NULL AND "supplierGstin" IS NOT NULL
-        AND "supplierAddress" IS NOT NULL AND "supplierStateCode" IS NOT NULL)
+        AND "supplierAddress" IS NOT NULL AND "supplierStateCode" IS NOT NULL
+        AND CASE WHEN "buyerCountryCode" = 'IN'
+              THEN "buyerStateCode" IS NOT NULL AND "buyerPostalCode" ~ '^[1-9][0-9]{5}$'
+              ELSE "buyerStateCode" IS NULL AND "placeOfSupply" = '96'
+            END)
   );
 -- SPLIT
 -- A usage row's price never moves against its engagement count: a booking is positive on both, a

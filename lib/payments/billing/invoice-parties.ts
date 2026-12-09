@@ -31,7 +31,9 @@ export const INVOICE_PARTIES_ORG_SELECT = {
       registeredAddressLine1: true,
       registeredAddressLine2: true,
       registeredCity: true,
-      registeredPincode: true,
+      registeredRegion: true,
+      registeredPostalCode: true,
+      registeredCountryCode: true,
     },
   },
 } satisfies Prisma.OrganizationSelect;
@@ -40,14 +42,17 @@ export type InvoicePartiesOrg = Prisma.OrganizationGetPayload<{
   select: typeof INVOICE_PARTIES_ORG_SELECT;
 }>;
 
-/** The eleven OrganizationInvoice columns that name the parties. */
+/** The thirteen OrganizationInvoice columns that name the parties. */
 export interface InvoiceParties {
   buyerGstin: string | null;
   buyerLegalName: string | null;
   buyerAddressLine1: string | null;
   buyerAddressLine2: string | null;
   buyerCity: string | null;
-  buyerPincode: string | null;
+  buyerRegion: string | null;
+  buyerPostalCode: string | null;
+  buyerCountryCode: string | null;
+  /** The buyer's GST state; null for a buyer outside India. */
   buyerStateCode: string | null;
   supplierName: string | null;
   supplierGstin: string | null;
@@ -57,7 +62,12 @@ export interface InvoiceParties {
 
 export const ORG_ADDRESS_REQUIRED = "ORG_ADDRESS_REQUIRED";
 export const ORG_ADDRESS_REQUIRED_MESSAGE =
-  "Add your organisation's registered address (line 1, city and PIN code) in billing settings before an invoice can be issued.";
+  "Add your organisation's registered address (line 1, city, postal code and country; in India also the GST state) in billing settings before an invoice can be issued.";
+export const ORG_ADDRESS_COUNTRY_MISMATCH = "ORG_ADDRESS_COUNTRY_MISMATCH";
+export const ORG_ADDRESS_COUNTRY_MISMATCH_MESSAGE =
+  "The registered address's country does not match how this organisation is billed: an organisation billed in India needs an address in India, and an export organisation one outside India.";
+
+const INDIAN_PIN = /^[1-9][0-9]{5}$/;
 
 /** PURE. The parties as `org` and `supplier` stand now; the legal name falls back to the trade name. */
 export function invoiceParties(
@@ -65,14 +75,21 @@ export function invoiceParties(
   supplier: PlatformSupplier | null,
 ): InvoiceParties {
   const tax = org.taxInfo;
+  const country = tax?.registeredCountryCode ?? null;
   return {
     buyerGstin: tax?.gstin ?? null,
     buyerLegalName: tax?.legalName?.trim() || org.name,
     buyerAddressLine1: tax?.registeredAddressLine1 ?? null,
     buyerAddressLine2: tax?.registeredAddressLine2 ?? null,
     buyerCity: tax?.registeredCity ?? null,
-    buyerPincode: tax?.registeredPincode ?? null,
-    buyerStateCode: numericStateCode(tax?.gstin, tax?.gstStateCode),
+    buyerRegion: tax?.registeredRegion ?? null,
+    buyerPostalCode: tax?.registeredPostalCode ?? null,
+    buyerCountryCode: country,
+    // A buyer outside India has no GST state, whatever the tax row holds.
+    buyerStateCode:
+      country !== null && country !== "IN"
+        ? null
+        : numericStateCode(tax?.gstin, tax?.gstStateCode),
     supplierName: supplier?.name ?? null,
     supplierGstin: supplier?.gstin ?? null,
     supplierAddress: supplier?.address ?? null,
@@ -83,13 +100,36 @@ export function invoiceParties(
   };
 }
 
-/** PURE. True when the buyer has the address an issued invoice must print. */
-export function buyerAddressComplete(parties: InvoiceParties): boolean {
-  return Boolean(
-    parties.buyerAddressLine1 &&
-    parties.buyerCity &&
-    parties.buyerPincode &&
-    parties.buyerStateCode,
+/**
+ * PURE. True when the buyer has the address an issued invoice must print: in
+ * India a 6-digit PIN and a GST state, elsewhere any postal code and no GST state.
+ */
+function buyerAddressWhole(parties: InvoiceParties): boolean {
+  const { buyerAddressLine1, buyerCity, buyerPostalCode, buyerCountryCode } =
+    parties;
+  if (!buyerAddressLine1 || !buyerCity || !buyerPostalCode || !buyerCountryCode)
+    return false;
+  return buyerCountryCode === "IN"
+    ? INDIAN_PIN.test(buyerPostalCode) && parties.buyerStateCode !== null
+    : parties.buyerStateCode === null;
+}
+
+/** PURE. True when the address's country agrees with the buyer's GST country. */
+function buyerAddressCountryAgrees(
+  parties: InvoiceParties,
+  buyerCountry: "IN" | "US",
+): boolean {
+  return (parties.buyerCountryCode === "IN") === (buyerCountry === "IN");
+}
+
+/** PURE. True when the parties can go on an issued invoice for this buyer country. */
+export function buyerAddressComplete(
+  parties: InvoiceParties,
+  buyerCountry: "IN" | "US",
+): boolean {
+  return (
+    buyerAddressWhole(parties) &&
+    buyerAddressCountryAgrees(parties, buyerCountry)
   );
 }
 
@@ -98,9 +138,18 @@ export function buyerAddressComplete(parties: InvoiceParties): boolean {
  * `organization_invoice_parties_complete`, so the caller answers a refusal
  * instead of a constraint error.
  */
-export function assertIssuableParties(parties: InvoiceParties): void {
-  if (!buyerAddressComplete(parties)) {
+export function assertIssuableParties(
+  parties: InvoiceParties,
+  buyerCountry: "IN" | "US",
+): void {
+  if (!buyerAddressWhole(parties)) {
     throw new OpsRefusal(ORG_ADDRESS_REQUIRED, ORG_ADDRESS_REQUIRED_MESSAGE);
+  }
+  if (!buyerAddressCountryAgrees(parties, buyerCountry)) {
+    throw new OpsRefusal(
+      ORG_ADDRESS_COUNTRY_MISMATCH,
+      ORG_ADDRESS_COUNTRY_MISMATCH_MESSAGE,
+    );
   }
   if (
     !parties.supplierName ||
@@ -129,6 +178,8 @@ export function orgInvoiceGst(params: {
   org: { dataResidencyRegion: string };
   supplierStateCode: string | null;
   hsnCode?: string;
+  /** The issue instant; the LUT is judged at it, and `lutNumberForSupply` takes the same one. */
+  now: Date;
 }): GstBreakdown {
   return deriveGstBreakdown({
     subtotalPaise: params.subtotalPaise,
@@ -138,6 +189,7 @@ export function orgInvoiceGst(params: {
     buyerGstin: params.parties.buyerGstin,
     buyerCountry: orgBuyerCountry(params.org),
     hsnCode: params.hsnCode,
+    now: params.now,
   });
 }
 
@@ -160,7 +212,9 @@ export const INVOICE_PARTIES_SELECT = {
   buyerAddressLine1: true,
   buyerAddressLine2: true,
   buyerCity: true,
-  buyerPincode: true,
+  buyerRegion: true,
+  buyerPostalCode: true,
+  buyerCountryCode: true,
   buyerStateCode: true,
   supplierName: true,
   supplierGstin: true,
@@ -174,8 +228,11 @@ export interface PrintedParty {
   addressLine1: string;
   addressLine2: string | null;
   city: string;
-  pincode: string;
-  stateCode: string;
+  region: string | null;
+  postalCode: string;
+  countryCode: string;
+  /** The GST state; null for a buyer outside India. */
+  stateCode: string | null;
   /** The address as one printed line. */
   address: string;
 }
@@ -198,8 +255,8 @@ export function printedInvoiceParties(
     buyerLegalName,
     buyerAddressLine1,
     buyerCity,
-    buyerPincode,
-    buyerStateCode,
+    buyerPostalCode,
+    buyerCountryCode,
     supplierName,
     supplierGstin,
     supplierAddress,
@@ -209,8 +266,9 @@ export function printedInvoiceParties(
     !buyerLegalName ||
     !buyerAddressLine1 ||
     !buyerCity ||
-    !buyerPincode ||
-    !buyerStateCode ||
+    !buyerPostalCode ||
+    !buyerCountryCode ||
+    (buyerCountryCode === "IN" && !row.buyerStateCode) ||
     !supplierName ||
     !supplierGstin ||
     !supplierAddress ||
@@ -221,6 +279,9 @@ export function printedInvoiceParties(
   const street = [buyerAddressLine1, row.buyerAddressLine2]
     .filter(Boolean)
     .join(", ");
+  const place = [buyerCity, row.buyerRegion].filter(Boolean).join(", ");
+  const country =
+    buyerCountryCode === "IN" ? "" : `, ${countryName(buyerCountryCode)}`;
   return {
     buyer: {
       name: buyerLegalName,
@@ -228,9 +289,11 @@ export function printedInvoiceParties(
       addressLine1: buyerAddressLine1,
       addressLine2: row.buyerAddressLine2,
       city: buyerCity,
-      pincode: buyerPincode,
-      stateCode: buyerStateCode,
-      address: `${street}, ${buyerCity} - ${buyerPincode}`,
+      region: row.buyerRegion,
+      postalCode: buyerPostalCode,
+      countryCode: buyerCountryCode,
+      stateCode: row.buyerStateCode,
+      address: `${street}, ${place} - ${buyerPostalCode}${country}`,
     },
     supplier: {
       name: supplierName,
@@ -239,4 +302,9 @@ export function printedInvoiceParties(
       stateCode: supplierStateCode,
     },
   };
+}
+
+/** The English name of an ISO 3166-1 alpha-2 country, or the code when the runtime has none. */
+function countryName(code: string): string {
+  return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
 }

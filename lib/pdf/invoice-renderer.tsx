@@ -50,7 +50,10 @@ import {
   type StatutoryBuyer,
 } from "./statutory-document-frame";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
-import { GST_STANDARD_RATE_PERCENT } from "@/lib/compliance/gst";
+import {
+  EXPORT_PLACE_OF_SUPPLY,
+  GST_STANDARD_RATE_PERCENT,
+} from "@/lib/compliance/gst";
 import {
   numericStateCode,
   STATE_NUMERIC_TO_NAME,
@@ -234,8 +237,9 @@ const orgStyles = StyleSheet.create({
   irnValue: { fontSize: 9, fontFamily: "Courier" },
 });
 
-/** Rule 46(n): the place of supply as the state's name with its code. */
+/** Rule 46(n): the place of supply as the state's name with its code, or "Other Country (96)" for an export. */
 function placeOfSupplyLabel(code: string): string {
+  if (code === EXPORT_PLACE_OF_SUPPLY) return `Other Country (${code})`;
   const numeric = numericStateCode(null, code);
   const name = numeric ? STATE_NUMERIC_TO_NAME[numeric] : undefined;
   return name ? `${name} (${numeric})` : code;

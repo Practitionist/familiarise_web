@@ -31,6 +31,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { refusalJson } from "@/lib/errors/refusal-json";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -58,7 +59,7 @@ const TOP_UP_REUSE_SELECT = {
   orderMintClaimId: true,
   amountPaise: true,
   status: true,
-  billingAccount: { select: { ownerOrgId: true, currency: true } },
+  billingAccount: { select: { ownerOrgId: true } },
 } satisfies Prisma.WalletTopUpSelect;
 
 /** The fields a reuse answer reads, as the extended client returns them. */
@@ -66,7 +67,6 @@ type ReusableTopUp = {
   clientIdempotencyKey: string;
   amountPaise: number;
   status: string;
-  billingAccount: { currency: string };
 };
 
 /** A replay of a key whose order is already minted answers with that order. */
@@ -77,7 +77,7 @@ function reusedOrderResponse(topUp: ReusableTopUp, gatewayOrderId: string) {
       razorpayOrderId: gatewayOrderId,
       keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
       amountPaise: topUp.amountPaise,
-      currency: topUp.billingAccount.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: topUp.status.toLowerCase(),
       reused: true,
     },
@@ -343,7 +343,7 @@ export async function POST(
   try {
     const order = await createRazorpayOrder({
       amount: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentGateway: "RAZORPAY",
       // PaymentIntentParams.metadata insists on appointmentId/Type for
       // booking flows; org-level payments don't have an appointment so
@@ -496,7 +496,7 @@ export async function POST(
       razorpayOrderId,
       keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
       amountPaise: effectiveAmountPaise,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: "pending",
       reused: reusedPendingPlaceholder,
     },
