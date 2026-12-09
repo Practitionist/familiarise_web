@@ -414,7 +414,7 @@ export const impossibleCases: ValidationTestCase[] = [
           code: `EXPIRED-${Date.now()}`,
           description: "Test expired discount code",
           discountType: "PERCENTAGE",
-          discountValue: 20,
+          percentBps: 2000,
           expiresAt: new Date("2020-12-31"), // Expired
           maxUses: 100,
           currentUses: 0,

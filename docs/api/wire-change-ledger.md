@@ -486,6 +486,18 @@ These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach
 | `POST /api/contact`, body `category`             | `enterprise`, `team-training`, others | unchanged; only those two still open a lead                     |
 | `GET`, `PATCH /api/admin/video-config`           | `480p`, `720p`, `1080p`               | unchanged; the stored enum maps `P480`, `P720`, `P1080` to them |
 
+### 6.7 Cutover baseline accepted money items (cutover baseline branch)
+
+These changes are on the `feat/cutover-baseline` branch, not on `dev`, and reach `dev` on cutover day. The record is `docs/decisions/2026-12-09-baseline-accepted-money.md`.
+
+| Route or reader                                       | Old                                                       | New                                                                                          |
+| ----------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /api/payments/discounts/validate` response      | `discountValue`: whole percent or paise by `discountType` | `percentBps` (2100 = 21%) and `amountPaise`; the one the type does not read is `null`        |
+| The learner payment detail, `discount`                | `value`                                                   | `percentBps`, `amountPaise`                                                                  |
+| `GET /api/admin/payments/[paymentId]`, `discountCode` | `discountValue`                                           | `percentBps`, `amountPaise`                                                                  |
+| The database: `DiscountCode.discountValue`            | `int`, percent or paise                                   | `percentBps int`, `amountPaise bigint`, held by the CHECK `discount_code_value_matches_type` |
+| The database: `Refund.metadata.endsSeat`              | a JSON key                                                | the column `Refund.endsSeat boolean`                                                         |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

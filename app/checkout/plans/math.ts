@@ -191,6 +191,9 @@ export function formatPercentage(rate: number): string {
  * server caps a platform code at the profitability floor, so the code's face
  * value can be larger than the discount.
  */
+/** A discount's basis points that make the whole price. */
+const BPS_PER_WHOLE = 10_000;
+
 export function appliedDiscountLabel(
   discount: AppliedDiscount,
   formatPrice: (paise: number) => string,
@@ -199,10 +202,10 @@ export function appliedDiscountLabel(
   if (discount.discountAmount !== undefined) {
     const nominal =
       discount.discountType === "FIXED_AMOUNT"
-        ? discount.discountValue
-        : listPricePaise === undefined
+        ? discount.amountPaise
+        : listPricePaise === undefined || discount.percentBps === null
           ? null
-          : Math.round((listPricePaise * discount.discountValue) / 100);
+          : Math.round((listPricePaise * discount.percentBps) / BPS_PER_WHOLE);
     return {
       label: `${formatPrice(discount.discountAmount)} off`,
       limited: nominal !== null && discount.discountAmount < nominal,
@@ -211,8 +214,8 @@ export function appliedDiscountLabel(
   return {
     label:
       discount.discountType === "PERCENTAGE"
-        ? `${discount.discountValue}% off`
-        : `${formatPrice(discount.discountValue)} off`,
+        ? `${(discount.percentBps ?? 0) / 100}% off`
+        : `${formatPrice(discount.amountPaise ?? 0)} off`,
     limited: false,
   };
 }

@@ -40,7 +40,8 @@ interface ValidateResponse {
   valid?: boolean;
   code?: string;
   discountType?: AppliedDiscount["discountType"];
-  discountValue?: number;
+  percentBps?: number | null;
+  amountPaise?: number | null;
   discountAmount?: number;
   message?: string;
 }
@@ -51,7 +52,8 @@ function appliedFrom(data: ValidateResponse): AppliedDiscount | null {
   return {
     code: data.code,
     discountType: data.discountType,
-    discountValue: data.discountValue ?? 0,
+    percentBps: data.percentBps ?? null,
+    amountPaise: data.amountPaise ?? null,
     discountAmount: data.discountAmount,
   };
 }

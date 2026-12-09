@@ -1,5 +1,5 @@
 import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
-import { z } from "zod";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
@@ -431,9 +431,9 @@ export async function readUnsentSupportRefunds(now = new Date()) {
 }
 
 /** The part of a hand refund that settled an owed marker first (`settleOwedByHand`). */
-const settledOwedMetaSchema = z.object({
-  settledOwed: z.object({ key: z.string(), settledPaise: z.number() }),
-});
+const settledOwedMetaSchema = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /** Whether a key is a holding marker's own, or that marker given back under its `:restored:` key after a failed hand refund. */
 function isHoldingKey(key: string, heldKeys: ReadonlySet<string>): boolean {

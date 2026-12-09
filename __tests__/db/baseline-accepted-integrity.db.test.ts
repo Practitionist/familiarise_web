@@ -218,6 +218,24 @@ const CHECKS: CheckCase[] = [
     bad: { utcOffsetMinutes: 841 },
     good: { localStartMinutes: 0, localEndMinutes: 1439 },
   },
+  {
+    table: "DiscountCode",
+    constraint: "discount_code_value_matches_type",
+    bad: { discountType: "PERCENTAGE", percentBps: 2100, amountPaise: 500 },
+    good: { discountType: "PERCENTAGE", percentBps: 2100, amountPaise: null },
+  },
+  {
+    table: "DiscountCode",
+    constraint: "discount_code_value_matches_type",
+    bad: { discountType: "PERCENTAGE", percentBps: 10_001, amountPaise: null },
+    good: { discountType: "PERCENTAGE", percentBps: 10_000, amountPaise: null },
+  },
+  {
+    table: "DiscountCode",
+    constraint: "discount_code_value_matches_type",
+    bad: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 0 },
+    good: { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 1 },
+  },
 ];
 
 const refusal = (run: Promise<unknown>) =>

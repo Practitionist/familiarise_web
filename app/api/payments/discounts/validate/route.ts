@@ -5,7 +5,10 @@ import prisma from "@/lib/prisma";
 import { DiscountType } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
 import { discountLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { computeDiscountPaise } from "@/lib/payments/pricing/derive-checkout-amount";
+import {
+  computeDiscountPaise,
+  isWellFormedDiscount,
+} from "@/lib/payments/pricing/derive-checkout-amount";
 import { platformFundedCapPaise } from "@/lib/payments/pricing/platform-funded-cap";
 import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
@@ -40,7 +43,10 @@ interface DiscountCodeResponse {
   valid: boolean;
   code?: string;
   discountType?: DiscountType;
-  discountValue?: number;
+  /** PERCENTAGE: basis points (2100 = 21%); null otherwise. */
+  percentBps?: number | null;
+  /** FIXED_AMOUNT: paise off; null otherwise. */
+  amountPaise?: number | null;
   discountAmount?: number; // Calculated discount amount
   maxDiscountPaise?: number | null;
   message?: string;
@@ -164,10 +170,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Sanity-check stored discount value (guards against bad data created directly in DB)
-    if (
-      discountCode.discountType === DiscountType.PERCENTAGE &&
-      (discountCode.discountValue < 1 || discountCode.discountValue > 100)
-    ) {
+    if (!isWellFormedDiscount(discountCode)) {
       return NextResponse.json<DiscountCodeResponse>(
         {
           valid: false,
@@ -220,7 +223,8 @@ export async function POST(request: NextRequest) {
       discountAmount = Math.min(
         computeDiscountPaise(amount, {
           discountType: discountCode.discountType,
-          discountValue: discountCode.discountValue,
+          percentBps: discountCode.percentBps,
+          amountPaise: discountCode.amountPaise,
           maxDiscountPaise: discountCode.maxDiscountPaise,
         }),
         cap,
@@ -231,7 +235,8 @@ export async function POST(request: NextRequest) {
       valid: true,
       code: discountCode.code,
       discountType: discountCode.discountType,
-      discountValue: discountCode.discountValue,
+      percentBps: discountCode.percentBps,
+      amountPaise: discountCode.amountPaise,
       discountAmount,
       maxDiscountPaise: discountCode.maxDiscountPaise,
       message: "Discount code applied successfully",

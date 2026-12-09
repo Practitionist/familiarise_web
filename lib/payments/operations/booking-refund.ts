@@ -124,7 +124,10 @@ import {
   settleOwedByHand,
   type OwedMarkerInput,
 } from "./refund-owed";
-import { type HandSettledOwed } from "./owed-refund-failure";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
 import { paysTopUpsTx } from "./top-up-attribution";
 
 import {
@@ -917,14 +920,15 @@ async function subscriptionCreditBounds(
   };
 }
 
+const RESTORED_PAISE = refundMetadataSchema.pick({ restoredPaise: true });
+
 async function restoredOn(refundId: string): Promise<number> {
   const row = await prisma.refund.findUnique({
     where: { id: refundId },
     select: { metadata: true },
   });
-  const value = (row?.metadata as { restoredPaise?: unknown } | null)
-    ?.restoredPaise;
-  return typeof value === "number" ? value : 0;
+  const parsed = RESTORED_PAISE.safeParse(row?.metadata);
+  return (parsed.success && parsed.data.restoredPaise) || 0;
 }
 
 const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);

@@ -2172,6 +2172,15 @@ ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_max_discount
 ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_max_discount_nonnegative"
   CHECK ("maxDiscount" IS NULL OR "maxDiscount" >= 0);
 -- SPLIT
+-- A code carries exactly the value its type reads: basis points for a percentage, paise for a fixed amount.
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_value_matches_type";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_value_matches_type"
+  CHECK (
+    ("discountType" = 'PERCENTAGE' AND "percentBps" BETWEEN 1 AND 10000 AND "amountPaise" IS NULL)
+    OR ("discountType" = 'FIXED_AMOUNT' AND "amountPaise" > 0 AND "percentBps" IS NULL)
+  );
+-- SPLIT
 ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_deducted_nonnegative";
 -- SPLIT
 ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_deducted_nonnegative"

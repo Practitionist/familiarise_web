@@ -141,11 +141,14 @@ export async function createPayments(users: UserWithProfiles[]) {
         switch (discountCode.discountType) {
           case DiscountType.PERCENTAGE:
             finalAmount = Math.round(
-              amount * (1 - discountCode.discountValue / 100),
+              amount * (1 - (discountCode.percentBps ?? 0) / 10_000),
             );
             break;
           case DiscountType.FIXED_AMOUNT:
-            finalAmount = Math.max(0, amount - discountCode.discountValue);
+            finalAmount = Math.max(
+              0,
+              amount - Number(discountCode.amountPaise ?? 0),
+            );
             break;
         }
       }
