@@ -13,10 +13,10 @@ let inTx = false;
 
 // The in-memory store standing in for Supabase Storage: bucket → object paths.
 const store = new Map<string, Set<string>>();
+/** A bucket's listing error, as Supabase answers it. */
+const listErrors = new Map<string, string>();
 const storage = {
   failRemove: false,
-  /** A bucket's listing error, as Supabase answers it. */
-  listErrors: new Map<string, string>(),
   /** Runs before each page is read, as another writer could between two requests. */
   beforePage: null as
     null | ((bucket: string, folder: string, offset: number) => void),
@@ -27,7 +27,7 @@ const storage = {
       page: { limit?: number; offset?: number } = {},
     ) => {
       events.push(`storage:list:${bucket}`);
-      const listError = storage.listErrors.get(bucket);
+      const listError = listErrors.get(bucket);
       if (listError) return { data: null, error: new Error(listError) };
       const offset = page.offset ?? 0;
       storage.beforePage?.(bucket, folder, offset);
@@ -574,13 +574,13 @@ describe("the erasure retry", () => {
     rows.erasedAt = new Date();
     rows.image = null;
     rows.profileDisplayImage = null;
-    storage.listErrors.set("upload-staging", message);
+    listErrors.set("upload-staging", message);
     try {
       const retry = await scrubUser(db as never, USER);
 
       expect(retry.vendorFailures).toEqual(failures);
     } finally {
-      storage.listErrors.clear();
+      listErrors.clear();
     }
   });
 
