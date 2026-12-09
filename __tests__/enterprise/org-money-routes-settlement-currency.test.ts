@@ -3,10 +3,10 @@
  */
 
 /**
- * The org Billing routes return billing accounts, purchase orders, payouts and
- * payments read whole, and none of those rows stores a currency. Each route
- * still names INR on every one. Stored rows go through each route's real query
- * (projected onto a mocked Prisma).
+ * The org Billing routes return billing accounts, purchase orders, invoices,
+ * payouts and payments read whole, and none of those rows stores a currency.
+ * Each route still names INR on every one. Stored rows go through each route's
+ * real query (projected onto a mocked Prisma).
  */
 
 import { NextRequest } from "next/server";
@@ -118,19 +118,21 @@ jest.mock("@/lib/prisma", () => ({
     {},
     {
       get: (_, model: string) =>
-        new Proxy(
-          {},
-          {
-            get:
-              (__, op: string) =>
-              async (args: Row = {}) =>
-                (
-                  mockOps[op] ??
-                  mockOps[op.replace(/Unique|OrThrow/g, "")] ??
-                  mockOps.findFirst
-                )(model, args),
-          },
-        ),
+        model === "$transaction"
+          ? (ops: Promise<unknown>[]) => Promise.all(ops)
+          : new Proxy(
+              {},
+              {
+                get:
+                  (__, op: string) =>
+                  async (args: Row = {}) =>
+                    (
+                      mockOps[op] ??
+                      mockOps[op.replace(/Unique|OrThrow/g, "")] ??
+                      mockOps.findFirst
+                    )(model, args),
+              },
+            ),
     },
   ),
 }));
@@ -149,6 +151,7 @@ jest.mock("@/lib/payments/payouts/clawback-recovery", () => ({
 }));
 jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   invoiceOutstandingPaise: jest.fn(async () => 0),
+  outstandingPaiseByInvoice: jest.fn(async () => new Map()),
 }));
 jest.mock("@/lib/enterprise/feature-flag", () => ({
   isHostOrgsEnabled: () => true,
@@ -217,12 +220,14 @@ it.each<Case>([
     "billing-account/invoices/[invoiceId]",
     { invoiceId: "inv-1" },
     (b) => [
+      B(b).invoice,
       B(b).invoice.purchaseOrder,
       B(b).invoice.payment,
       ...(B(b).invoice.billedPayments as unknown[]),
     ],
-    3,
+    4,
   ],
+  ["invoices", "billing-account/invoices", {}, (b) => b.data as unknown[], 1],
 ])("GET %s names INR on each money row", async (_, path, extra, pick, n) => {
   const { GET } = await import(`@/app/api/organizations/[orgId]/${path}/route`);
   const res = await GET(

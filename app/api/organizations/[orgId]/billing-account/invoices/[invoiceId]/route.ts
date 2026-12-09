@@ -84,7 +84,7 @@ export async function GET(
   const outstandingPaise = await invoiceOutstandingPaise(prisma, invoice.id);
   return NextResponse.json({
     invoice: {
-      ...invoice,
+      ...withSettlementCurrency(invoice),
       purchaseOrder:
         invoice.purchaseOrder && withSettlementCurrency(invoice.purchaseOrder),
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
@@ -182,7 +182,7 @@ export async function PATCH(
       });
     });
 
-    return NextResponse.json({ invoice: updated });
+    return NextResponse.json({ invoice: withSettlementCurrency(updated) });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

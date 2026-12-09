@@ -215,6 +215,7 @@ export async function GET(request: NextRequest) {
     const outstanding = await outstandingPaiseByInvoice(prisma, rawInvoices);
     const invoices = rawInvoices.map((inv) => ({
       ...inv,
+      currency: SETTLEMENT_CURRENCY,
       outstandingPaise: outstanding.get(inv.id) ?? 0,
       organization: {
         id: inv.organization.id,
