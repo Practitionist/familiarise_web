@@ -49,7 +49,7 @@ const row = (error: string | null, processed = false) => ({
   id: "we-1",
   eventId: "refund.processed:rfnd_1:evt_1",
   eventType: "refund.processed",
-  provider: "razorpay",
+  provider: "RAZORPAY",
   processed,
   error,
 });

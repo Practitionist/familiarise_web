@@ -391,7 +391,10 @@ async function runPayoutBatch(
           ? {
               expertProfile: {
                 payouts: {
-                  none: { kind: null, createdAt: { gte: opts.windowStart } },
+                  none: {
+                    isInstant: false,
+                    createdAt: { gte: opts.windowStart },
+                  },
                 },
               },
             }
@@ -462,7 +465,7 @@ interface ConsultantPayoutDraft {
   expertProfileId: string;
   batchId: string;
   idempotencyKey: string;
-  kind?: "INSTANT";
+  isInstant?: boolean;
   createdBy?: string;
   autoApprove: (amountPaise: number) => boolean;
 }
@@ -495,7 +498,7 @@ function resolveMintedPayoutCreator(
   if (draft.createdBy) {
     return draft.createdBy;
   }
-  if (draft.kind === "INSTANT") {
+  if (draft.isInstant) {
     return msmeUserId ?? "CONSULTANT_SELF";
   }
   return "SYSTEM_CRON";
@@ -606,7 +609,7 @@ async function mintConsultantPayout(
             batchId,
             payoutAccountId: account.id,
             idempotencyKey: draft.idempotencyKey,
-            kind: draft.kind ?? null,
+            isInstant: draft.isInstant ?? false,
             createdBy: resolvedCreatedBy,
             approvedAt: shouldAutoApprove ? new Date() : undefined,
             approvedBy: shouldAutoApprove ? "SYSTEM_AUTO_APPROVE" : undefined,
@@ -1232,7 +1235,7 @@ export async function createInstantPayout(
       // Random v4, not newId(): the batch label keeps 8 random hex digits, and a v7 starts with the clock.
       batchId: `instant_${Date.now()}_${randomUUID().slice(0, 8)}`,
       idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
-      kind: "INSTANT",
+      isInstant: true,
       createdBy: opts?.createdBy,
       autoApprove: (amount) => amount <= INSTANT_PAYOUT_AUTO_APPROVE_PAISE,
     });

@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner accepted AC-A1 and AC-A8 on 8 December 2026 (`docs/prisma/06-baseline-accepted-items.md`); this record covers what the baseline branch now carries for them.
 - **Date**: 2026-12-09
 - **Author**: Platform engineering
-- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-A1, AC-A8); `docs/api/wire-change-ledger.md` section 6.3 (the wire rows); `docs/finance/20-ledger/03-payment-legs.md` section 6; `docs/jobs/03-job-machinery-catalog.md` section 4.2; tracker #3265
+- **Related**: `docs/prisma/06-baseline-accepted-items.md` (AC-A1, AC-A8); `docs/api/wire-change-ledger.md` section 6.4 (the wire rows); `docs/finance/20-ledger/03-payment-legs.md` section 6; `docs/jobs/03-job-machinery-catalog.md` section 4.2; tracker #3265
 
 ## Context
 

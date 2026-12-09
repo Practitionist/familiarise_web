@@ -22,7 +22,7 @@ async function gaugesOn(zone: string) {
     );
     await tx.webhookEvent.create({
       data: {
-        provider: "razorpay",
+        provider: "RAZORPAY",
         eventId: `db-tier-${randomUUID()}`,
         eventType: "payment.captured",
         payload: {},
